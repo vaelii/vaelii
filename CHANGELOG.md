@@ -37,6 +37,24 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `running_software` related to the tool by `runsProgram`.
   *Breaks:* `software_tool`, `agentHasTool`, `toolEnablesAbility`
 
+- **`unbounded_arity`, `unbounded_arity_predicate` and `unbounded_arity_function` are the
+  one spelling of a relation released from one exact length.** `variable_arity`,
+  `variable_arity_predicate` and `variable_arity_function` are gone from `core.txt`, with
+  their declarations, comments, inert intersection rules and
+  `(partition relation fixed_arity variable_arity)`.
+  `(partition relation bounded_arity unbounded_arity)` and `(genl fixed_arity bounded_arity)`
+  keep `fixed_arity` apart from `unbounded_arity`. Each unbounded kind is an arity binding:
+  forced-monotonic, decontextualized and a `definitional_predicate`, and the retraction of
+  its forcing is refused. `(genl associative unbounded_arity)` classifies an associative
+  relation. `resources/renames/unreleased.edn` records the three renames, so
+  `upgrade --sync` rewrites a stored premise that names an old spelling.
+  [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
+  *Migration:* rename `variable_arity` to `unbounded_arity`, `variable_arity_predicate` to
+  `unbounded_arity_predicate` and `variable_arity_function` to `unbounded_arity_function`
+  in KB text, rules and queries. A relation that states an `arityMax` is `bounded_arity`
+  and takes none of the three, so the arity check releases it from no exact length.
+  *Breaks:* `variable_arity`, `variable_arity_predicate`, `variable_arity_function`
+
 ### Additive: shipped ontology
 
 - **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below

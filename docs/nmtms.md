@@ -108,7 +108,7 @@ not it loads the upper layer:
 
 | member | forced-monotonic because |
 |---|---|
-| `arity`, the fifteen exact-arity classes, the six variable-arity classes, `arityMin` | grounds of the arity family |
+| `arity`, the fifteen exact-arity classes, `unbounded_arity` and its two specializations, `arityMin` | grounds of the arity family |
 | `irreflexive`, `anti_symmetric` | grounds of the self and converse family |
 | `functional`, `functionalInArg`, `anti_transitive`, `asymmetric`, `negates` | grounds of the tuple-mark family |
 | `genl` between two predicates of arity 2 or more: arguments spelled as predicates, or minted constants whose length bindings give two or more places ([naming.md](naming.md)) | grounds of the arity, self and converse, and tuple-mark families, which read the stored predicate edges |
@@ -1862,8 +1862,8 @@ one. The mechanism has three parts, and a family adds one row to each:
    them ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)).
 
 **The arity family.** The family places no nogood for a tuple. A binding is a forced-monotonic
-sentence read as storage: `(arity P n)`, an exact-arity class membership, a
-variable-arity class membership or `(arityMin P m)`, read off the index family
+sentence read as storage: `(arity P n)`, an exact-arity class membership, an
+unbounded-arity class membership or `(arityMin P m)`, read off the index family
 `:arity-binding` ([indexing.md](indexing.md#the-arity-bindings)) by predicate, in every
 context. A stored tuple whose length breaks its functor's length
 (`arity/relation-length`, read the same at every context,
