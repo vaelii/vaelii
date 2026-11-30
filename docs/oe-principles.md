@@ -6,6 +6,14 @@
 
 Working rules for adding vocabulary and knowledge to a vaelii KB. Each principle has a short handle, used to cite it, with its full name below; `genlPrinciple` and `specPrinciple` relate a special case to the principle it specializes. `overridesPrinciple` names a principle that this one wins over when the two conflict. Most end with an audit step to run on a vocab PR before it ships.
 
+## give the rationale
+*State the context and reason with every principle and design decision*
+Every principle and every design decision states its context and its reason: the problem it solves, the case that prompted it, and what it costs. Someone who later weighs whether to keep, override or remove it needs to know why it is there before taking it down. A rule stated without its reason can be followed but not judged: nobody can tell whether the case it guards against still applies.
+
+**Example:** **room for theory revision** says what weakening a fact in advance costs: "A fact weakened in advance gives up inference now for a refutation that may never come." A reader who finds a real counterexample can weigh that cost against the counterexample.
+
+**Audit:** for every new principle or design decision, check that its text says what problem it solves and why. A bare imperative fails.
+
 ## strongest form
 *State knowledge in its strongest form*
 **specPrinciple:** tightest parent, partition over disjoint, classify before you constrain, room for theory revision
