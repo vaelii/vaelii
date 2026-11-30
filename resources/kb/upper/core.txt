@@ -155,7 +155,6 @@
 (comment and
          "(and ?antecedent1 ?antecedent2 …) means the conjunction of the antecedents inside an implies rule. A syntactic connective rather than a predicate: it is never asserted on its own, and a rule with a single antecedent needs no and at all.")
 (logical_connective and)
-(variable_arity and)
 (unbounded_arity and)
 (set/monotonic (time_invariant_relation and))
 
@@ -1549,7 +1548,6 @@
 
 (comment contradicts
          "(contradicts (sentexHandle ?h1) (sentexHandle ?h2) …) means that the sentexes it names are the members of a nogood: each is believed in the network and the contexts stating them and the grounds the detection read have a common descendant. The engine derives it at each maximal common descendant of those contexts where no except in force hides a member or a ground, justified by the members, the grounds and the genlCx edges the placement is seen over, so retracting any of them takes it OUT. One argument per member, in content order (sentence, then context), never handle order, so two detections of one nogood store one sentex; a self-clash names one member and an anti_transitive clash three. A nogood with a unique weakest member stores the defeat of that member beside it; a dilemma or a conflict stores the contradicts alone. The reports that (conflicts kb) and (contradictions kb) return compose a contradicts form over the member sentences instead.")
-(variable_arity_predicate contradicts)
 (set/monotonic (time_agnostic_relation contradicts))
 (unbounded_arity_predicate contradicts)
 (arityMin contradicts 1)
@@ -1629,7 +1627,6 @@
 ;; inference and what it deliberately does not do.
 (comment covering
          "(covering ?whole ?part1 ?part2 ...) means that every instance of ?whole is an instance of at least one named part. Each part is a subtype of ?whole, which the declaration states rather than requires of the ontology beforehand: asserting the cover installs the genl edge per part, supported by the covering sentex and carrying its context, so a cover asserted before its parts carry any other fact settles where one asserted after them does. The parts may overlap; partition is the spelling that separates them as well, and separating is the separation without the coverage. Coverage is actionable only on explicit negation: (not (?part ?x)) for every part but one proves the remaining membership, and a whole instance with nothing else known stays unknown rather than being assigned a part. Negating every part contradicts the cover. At least two distinct parts, since one part covering a whole says only that the two have the same instances.")
-(variable_arity_predicate covering)
 (unbounded_arity_predicate covering)
 (set/monotonic (time_agnostic_relation covering))
 (not (eternal_predicate covering))
@@ -1640,7 +1637,6 @@
 
 (comment separating
          "(separating ?whole ?part1 ?part2 ...) means that no two of the named parts share an instance. The separation half of partition without the coverage half: it says nothing about whether the parts exhaust ?whole, so an instance of ?whole belonging to none of them violates nothing. Each part is a subtype of ?whole, stated by the declaration as covering states it. The part list is recorded the way a disjoint_metatype's member set is, which is what this spelling is for — a named few types separated from each other, where disjoint_metatype needs a metatype term to hang them on and sibling_disjoint separates every specialization of the parent rather than the ones named.")
-(variable_arity_predicate separating)
 (unbounded_arity_predicate separating)
 (set/monotonic (time_agnostic_relation separating))
 (not (eternal_predicate separating))
@@ -1654,7 +1650,6 @@
 
 (comment partition
          "(partition ?whole ?part1 ?part2 ...) means that the named parts cover ?whole and that no two of them share an instance. The coverage half is covering's exactly, and both declarations are recorded under one taxonomy entry, so the coverage inference reads a partition as the cover it is. The separation half is recorded the way a disjoint_metatype's member set is — consulted by the disjointness test, never written out as a (disjoint …) sentex per pair — so a siblingDisjointException over two parts exempts that pair as it exempts two metatype members, and dropping the declaration releases every pair at once. disjoint_metatype keeps its own meaning and claims no coverage.")
-(variable_arity_predicate partition)
 (unbounded_arity_predicate partition)
 (set/monotonic (time_agnostic_relation partition))
 (not (eternal_predicate partition))
@@ -1757,7 +1752,6 @@
 
 (comment intersection
          "(intersection ?combined . ?types) means ?combined is definitionally the intersection of ?types: a thing is a ?combined exactly when it is each of ?types. Applies to unary kinds and to binary predicates: over binary predicates a tuple is a ?combined tuple exactly when it is a tuple of each of ?types, so (intersection can able may) says that whoever is able and permitted to do a kind of thing can do it. The combined predicate's arity chooses the membership rule: a ?combined declared unary takes the unary rule, and a ?combined declared binary takes the binary one. A ?combined of no known arity takes neither. A definitional relation, like the defn* family above, and the twin of disjoint, which states that kinds do NOT overlap. Variable-arity; (intersection causal_event causal event) names a two-way intersection and further ?types extend it. arityMin is three: the combined kind plus at least two types, since the intersection of a single type is that type and drives no rule.")
-(variable_arity_predicate intersection)
 (unbounded_arity_predicate intersection)
 (set/monotonic (time_invariant_relation intersection))
 (genlArg intersection 1 thing)
@@ -2680,7 +2674,6 @@
 
 (comment meetsArgConstraints
          "(meetsArgConstraints ?function . ?args) means that ?args, in order, meet every argument constraint ?function declares: their number is one ?function's arity admits, and each is an instance of every type an arg declaration states at its position and a spec of every type an argGenl declaration states there.")
-(variable_arity_predicate meetsArgConstraints)
 (unbounded_arity_predicate meetsArgConstraints)
 (arityMin meetsArgConstraints 1)
 (arg meetsArgConstraints 1 function)
@@ -2806,7 +2799,6 @@
 ;; the prover answers at the arity the prover answers it, with thing on every position.
 (comment different
          "(different ?term1 ?term2 ...) means that no two of the named terms denote one thing. Answered by the different prover from the equality closure under the unique-name assumption: distinct names denote distinct things until a rewriteOf, sameAs or equals merges them, and a merge the reading context cannot see leaves the two names different there. The unique-name assumption is suspended for an indeterminate_term, so a goal naming one is not provable against a determinate term. A stated membership holds of every name merged with the term, and a merge naming a skolem lifts the skolem's indeterminacy. A query operator: an assert of it is refused, and only a ground goal of two or more arguments is answered. Commutative, since the answer does not depend on the order of the terms. See docs/equality.md.")
-(variable_arity_predicate different)
 (unbounded_arity_predicate different)
 (arityMin different 2)
 (args different thing)   ;; every side of a different: a term of any kind
@@ -2882,7 +2874,6 @@
 (arg greaterThan 1 number)
 (arg greaterThan 2 number)
 (argAndRest greaterThan 3 number)
-(variable_arity_predicate greaterThan)
 (unbounded_arity_predicate greaterThan)
 (set/monotonic (eternal_predicate greaterThan))
 (arityMin greaterThan 2)
@@ -2942,7 +2933,6 @@
 (arg lessThan 1 number)
 (arg lessThan 2 number)
 (argAndRest lessThan 3 number)
-(variable_arity_predicate lessThan)
 (unbounded_arity_predicate lessThan)
 (set/monotonic (eternal_predicate lessThan))
 (arityMin lessThan 2)
@@ -2970,7 +2960,6 @@
 (comment or
          "(or ?disjunct1 ?disjunct2 …) means the disjunction of the disjuncts inside an implies rule's antecedent. A syntactic connective rather than a predicate: it is never asserted on its own, and it never reaches a stored sentence — the rule is polycanonicalized into one rule per alternative, exactly as a conjunctive consequent is split into one rule per conjunct. A disjunctive conclusion is a choice rather than a derivation, and is written with set/assumptionRule instead. See docs/canonicalization.md.")
 (logical_connective or)
-(variable_arity or)
 (unbounded_arity or)
 (set/monotonic (time_invariant_relation or))
 
@@ -3190,7 +3179,6 @@
 
 (comment commutativeInArgs
          "(commutativeInArgs ?relation ?position1 ?position2 ...) means that the arguments of ?relation at the named positions may be permuted without changing the proposition, and that every position not named stays where it was written. At least two distinct positive positions, or the declaration licences nothing and is refused at the entry point. Two declarations sharing a position are one licence and not two applied in turn: positions 1 and 2 interchanging while 2 and 3 do means 1 and 3 interchange through 2, so the engine merges them into one component before it sorts. A named position past the relation's arity in some application simply forms no component there. See docs/canonicalization.md.")
-(variable_arity_predicate commutativeInArgs)
 (unbounded_arity_predicate commutativeInArgs)
 (decontextualized_predicate commutativeInArgs)
 (set/monotonic (eternal_predicate commutativeInArgs))
@@ -3575,7 +3563,6 @@
 
 (comment termsRelated
          "(termsRelated ?term1 ?term2 …) means that the named terms form a related cluster — a curation grouping among vocabulary terms, so a reader meeting one is pointed at the rest. Variable arity, like lessThan: (termsRelated positiveExample negativeExample borderlineExample) groups the three example predicates as one family. Documentation only — nothing in the engine reads it and it draws no inference, the grouping being for a reader as comment's prose is.")
-(variable_arity_predicate termsRelated)
 (unbounded_arity_predicate termsRelated)
 (set/monotonic (time_invariant_relation termsRelated))
 (arityMin termsRelated 2)
@@ -3592,7 +3579,6 @@
          "(predicateDisplayOrder ?predicate1 ?predicate2 …) means that a term page shows a term's sentences of the named predicates in the order named: a sentence of ?predicate1 above a sentence of ?predicate2. A part of the definitional block takes the first position any predicate it shows is named at. A predicate no fact names is shown after every named one. The order is presentation and says nothing about the term.")
 (positiveExampleComment predicateDisplayOrder "(predicateDisplayOrder comment genl), which shows a term's comment above its parents")
 (negativeExampleComment predicateDisplayOrder "termsRelated, which groups terms for a reader and orders nothing")
-(variable_arity_predicate predicateDisplayOrder)
 (unbounded_arity_predicate predicateDisplayOrder)
 (set/monotonic (time_invariant_relation predicateDisplayOrder))
 (arityMin predicateDisplayOrder 2)
@@ -3777,7 +3763,6 @@
 ;; orthogonalMetatypes crosses two or more classifiers member by member.  A generator per
 ;; pair of positions generates one strict rule over the two memberships.
 (comment orthogonalMetatypes "(orthogonalMetatypes ?metatype1 ?metatype2 ...) means that every member of each named metatype is orthogonal to every member of each other named metatype, e.g. (orthogonalMetatypes spatiality_type temporality_type) says that each of spatial and aspatial overlaps each of temporal and atemporal without either side subsuming the other. Two members of one metatype are not made orthogonal.")
-(variable_arity_predicate orthogonalMetatypes)
 (unbounded_arity_predicate orthogonalMetatypes)
 (arityMin orthogonalMetatypes 2)
 (argAndRest orthogonalMetatypes 1 at_least_metatype)

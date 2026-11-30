@@ -49,7 +49,6 @@
          "(ListFn . ?items) denotes the list of ?items in the order written. (ListFn) is the empty list.")
 (implementationNote ListFn "An unreifiable_function application: it stays a structural term whose arguments a reader can see, and nothing is minted for it.")
 (unreifiable_function ListFn)
-(variable_arity_function ListFn)
 (unbounded_arity_function ListFn)
 (arityMin ListFn 0)
 (result ListFn list)
@@ -59,7 +58,6 @@
          "(MultisetFn . ?elements) denotes the multiset of ?elements: the store sorts the arguments and keeps each repeat. (MultisetFn) is the empty multiset.")
 (implementationNote MultisetFn "An unreifiable_function application, like ListFn. commutativeInArgAndRest makes every order of the arguments one sentex.")
 (unreifiable_function MultisetFn)
-(variable_arity_function MultisetFn)
 (unbounded_arity_function MultisetFn)
 (arityMin MultisetFn 0)
 (result MultisetFn multiset)
@@ -70,7 +68,6 @@
          "(SetFn . ?elements) denotes the finite set of ?elements: the store sorts the arguments and drops each repeat, so (SetFn b a a) is stored as (SetFn a b). A set holding a set stays nested: (SetFn a (SetFn b)) has two elements. (SetFn) is the empty set.")
 (implementationNote SetFn "An unreifiable_function application, like ListFn. commutativeInArgAndRest sorts the arguments and distinctInArgAndRest drops a repeat, both by identity: two names a sameAs merges stay two arguments, and the relations compare them in the asking context.")
 (unreifiable_function SetFn)
-(variable_arity_function SetFn)
 (unbounded_arity_function SetFn)
 (arityMin SetFn 0)
 (result SetFn finite_set)
@@ -82,7 +79,6 @@
          "(MapFn . ?entries) denotes the map whose entries are ?entries, each an (EntryFn ?key ?value). The store sorts the entries and drops each repeat. (MapFn) is the empty map.")
 (implementationNote MapFn "An unreifiable_function application, like ListFn, with SetFn's two marks. The store refuses a ground term that gives one key two values (:not-well-formed), comparing by identity. A context whose sameAs merges two keys with different values reads a map that gives that key both: valueAt answers each value, and cardinalityOf counts both entries.")
 (unreifiable_function MapFn)
-(variable_arity_function MapFn)
 (unbounded_arity_function MapFn)
 (arityMin MapFn 0)
 (argAndRest MapFn 1 map_entry)
@@ -157,7 +153,6 @@
 (comment listOf
          "(listOf ?list . ?items) means that ?list is (ListFn . ?items). ListFn is the corresponding function, and its value is the first argument.")
 (implementationNote listOf "Computed by the structure prover and never stored. Ground items bind ?list to the canonical term. Over a ground ?list the items are patterns matched in order, compared in the asking context's normal form, and a dotted rest binds the items after them.")
-(variable_arity_predicate listOf)
 (unbounded_arity_predicate listOf)
 (set/monotonic (eternal_predicate listOf))
 (arityMin listOf 1)
@@ -169,7 +164,6 @@
 (comment multisetOf
          "(multisetOf ?multiset . ?elements) means that ?multiset is (MultisetFn . ?elements). MultisetFn is the corresponding function, and its value is the first argument.")
 (implementationNote multisetOf "Computed by the structure prover and never stored, as listOf is. Over a ground ?multiset each pattern takes one occurrence, in any order, and a dotted rest binds the occurrences none takes.")
-(variable_arity_predicate multisetOf)
 (unbounded_arity_predicate multisetOf)
 (set/monotonic (eternal_predicate multisetOf))
 (arityMin multisetOf 1)
@@ -181,7 +175,6 @@
 (comment setOf
          "(setOf ?set . ?elements) means that ?set is (SetFn . ?elements). SetFn is the corresponding function, and its value is the first argument.")
 (implementationNote setOf "Computed by the structure prover and never stored, as multisetOf is, except that two patterns may name one element.")
-(variable_arity_predicate setOf)
 (unbounded_arity_predicate setOf)
 (set/monotonic (eternal_predicate setOf))
 (arityMin setOf 1)
@@ -193,7 +186,6 @@
 (comment mapOf
          "(mapOf ?map . ?entries) means that ?map is (MapFn . ?entries). MapFn is the corresponding function, and its value is the first argument.")
 (implementationNote mapOf "Computed by the structure prover and never stored, as setOf is.")
-(variable_arity_predicate mapOf)
 (unbounded_arity_predicate mapOf)
 (set/monotonic (eternal_predicate mapOf))
 (arityMin mapOf 1)

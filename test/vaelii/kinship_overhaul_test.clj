@@ -20,7 +20,7 @@
                      (unqualified_kinship_predicate testMiddleKinshipOf)
                      (binary_predicate testMiddleKinshipOf)
                      (unqualified_kinship_predicate testKinshipSequenceOf)
-                     (variable_arity_predicate testKinshipSequenceOf)
+                     (unbounded_arity_predicate testKinshipSequenceOf)
                      (arityMin testKinshipSequenceOf 3)
                      (unqualified_kinship_predicate testNarrowKinshipOf)
                      (binary_predicate testNarrowKinshipOf)
@@ -153,7 +153,7 @@
       (is derived? (pr-str (constructor predicate)))))
   (doseq [constructor [genetic chosen]]
     (let [classed? (v/ask? kb (list 'binary_predicate (constructor 'testKinshipSequenceOf)) U)]
-      (is (not classed?) "a variable-arity input gives no exact class"))))
+      (is (not classed?) "an unbounded-arity input gives no exact class"))))
 
 (tu/deftest-kb qualified-readings-keep-their-inputs-symmetry
   (doseq [constructor [genetic chosen]
@@ -168,7 +168,7 @@
     (let [symmetric? (v/ask? kb (list 'symmetric (constructor 'parentOf)) U)]
       (is (not symmetric?) "an input that is not symmetric gives no symmetric reading"))))
 
-(tu/deftest-kb qualified-variable-policies-enforce-the-copied-minimum
+(tu/deftest-kb qualified-unbounded-policies-enforce-the-copied-minimum
   (tu/with-terms [Ann Bob Cal Dee]
     (doseq [constructor [genetic chosen]]
       (let [predicate (constructor 'testKinshipSequenceOf)

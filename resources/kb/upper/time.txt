@@ -799,7 +799,6 @@
          "(TimeIntersectionFn . ?times) means the time all of ?times have in common: the meet over subtimeOf, the largest time that is a subtime of each. So (TimeIntersectionFn (DatetimeRangeFn \"2000-01\" \"2000-06\") (DatetimeRangeFn \"2000-04\" \"2000-09\")) is April through June 2000, and the intersection of a year and a moment in it is that moment. Two times that share no time have no intersection. An application of two times is a subtime of each by the rules beside it, which read a believed time for both, and a subinterval of each where both are believed time_intervals. See docs/time.md.")
 (implementationNote TimeIntersectionFn "An unreifiable_function application, so the arguments are readable inside the term.")
 (unreifiable_function TimeIntersectionFn)
-(variable_arity_function TimeIntersectionFn)
 (unbounded_arity_function TimeIntersectionFn)
 (arityMin TimeIntersectionFn 2)
 (meetFunctionOf TimeIntersectionFn subtimeOf)
@@ -851,7 +850,6 @@
 
 (comment timeIntersectionOf
          "(timeIntersectionOf ?intersection . ?times) means that ?intersection is the time all of ?times have in common, the time (TimeIntersectionFn . ?times) names. TimeIntersectionFn is the corresponding function, and its value is the first argument. Nothing reads this predicate: the rules beside TimeIntersectionFn read the term. See docs/time.md.")
-(variable_arity_predicate timeIntersectionOf)
 (unbounded_arity_predicate timeIntersectionOf)
 (set/monotonic (eternal_predicate timeIntersectionOf))
 (arityMin timeIntersectionOf 3)
