@@ -464,17 +464,17 @@
     (is (= [[:definitional-clash :disjoint] true] (second-write kb a b) (second-write kb a' b'))
         (str (pr-str b) " after " (pr-str a) ", as " (pr-str b') " after " (pr-str a')))))
 
-(tu/deftest-kb ^:red an-arity-on-an-unbounded-arity-predicate-is-refused-as-its-class-is
+(tu/deftest-kb an-arity-on-an-unbounded-arity-predicate-is-refused-as-its-class-is
   (refused-as-its-class-is
    kb '[[(unbounded_arity_predicate R) (arity R 2) (unbounded_arity_predicate R) (binary R)]
         [(arity R 2) (unbounded_arity_predicate R) (binary R) (unbounded_arity_predicate R)]]))
 
-(tu/deftest-kb ^:red two-exact-lengths-of-one-relation-are-refused-as-two-classes-are
+(tu/deftest-kb two-exact-lengths-of-one-relation-are-refused-as-two-classes-are
   (refused-as-its-class-is
    kb '[[(arity R 2) (arity R 3) (binary R) (ternary R)]
         [(arity R 3) (arity R 2) (ternary R) (binary R)]]))
 
-(tu/deftest-kb ^:red an-exact-length-against-an-exact-class-is-refused-as-two-classes-are
+(tu/deftest-kb an-exact-length-against-an-exact-class-is-refused-as-two-classes-are
   (refused-as-its-class-is
    kb '[[(binary_predicate R) (arity R 3) (binary_predicate R) (ternary R)]
         [(arity R 3) (binary_predicate R) (ternary R) (binary_predicate R)]]))
