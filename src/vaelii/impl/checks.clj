@@ -1573,26 +1573,6 @@
   [kb sentence context types]
   (first (disjoint-problems kb sentence context types)))
 
-(defn- spelled-class-conflict
-  "The disjointness clash of the exact length binding `chk`, `(arity P n)`, read as the
-  membership `(C P)` it spells, for each class `C` a visible `(relationTypeByArity C n)`
-  maps `n` to, with `:sentence` the binding as written and `:spelled` the membership, or
-  nil.  The binding states what the class membership states, so `try-assert` refuses it
-  where it refuses the class (docs/taxonomy.md, \"Arity\").  An `n` no class maps to
-  spells no membership."
-  [kb chk context types]
-  (when (and (sequential? chk) (= 'arity (nm/functor chk)) (= 2 (nm/arity chk)))
-    (let [[p n] (nm/args chk)]
-      (when (and (symbol? p) (not (sx/variable? p)) (integer? n))
-        (first
-         (for [c (sort (into #{} (keep (fn [[_ bnd]] (get bnd '?class)))
-                             (res/matches-visible kb (list 'relationTypeByArity '?class n) context)))
-               :when (symbol? c)
-               v (disjoint-problems kb (list c p) context types)]
-           (assoc v :sentence chk :spelled (list c p)
-                  :message (str (:message v) ", and " (nm/print-key chk) " spells "
-                                (nm/print-key (list c p))))))))))
-
 (defn- first-per-slot
   "`[handle value via …]` rows with the content-first `via` kept per key, `[handle value]`
   by default.  A super's probe fans down over its specs, so one stored filler comes back
@@ -1788,6 +1768,26 @@
   "The first functional clash, for the refusal paths."
   [kb sentence context]
   (first (functional-problems kb sentence context)))
+
+(defn- spelled-class-conflict
+  "The disjointness clash of the exact length binding `chk`, `(arity P n)`, read as the
+  membership `(C P)` it spells for each class `C` with a visible `(relationTypeByArity C n)`,
+  or nil.  `:sentence` is the binding and `:spelled` the membership.  `try-assert` refuses
+  the binding where it refuses the class (docs/taxonomy.md, \"Arity\").  A second length
+  of `P` stays `functional-problem`'s, and an `n` no class maps to spells no membership."
+  [kb chk context types]
+  (when (and (sequential? chk) (= 'arity (nm/functor chk)) (= 2 (nm/arity chk))
+             (not (functional-problem kb chk context)))
+    (let [[p n] (nm/args chk)]
+      (when (and (symbol? p) (not (sx/variable? p)) (integer? n))
+        (first
+         (for [c (sort (into #{} (keep (fn [[_ bnd]] (get bnd '?class)))
+                             (res/matches-visible kb (list 'relationTypeByArity '?class n) context)))
+               :when (symbol? c)
+               v (disjoint-problems kb (list c p) context types)]
+           (assoc v :sentence chk :spelled (list c p)
+                  :message (str (:message v) ", and " (nm/print-key chk) " spells "
+                                (nm/print-key (list c p))))))))))
 
 (defn- inherited-opposing
   "`c`, a `:for` claim `inherit/surviving` read for `converse`, as an opposing claim.  A
@@ -3551,8 +3551,7 @@
   "Throw the first definitional violation that `refuses-assert?`, as typed ex-info: the
   assert path.  Under `*refuse-clashes?*`, the first violation of any kind (`refusal`),
   `fact-clash-checks` and `declaration-clash-checks` asked first, with `strength` the
-  write's (`:default` when not given), then the class membership an exact length binding
-  spells (`spelled-class-conflict`).
+  write's (`:default` when not given), then `spelled-class-conflict`.
 
   A violation naming the other believed members of its nogood does not refuse: the sentence
   is stored and `settle` decides the nogood.  An argument conviction `assert` holds inert

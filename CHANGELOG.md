@@ -42,23 +42,23 @@ it — `git show v0.16.0:CHANGELOG.md`.
   binding as `(C P)` and refuses it as `:definitional-clash` `:violation :disjoint`, as it
   refuses `(C P)`. Fixes #296: after `(unbounded_arity_predicate P)`, `(arity P 2)` is
   refused as `:disjoint`, where it was refused as `:arg-type`. A second exact length of
-  `P` is refused as `:disjoint`, where it was refused as `:functional`. `(arity P 3)` after
+  `P` is still refused as `:functional`. `(arity P 3)` after
   `(binary_predicate P)` is refused as `:disjoint`, where it was stored. `assert` stores
   each write as it stores the class, and the settle reports the clash and the
   `:arity-descension` pair. A `genl` edge between two predicates whose exact lengths differ
   is still stored by `try-assert` in either arrival order, with the pair. The shipped
-  classes stop at five, so an `N` above five spells no membership: after an
-  `unbounded_arity` membership it is refused as `:arg-type`, after a second exact-length
-  binding as `:functional`, and after an exact class it is stored with the pair.
+  classes stop at five, so an `N` above five spells no membership. After an
+  `unbounded_arity` membership it is refused as `:arg-type`. After an exact class it is
+  stored with the pair.
   [taxonomy.md](docs/taxonomy.md#arity)
-  *Migration:* a caller matching `:violation :functional` or `:arg-type` on a refused
-  `arity` write matches `:disjoint` too. A store already holding two exact lengths of one
-  relation, or an exact length beside an `unbounded_arity` membership, keeps them: recover
+  *Migration:* a caller matching `:violation :arg-type` on a refused `arity` write
+  matches `:disjoint` too. A store may already hold an exact length beside an
+  `unbounded_arity` membership, or beside a different exact class. It keeps them: recover
   and `upgrade` rebuild belief from the records without the write-time refusal, and the
   settle places the same clash and pair. A restore that replays a logged `try-assert` of
   such a write finds it refused and a stored record no frame accounts for, so it declines
   and the store opens with the caller's `:recover?`.
-  *Breaks:* `try-assert`, `:functional`, `:arg-type`
+  *Breaks:* `try-assert`, `:arg-type`
 
 ### Fix: inference
 

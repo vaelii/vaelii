@@ -2350,9 +2350,10 @@ no pair.
 **A length is refused the same in every spelling.** `(arity P N)` states what a membership
 of the exact class `C` with `(relationTypeByArity C N)` states, so `try-assert` reads the
 binding as `(C P)` and asks the disjointness check of that membership
-(`checks/spelled-class-conflict`). Two exact lengths of one predicate, whether bindings,
-classes or one of each, and an exact length beside an `unbounded_arity` membership, are
-refused as `:disjoint` in either arrival order. `assert` stores each of them, and the
+(`checks/spelled-class-conflict`). Two exact classes of one predicate, a binding beside a
+different exact class, and an exact length beside an `unbounded_arity` membership are
+refused as `:disjoint` in either arrival order. Two bindings of one predicate stay
+`arity`'s `:functional` clash. `assert` stores each of them, and the
 settle reports the clash and, for two exact lengths, the pair. A `genl` edge between two
 predicates whose exact lengths differ is not refused: `try-assert` stores the edge and
 either binding in either arrival order, and the settle stores the pair. The shipped

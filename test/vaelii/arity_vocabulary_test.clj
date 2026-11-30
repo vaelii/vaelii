@@ -438,10 +438,10 @@
         "an exact class and its fixed policy are compatible")))
 
 (defn- second-write
-  "What becomes of `later` written after `assert` stores `earlier`, each a sentence about
-  the relation `R`, over a fresh relation per write: `[try-assert assert]`, where
-  `try-assert` gives `[:definitional-clash violation]` for a refusal or `:stored`, and
-  `assert` gives whether it stores `later` and `conflicts` then reports a clash over `R`."
+  "What becomes of `later` written after `assert` stores `earlier`, both about `R`.  Each
+  write gets a fresh relation.  The result is `[try-assert assert]`.  `try-assert` gives
+  `[:definitional-clash violation]` for a refusal, or `:stored`.  `assert` gives whether it
+  stores `later` and `conflicts` then reports a clash over `R`."
   [kb earlier later]
   (let [about (fn [r s] (walk/postwalk-replace {'R r} s))]
     [(tu/with-terms [candidateRelation]
@@ -469,10 +469,10 @@
    kb '[[(unbounded_arity_predicate R) (arity R 2) (unbounded_arity_predicate R) (binary R)]
         [(arity R 2) (unbounded_arity_predicate R) (binary R) (unbounded_arity_predicate R)]]))
 
-(tu/deftest-kb two-exact-lengths-of-one-relation-are-refused-as-two-classes-are
-  (refused-as-its-class-is
-   kb '[[(arity R 2) (arity R 3) (binary R) (ternary R)]
-        [(arity R 3) (arity R 2) (ternary R) (binary R)]]))
+(tu/deftest-kb a-second-exact-length-keeps-its-functional-refusal
+  (doseq [[a b] '[[(arity R 2) (arity R 3)] [(arity R 3) (arity R 2)]]]
+    (is (= [:definitional-clash :functional] (first (second-write kb a b)))
+        (str (pr-str b) " after " (pr-str a)))))
 
 (tu/deftest-kb an-exact-length-against-an-exact-class-is-refused-as-two-classes-are
   (refused-as-its-class-is
@@ -480,9 +480,6 @@
         [(arity R 3) (binary_predicate R) (ternary R) (binary_predicate R)]]))
 
 (tu/deftest-kb a-genl-edge-between-two-exact-lengths-is-stored-as-a-pair
-  ;; The two lengths are of two relations, so neither binding spells a class of the
-  ;; other's relation: `try-assert` stores the last write, whichever it is, and the
-  ;; settle places the two bindings' `:arity-descension` pair.
   (doseq [last-in [:edge :sub]]
     (tu/with-terms [parentRel fatherRel]
       (let [ss {:super (list 'arity parentRel 2) :sub (list 'arity fatherRel 3)
