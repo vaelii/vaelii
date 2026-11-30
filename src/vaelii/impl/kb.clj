@@ -2094,7 +2094,7 @@
 
 (defn relation?
   "Is `term` a relation of two or more places by its stored content, visible from
-  `context` (nil: every believed declaration): a declared arity of two or more, or a
+  `context` (nil: every believed declaration): a declared arity of two or more, or an
   `unbounded_arity` membership, or, where neither answers, a length of two or more it
   inherits through `genl` (`arity/relation-length`, read the same at every context).  A
   `genl` edge between two relations makes each a node of the `genl` hierarchy; such a

@@ -479,7 +479,7 @@ The pass has these limits:
 
 - **Candidate terms, not a census of relations.** The caller's candidate set bounds the
   pass, as it bounds the `thing` pass. A candidate that is not a ground symbol is skipped,
-  and so is one with no exact length: a variable-arity relation has no exact-arity class.
+  and so is one with no exact length: an unbounded-arity relation has no exact-arity class.
 - **Only the shipped mappings.** The pass reads `predicateTypeByArity` and
   `functionTypeByArity`. An arity no visible mapping fact names forces nothing, so
   `(arity InstantFn 6)` is not a finding.
@@ -523,7 +523,7 @@ A candidate is declared by one of these:
   type it names. A membership a rule concludes counts as stated where the audit context
   believes and sees each antecedent of the firing.
 - **A stated arity.** An arity binding of the term's own (`(arity P n)`, `arityMin`, an
-  exact-arity class or `variable_arity`) held the same way, with each antecedent believed
+  exact-arity class or `unbounded_arity`) held the same way, with each antecedent believed
   at its own context, and read the same at every context
   as `kb/relation-arity` reads it ([taxonomy.md](taxonomy.md#arity)). A length the term
   inherits through `genl` is a use and declares nothing.
@@ -655,9 +655,9 @@ shapes, with `?o…` standing for the free arguments of a predicate of arity `n`
 | `(transitive P)` | `(P ?a ?w)`, `(P ?w ?b)` ⇒ `(P ?a ?b)` | as `symmetric` |
 | `(commutativeInArgs P i j)` | `(P ?o1 … ?on)` ⇒ the same with positions `i` and `j` exchanged, `n` ≥ 3 | `P` declared with arity `n`; the rule is visible from CxUniverse |
 | `(inverse P Q)` | `(P ?a ?b)` ⇒ `(Q ?b ?a)`, and a second rule `(Q ?a ?b)` ⇒ `(P ?b ?a)` | `P` and `Q` declared with arity 2; both rules are visible from CxUniverse |
-| `(genl P Q)` | `(P ?o1 … ?on)` ⇒ `(Q ?o1 … ?on)` | `Q` is not a term the engine interprets; neither `P` nor `Q` is declared with another arity or with variable arity |
+| `(genl P Q)` | `(P ?o1 … ?on)` ⇒ `(Q ?o1 … ?on)` | `Q` is not a term the engine interprets; neither `P` nor `Q` is declared with another arity or with unbounded arity |
 | `(arg P i C)` | `(P ?o1 … ?on)` ⇒ `(C ?oi)` | `P` declared with arity `n ≥ 2` (a unary `P` gives a type, so `(P ?x)` ⇒ `(C ?x)` is the `genl` row); `C` is not a term the engine interprets; the rule is visible from CxUniverse |
-| `(intersection P A B)` | `(A ?o1 … ?on)`, `(B ?o1 … ?on)` ⇒ `(P ?o1 … ?on)`, `n` 1 or 2, and the same with a third component `C` for `(intersection P A B C)` | `P` and the components are distinct and none is a term the engine interprets; none is declared with another arity or with variable arity |
+| `(intersection P A B)` | `(A ?o1 … ?on)`, `(B ?o1 … ?on)` ⇒ `(P ?o1 … ?on)`, `n` 1 or 2, and the same with a third component `C` for `(intersection P A B C)` | `P` and the components are distinct and none is a term the engine interprets; none is declared with another arity or with unbounded arity |
 | `(predAllInstance P C K)` | `(C ?x)` ⇒ `(P ?x K)`, `K` ground | the rule is a `set/defaultRule`, and `P` is not declared with another arity |
 | `(predInstanceAll P K C)` | `(C ?y)` ⇒ `(P K ?y)`, `K` ground | as `predAllInstance` |
 
@@ -727,8 +727,8 @@ The further conditions are where a declaration reads differently from a rule:
 - **A mark fixes an arity.** `symmetric` and `transitive` classify their predicate as a
   `binary_predicate`, and a rule covers one arity only, so the predicate's arity must
   be the rule's; `commutativeInArgs` and `arg` read the same way, against `P`'s own
-  arity, the rule's antecedent. A `genl` edge holds at every arity a predicate takes, so a
-  variable-arity predicate is not reported under it.
+  arity, the rule's antecedent. A `genl` edge holds at every arity a predicate takes, so an
+  unbounded-arity predicate is not reported under it.
 - **One direction of an inverse is not `inverse`.** A single swapping rule states one
   direction, which is `genlInverse` rather than `inverse`, and the pass suggests no
   `genlInverse`, so such a rule is not reported.
@@ -780,13 +780,13 @@ missing declaration. So the sweep reads each node of the visible `genl` edges:
 ```
 
 One finding is reported for each node, in print order. A node has an arity when the
-node itself is known to have an exact length (`arity/own-length`) or a `variable_arity`
+node itself is known to have an exact length (`arity/own-length`) or an `unbounded_arity`
 membership releases it (`arity/released?`), read the same at every context
 ([taxonomy.md](taxonomy.md#arity)): an engine grammar term's `:shape`, an `(arity P n)`
 declaration, a membership in an exact-arity class (`unary_predicate`, `binary_predicate`,
 `unary_function`, and the others of `sx/exact-arity-classes`), a `:monotonic` membership
-in a type that reaches one through `:monotonic` `genl` edges, or a `variable_arity`,
-`variable_arity_predicate` or `variable_arity_function` membership, each stated of the
+in a type that reaches one through `:monotonic` `genl` edges, or an `unbounded_arity`,
+`unbounded_arity_predicate` or `unbounded_arity_function` membership, each stated of the
 node in any context. An arity is part of a predicate's own definition, as an `arg`
 declaration is. So a length the node would read through `genl` from a bound predicate
 above it does not declare the node: `below_kind` above is a finding although
@@ -822,14 +822,14 @@ Reading each edge and each node's two arity reads spend one work unit, and
 A `genl` edge `(genl spec super)` says every `spec` tuple is a `super` tuple, so every
 length `spec` admits has to be one `super` admits. The sweep reads each visible `genl`
 edge and compares the arity each end is known to have of itself (`arity/own-length`,
-the reading the undeclared-arity pass takes). An exact length `n` admits `n` alone. A
-`variable_arity` release admits every length at or above its `arityMin`, or every length
+the reading the undeclared-arity pass takes). An exact length `n` admits `n` alone. An
+`unbounded_arity` release admits every length at or above its `arityMin`, or every length
 when it states none. An edge is a finding when `spec` admits a length `super` does not
 (`arity/admits-length?`):
 
 ```clojure
 ;; (unary_predicate placed_kind)
-;; (variable_arity chainOf)
+;; (unbounded_arity chainOf)
 ;; (genl placed_kind chainOf)
 ;; (genl chainOf placed_kind)
 {:status :gap
@@ -923,7 +923,7 @@ positions and each is asked. `:via` is the predicate the length was read off —
 declaration's own where it carries one, the super it inherits from otherwise. `:message`
 is the sentence the check itself wrote, carried rather than re-derived.
 
-A **`variable_arity`** predicate strands nothing, however high the position: it reads a
+An **`unbounded_arity`** predicate strands nothing, however high the position: it reads a
 tuple of any length from its declared arity upward, so a position past that length is one
 its tuples really do reach.
 
@@ -931,7 +931,7 @@ A stranded declaration constrains nothing, refuses nothing and mints nothing, so
 no *newly* for a settle to report and it reads the same an hour later; that is why it is
 a sweep finding and not a `violations` entry ([taxonomy.md](taxonomy.md) has the argument
 against the wrong-length **fact**, which is a ledger entry). The fix is to correct the
-position, to declare the arity the author meant, or to mark the predicate `variable_arity`
+position, to declare the arity the author meant, or to mark the predicate `unbounded_arity`
 where its tuples really do reach that far.
 
 The pass has these limits:
@@ -1174,7 +1174,7 @@ in the order above, after the rule-clash category.
 
 Every argument position of a predicate should say what fills it. `:missing-arg` reads every
 predicate the audit context sees declared an arity, through an `(arity P n)`, an
-exact-arity class such as `binary_predicate`, or `variable_arity_predicate`, and reports
+exact-arity class such as `binary_predicate`, or `unbounded_arity_predicate`, and reports
 `{:predicate P :arity n|:variable :missing [k ... :rest]}` for the positions no declaration
 types:
 
@@ -1185,7 +1185,7 @@ types:
   `P` itself. For a unary predicate, a visible `genl` edge out of it types its one position,
   since `(genl P T)` says of P's members what `(arg P 1 T)` would. `interArg` and the
   `type_relation_predicate` mark relate or classify positions and do not count.
-- **Variable arity.** Positions 1 to the least visible `arityMin` (1 when none) are
+- **Unbounded arity.** Positions 1 to the least visible `arityMin` (1 when none) are
   checked one by one, and `:rest` is reported when no rest form and no `args` form types
   the tail beyond them.
 - **Arity conflicts.** A predicate told two different arities is skipped, as
@@ -1299,7 +1299,7 @@ brings its own, so whatever type the most nodes reach is the root reported again
 broken by print order, and the reading means the same on a corpus that never heard of
 `thing`. Reachability is reflexive, as `genls` is, so the root is never a finding.
 
-A name `relation?` answers true for, by a stored arity of two or more or a `variable_arity`
+A name `relation?` answers true for, by a stored arity of two or more or an `unbounded_arity`
 membership, is not a type node, so a sub-relation edge such as `core.txt`'s `(genl
 partition covering)` is not an island. A name with no stored arity remains a candidate, so
 an untyped root or a disconnected unary island is not silently dropped.
@@ -1318,7 +1318,7 @@ The pass has these limits:
 - **Review-only.** The root is found, so on a KB under construction an island may be a
   fragment awaiting its placement; a sweep without `:categories` skips the pass.
 - **Visible from the audit context.** The nodes and the closures are those of the edges
-  the audit context sees, and the arity and `variable_arity` declarations that make a
+  the audit context sees, and the arity and `unbounded_arity` declarations that make a
   name a relation rather than a node are those the audit context sees.
 
 Each node's closure and reach test spend one work unit, and `:max-results` counts these

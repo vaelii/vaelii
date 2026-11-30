@@ -200,7 +200,7 @@ whichever arrived first. `:declarations` counts those.
 
 The check is `kb-integrity`'s `:stranded-declaration` category
 ([integrity.md](integrity.md#what-a-stranded-declaration-finding-means)), which says what
-strands a declaration, why a `variable_arity` predicate strands nothing, and why it is a
+strands a declaration, why an `unbounded_arity` predicate strands nothing, and why it is a
 sweep finding rather than a `violations` entry. This reading is
 `vaelii.impl.integrity/stranded-declarations` over every stored declaration, in every
 context, where the category reads the ones its audit context sees.

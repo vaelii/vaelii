@@ -127,8 +127,9 @@ above it declares the same two:
 (genl performedBy doneBy)
 ```
 
-`(partition relation fixed_arity variable_arity)` installs the edge that concludes
-`(relation 5)` from `(fixed_arity 5)`. Nothing is disjoint from `relation` for a number, so
+`(partition relation bounded_arity unbounded_arity)` installs the edge `(genl bounded_arity
+relation)`, which with `(genl fixed_arity bounded_arity)` concludes `(relation 5)` from
+`(fixed_arity 5)`. Nothing is disjoint from `relation` for a number, so
 `(fixed_arity 5)` is accepted.
 
 **Why.**
@@ -188,7 +189,7 @@ term as written rather than what it denotes, so `relationshipLabel`'s label is a
   (number, string, keyword, boolean, character) by `=`; `wff` refuses a symbol there,
   because a merge could change a symbol and the derivation would then depend on arrival
   order.
-- *Engine.* `args` and `argAndRest` type a variable-arity tail, which has no largest
+- *Engine.* `args` and `argAndRest` type an unbounded-arity tail, which has no largest
   position for an `arg` to name. A position-specific `arg` and a covering form both bind
   the position, and an argument there is held to both.
 - *Maintenance.* A dependent type states the real constraint once. A broad type on each

@@ -99,19 +99,19 @@ The `genl` edges place the argument, and the taxonomy's disjointness refuses a w
 | a relation whose kind is not yet stated | stored, and the mark supplies the kind |
 | a `function` F | `try-assert` refuses it `:disjoint`, through the `(disjoint predicate function)` the partition of `relation` derives; `assert` stores it, and the settle weighs it against `(function F)` |
 
-The arity policy reads the same way. With `(variable_arity P)` stored, `(binary_predicate P)`
-derives `(fixed_arity P)` through its edges, and `(partition relation fixed_arity
-variable_arity)` separates the two, so the two memberships are one contradiction, stored as
-a clash in either arrival order.
+The arity policy reads the same way. With `(unbounded_arity P)` stored, `(binary_predicate P)`
+derives `(fixed_arity P)` and `(bounded_arity P)` through its edges, and `(partition relation
+bounded_arity unbounded_arity)` separates the two, so the two memberships are one
+contradiction, stored as a clash in either arrival order.
 
 `arity_vocabulary_test/a-predicate-only-classification-is-order-independent-of-the-arity`
 compares the two orders of the arity and the mark on the whole closure rather than on an
 acceptance, and `an-arity-alone-leaves-the-relation-kind-open` asserts the rows of the
 table.
 
-## The covering constraints: typing a variable-arity tail
+## The covering constraints: typing an unbounded-arity tail
 
-`arg` and `genlArg` name one numbered position. A variable-arity relation whose tail
+`arg` and `genlArg` name one numbered position. An unbounded-arity relation whose tail
 repeats one role has no largest position to name, and `(args R T)` types the whole
 admitted tail instead: every accepted position of `R` is an instance of `T`. `(argsGenl R
 T)` is the subtype reading — `argsGenl` to `genlArg` what `args` is to `arg`. `(argAndRest
@@ -135,11 +135,11 @@ an entailment names. Retracting the `args` takes the twin, and everything restin
 with it. A bare `open-kb` loads no rules; state `argAndRest` directly, or load the upper
 ontology.
 
-A valid unbounded tail: a `variable_arity` `herd` with `(arityMin herd 2)` and `(args herd
+A valid unbounded tail: an `unbounded_arity` `herd` with `(arityMin herd 2)` and `(args herd
 animal)` accepts `(herd Rex Bossy)` and `(herd Rex Bossy Clarabelle)` and derives
 `(animal X)` of every member, at whatever length the tail reaches.
 
-Not every variable-arity relation has a homogeneous tail, and such a relation takes
+Not every unbounded-arity relation has a homogeneous tail, and such a relation takes
 per-position `arg` declarations. The covering forms serve the homogeneous case; they do not
 demand that a tail be homogeneous, and the engine enforces neither preference.
 
@@ -509,7 +509,7 @@ source takes the checks
 
 The informant is the handle of a stored `set/inertRule`, one per declaring kind
 (`kv/mint-rules`; `core.txt` states the eleven of them in CxUniverse). Each rule
-states its kind's entailment over a variable-arity fact pattern, for `arg`:
+states its kind's entailment over an unbounded-arity fact pattern, for `arg`:
 
 ```clojure
 (set/inertRule (implies (and (arg ?relation ?position ?type) (?relation . ?args)
@@ -625,7 +625,7 @@ fact inert in every order
 
 **A type is a unary predicate, so a declared type mints by its arity.** `mintable-type?`
 reads the declared type's own IN arity bindings, one read with no `genl` closure: a type
-mints when no binding gives it a length other than one, no `variable_arity` releases it
+mints when no binding gives it a length other than one, no `unbounded_arity` releases it
 and no `arityMin` floors it above one. A
 declaration that mints also entails `(unary_predicate T)` of each type it names, justified
 by the declaration alone (`special/entail-existing`), so the type's arity is stored with
