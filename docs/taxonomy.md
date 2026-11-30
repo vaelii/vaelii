@@ -2103,9 +2103,11 @@ Predicates are **reified** and classified in the genl hierarchy under `predicate
 
 **The five arity classes separate each other**, as one
 `(separating fixed_arity unary binary ternary quaternary quinary)` declaration in `core.txt`.
-A predicate takes one number of arguments, so a second classification is refused where it
-is written (`:disjoint`) rather than stored and convicted a step later as two values in
-the `functional` `(arity P N)` table. It is stated over the named classes and **not** as
+A predicate takes one number of arguments, so `try-assert` refuses a second
+classification where it is written, as `:disjoint`, rather than convicting it a step later
+as two values in the `functional` `(arity P N)` table. `assert` stores it, and the settle
+reports the clash. An `(arity P N)` binding is refused where the class it spells is
+([Arity](#arity)). It is stated over the named classes and **not** as
 `(sibling_disjoint predicate)`: `predicate`'s specializations are every classification of a
 relation there is, and a predicate is rightly several of those at once — `arity` is a
 `binary_predicate` and an `instance_relation_predicate` — so the mark would separate pairs
@@ -2284,8 +2286,9 @@ any context and the `genl` edges above the relation over the unscoped closure. A
 therefore binds a length through an edge or a binding its ancestor set does not see.
 `kb/relation?` reads the believed arity from the reader's context instead, and falls back
 to an inherited length of two or more where no visible declaration answers. Two
-exact lengths of one relation bind nothing, and the pair is stored as one `contradicts`
-(below). Open-world: a predicate nothing binds takes a tuple of any length.
+exact lengths of one relation bind nothing. `try-assert` refuses the second, and `assert`
+stores it with the pair as one `contradicts` (below). Open-world: a predicate nothing
+binds takes a tuple of any length.
 
 A tuple that breaks the binding is **inert**: the settle puts it in the `:out` forced set
 ([nmtms.md](nmtms.md#the-forced-monotonic-set)), at `:default` and at `:monotonic` alike, so it is
@@ -2341,8 +2344,24 @@ justified by the two copies, at `:arity-descension` (`chain/sync-arity-pairs!`).
 searches no route and places no `defeat`, since both members are forced-monotonic and stay
 believed. `why` names the two bindings and no `genl` path, and `conflicts` reports the
 pair. The pairs are kept in step with the bindings and the predicate `genl` edges over
-the unscoped closure, so a pair stands at every context. Neither the edge nor a
-declaration is refused, in either arrival order. An `unbounded_arity` end forms no pair.
+the unscoped closure, so a pair stands at every context. An `unbounded_arity` end forms
+no pair.
+
+**A length is refused the same in every spelling.** `(arity P N)` states what a membership
+of the exact class `C` with `(relationTypeByArity C N)` states, so `try-assert` reads the
+binding as `(C P)` and asks the disjointness check of that membership
+(`checks/spelled-class-conflict`). Two exact lengths of one predicate, whether bindings,
+classes or one of each, and an exact length beside an `unbounded_arity` membership, are
+refused as `:disjoint` in either arrival order. `assert` stores each of them, and the
+settle reports the clash and, for two exact lengths, the pair. A `genl` edge between two
+predicates whose exact lengths differ is not refused: `try-assert` stores the edge and
+either binding in either arrival order, and the settle stores the pair. The shipped
+classes stop at five arguments, so an `N` above five spells no membership. Such a binding
+written after an `unbounded_arity` membership is refused as `:arg-type`, through `(arg
+arity 1 fixed_arity)`, and one written after a second exact-length binding is refused as
+`:functional`. Such a binding written after an exact class is stored, with the pair. A
+membership written after such a binding, of an exact class or an `unbounded_arity` kind,
+is refused as `:disjoint`.
 
 A specialization therefore does not carry a signature of its own. This is the one point
 where an arity constraint is stricter than the argument constraints beside it, and the

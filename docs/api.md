@@ -1322,7 +1322,9 @@ from, or a context below that one, believes. Below that context an `except` can 
 record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-vantage)).
 
 - the sentence against believed content: a `:disjoint`, `:functional`, `:asymmetric`,
-  `:anti-transitive` or `:cover` clash, from the checks `assert` runs;
+  `:anti-transitive` or `:cover` clash, from the checks `assert` runs. An `(arity P N)`
+  binding is also checked as the exact-class membership it spells, and a clash is
+  `:disjoint` ([taxonomy.md](taxonomy.md#arity));
 - a positive tuple against its functor's length (`arity/relation-length`): a tuple whose
   argument count breaks the length is `:violation :arity`, `:clashes-with` names the
   bindings stating the length, and `:detail` holds `:length` (or `:min`), `:via` (the

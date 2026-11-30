@@ -34,6 +34,32 @@ it — `git show v0.16.0:CHANGELOG.md`.
   and takes none of the three, so the arity check releases it from no exact length.
   *Breaks:* `variable_arity`, `variable_arity_predicate`, `variable_arity_function`
 
+### Breaking: inference
+
+- **`try-assert` refuses an exact length binding where it refuses the class the binding
+  spells** ([#296](https://github.com/vaelii/vaelii/issues/296)). `(arity P N)` states what
+  the exact class `(relationTypeByArity C N)` maps `N` to states, so `try-assert` reads the
+  binding as `(C P)` and refuses it as `:definitional-clash` `:violation :disjoint`, as it
+  refuses `(C P)`. Fixes #296: after `(unbounded_arity_predicate P)`, `(arity P 2)` is
+  refused as `:disjoint`, where it was refused as `:arg-type`. A second exact length of
+  `P` is refused as `:disjoint`, where it was refused as `:functional`. `(arity P 3)` after
+  `(binary_predicate P)` is refused as `:disjoint`, where it was stored. `assert` stores
+  each write as it stores the class, and the settle reports the clash and the
+  `:arity-descension` pair. A `genl` edge between two predicates whose exact lengths differ
+  is still stored by `try-assert` in either arrival order, with the pair. The shipped
+  classes stop at five, so an `N` above five spells no membership: after an
+  `unbounded_arity` membership it is refused as `:arg-type`, after a second exact-length
+  binding as `:functional`, and after an exact class it is stored with the pair.
+  [taxonomy.md](docs/taxonomy.md#arity)
+  *Migration:* a caller matching `:violation :functional` or `:arg-type` on a refused
+  `arity` write matches `:disjoint` too. A store already holding two exact lengths of one
+  relation, or an exact length beside an `unbounded_arity` membership, keeps them: recover
+  and `upgrade` rebuild belief from the records without the write-time refusal, and the
+  settle places the same clash and pair. A restore that replays a logged `try-assert` of
+  such a write finds it refused and a stored record no frame accounts for, so it declines
+  and the store opens with the caller's `:recover?`.
+  *Breaks:* `try-assert`, `:functional`, `:arg-type`
+
 ### Fix: inference
 
 - **An `arityMin` floors a relation stated only `unbounded_arity_predicate`**
