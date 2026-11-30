@@ -145,13 +145,13 @@
                                                   (some #(when (and (versions (first %)) (= target (nth % 2)))
                                                            (first %))
                                                         (rest antecedent)))]
-                                (when (and (#{'arity 'variable_arity_predicate 'binary_predicate 'symmetric} (first consequence))
+                                (when (and (#{'arity 'unbounded_arity_predicate 'binary_predicate 'symmetric} (first consequence))
                                            version)
                                   {:sentence sentence :constructor (versions version)
                                    :kind (first consequence)})))
                             (:sentences pair)))
         arity-copy? #(= 'arity (:kind (copy-rule %)))
-        policy-copy? #(= 'variable_arity_predicate (:kind (copy-rule %)))
+        policy-copy? #(= 'unbounded_arity_predicate (:kind (copy-rule %)))
         class-copy? #(contains? #{'binary_predicate 'symmetric} (:kind (copy-rule %)))
         signature   (fn [pair]
                       (let [{:keys [sentence constructor kind]} (copy-rule pair)
@@ -169,10 +169,10 @@
     (is (every? :excepted (remove #(or (rigidity? %) (policy-copy? %) (class-copy? %) (:inert %))
                                   (filter #(= :disjoint (:kind %)) pairs)))
         "the one other disjoint pair with a live rule, a metal solid and mercury liquid, is excepted")
-    (is (= 9 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'variable_arity_predicate 'variable_arity_function} (first (nth s 2)))
+    (is (= 9 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'variable_arity_predicate 'variable_arity_function 'unbounded_arity_predicate} (first (nth s 2)))
                                                                 (symbol? (second (nth s 2)))))
                                                    (:sentences %))) pairs)))
-        "the four inert arity-policy intersections pair, review-only, with the variable-policy copies, the exact-class and symmetry copies and the associative meet rule, and the two variable-policy copies conclude of a variable reading")
+        "the four inert arity-policy intersections pair, review-only, with the unbounded-policy copies, the exact-class and symmetry copies and the associative meet rule, and the two unbounded-policy copies conclude of an unbounded reading")
     (is (= 14 (count (filter rigidity? acked)))
         "the seven existing transfers and seven kinship branch contracts are acknowledged")
     (is (= 9 (count definitions))
@@ -194,7 +194,7 @@
                                                  [and bijective_predicate]]]
                   [constructor antecedent consequence]))
            (set (map signature (filter policy-copy? acked))))
-        "the variable-policy reviews name only the fixed unary/binary metadata contracts")
+        "the unbounded-policy reviews name only the fixed unary/binary metadata contracts")
     (is (= 20 (count (filter policy-copy? acked))))
     (let [class-copies (filter class-copy? pairs)
           concluded    (fn [pair] (let [{:keys [sentence constructor kind]} (copy-rule pair)]
