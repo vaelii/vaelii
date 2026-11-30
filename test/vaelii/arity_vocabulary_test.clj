@@ -437,6 +437,63 @@
     (is (v/assert kb (list 'fixed_arity compatibleRelation) 'CxUniverse)
         "an exact class and its fixed policy are compatible")))
 
+(defn- second-write
+  "What becomes of `later` written after `assert` stores `earlier`, each a sentence about
+  the relation `R`, over a fresh relation per write: `[try-assert assert]`, where
+  `try-assert` gives `[:definitional-clash violation]` for a refusal or `:stored`, and
+  `assert` gives whether it stores `later` and `conflicts` then reports a clash over `R`."
+  [kb earlier later]
+  (let [about (fn [r s] (walk/postwalk-replace {'R r} s))]
+    [(tu/with-terms [candidateRelation]
+       (v/assert kb (about candidateRelation earlier) 'CxUniverse)
+       (try (v/try-assert kb (about candidateRelation later) 'CxUniverse) :stored
+            (catch clojure.lang.ExceptionInfo e ((juxt :type :violation) (ex-data e)))))
+     (tu/with-terms [candidateRelation]
+       (v/assert kb (about candidateRelation earlier) 'CxUniverse)
+       (and (integer? (v/assert kb (about candidateRelation later) 'CxUniverse))
+            (boolean (some (fn [c] (some #(= candidateRelation (second (:sentence %))) (:sides c)))
+                           (v/conflicts kb)))))]))
+
+(defn- refused-as-its-class-is
+  "Each row `[first second first' second']` spells one pair of writes twice: with an
+  `(arity R n)` binding, and with the exact class `relationTypeByArity` maps `n` to.  Both
+  spellings are refused by `try-assert` as `:disjoint`, and stored by `assert` beside a
+  clash `conflicts` reports."
+  [kb rows]
+  (doseq [[a b a' b'] rows]
+    (is (= [[:definitional-clash :disjoint] true] (second-write kb a b) (second-write kb a' b'))
+        (str (pr-str b) " after " (pr-str a) ", as " (pr-str b') " after " (pr-str a')))))
+
+(tu/deftest-kb ^:red an-arity-on-an-unbounded-arity-predicate-is-refused-as-its-class-is
+  (refused-as-its-class-is
+   kb '[[(unbounded_arity_predicate R) (arity R 2) (unbounded_arity_predicate R) (binary R)]
+        [(arity R 2) (unbounded_arity_predicate R) (binary R) (unbounded_arity_predicate R)]]))
+
+(tu/deftest-kb ^:red two-exact-lengths-of-one-relation-are-refused-as-two-classes-are
+  (refused-as-its-class-is
+   kb '[[(arity R 2) (arity R 3) (binary R) (ternary R)]
+        [(arity R 3) (arity R 2) (ternary R) (binary R)]]))
+
+(tu/deftest-kb ^:red an-exact-length-against-an-exact-class-is-refused-as-two-classes-are
+  (refused-as-its-class-is
+   kb '[[(binary_predicate R) (arity R 3) (binary_predicate R) (ternary R)]
+        [(arity R 3) (binary_predicate R) (ternary R) (binary_predicate R)]]))
+
+(tu/deftest-kb a-genl-edge-between-two-exact-lengths-is-stored-as-a-pair
+  ;; The two lengths are of two relations, so neither binding spells a class of the
+  ;; other's relation: `try-assert` stores the last write, whichever it is, and the
+  ;; settle places the two bindings' `:arity-descension` pair.
+  (doseq [last-in [:edge :sub]]
+    (tu/with-terms [parentRel fatherRel]
+      (let [ss {:super (list 'arity parentRel 2) :sub (list 'arity fatherRel 3)
+                :edge  (list 'genl fatherRel parentRel)}]
+        (doseq [k [:super :edge :sub] :when (not= k last-in)]
+          (v/assert kb (ss k) 'CxUniverse))
+        (is (integer? (v/try-assert kb (ss last-in) 'CxUniverse)) (name last-in))
+        (is (some #{[:arity-descension #{(:super ss) (:sub ss)}]}
+                  (map (juxt :kind #(into #{} (map :sentence) (:sides %))) (v/conflicts kb)))
+            (name last-in))))))
+
 (tu/deftest-kb four-and-five-argument-relations-have-exact-classes
   (testing "an arity of four or five concludes its relation-wide class"
     (doseq [[type arity] '[[quaternary 4] [quinary 5]]]
