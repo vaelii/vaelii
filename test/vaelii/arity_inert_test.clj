@@ -88,19 +88,25 @@
   "Assert relP below a binary relT, then the ops of `order` in CxUniverse.  Answer whether
   the ternary relP tuple is believed, then whether it is after each op of `after` leaves.
   A `:recover` in `after` runs `recover` instead.
-  core.txt's intersection rule concluding `(unbounded_arity_predicate ?p)` reads
-  `(unbounded_arity relP)` through `(kind_k relP)` and the `:edge`, so its firing is void
-  unless `(kind_k relP)` is forced-monotonic."
+  core.txt states the intersection that concludes `(unbounded_arity_predicate ?p)` as an
+  inert rule, so a forward rule of the fixture's own concludes it from `(poly_k ?p)` and
+  `(predicate ?p)`.  The rule reads `(poly_k relP)` through `(kind_k relP)` and the
+  `:edge`, so its firing is void unless `(kind_k relP)` is forced-monotonic."
   [kb order after]
-  (tu/with-terms [kind_k relP relT A B C]
+  (tu/with-terms [kind_k poly_k relP relT A B C]
     (let [m    {:strength :monotonic}
-          ss   {:edge   [(list 'genl kind_k 'unbounded_arity_predicate) m]
+          ss   {:edge   [(list 'genl kind_k poly_k) m]
                 :member [(list kind_k relP) {}]
                 :deny   [(list 'not (list kind_k relP)) m]
                 :decl   [(list 'forced_monotonic_predicate kind_k) m]
                 :tuple  [(list relP A B C) {}]}
           base [(v/assert kb (list 'binary_predicate relT) 'CxUniverse m)
-                (v/assert kb (list 'genl relP relT) 'CxUniverse m)]
+                (v/assert kb (list 'genl relP relT) 'CxUniverse m)
+                (v/assert kb (list 'forced_monotonic_predicate poly_k) 'CxUniverse m)
+                (v/assert kb (list 'set/forwardRule
+                                   (list 'implies (list 'and (list poly_k '?relation) '(predicate ?relation))
+                                         '(unbounded_arity_predicate ?relation)))
+                          'CxUniverse m)]
           hs   (into {} (map (fn [k] (let [[s o] (ss k)] [k (v/assert kb s 'CxUniverse o)]))) order)
           read #(v/believed? kb (hs :tuple) 'CxUniverse)
           seen (into [(read)] (map (fn [k] (if (= :recover k) (v/recover kb) (v/retract! kb (hs k))) (read)))
@@ -239,7 +245,7 @@
                                 :let [n (sx/exact-arity-classes c)] :when n]
                             n)))
      :min   (into #{} (about 'arityMin))
-     :var?  (boolean (some unary? sx/variable-arity-classes))}))
+     :var?  (boolean (some unary? sx/unbounded-arity-classes))}))
 
 (defn- own-length
   "What own bindings `b` bind: `{:exact n}`, or `{:min m}` under `unbounded_arity`, else nil."

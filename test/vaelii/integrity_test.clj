@@ -1591,7 +1591,7 @@
   (tu/with-terms [bareRel herdRel loose_kind]
     (v/assert kb (list 'binary_predicate bareRel) 'CxUniverse)
     (v/assert kb (list 'arg bareRel 1 'thing) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdRel) 'CxUniverse)
     (v/assert kb (list 'arityMin herdRel 2) 'CxUniverse)
     (v/assert kb (list 'arg herdRel 1 'thing) 'CxUniverse)
     (v/assert kb (list 'unary_predicate loose_kind) 'CxUniverse)
@@ -1600,7 +1600,7 @@
       (is (= :gap (:status report)))
       (is (= #{[bareRel [2]] [herdRel [2 :rest]] [loose_kind [1]]}
              (set (shown-missing report)))
-          "each untyped position, and a variable-arity tail no rest form covers")
+          "each untyped position, and an unbounded-arity tail no rest form covers")
       (is (= before (state-snapshot kb)) "the audit declares nothing"))))
 
 (tu/deftest-kb a-position-typed-by-any-declaration-form-is-not-reported
@@ -1863,7 +1863,7 @@
   (tu/with-terms [bird_kind warm_blooded_kind fatherX parentX variadicX]
     (v/assert kb (list 'binary_predicate fatherX) 'CxUniverse)
     (v/assert kb (list 'binary_predicate parentX) 'CxUniverse)
-    (v/assert kb (list 'variable_arity variadicX) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity variadicX) 'CxUniverse)
     (v/assert kb (list 'set/forwardRule (list 'implies (list bird_kind '?x)
                                               (list warm_blooded_kind '?x)))
               'CxUniverse)
@@ -1871,7 +1871,7 @@
     (v/assert kb (list 'implies (list variadicX '?x '?y) (list parentX '?x '?y)) 'CxUniverse)
     (is (= #{(list 'genl bird_kind warm_blooded_kind) (list 'genl fatherX parentX)}
            (set (map #(nth % 2) (rule-macros kb))))
-        "a genl edge holds at every arity, so a variable-arity predicate is not reported")))
+        "a genl edge holds at every arity, so an unbounded-arity predicate is not reported")))
 
 (defn- intersection-of
   "An `(intersection C . types)` declaration as `[C #{types}]`, since the sweep may name

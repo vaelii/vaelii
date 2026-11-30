@@ -42,9 +42,8 @@
   '{unary_predicate 1 binary_predicate 2 ternary_predicate 3
     quaternary_predicate 4 quinary_predicate 5})
 
-(def ^:private variable-arity
-  '#{variable_arity_predicate variable_arity_function
-     unbounded_arity_predicate unbounded_arity_function})
+(def ^:private unbounded-arity
+  '#{unbounded_arity_predicate unbounded_arity_function})
 
 (defn- declared-arities
   "`{term arity}` for one seed file: an integer for a fixed arity, a sorted map of
@@ -59,7 +58,7 @@
                  (cond
                    (fixed-arity p)                 (assoc m t (fixed-arity p))
                    (= 'arity p)                    (assoc m t n)
-                   (variable-arity p)              (update m t #(or % (sorted-map)))
+                   (unbounded-arity p)              (update m t #(or % (sorted-map)))
                    (= 'arityMin p)                 (update m t (fnil assoc (sorted-map)) :min n)
                    (= 'arityMax p)                 (update m t (fnil assoc (sorted-map)) :max n)
                    (and (= 'genl p) (str/includes? (name t) "_")) (assoc m t 1)
