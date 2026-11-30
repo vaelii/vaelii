@@ -255,7 +255,7 @@
   "A whole-and-parts declaration — `(F whole part part …)` — cached in a table keyed on
   the whole and its sorted part list together (`tax/cover-key`).
 
-  Variable-arity, and the arity is content: two parts and three parts are two claims
+  Unbounded-arity, and the arity is content: two parts and three parts are two claims
   about one whole, so the part list is part of the key rather than something accumulated
   under the whole."
   [target & {:keys [facets notes opposing-read] :or {facets #{}}}]
@@ -620,10 +620,10 @@
      ['arityMin
       (enforced {:shape {:args [:relation :integer]} :storage [:none] :checked false
                  :family nil :facets #{:reach :convicts} :clash-checks length-clash-checks
-                 :notes (str "floors a variable_arity relation: a shorter tuple is held inert in"
+                 :notes (str "floors an unbounded_arity relation: a shorter tuple is held inert in"
                              " the :out forced set. Ordinary core.txt rules"
                              " also derive the at_least_binary through at_least_quinary classifications.")}
-                "arity/drain! floors a variable-arity tuple at the minimum")]
+                "arity/drain! floors an unbounded-arity tuple at the minimum")]
      ['relationTypeByArity
       (enforced {:shape {:args [:type :integer]} :storage [:none] :checked false
                  :family nil :facets #{}
@@ -653,7 +653,7 @@
                  :stops-short
                  {:retriggers
                   (str "answered fresh at query time by provers/AdmitsArgnumProver from the"
-                       " relation's declared arity and variable-arity mark; it stores no"
+                       " relation's declared arity and unbounded-arity mark; it stores no"
                        " declaration and licenses no forward inference, so a query"
                        " re-evaluates against current belief and no firing predates it to"
                        " re-check.")}
@@ -1092,7 +1092,7 @@
      ;; ---- the covering constraints: a whole tail typed at once ------------
      ;; `args` / `argsGenl` type every accepted position, `argAndRest` / `argAndRestGenl`
      ;; every position from a start onward — the generalizations of `arg` / `genlArg`
-     ;; for a variable-arity tail.  Convict-and-answer only, like `quotedArg`: each stops
+     ;; for an unbounded-arity tail.  Convict-and-answer only, like `quotedArg`: each stops
      ;; short of `:reach` because the family's reach mints and a covering constraint mints
      ;; nothing, and short of `:retriggers` because it posts no exception re-check.
      ['args (enforced (assoc (prop :declares-args-isa :arg :relation
@@ -1406,7 +1406,7 @@
            [algebraic_predicate_property "ontology, not grammar: a definitional_predicate naming an algebraic property of a relation, over all its positions or named ones, such as transitivity or functionalInArg. vocabulary/audit reads its members through the genl edge to definitional_predicate; no engine check names it."]
            [spatiality_type "ontology, not grammar: the at_least_metatype holding spatial and aspatial. The orthogonalMetatypes and partitionedByType rules read its memberships as any membership is; no engine check names it."]
            [temporality_type "ontology, not grammar: the at_least_metatype holding temporal and atemporal. The orthogonalMetatypes and partitionedByType rules read its memberships as any membership is; no engine check names it."]
-           [arity_type "ontology, not grammar: the at_least_metatype of the relation-level arity types, e.g. binary and variable_arity. The typeOrthogonal rule reads its memberships as any membership is; no engine check names it."]
+           [arity_type "ontology, not grammar: the at_least_metatype of the relation-level arity types, e.g. binary and unbounded_arity. The typeOrthogonal rule reads its memberships as any membership is; no engine check names it."]
            [time_invariant_relation "ontology, not grammar: a relation no instance of which could lose it and still exist (OntoClean +R), one part of the rigidity partition of relation. No engine check names it."]
            [time_agnostic_relation "ontology, not grammar: a relation some instances of which could lose it and still exist and some not (OntoClean -R), one part of the rigidity partition of relation. No engine check names it."]
            [time_varying_relation "ontology, not grammar: a relation every instance of which could lose it and still exist (OntoClean ~R), preserved down genl by transitiveInArgInverse. No engine check names it."]
@@ -1527,26 +1527,6 @@
      ['fixed_arity_function
       (enforced (collection :notes "the function specialization of fixed_arity.")
                 "generic taxonomy classification under fixed_arity and function")]
-     ['variable_arity    (enforced (collection
-                                    :clash-checks {:declaration :arity}
-                                    :notes (str "the one *exemption* from an exact length — it"
-                                                " un-convicts, which is why it carries no facet at"
-                                                " all: every lane in this vocabulary names something"
-                                                " a term causes, and none names something it"
-                                                " prevents."))
-                                   "arity/relation-length — the one exemption from an exact length")]
-     ['variable_arity_predicate
-      (enforced (collection
-                 :clash-checks {:declaration :arity}
-                 :notes (str "the predicate specialization of variable_arity; the inert-tuple"
-                             " test reads it as a variable_arity membership."))
-                "arity/relation-length — the variable_arity exemption, spelled for a predicate")]
-     ['variable_arity_function
-      (enforced (collection
-                 :clash-checks {:declaration :arity}
-                 :notes (str "the function specialization of variable_arity; it shares the"
-                             " relation-wide taxonomy. No function WFF reader consumes it."))
-                "generic taxonomy classification under variable_arity and function")]
      ['unbounded_arity
       (enforced (collection
                  :clash-checks {:declaration :arity}
@@ -1706,7 +1686,7 @@
     [['lessThan    (enforced {:shape   {:args [:term :term] :variadic :term}
                               :storage [:none] :checked false :family nil
                               :facets  #{:answers}
-                              :notes   (str "variable arity: (lessThan 1 2 3) states the chain."
+                              :notes   (str "unbounded arity: (lessThan 1 2 3) states the chain."
                                             " Computed by a prover, and merged out of a rule body"
                                             " by the chain collapse — but assertible, unlike the"
                                             " query operators, so not :query-only.")}
@@ -1872,7 +1852,7 @@
                              " positions, for two and three metatypes only.")}
                 (str "generic rule generators (docs/generators.md): a fact of two or three"
                      " metatypes generates rules making every member of each orthogonal to every"
-                     " member of the others; four or more pends variable-arity rule support"))]
+                     " member of the others; four or more pends unbounded-arity rule support"))]
      ['temporalIndexArg
       (enforced {:shape {:args [:relation :position]} :storage [:none] :checked false
                  :family nil :facets #{}

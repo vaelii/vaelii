@@ -1290,8 +1290,7 @@
     (doseq [p '[arity arityMin unary binary ternary quaternary quinary unary_predicate
                 binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                 unary_function binary_function ternary_function quaternary_function
-                quinary_function variable_arity variable_arity_predicate
-                variable_arity_function unbounded_arity unbounded_arity_predicate
+                quinary_function unbounded_arity unbounded_arity_predicate
                 unbounded_arity_function]]
       (let [s (list 'forced_decontextualized_predicate p)
             h (v/handle-of kb s 'CxUniverse)]

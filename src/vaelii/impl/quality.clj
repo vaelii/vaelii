@@ -668,7 +668,7 @@
        "goes inert when one arrives, so it reads as enforced while enforcing nothing.\n"
        "It is a finding rather than an error: nothing is wrong with the KB's belief,\n"
        "and the fix is to correct the position, to declare the arity the author meant,\n"
-       "or to mark the predicate `variable_arity` where its tuples really do reach that\n"
+       "or to mark the predicate `unbounded_arity` where its tuples really do reach that\n"
        "far.\n"
        (when (seq (:stranded d))
          (str "\n"

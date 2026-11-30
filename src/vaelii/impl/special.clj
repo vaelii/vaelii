@@ -2474,7 +2474,7 @@
 (defn- binds-another-length?
   "Can the moved binding `[kind value]` move whether its type is mintable
   (`arity/mintable-type?`): an exact length other than one, an `arityMin` floor above one,
-  or a `variable_arity` release?"
+  or an `unbounded_arity` release?"
   [[kind v]]
   (case kind :exact (not= 1 v) :min (< 1 (long v)) true))
 

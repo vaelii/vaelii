@@ -193,7 +193,7 @@
                                 :let [n (sx/exact-arity-classes c)] :when n]
                             n)))
      :min   (into #{} (about 'arityMin))
-     :var?  (boolean (some unary? sx/variable-arity-classes))}))
+     :var?  (boolean (some unary? sx/unbounded-arity-classes))}))
 
 (defn- own-length
   "What own bindings `b` bind: `{:exact n}`, or `{:min m}` under `unbounded_arity`, else nil."

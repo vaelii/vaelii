@@ -1109,8 +1109,8 @@
   (testing "and each states its arity with the relation-wide vocabulary"
     (is (true? (v/isa? kb 'not 'unary)))
     (is (true? (v/isa? kb 'implies 'binary)))
-    (is (true? (v/isa? kb 'and 'variable_arity)))
-    (is (true? (v/isa? kb 'or 'variable_arity))))
+    (is (true? (v/isa? kb 'and 'unbounded_arity)))
+    (is (true? (v/isa? kb 'or 'unbounded_arity))))
   (testing "and so neither is a type the not-under-thing sweep asks to place"
     (is (nil? (:not-under-thing (v/kb-integrity kb #{'not 'implies} 'CxWell
                                                 {:categories #{:not-under-thing}}))))))

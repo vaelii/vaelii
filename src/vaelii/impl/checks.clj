@@ -729,7 +729,7 @@
 ;; ---- the covering argument constraints -----------------------------------
 ;; `argsGenl` types every accepted position, and `argAndRest` / `argAndRestGenl` every
 ;; position from a start onward (`args` is the `(argAndRest P 1 T)` its forward rule stores,
-;; `sugar-spellings`): the tail of a variable-arity relation, where naming a largest finite
+;; `sugar-spellings`): the tail of an unbounded-arity relation, where naming a largest finite
 ;; `arg` would make an unbounded relation look finite and leaving the later positions
 ;; undeclared would drop the contract silently.  Each form reuses its singular
 ;; twin's per-argument conviction.  Every position the sentence has is walked, including one
@@ -1145,14 +1145,14 @@
   would put that difference inside every reader of this set."
   '#{arg genlArg})
 
-(defn- variable-arity?
-  "Is `pred` declared `variable_arity`, from the vantage `types` reads with?
+(defn- unbounded-arity?
+  "Is `pred` declared `unbounded_arity`, from the vantage `types` reads with?
 
   The escape the whole arity family turns on, spelled once so every arm reads it the same
   way: off the predicate's own memberships, so a mark reached through a `genl` edge
   between collections releases exactly as a directly asserted one does."
   [types pred]
-  (kb/isa-among? (types pred) 'variable_arity))
+  (kb/isa-among? (types pred) 'unbounded_arity))
 
 (defn- handle-namings
   "The handles of the matches that literally *say* `target`, in content order, else a
@@ -1197,8 +1197,8 @@
   "A declaration constraining a position `pred` does not have — `(arg parentOf 5
   animal)` where `parentOf` is declared binary — or nil.  The length is
   `arity/relation-length`'s, own or inherited, and a predicate with no bound length is
-  unconstrained.  A `variable_arity` mark on `pred`'s own memberships
-  (`variable-arity?`) releases every position: its tuples reach any length from its
+  unconstrained.  An `unbounded_arity` mark on `pred`'s own memberships
+  (`unbounded-arity?`) releases every position: its tuples reach any length from its
   declared one upward.  `:via` names the predicate the length was read off, and
   `:clashes-with` the bindings stating it.  `assert` stores such a declaration and the
   length strands it; `try-assert` refuses it (docs/taxonomy.md, \"A declaration the arity
@@ -1209,7 +1209,7 @@
       ;; the position the predicate does not have is the one the shared decision reads as
       ;; certainly-not-admitted — the same function `provers/AdmitsArgnumProver` answers, so
       ;; a position this arm convicts is one `(admitsArgnum pred n)` does not prove
-      (when (false? (provers/admits-position? (variable-arity? types pred) declared n))
+      (when (false? (provers/admits-position? (unbounded-arity? types pred) declared n))
         {:type :arg-position :predicate pred
          :position n :arity declared :via via
          :clashes-with (clash-members kb grounds)
@@ -3352,7 +3352,7 @@
               :when (and (sx/positive-fact? sx) (held? [h] (:context sx)))
               :let  [d     (:sentence sx)
                      types (readers (:context sx))]
-              :when (and (some #(false? (provers/admits-position? (variable-arity? types f) (:exact b) %))
+              :when (and (some #(false? (provers/admits-position? (unbounded-arity? types f) (:exact b) %))
                                (declared-positions d))
                          (nil? (position-problem kb d types)))]
           {:handle h :sentence d :context (:context sx)})
@@ -3746,9 +3746,8 @@
   "The forcing declarations whose retraction is refused, each with the semantics the
   declared predicate has no unforced reading of: `[declaration-functor predicate]` ->
   missing semantics (docs/nmtms.md, \"The forced-monotonic set\").  The
-  `forced_decontextualized_predicate` of an arity binding or an `unbounded_arity` kind is
-  among them: its retraction would leave the records
-  it placed in CxUniverse there (docs/contexts.md)."
+  `forced_decontextualized_predicate` of an arity binding is among them: its retraction
+  would leave the records it placed in CxUniverse there (docs/contexts.md)."
   (into {['forced_monotonic_between_predicates 'genl] :unforced-predicate-genl
          ['forced_monotonic_predicate 'genlCx]        :unforced-context-edge
          ['forced_monotonic_predicate 'except]        :unforced-except
@@ -3762,16 +3761,15 @@
                 '[arity unary binary ternary quaternary quinary unary_predicate
                   binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                   unary_function binary_function ternary_function quaternary_function
-                  quinary_function variable_arity variable_arity_predicate variable_arity_function
-                  unbounded_arity unbounded_arity_predicate unbounded_arity_function arityMin]
+                  quinary_function unbounded_arity unbounded_arity_predicate
+                  unbounded_arity_function arityMin]
                 :unforced-equality '[rewriteOf sameAs equals]}
                p preds]
            [['forced_monotonic_predicate p] missing])
          (for [p '[arity arityMin unary binary ternary quaternary quinary unary_predicate
                    binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                    unary_function binary_function ternary_function quaternary_function
-                   quinary_function variable_arity variable_arity_predicate
-                   variable_arity_function unbounded_arity unbounded_arity_predicate
+                   quinary_function unbounded_arity unbounded_arity_predicate
                    unbounded_arity_function]]
            [['forced_decontextualized_predicate p] :unforced-arity-placement]))))
 

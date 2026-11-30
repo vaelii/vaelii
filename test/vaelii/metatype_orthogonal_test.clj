@@ -70,7 +70,7 @@
     (is (= :orthogonal (v/subsumption-status kb 'plant o)))))
 
 (def ^:private arity-types
-  '[unary binary ternary quaternary quinary fixed_arity variable_arity bounded_arity
+  '[unary binary ternary quaternary quinary fixed_arity bounded_arity
     unbounded_arity at_least_binary at_least_ternary at_least_quaternary at_least_quinary])
 
 (tu/deftest-kb every-relation-wide-arity-class-is-an-arity-type

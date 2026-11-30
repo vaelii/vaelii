@@ -218,21 +218,21 @@
 (set/forwardRule (implies (and (arg5 ?reln ?type)) (arg ?reln 5 ?type)))
 (set/forwardRule (implies (and (arg ?reln 5 ?type)) (arg5 ?reln ?type)))
 
-;; The covering constraints type a whole variable-arity tail at once, where arg and
+;; The covering constraints type a whole unbounded-arity tail at once, where arg and
 ;; genlArg type one numbered position.  args / argsGenl type every accepted position;
 ;; argAndRest / argAndRestGenl type a position and every later one.  Each generalizes its
 ;; singular twin and composes conjunctively with it — a position-specific arg and a
 ;; covering args both bind the slot, neither overrides.  A largest finite arg would make
 ;; an unbounded relation look finite; a covering constraint states the repeated role once.
 (comment args
-         "(args ?relation ?type) means that every accepted argument position of ?relation is an instance of ?type. The covering form of arg: where (arg P n T) types one numbered position, (args P T) types the whole admitted tail, so a variable-arity relation whose positions carry one role is typed without naming a largest finite position. Conjunctive with a position-specific (arg P n T). Open-world as arg is: an argument whose type is unknown cannot violate it. Checked position by position over the positions a sentence actually has; the boundary a covering constraint enforces is documented in docs/argtypes.md.")
+         "(args ?relation ?type) means that every accepted argument position of ?relation is an instance of ?type. The covering form of arg: where (arg P n T) types one numbered position, (args P T) types the whole admitted tail, so an unbounded-arity relation whose positions carry one role is typed without naming a largest finite position. Conjunctive with a position-specific (arg P n T). Open-world as arg is: an argument whose type is unknown cannot violate it. Checked position by position over the positions a sentence actually has; the boundary a covering constraint enforces is documented in docs/argtypes.md.")
 (binary_predicate args)
 (set/monotonic (eternal_predicate args))
 (arg args 1 relation)
 (genlArg args 2 thing)
 
 (comment argsGenl
-         "(argsGenl ?relation ?type) means that every accepted argument position of ?relation names a subtype of ?type. The covering form of genlArg, for a variable-arity relation whose positions name kinds: argsGenl is to genlArg what args is to arg. Conjunctive with a position-specific (genlArg P n T). Open-world as genlArg is.")
+         "(argsGenl ?relation ?type) means that every accepted argument position of ?relation names a subtype of ?type. The covering form of genlArg, for an unbounded-arity relation whose positions name kinds: argsGenl is to genlArg what args is to arg. Conjunctive with a position-specific (genlArg P n T). Open-world as genlArg is.")
 (binary_predicate argsGenl)
 (set/monotonic (eternal_predicate argsGenl))
 (arg argsGenl 1 relation)
@@ -271,7 +271,7 @@
 (genlArg quotedArg 3 thing)
 
 (comment quotedArgAndRest
-         "(quotedArgAndRest ?relation ?position ?type) means that argument ?position of ?relation and every later position, each taken AS A TERM, is of ?type. The suffix form of quotedArg, as argAndRest is of arg: a variable-arity relation whose tail repeats one mention is typed without naming a largest finite position. Checked position by position over the positions a sentence has, as quotedArg is, and never entailed.")
+         "(quotedArgAndRest ?relation ?position ?type) means that argument ?position of ?relation and every later position, each taken AS A TERM, is of ?type. The suffix form of quotedArg, as argAndRest is of arg: an unbounded-arity relation whose tail repeats one mention is typed without naming a largest finite position. Checked position by position over the positions a sentence has, as quotedArg is, and never entailed.")
 (ternary_predicate quotedArgAndRest)
 (set/monotonic (eternal_predicate quotedArgAndRest))
 (arg quotedArgAndRest 1 relation)
@@ -718,7 +718,7 @@
 ;; through as antecedents, so `why` names the rule (docs/argtypes.md, "The entailment, as
 ;; a justified datum").  Each is :default, the strength the engine stores one at on a KB
 ;; without it (special/mint-rule-handle!); a premise rule does not cap the class of what it
-;; justifies.  The fact is the variable-arity pattern (?relation . ?args), so one rule
+;; justifies.  The fact is the unbounded-arity pattern (?relation . ?args), so one rule
 ;; covers every position and arity.  args entails through its argAndRest twin, and
 ;; resultArg types a reified constant off its natFormula fact.
 (set/inertRule (implies (and (arg ?relation ?position ?type) (?relation . ?args) (argN ?term ?position (?relation . ?args))) (?type ?term)))
@@ -733,10 +733,10 @@
 (set/inertRule (implies (and (interArgAndRest ?relation ?start ?type) (?relation . ?args) (argN ?trigger ?position1 (?relation . ?args)) (not (lessThan ?position1 ?start)) (?type ?trigger) (argN ?term ?position2 (?relation . ?args)) (not (lessThan ?position2 ?start))) (?type ?term)))
 (set/inertRule (implies (and (resultArg ?function ?position) (natFormula ?constant (?function . ?args)) (argN ?type ?position (?function . ?args))) (?type ?constant)))
 ;; No unary predicate declares its argument position.  A unary predicate's genl edges
-;; conclude its argument's types: (partition relation fixed_arity variable_arity) installs
-;; (genl fixed_arity relation), which concludes (relation P) from (fixed_arity P).  An
-;; (arg fixed_arity 1 relation) beside that edge would restate it and add a second
-;; justification for each (relation P) it concludes.  Unary predicates give types; other
+;; conclude its argument's types: (partition relation bounded_arity unbounded_arity)
+;; installs (genl unbounded_arity relation), which concludes (relation P) from
+;; (unbounded_arity P).  An (arg unbounded_arity 1 relation) beside that edge would restate
+;; it and add a second justification for each (relation P) it concludes.  Unary predicates give types; other
 ;; predicates require them (docs/argtypes.md).  A relation classified into the wrong kind
 ;; is caught by (disjoint predicate function), which the partition of relation derives,
 ;; through the genl edges.
@@ -759,40 +759,16 @@
 (set/monotonic (genl fixed_arity_function fixed_arity))
 (set/monotonic (genl fixed_arity_function function))
 
-(comment variable_arity
-         "(variable_arity ?relation) means that ?relation does not take one exact number of arguments; arityMin states its lower bound. Prefer it for a repeatable, homogeneously typed argument role. The arity check reads this generic type through specialization.")
-(unary_predicate variable_arity)
-
-(comment variable_arity_predicate
-         "The variable_arity relations that are predicates.")
-(unary_predicate variable_arity_predicate)
-(set/monotonic (time_invariant_relation variable_arity_predicate))
-(set/monotonic (genl variable_arity_predicate variable_arity))
-(set/monotonic (genl variable_arity_predicate predicate))
-
-(comment variable_arity_function
-         "The variable_arity relations that are functions.")
-(unary_predicate variable_arity_function)
-(set/monotonic (time_invariant_relation variable_arity_function))
-(set/monotonic (genl variable_arity_function variable_arity))
-(set/monotonic (genl variable_arity_function function))
-
-;; Each of the four is the intersection of its arity policy and its kind.
+;; Each of the two is the intersection of its arity policy and its kind.
 (set/inertRule (implies (and (predicate ?relation) (fixed_arity ?relation)) (fixed_arity_predicate ?relation)))
 (set/inertRule (implies (and (function ?relation) (fixed_arity ?relation)) (fixed_arity_function ?relation)))
-(set/inertRule (implies (and (predicate ?relation) (variable_arity ?relation)) (variable_arity_predicate ?relation)))
-(set/inertRule (implies (and (function ?relation) (variable_arity ?relation)) (variable_arity_function ?relation)))
 (implementationNote fixed_arity_predicate "The rule stating it is the intersection of fixed_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and predicate, so every policy and kind goal would pay for the cycle.")
 (implementationNote fixed_arity_function "The rule stating it is the intersection of fixed_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and function, so every policy and kind goal would pay for the cycle.")
-(implementationNote variable_arity_predicate "The rule stating it is the intersection of variable_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to variable_arity and predicate, so every policy and kind goal would pay for the cycle.")
-(implementationNote variable_arity_function "The rule stating it is the intersection of variable_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to variable_arity and function, so every policy and kind goal would pay for the cycle.")
-
-(set/monotonic (partition relation fixed_arity variable_arity))
 
 (comment bounded_arity "A relation whose number of arguments has an upper bound: one exact count, or a fixed range.")
 (positiveExample bounded_arity (Quote (bounded_arity parentOf)))
 (unary_predicate bounded_arity)
-(comment unbounded_arity "A relation that takes any number of arguments beyond its required ones.")
+(comment unbounded_arity "(unbounded_arity ?relation) means that ?relation takes any number of arguments beyond its required ones; arityMin states how many it requires. Prefer it for a repeatable, homogeneously typed argument role. The arity check reads it through specialization, as the release of ?relation from one exact length.")
 (positiveExample unbounded_arity (Quote (unbounded_arity and)))
 (positiveExample unbounded_arity (Quote (unbounded_arity or)))
 (positiveExample unbounded_arity (Quote (unbounded_arity partition)))
@@ -801,7 +777,6 @@
 (unary_predicate unbounded_arity)
 (set/monotonic (partition relation bounded_arity unbounded_arity))
 (set/monotonic (genl fixed_arity bounded_arity))
-(set/monotonic (genl unbounded_arity variable_arity))
 (comment unbounded_arity_predicate "An unbounded_arity relation that is a predicate.")
 (positiveExample unbounded_arity_predicate (Quote (unbounded_arity_predicate partition)))
 (positiveExample unbounded_arity_predicate (Quote (unbounded_arity_predicate different)))
@@ -809,12 +784,10 @@
 (unary_predicate unbounded_arity_predicate)
 (set/monotonic (time_invariant_relation unbounded_arity_predicate))
 (set/monotonic (intersection unbounded_arity_predicate unbounded_arity predicate))
-(set/monotonic (genl unbounded_arity_predicate variable_arity_predicate))
 (comment unbounded_arity_function "An unbounded_arity relation that is a function.")
 (unary_predicate unbounded_arity_function)
 (set/monotonic (time_invariant_relation unbounded_arity_function))
 (set/monotonic (intersection unbounded_arity_function unbounded_arity function))
-(set/monotonic (genl unbounded_arity_function variable_arity_function))
 (comment arityMax "(arityMax ?relation ?n) means that the bounded_arity relation ?relation takes at most ?n arguments.")
 (binary_predicate arityMax)
 (set/monotonic (eternal_predicate arityMax))
@@ -928,14 +901,14 @@
 (set/forwardRule (implies (arity ?relation ?arity) (fixed_arity ?relation)))
 
 (comment arityMin
-         "(arityMin ?relation ?n) means that a variable-arity ?relation requires at least ?n arguments. Every further position normally repeats the same argument role rather than introducing an unnamed optional field. The arity check holds an application of the relation shorter than ?n inert: assert stores it, never believed, and try-assert refuses it.")
+         "(arityMin ?relation ?n) means that an unbounded-arity ?relation requires at least ?n arguments. Every further position normally repeats the same argument role rather than introducing an unnamed optional field. The arity check holds an application of the relation shorter than ?n inert: assert stores it, never believed, and try-assert refuses it.")
 (set/monotonic (instance_relation_predicate arityMin))
 (set/monotonic (eternal_predicate arityMin))
 (arg arityMin 1 relation)
 (arg arityMin 2 non_negative_integer)
 
 (comment admitsArgnum
-         "(admitsArgnum ?relation ?argnum) means that positive argument position ?argnum exists in a well-formed application of ?relation. It asks about one position, not the application's total arity. Answered at query time from the relation's declared arity and variable-arity mark. The backward rules below state the same definition, so an answer can be justified from them.")
+         "(admitsArgnum ?relation ?argnum) means that positive argument position ?argnum exists in a well-formed application of ?relation. It asks about one position, not the application's total arity. Answered at query time from the relation's declared arity and unbounded-arity mark. The backward rules below state the same definition, so an answer can be justified from them.")
 (set/monotonic (instance_relation_predicate admitsArgnum))
 (set/monotonic (eternal_predicate admitsArgnum))
 (arg admitsArgnum 1 relation)
@@ -957,27 +930,27 @@
 (set/backwardRule (implies (and (arity ?relation ?arity) (positive_integer ?position) (not (greaterThan ?position ?arity))) (admitsArgnum ?relation ?position)))
 
 (comment at_least_binary
-         "The type of relations of arity 2 or greater, fixed or variable. Derived from arity and from arityMin.")
+         "The type of relations of arity 2 or greater, fixed or unbounded. Derived from arity and from arityMin.")
 (unary_predicate at_least_binary)
 (set/monotonic (genl at_least_binary relation))
 (set/monotonic (genl binary at_least_binary))
-;; partition is variable-arity and at least binary; parentOf is fixed-arity and at least binary.
+;; partition is unbounded-arity and at least binary; parentOf is fixed-arity and at least binary.
 (orthogonal at_least_binary fixed_arity)
 
 (comment at_least_ternary
-         "The type of relations of arity 3 or greater, fixed or variable. Every such relation is also an at_least_binary.")
+         "The type of relations of arity 3 or greater, fixed or unbounded. Every such relation is also an at_least_binary.")
 (unary_predicate at_least_ternary)
 (set/monotonic (genl at_least_ternary at_least_binary))
 (set/monotonic (genl ternary at_least_ternary))
 
 (comment at_least_quaternary
-         "The type of relations of arity 4 or greater, fixed or variable. Every such relation is also an at_least_ternary.")
+         "The type of relations of arity 4 or greater, fixed or unbounded. Every such relation is also an at_least_ternary.")
 (unary_predicate at_least_quaternary)
 (set/monotonic (genl at_least_quaternary at_least_ternary))
 (set/monotonic (genl quaternary at_least_quaternary))
 
 (comment at_least_quinary
-         "The type of relations of arity 5 or greater, fixed or variable. Every such relation is also an at_least_quaternary.")
+         "The type of relations of arity 5 or greater, fixed or unbounded. Every such relation is also an at_least_quaternary.")
 (unary_predicate at_least_quinary)
 (set/monotonic (genl at_least_quinary at_least_quaternary))
 (set/monotonic (genl quinary at_least_quinary))
@@ -1007,7 +980,7 @@
 ;; arity_type classifies relations by how many arguments they take.  Each membership is
 ;; definitional, so arity_type is forced-monotonic.
 (unary_predicate arity_type)
-(comment arity_type "A type of relation by how many arguments its members take, e.g. binary, variable_arity, at_least_ternary. Whether a relation may be hypothesized does not depend on its arity, so every arity_type is orthogonal to abducible_predicate.")
+(comment arity_type "A type of relation by how many arguments its members take, e.g. binary, unbounded_arity, at_least_ternary. Whether a relation may be hypothesized does not depend on its arity, so every arity_type is orthogonal to abducible_predicate.")
 ;; unary holds every type, so the members of arity_type are of more than one order, and
 ;; arity_type is at_least_metatype rather than metatype.
 (at_least_metatype arity_type)
@@ -1026,7 +999,6 @@
 (arity_type quaternary)
 (arity_type quinary)
 (arity_type fixed_arity)
-(arity_type variable_arity)
 (arity_type bounded_arity)
 (arity_type unbounded_arity)
 (arity_type at_least_binary)
@@ -1236,9 +1208,9 @@
 (set/forwardRule (implies (predicateTypeByArity ?type ?arity) (definitional_predicate ?type)))
 (set/forwardRule (implies (functionTypeByArity ?type ?arity) (definitional_predicate ?type)))
 (definitional_predicate arity)
-(definitional_predicate variable_arity)
-(definitional_predicate variable_arity_predicate)
-(definitional_predicate variable_arity_function)
+(definitional_predicate unbounded_arity)
+(definitional_predicate unbounded_arity_predicate)
+(definitional_predicate unbounded_arity_function)
 ;; well-formedness: what may fill a relation's positions, and what its terms satisfy
 (comment wff_predicate
          "(wff_predicate ?predicate) means that a (?predicate ?relation …) sentence states part of what a well-formed sentence or application headed by ?relation is: which terms may fill its argument positions, or what a term in it satisfies. The sentence is part of ?relation's block.")
@@ -1328,11 +1300,8 @@
 ;; the non-exact arity classes and the rigidity-adjacent marks, like the at_least classes
 (not (definitional_predicate fixed_arity))
 (not (definitional_predicate bounded_arity))
-(not (definitional_predicate unbounded_arity))
 (not (definitional_predicate fixed_arity_predicate))
 (not (definitional_predicate fixed_arity_function))
-(not (definitional_predicate unbounded_arity_predicate))
-(not (definitional_predicate unbounded_arity_function))
 (not (definitional_predicate arity_independent))
 (not (definitional_predicate time_indexed_relation))
 (not (definitional_predicate possibly_time_invariant_relation))
@@ -1622,7 +1591,7 @@
 ;; says the parts leave nothing of the whole uncovered, separating says no two of them
 ;; share an instance, and partition says both.  disjoint and its two clique marks make
 ;; the separating claim about pairs and about cliques rather than about a named part list.
-;; All three are variable-arity with the whole in position 1, so the part list commutes
+;; All three are unbounded-arity with the whole in position 1, so the part list commutes
 ;; and a part list written in another order is one sentex.  docs/taxonomy.md states the
 ;; inference and what it deliberately does not do.
 (comment covering
@@ -1666,7 +1635,7 @@
 ;; concludes it, which is why this is two genl edges and not
 ;; (intersection partition covering separating) — intersection reads its arguments as
 ;; types, so it would place the relations under thing and generate a membership rule over
-;; one-argument applications they never have.  kb-quality counts no variable-arity
+;; one-argument applications they never have.  kb-quality counts no unbounded-arity
 ;; relation as a type node, so the edges are not an island (docs/quality.md).
 (set/monotonic (genl partition covering))
 (set/monotonic (genl partition separating))
@@ -1751,7 +1720,7 @@
 (arg defnIff 2 formula)
 
 (comment intersection
-         "(intersection ?combined . ?types) means ?combined is definitionally the intersection of ?types: a thing is a ?combined exactly when it is each of ?types. Applies to unary kinds and to binary predicates: over binary predicates a tuple is a ?combined tuple exactly when it is a tuple of each of ?types, so (intersection can able may) says that whoever is able and permitted to do a kind of thing can do it. The combined predicate's arity chooses the membership rule: a ?combined declared unary takes the unary rule, and a ?combined declared binary takes the binary one. A ?combined of no known arity takes neither. A definitional relation, like the defn* family above, and the twin of disjoint, which states that kinds do NOT overlap. Variable-arity; (intersection causal_event causal event) names a two-way intersection and further ?types extend it. arityMin is three: the combined kind plus at least two types, since the intersection of a single type is that type and drives no rule.")
+         "(intersection ?combined . ?types) means ?combined is definitionally the intersection of ?types: a thing is a ?combined exactly when it is each of ?types. Applies to unary kinds and to binary predicates: over binary predicates a tuple is a ?combined tuple exactly when it is a tuple of each of ?types, so (intersection can able may) says that whoever is able and permitted to do a kind of thing can do it. The combined predicate's arity chooses the membership rule: a ?combined declared unary takes the unary rule, and a ?combined declared binary takes the binary one. A ?combined of no known arity takes neither. A definitional relation, like the defn* family above, and the twin of disjoint, which states that kinds do NOT overlap. Unbounded-arity; (intersection causal_event causal event) names a two-way intersection and further ?types extend it. arityMin is three: the combined kind plus at least two types, since the intersection of a single type is that type and drives no rule.")
 (unbounded_arity_predicate intersection)
 (set/monotonic (time_invariant_relation intersection))
 (genlArg intersection 1 thing)
@@ -2120,7 +2089,7 @@
 (arg evaluate 2 thing)   ;; the expression: a number or an application
 
 (comment forced_decontextualized_predicate
-         "(forced_decontextualized_predicate ?predicate) means that every (?predicate …) sentence is stored directly in CxUniverse by force. No separate deduction and no justification: the fact's extent simply lives there. Used for genlCx, so the context topology has one canonical home instead of a copy per context, and for arity, arityMin and the arity classes (unary through quinary, the predicate and function classes, the variable_arity and unbounded_arity kinds), so a relation's length, floor and class have one record however many contexts state them.")
+         "(forced_decontextualized_predicate ?predicate) means that every (?predicate …) sentence is stored directly in CxUniverse by force. No separate deduction and no justification: the fact's extent simply lives there. Used for genlCx, so the context topology has one canonical home instead of a copy per context, and for arity, arityMin and the arity classes (unary through quinary, the predicate and function classes, the unbounded_arity kinds), so a relation's length, floor and class have one record however many contexts state them.")
 (unary_predicate forced_decontextualized_predicate)
 (set/monotonic (time_invariant_relation forced_decontextualized_predicate))
 (set/monotonic (genl forced_decontextualized_predicate eternal_predicate))
@@ -2236,7 +2205,7 @@
 (not_assertible cautiously)
 
 (comment forced_monotonic_predicate
-         "(forced_monotonic_predicate ?predicate) makes ?predicate forced-monotonic. Every (?predicate …) sentence is stored as written and keeps the strength it was written at, a genlCx edge excepted, which reads :monotonic so that it caps no firing's class, and belief is computed with the forced-monotonic set applied: a (?predicate …) sentence is never the loser of a nogood, a denial of one loses to the literal it denies at either strength, and a firing concluding one from a rule that is not all forced-monotonic antecedents with no unknown, exceptWhen or set/defaultRule supports nothing and is reported as a :forced-conclusion violation. The declaration is a switch: asserting or retracting it recomputes belief over what ?predicate reaches, so a KB that retracted it believes what a KB that never held it believes. Declared of genlCx, the relation marks, the function classes, the arity bindings (arity, the exact-arity classes, variable_arity and its two specializations, arityMin), the arity policies (fixed_arity and its two specializations, bounded_arity, unbounded_arity, at_least_binary through at_least_quinary, arityMax, admitsArgnum), the term kinds (relation, predicate, function, truth_valued_relation, logical_constant, logical_connective, quantifier, symbol, context, unrepresented_term and its value kinds), the numeric comparators (greaterThan, lessThan) and their quantity twins (quantityGreaterThan, quantityGreaterThanOrEqual, quantityLessThan, quantityLessThanOrEqual, sameQuantity), the argument declarations (arg, arg1 through arg5), the correspondence premises (functionCorrespondingPredicate, result), except, exceptWhen and the equality relations, every one of which the engine holds forced-monotonic whether or not it is declared; the retraction of every one of these but injective_predicate, surjective_predicate, bijective_predicate, the arity policies, the term kinds, the numeric and quantity comparators, the argument declarations and the correspondence premises is refused. Declared of inverse too, a premise of the rules typing one partner's arguments by the other's. The engine holds inverse forced-monotonic only where this declaration is seen, and its retraction is not refused. See docs/nmtms.md.")
+         "(forced_monotonic_predicate ?predicate) makes ?predicate forced-monotonic. Every (?predicate …) sentence is stored as written and keeps the strength it was written at, a genlCx edge excepted, which reads :monotonic so that it caps no firing's class, and belief is computed with the forced-monotonic set applied: a (?predicate …) sentence is never the loser of a nogood, a denial of one loses to the literal it denies at either strength, and a firing concluding one from a rule that is not all forced-monotonic antecedents with no unknown, exceptWhen or set/defaultRule supports nothing and is reported as a :forced-conclusion violation. The declaration is a switch: asserting or retracting it recomputes belief over what ?predicate reaches, so a KB that retracted it believes what a KB that never held it believes. Declared of genlCx, the relation marks, the function classes, the arity bindings (arity, the exact-arity classes, unbounded_arity and its two specializations, arityMin), the arity policies (fixed_arity and its two specializations, bounded_arity, at_least_binary through at_least_quinary, arityMax, admitsArgnum), the term kinds (relation, predicate, function, truth_valued_relation, logical_constant, logical_connective, quantifier, symbol, context, unrepresented_term and its value kinds), the numeric comparators (greaterThan, lessThan) and their quantity twins (quantityGreaterThan, quantityGreaterThanOrEqual, quantityLessThan, quantityLessThanOrEqual, sameQuantity), the argument declarations (arg, arg1 through arg5), the correspondence premises (functionCorrespondingPredicate, result), except, exceptWhen and the equality relations, every one of which the engine holds forced-monotonic whether or not it is declared; the retraction of every one of these but injective_predicate, surjective_predicate, bijective_predicate, the arity policies, the term kinds, the numeric and quantity comparators, the argument declarations and the correspondence premises is refused. Declared of inverse too, a premise of the rules typing one partner's arguments by the other's. The engine holds inverse forced-monotonic only where this declaration is seen, and its retraction is not refused. See docs/nmtms.md.")
 (unary_predicate forced_monotonic_predicate)
 ;; Every member of the forced-monotonic set is a predicate.
 (set/monotonic (genl forced_monotonic_predicate predicate))
@@ -2265,7 +2234,7 @@
 (set/monotonic (decontextualized_predicate arity))
 (forced_decontextualized_predicate arity)
 ;; The arity classes take both marks too: relation-wide (unary through quinary,
-;; variable_arity, unbounded_arity) and of predicates and functions.  The unary_predicate
+;; unbounded_arity) and of predicates and functions.  The unary_predicate
 ;; membership an argument declaration entails is stored in CxUniverse with them, so a
 ;; relation's class has one record.
 (forced_monotonic_predicate unary)
@@ -2313,15 +2282,6 @@
 (forced_monotonic_predicate quinary_function)
 (set/monotonic (decontextualized_predicate quinary_function))
 (forced_decontextualized_predicate quinary_function)
-(forced_monotonic_predicate variable_arity)
-(set/monotonic (decontextualized_predicate variable_arity))
-(forced_decontextualized_predicate variable_arity)
-(forced_monotonic_predicate variable_arity_predicate)
-(set/monotonic (decontextualized_predicate variable_arity_predicate))
-(forced_decontextualized_predicate variable_arity_predicate)
-(forced_monotonic_predicate variable_arity_function)
-(set/monotonic (decontextualized_predicate variable_arity_function))
-(forced_decontextualized_predicate variable_arity_function)
 (forced_monotonic_predicate unbounded_arity)
 (set/monotonic (decontextualized_predicate unbounded_arity))
 (forced_decontextualized_predicate unbounded_arity)
@@ -2870,7 +2830,7 @@
 (context CxWell)
 
 (comment greaterThan
-         "(greaterThan ?number1 ?number2 …) means that the numbers descend. Variable arity, so (greaterThan 3 2 1) states the chain 3 > 2 > 1. Evaluable: computed on demand from ground numbers, never stored. Canonicalizes to lessThan with the arguments reversed, so only the < direction is ever stored and a greaterThan goal is still answerable.")
+         "(greaterThan ?number1 ?number2 …) means that the numbers descend. Unbounded arity, so (greaterThan 3 2 1) states the chain 3 > 2 > 1. Evaluable: computed on demand from ground numbers, never stored. Canonicalizes to lessThan with the arguments reversed, so only the < direction is ever stored and a greaterThan goal is still answerable.")
 (arg greaterThan 1 number)
 (arg greaterThan 2 number)
 (argAndRest greaterThan 3 number)
@@ -2929,7 +2889,7 @@
 (arg ist 2 sentence)
 
 (comment lessThan
-         "(lessThan ?number1 ?number2 …) means that the numbers ascend. Variable arity, so (lessThan 1 2 3) states the chain 1 < 2 < 3. Evaluable: computed on demand from ground arguments, never stored and never forward-chained. Chained comparisons in a rule collapse into one literal, so (lessThan ?a ?b) beside (lessThan ?b ?c) becomes (lessThan ?a ?b ?c).")
+         "(lessThan ?number1 ?number2 …) means that the numbers ascend. Unbounded arity, so (lessThan 1 2 3) states the chain 1 < 2 < 3. Evaluable: computed on demand from ground arguments, never stored and never forward-chained. Chained comparisons in a rule collapse into one literal, so (lessThan ?a ?b) beside (lessThan ?b ?c) becomes (lessThan ?a ?b ?c).")
 (arg lessThan 1 number)
 (arg lessThan 2 number)
 (argAndRest lessThan 3 number)
@@ -3194,7 +3154,7 @@
           (eternal_predicate ?property)))
 
 (comment commutativeInArgAndRest
-         "(commutativeInArgAndRest ?relation ?position) means that the arguments of ?relation from ?position through the end of an application may be permuted without changing the proposition, while every earlier argument stays where it was written. The canonical runtime spelling of commutativity: the other two marks reduce to it, and the assert entry point sorts the arguments inside the component it names, so every permitted permutation of a ground fact is one sentex and one handle. Variable arity is respected rather than flattened — the component is closed by the application's own arity, so a relation applied at three arguments and at four states two claims and no permutation moves an argument between them. Repeated argument values keep their multiplicity: commutativity changes order, never content. See docs/canonicalization.md.")
+         "(commutativeInArgAndRest ?relation ?position) means that the arguments of ?relation from ?position through the end of an application may be permuted without changing the proposition, while every earlier argument stays where it was written. The canonical runtime spelling of commutativity: the other two marks reduce to it, and the assert entry point sorts the arguments inside the component it names, so every permitted permutation of a ground fact is one sentex and one handle. Unbounded arity is respected rather than flattened — the component is closed by the application's own arity, so a relation applied at three arguments and at four states two claims and no permutation moves an argument between them. Repeated argument values keep their multiplicity: commutativity changes order, never content. See docs/canonicalization.md.")
 (positiveExampleComment commutativeInArgAndRest "a whole-and-parts relation at position 2, so the whole stays in position 1 and only the parts commute")
 (implementationNote commutativeInArgAndRest "The rules between this mark at position 1 and commutative are inert: the two form a cycle under backward search, and each mark installs the commuting group itself. The implementationNote on commutative has the detail.")
 (decontextualized_predicate commutativeInArgAndRest)
@@ -3253,12 +3213,12 @@
 ;; ---- the term marks: associative, idempotent, distinct and the meet of an order -------
 
 (comment associative
-         "(associative ?relation) means that ?relation applied to an application of itself denotes what ?relation applied to the arguments of both denotes: (F a (F b c)), (F (F a b) c) and (F a b c) are one term. The assert entry point splices the inner application's arguments into the outer one's, for a ground application below the literal, so a fact stating any of the three spellings is one sentex. The spliced application takes the arguments of both, which is why the mark classifies a variable_arity relation. See docs/canonicalization.md.")
+         "(associative ?relation) means that ?relation applied to an application of itself denotes what ?relation applied to the arguments of both denotes: (F a (F b c)), (F (F a b) c) and (F a b c) are one term. The assert entry point splices the inner application's arguments into the outer one's, for a ground application below the literal, so a fact stating any of the three spellings is one sentex. The spliced application takes the arguments of both, which is why the mark classifies an unbounded_arity relation. See docs/canonicalization.md.")
 (positiveExampleComment associative "a function such as the intersection of time intervals")
 (unary_predicate associative)
 (decontextualized_predicate associative)
 (set/monotonic (eternal_predicate associative))
-(set/monotonic (genl associative variable_arity))
+(set/monotonic (genl associative unbounded_arity))
 
 (comment idempotent
          "(idempotent ?relation) means that ?relation applied to one argument repeated denotes that argument: (F a a) is a. The assert entry point drops a repeated argument from a ground application below the literal, after the commutativity sort and only between neighbours, which needs associative to say the same thing; without associative only an application whose arguments are all one term collapses. An application left with one argument is that argument. See docs/canonicalization.md.")
@@ -3562,7 +3522,7 @@
 ;; its own representation, and a cross-reference is queried and retracted like any fact.
 
 (comment termsRelated
-         "(termsRelated ?term1 ?term2 …) means that the named terms form a related cluster — a curation grouping among vocabulary terms, so a reader meeting one is pointed at the rest. Variable arity, like lessThan: (termsRelated positiveExample negativeExample borderlineExample) groups the three example predicates as one family. Documentation only — nothing in the engine reads it and it draws no inference, the grouping being for a reader as comment's prose is.")
+         "(termsRelated ?term1 ?term2 …) means that the named terms form a related cluster — a curation grouping among vocabulary terms, so a reader meeting one is pointed at the rest. Unbounded arity, like lessThan: (termsRelated positiveExample negativeExample borderlineExample) groups the three example predicates as one family. Documentation only — nothing in the engine reads it and it draws no inference, the grouping being for a reader as comment's prose is.")
 (unbounded_arity_predicate termsRelated)
 (set/monotonic (time_invariant_relation termsRelated))
 (arityMin termsRelated 2)

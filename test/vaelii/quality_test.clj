@@ -262,14 +262,14 @@
       (is (= 3 (:rooted t)) "known unary and unknown types both remain")
       (is (= 2 (:islands t)) "untyped disconnected islands are still findings"))))
 
-(tu/deftest-kb taxonomy-coverage-excludes-a-sub-relation-edge-between-variable-arity-relations
+(tu/deftest-kb taxonomy-coverage-excludes-a-sub-relation-edge-between-unbounded-arity-relations
   ;; `(genl partition covering)` is an edge between two relations, not two types: neither
   ;; has an exact arity, so the unique-arity exclusion above does not reach them, and
   ;; counting them made a true sub-relation edge read as a two-node island.
   (tu/with-terms [root_type leaf_type covers splits]
     (v/assert kb (list 'genl leaf_type root_type) 'CxUniverse)
     (doseq [relation [covers splits]]
-      (v/assert kb (list 'variable_arity relation) 'CxUniverse))
+      (v/assert kb (list 'unbounded_arity relation) 'CxUniverse))
     (v/assert kb (list 'genl splits covers) 'CxUniverse)
     (let [t (:taxonomy (v/kb-quality kb))]
       (is (= root_type (:root t)))
@@ -521,7 +521,7 @@
          declaration nobody wrote")
     (is (str/includes? md (str "the fix is to correct the position, to declare the arity"
                                " the author meant,\nor to mark the predicate"
-                               " `variable_arity` where its tuples really do reach that\n"
+                               " `unbounded_arity` where its tuples really do reach that\n"
                                "far."))
         "all three ways out, the third being the one the entry point itself releases on")
     (testing "a census answer from before this reading existed still renders"

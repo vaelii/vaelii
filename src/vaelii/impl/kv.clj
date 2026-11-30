@@ -913,7 +913,7 @@
   `core.txt` states and every mint of that kind is justified under
   (`special/entail-arg-type`).  The kinds are those `special/entailing-declarations` names,
   and `resultArg`, whose mint types a reified constant off its `natFormula` fact.  Each rule concludes the type from the declaration and a fact
-  holding the term at the declared position (`argN`), over a variable-arity fact pattern
+  holding the term at the declared position (`argN`), over an unbounded-arity fact pattern
   `(?relation . ?args)`, so one rule covers every position and arity.  Neither engine runs
   them; the engine computes the mints in code and names the rule (docs/argtypes.md)."
   '{arg             (set/inertRule (implies (and (arg ?relation ?position ?type) (?relation . ?args) (argN ?term ?position (?relation . ?args))) (?type ?term)))

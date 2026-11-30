@@ -2095,7 +2095,7 @@
 (defn relation?
   "Is `term` a relation of two or more places by its stored content, visible from
   `context` (nil: every believed declaration): a declared arity of two or more, or a
-  `variable_arity` membership, or, where neither answers, a length of two or more it
+  `unbounded_arity` membership, or, where neither answers, a length of two or more it
   inherits through `genl` (`arity/relation-length`, read the same at every context).  A
   `genl` edge between two relations makes each a node of the `genl` hierarchy; such a
   node is not a type, and a node with an arity of one or none is.  No spelling is read.
@@ -2106,7 +2106,7 @@
       (>= n 2)
       (let [ms (memberships kb term (or context '?ctx))]
         (boolean (or (some-> (membership-arity ms) (>= 2))
-                     (isa-among? ms 'variable_arity)
+                     (isa-among? ms 'unbounded_arity)
                      (let [{l :exact via :via} (arity/relation-length kb term)]
                        (and l (>= l 2) (not= via term)))))))))
 

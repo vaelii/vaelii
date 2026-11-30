@@ -9388,7 +9388,7 @@
    [:p (commas total) " argument declarations: " [:b (commas stranded-count)]
     " name a position their predicate does not have."]
    [:p.muted "Such a declaration constrains nothing. Correct the position, declare the "
-    "arity meant, or mark the predicate variable_arity."]
+    "arity meant, or mark the predicate unbounded_arity."]
    (quality-list "Stranded" stranded stranded-count
                  #(vector :li (handle-ref env (:handle %))
                           (when-let [m (:message %)] [:span.muted " — " m])))

@@ -162,17 +162,17 @@
         definitions (remove #(or (rigidity? %) (arity-copy? %) (policy-copy? %) (class-copy? %)) acked)]
     (is (empty? live)
         (str "live clashes: " (pr-str (mapv (juxt :kind :sentences) live))))
-    (is (= {:negation 13 :disjoint 115 :functional 10} kinds)
+    (is (= {:negation 13 :disjoint 111 :functional 10} kinds)
         (str "clashes: " (pr-str (mapv (juxt :kind :sentences) (concat live pairs)))))
     (is (every? #(or (:excepted %) (:acknowledged %)) (filter #(= :negation (:kind %)) pairs))
         "negation clashes are excepted or acknowledged")
     (is (every? :excepted (remove #(or (rigidity? %) (policy-copy? %) (class-copy? %) (:inert %))
                                   (filter #(= :disjoint (:kind %)) pairs)))
         "the one other disjoint pair with a live rule, a metal solid and mercury liquid, is excepted")
-    (is (= 9 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'variable_arity_predicate 'variable_arity_function 'unbounded_arity_predicate} (first (nth s 2)))
+    (is (= 5 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'unbounded_arity_predicate} (first (nth s 2)))
                                                                 (symbol? (second (nth s 2)))))
                                                    (:sentences %))) pairs)))
-        "the four inert arity-policy intersections pair, review-only, with the unbounded-policy copies, the exact-class and symmetry copies and the associative meet rule, and the two unbounded-policy copies conclude of an unbounded reading")
+        "the two inert fixed-policy intersections pair, review-only, with the unbounded-policy copies and the associative meet rule, and the two unbounded-policy copies conclude of an unbounded reading")
     (is (= 14 (count (filter rigidity? acked)))
         "the seven existing transfers and seven kinship branch contracts are acknowledged")
     (is (= 9 (count definitions))
@@ -206,15 +206,15 @@
                                                    unary ternary quaternary quinary empty
                                                    unbounded_arity_predicate unary_predicate
                                                    ternary_predicate quaternary_predicate
-                                                   quinary_predicate variable_arity_predicate]]
+                                                   quinary_predicate]]
                                  [constructor kind consequence]))]
         (is (set/subset? arity-classes concluded-set)
             "the exact-class and symmetry copies meet every rule that concludes another arity class of a reading")
         (is (every? #(= 'asymmetric (nth % 2)) (remove arity-classes concluded-set))
             "and otherwise only the inert definition of asymmetric"))
-      (is (= 74 (count class-copies)))
+      (is (= 70 (count class-copies)))
       (is (= 52 (count (filter :acknowledged class-copies)))
-          "48 pairs over one input, and four of a class copy and a variable-policy copy over two inputs sharing a reading")
+          "48 pairs over one input, and four of a class copy and an unbounded-policy copy over two inputs sharing a reading")
       (is (every? #(or (:acknowledged %) (:inert %)) class-copies)
           "each is acknowledged, or pairs with an inert classification rule and is review-only"))
     (is (every? #(not (:excepted %)) acked))))

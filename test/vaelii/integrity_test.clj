@@ -1513,7 +1513,7 @@
   (tu/with-terms [bareRel herdRel loose_kind]
     (v/assert kb (list 'binary_predicate bareRel) 'CxUniverse)
     (v/assert kb (list 'arg bareRel 1 'thing) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdRel) 'CxUniverse)
     (v/assert kb (list 'arityMin herdRel 2) 'CxUniverse)
     (v/assert kb (list 'arg herdRel 1 'thing) 'CxUniverse)
     (v/assert kb (list 'unary_predicate loose_kind) 'CxUniverse)
@@ -1522,7 +1522,7 @@
       (is (= :gap (:status report)))
       (is (= #{[bareRel [2]] [herdRel [2 :rest]] [loose_kind [1]]}
              (set (shown-missing report)))
-          "each untyped position, and a variable-arity tail no rest form covers")
+          "each untyped position, and an unbounded-arity tail no rest form covers")
       (is (= before (state-snapshot kb)) "the audit declares nothing"))))
 
 (tu/deftest-kb a-position-typed-by-any-declaration-form-is-not-reported
