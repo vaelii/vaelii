@@ -268,7 +268,7 @@
      (let [ground [(list 'genl person_t 'thing) (list 'genl rock_t 'thing)
                    (list 'disjoint person_t rock_t)
                    (list rock_t Rock) (list person_t Mary) (list rock_t Pebble)
-                   (list 'variable_arity_predicate grouped)]
+                   (list 'unbounded_arity_predicate grouped)]
            rows
            [{:row     "arg, the declaration arriving last"
              :fact    (list parentOf Rock Mary)

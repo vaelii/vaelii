@@ -133,7 +133,7 @@
           b1 (v/assert kb (list 'binary_predicate fooOf) CxA M)
           b2 (v/assert kb (list 'arity fooOf 2) CxB M)
           m  (v/assert kb (list 'arityMin barOf 2) CxA M)
-          va (v/assert kb (list 'variable_arity barOf) CxA M)]
+          va (v/assert kb (list 'unbounded_arity barOf) CxA M)]
       (v/assert kb (list 'not (list 'arity barOf 3)) CxA M)
       (is (= #{[:exact 2]} (kinds fooOf)) "two spellings of one length are one kind")
       (is (= #{[:min 2] [:var nil]} (kinds barOf)) "a negation binds nothing")

@@ -32,7 +32,7 @@
   (:message (first (tu/check-or-conviction kb sentence context))))
 
 (defn- world
-  "A `variable_arity_predicate` with an `arityMin` of 2, the disjoint types `animal` and
+  "An `unbounded_arity_predicate` with an `arityMin` of 2, the disjoint types `animal` and
   `plant` under `thing` with `dog` under `animal`, and five individuals: three dogs and two
   plants.  Returns `{:rel :animal :dog :plant :dogs [A B C] :plants [P Q]}`."
   [kb]
@@ -43,7 +43,7 @@
     (v/assert kb (list 'genl dog animal) 'CxUniverse)
     (v/assert kb (list 'genl plant 'thing) 'CxUniverse)
     (v/assert kb (list 'disjoint animal plant) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate rel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate rel) 'CxUniverse)
     (v/assert kb (list 'arityMin rel 2) 'CxUniverse)
     (doseq [d dogs] (v/assert kb (list dog d) 'CxUniverse))
     (doseq [p plants] (v/assert kb (list plant p) 'CxUniverse))
@@ -244,7 +244,7 @@
         [a] dogs [p] plants
         sub (tu/tmp-pred)]
     (v/assert kb (list 'interArgs super animal) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate sub) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate sub) 'CxUniverse)
     (v/assert kb (list 'genl sub super) 'CxUniverse)
     (is (= :inter-arg-type (tu/kb-write-type #(v/assert kb (list sub a p) 'CxUniverse))))
     (is (re-find (re-pattern (str "declared of " super))
@@ -255,7 +255,7 @@
 (tu/deftest-kb the-type-is-answered-as-stated-and-the-predicate-descends
   (let [{:keys [rel animal dog]} (world kb)
         sub (tu/tmp-pred)]
-    (v/assert kb (list 'variable_arity_predicate sub) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate sub) 'CxUniverse)
     (v/assert kb (list 'genl sub rel) 'CxUniverse)
     (v/assert kb (list 'interArgs rel animal) 'CxUniverse)
     (v/assert kb (list 'interArgAndRest rel 2 animal) 'CxUniverse)
@@ -303,7 +303,7 @@
              (v/assert kb (list 'genl animal 'thing) 'CxUniverse)
              (v/assert kb (list 'genl plant 'thing) 'CxUniverse)
              (v/assert kb (list 'disjoint animal plant) 'CxUniverse)
-             (v/assert kb (list 'variable_arity_predicate rel) 'CxUniverse)
+             (v/assert kb (list 'unbounded_arity_predicate rel) 'CxUniverse)
              (doseq [step order]
                (v/assert kb (case step
                               :decl    (list 'interArgs rel animal)

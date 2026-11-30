@@ -580,13 +580,13 @@
           h2 (v/assert kb '(lessThan 3 5) 'CxU)]
       (is (= h1 h2)))))
 
-(tu/deftest-kb comparison-chains-collapse-into-one-variable-arity-literal
+(tu/deftest-kb comparison-chains-collapse-into-one-unbounded-arity-literal
   (testing "chained comparisons in an antecedent merge into a single literal"
     (let [s   (sx/sentex '(implies (and (foo ?a ?b ?c) (lessThan ?a ?b) (lessThan ?b ?c))
                                    (bar ?a ?c)) 'CxA)
           lts (filterv #(= 'lessThan (first %)) (:antecedent s))]
       (is (= 1 (count lts)) "one chain literal, not two")
-      (is (= 4 (count (first lts))) "variable arity: (lessThan a b c)")))
+      (is (= 4 (count (first lts))) "unbounded arity: (lessThan a b c)")))
   (testing "a folded greaterThan joins the same chain"
     (let [s   (sx/sentex '(implies (and (foo ?a ?b ?c) (greaterThan ?b ?a) (lessThan ?b ?c))
                                    (bar ?a ?c)) 'CxA)
@@ -614,7 +614,7 @@
       (testing "and every variable it tests is already bound by an earlier literal"
         (let [bound (set (mapcat rest (butlast antes)))]
           (is (every? bound (rest (last antes))))))))
-  (testing "two `different` literals are not merged into one variable-arity literal"
+  (testing "two `different` literals are not merged into one unbounded-arity literal"
     ;; the lessThan analogy fails: `different` is not transitive, so folding
     ;; (different a b) + (different b c) into (different a b c) would manufacture the
     ;; pairwise claim a≠c that nobody asserted.  See docs/equality.md.
@@ -627,7 +627,7 @@
     (let [s (sx/sentex '(different Zeta Alpha) 'CxA)]
       (is (= '(different Zeta Alpha) (:sentence s))))))
 
-(tu/deftest-kb the-prover-answers-variable-arity-comparisons
+(tu/deftest-kb the-prover-answers-unbounded-arity-comparisons
   (do
     (testing "a ground chain is checked end to end"
       (is (v/ask? kb '(lessThan 1 2 3)))

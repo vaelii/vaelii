@@ -64,8 +64,8 @@
   (tu/with-terms [relP]
     (v/assert kb (list 'unbounded_arity_predicate relP) 'CxUniverse)
     (is (ill-formed? (list 'arity relP 2) 'CxUniverse)
-        "arity's argument is a fixed_arity relation, and core.txt partitions relation into
-        fixed_arity and variable_arity")))
+        "arity's argument is a fixed_arity relation, fixed_arity is below bounded_arity, and
+        core.txt partitions relation into bounded_arity and unbounded_arity")))
 
 (tu/deftest-kb an-argument-constraint-may-be-about-a-function
   ;; A function has argument positions exactly as a predicate does — `(arg Milli 1

@@ -6,7 +6,7 @@
   Two families, both declared in CxUniverse beside `comment`:
 
     * cross-reference — `seeAlso`, a directional binary predicate relating two terms,
-      alongside `termsRelated`, a symmetric variable-arity grouping for a reader.
+      alongside `termsRelated`, a symmetric unbounded-arity grouping for a reader.
     * in-KB worked examples — `positiveExample` / `negativeExample` / `borderlineExample`,
       whose second argument is a quoted sentence, `(positiveExample ip_address (Quote
       (ip_address \"192.0.2.1\")))`.  The example names no sentex, so none of the three is

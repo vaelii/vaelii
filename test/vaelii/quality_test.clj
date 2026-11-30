@@ -431,7 +431,7 @@
     (v/assert kb (list 'binary_predicate chainOf) 'CxUniverse)
     (is (= 2 (:stranded-count (stranded kb)))
         "binary and nothing else, so both declarations reach past the length")
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
     (let [d (stranded kb)]
       (is (= 2 (:total d)) "both are still there to be read")
       (is (zero? (:stranded-count d))
@@ -452,7 +452,7 @@
     (let [e (first (:stranded (stranded kb)))]
       (is (= subChainOf (:predicate e)))
       (is (= chainOf (:via e)) "two arguments, taken through the super"))
-    (v/assert kb (list 'variable_arity subChainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity subChainOf) 'CxUniverse)
     (is (zero? (:stranded-count (stranded kb)))
         "the mark on the sub releases what the super bound it to")))
 
@@ -1051,7 +1051,7 @@
   (tu/with-terms [actsIn acting_relation idle_relation walker strides lazes
                   mammalish furred_kind bald_kind shaves listsOf relatesTo]
     (v/assert kb (list 'arity actsIn 2) 'CxUniverse)
-    (v/assert kb (list 'variable_arity listsOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity listsOf) 'CxUniverse)
     (v/assert kb (list 'arity mammalish 1) 'CxUniverse)
     (doseq [c '[unary binary]] (v/assert kb (list 'genl c 'relation) 'CxUniverse))
     (doseq [t [acting_relation idle_relation]] (v/assert kb (list 'genl t 'binary) 'CxUniverse))
@@ -1071,7 +1071,7 @@
       (is (not (paired? kb furred walks)) "a type is no walker")
       (is (paired? kb acting idle) "binary excludes neither class of relations")
       (is (paired? kb furred bald) "unary excludes neither class of types")
-      (is (paired? kb lists walks) "listsOf is variable_arity")
+      (is (paired? kb lists walks) "listsOf is unbounded_arity")
       (is (paired? kb relates walks) "relatesTo binds no length"))))
 
 (tu/deftest-kb an-application-is-typed-by-its-functions-result-and-arg-declarations

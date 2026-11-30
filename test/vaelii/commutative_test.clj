@@ -18,7 +18,7 @@
 
   Three places the engine can be wrong here, and a row for each:
 
-  - **Variable arity conflated.**  A `:rest` group is closed by the literal's own arity,
+  - **Unbounded arity conflated.**  A `:rest` group is closed by the literal's own arity,
     so `(covering W A B)` and `(covering W A B C)` are two claims and no permutation moves
     an argument between them.
   - **Multiplicity lost.**  Sorting a sequence is not deduping one: `(P W a b b)` keeps
@@ -127,7 +127,7 @@
           "moving the whole out of position 1 is a different claim"))))
 
 (tu/deftest-kb two-runtime-arities-stay-two-claims
-  ;; The sharp edge of variable arity: the component is closed by the *literal's* arity,
+  ;; The sharp edge of unbounded arity: the component is closed by the *literal's* arity,
   ;; so a permutation can never move an argument between one arity's claim and another's.
   (tu/with-terms [covering W A B C]
     (v/assert kb (list 'commutativeInArgAndRest covering 2) U)

@@ -54,7 +54,7 @@
 (tu/deftest-kb a-variableArity-predicate-is-exempt-on-the-retroactive-path-too
   (tu/with-terms [chainOf A B C]
     (v/assert kb (list chainOf A B C) 'CxUniverse)
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
     (v/assert kb (list 'arity chainOf 2) 'CxUniverse)
     (is (v/ask? kb (list chainOf A B C) 'CxUniverse))))
 

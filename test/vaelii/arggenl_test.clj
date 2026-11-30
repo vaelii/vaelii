@@ -304,8 +304,8 @@
     (v/assert kb (list 'binary_predicate rel) 'CxUniverse)
     (let [long-tuple (list rel a b (tu/tmp-ind))]
       (is (tu/stored-in-clash? kb long-tuple 'CxUniverse))
-      (v/assert kb (list 'variable_arity rel) 'CxUniverse)
-      (testing "declaring it variable arity releases the tuple stored before it"
+      (v/assert kb (list 'unbounded_arity rel) 'CxUniverse)
+      (testing "declaring it unbounded arity releases the tuple stored before it"
         (is (v/ask? kb long-tuple 'CxUniverse))))))
 
 (tu/deftest-kb a-variableArity-predicate-takes-a-constraint-past-its-declared-length
@@ -325,7 +325,7 @@
      (is (= :arg-position
             (tu/try-violation kb (list 'arg chainOf 3 a_type) 'CxUniverse))
          "binary and nothing else, so there is no third argument to constrain")
-     (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+     (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
      (testing "the mark releases the declaration exactly as it releases the tuple"
        (is (v/assert kb (list 'arg chainOf 3 a_type) 'CxUniverse))
        (is (v/assert kb (list 'genlArg chainOf 4 'thing) 'CxUniverse)))
@@ -349,7 +349,7 @@
     (is (= :arg-position
            (tu/try-violation kb (list 'arg subChainOf 3 a_type) 'CxUniverse))
         "subChainOf declares no length, so it takes two arguments through chainOf")
-    (v/assert kb (list 'variable_arity subChainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity subChainOf) 'CxUniverse)
     (testing "the mark on the sub releases what the super bound it to"
       (is (v/assert kb (list 'arg subChainOf 3 a_type) 'CxUniverse))
       (v/assert kb (list a_type C) 'CxUniverse)
