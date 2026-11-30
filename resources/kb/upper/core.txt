@@ -2271,9 +2271,9 @@
 (set/monotonic (decontextualized_predicate arity))
 (forced_decontextualized_predicate arity)
 ;; The arity classes take both marks too: relation-wide (unary through quinary,
-;; variable_arity) and of predicates and functions.  The unary_predicate membership an
-;; argument declaration entails is stored in CxUniverse with them, so a relation's class
-;; has one record.  The three unbounded_arity kinds take the forced mark alone.
+;; variable_arity, unbounded_arity) and of predicates and functions.  The unary_predicate
+;; membership an argument declaration entails is stored in CxUniverse with them, so a
+;; relation's class has one record.
 (forced_monotonic_predicate unary)
 (set/monotonic (decontextualized_predicate unary))
 (forced_decontextualized_predicate unary)
@@ -2328,8 +2328,14 @@
 (forced_monotonic_predicate variable_arity_function)
 (set/monotonic (decontextualized_predicate variable_arity_function))
 (forced_decontextualized_predicate variable_arity_function)
+(forced_monotonic_predicate unbounded_arity)
+(set/monotonic (decontextualized_predicate unbounded_arity))
 (forced_decontextualized_predicate unbounded_arity)
+(forced_monotonic_predicate unbounded_arity_predicate)
+(set/monotonic (decontextualized_predicate unbounded_arity_predicate))
 (forced_decontextualized_predicate unbounded_arity_predicate)
+(forced_monotonic_predicate unbounded_arity_function)
+(set/monotonic (decontextualized_predicate unbounded_arity_function))
 (forced_decontextualized_predicate unbounded_arity_function)
 (forced_monotonic_predicate arityMin)
 (set/monotonic (decontextualized_predicate arityMin))
@@ -2340,7 +2346,6 @@
 (forced_monotonic_predicate fixed_arity_predicate)
 (forced_monotonic_predicate fixed_arity_function)
 (forced_monotonic_predicate bounded_arity)
-(forced_monotonic_predicate unbounded_arity)
 (forced_monotonic_predicate at_least_binary)
 (forced_monotonic_predicate at_least_ternary)
 (forced_monotonic_predicate at_least_quaternary)

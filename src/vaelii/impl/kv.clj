@@ -91,7 +91,7 @@
   tag, a different arity, or a different value type at an existing key.  Bump it too when the
   test that files a body under one of two families changes.  The families are in
   `index-families` and docs/indexing.md."
-  23)
+  24)
 
 (defn apply-op
   "Apply one `kv-batch` write op to map `m`, returning `[m' reply]`.  Only

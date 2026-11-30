@@ -1348,14 +1348,11 @@
                        "impl/quasiquote.clj — quote-function, ensure-quasiquote-functions, reduce-term")]]
 
     ;; ---- bounded and unbounded arity ---------------------------------------
-    ;; The bounded/unbounded split of relation and arityMax are stated so the KB says
-    ;; what the arity check enforces; the check itself reads fixed_arity, variable_arity
-    ;; and arityMin.
+    ;; bounded_arity and arityMax are stated so the KB says what the arity check
+    ;; enforces; the check itself reads fixed_arity, the unbounded_arity kinds and
+    ;; arityMin.
     (map (fn [[t why]] [t (inert (collection :notes why) why)])
          '[[bounded_arity "documentary: a relation with an upper bound on its arguments; with unbounded_arity it partitions relation. Nothing reads it by name."]
-           [unbounded_arity "documentary: a relation taking any number of arguments beyond its required ones. Nothing reads it by name."]
-           [unbounded_arity_predicate "documentary: unbounded_arity intersected with predicate. Nothing reads it by name."]
-           [unbounded_arity_function "documentary: unbounded_arity intersected with function. Nothing reads it by name."]
            [arityMax "documentary: the upper bound of a bounded_arity relation; the arity check does not read it."]])
 
     ;; ---- the top of the ontology -----------------------------------------
@@ -1550,6 +1547,26 @@
                  :notes (str "the function specialization of variable_arity; it shares the"
                              " relation-wide taxonomy. No function WFF reader consumes it."))
                 "generic taxonomy classification under variable_arity and function")]
+     ['unbounded_arity
+      (enforced (collection
+                 :clash-checks {:declaration :arity}
+                 :notes (str "the one *exemption* from an exact length — it un-convicts, which"
+                             " is why it carries no facet at all: every lane in this vocabulary"
+                             " names something a term causes, and none names something it"
+                             " prevents."))
+                "arity/relation-length — the one exemption from an exact length")]
+     ['unbounded_arity_predicate
+      (enforced (collection
+                 :clash-checks {:declaration :arity}
+                 :notes (str "unbounded_arity intersected with predicate; the inert-tuple test"
+                             " reads it as an unbounded_arity membership."))
+                "arity/relation-length — the unbounded_arity exemption, spelled for a predicate")]
+     ['unbounded_arity_function
+      (enforced (collection
+                 :clash-checks {:declaration :arity}
+                 :notes (str "unbounded_arity intersected with function; it shares the"
+                             " relation-wide taxonomy. No function WFF reader consumes it."))
+                "arity/relation-length — the unbounded_arity exemption, spelled for a function")]
      ['at_least_binary
       (enforced (collection :notes (str "derived by core.txt rules from arity or arityMin greater"
                                         " than one, and through (genl binary at_least_binary)."))

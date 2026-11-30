@@ -3762,7 +3762,8 @@
                 '[arity unary binary ternary quaternary quinary unary_predicate
                   binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                   unary_function binary_function ternary_function quaternary_function
-                  quinary_function variable_arity variable_arity_predicate variable_arity_function arityMin]
+                  quinary_function variable_arity variable_arity_predicate variable_arity_function
+                  unbounded_arity unbounded_arity_predicate unbounded_arity_function arityMin]
                 :unforced-equality '[rewriteOf sameAs equals]}
                p preds]
            [['forced_monotonic_predicate p] missing])

@@ -65,7 +65,6 @@
     fixed_arity_predicate "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     fixed_arity_function  "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     bounded_arity         "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
-    unbounded_arity       "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_binary       "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_ternary      "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_quaternary   "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"

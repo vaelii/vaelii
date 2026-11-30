@@ -288,7 +288,7 @@
       (is (= [] (take 3 order)) (str ncx " contexts"))
       (is (= [] (take 3 after)) (str ncx " contexts")))))
 
-(deftest ^:red an-arity-min-binds-the-least-length-of-an-unbounded-arity-predicate
+(deftest an-arity-min-binds-the-least-length-of-an-unbounded-arity-predicate
   (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
     (tu/with-terms [relUa]
       (v/assert kb (list 'unbounded_arity_predicate relUa) 'CxUniverse)

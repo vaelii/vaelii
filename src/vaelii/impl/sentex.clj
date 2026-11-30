@@ -891,7 +891,8 @@
 
 (def variable-arity-classes
   "The memberships that release a relation from one exact length."
-  '#{variable_arity variable_arity_predicate variable_arity_function})
+  '#{variable_arity variable_arity_predicate variable_arity_function
+    unbounded_arity unbounded_arity_predicate unbounded_arity_function})
 
 (defn fact-shape
   "`[f n]` for a record `sx` holding a positive fact of `n` arguments with a plain symbol
