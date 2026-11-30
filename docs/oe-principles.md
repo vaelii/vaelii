@@ -278,7 +278,7 @@ Any relation of arity 2 or more that takes an event takes it as argument 1.
 
 ## unbounded arity for same-type lists
 *Unbounded arity suits a list of same-type arguments, not optional arguments*
-An unbounded-arity predicate suits a relation over any number of arguments of one type, as `different` and `commutativeInArgs` are. Unbounded arity used for optional arguments makes rules hard to write and factors the relation poorly. Give each optional argument's relation a fixed-arity predicate of its own instead. This principle is a guideline, and a vocab PR can keep a stated exception.
+An unbounded-arity predicate suits a relation over any number of arguments of one type, as `different` and `commutativeInArgs` are. Unbounded arity used for optional arguments makes rules hard to write and factors the relation poorly. Give each optional argument's relation a fixed-arity predicate of its own instead.
 
 **Audit:** for every new `unbounded_arity_predicate`, check that every argument position takes the same type and that no position is optional.
 
