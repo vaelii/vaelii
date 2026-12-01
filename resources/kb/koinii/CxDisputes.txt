@@ -17,7 +17,6 @@
          "(DisputeFn ?d1 ?d2 …) denotes the dispute over the clash between the sentexes whose content digests (\"sha256:\" strings) it holds, the digests sorted and as many as the clash has: a nogood is a set, and an anti_transitive clash has three members. Two KBs holding the clash at different handles spell the term alike.")
 (implementationNote DisputeFn "DisputeFn is an unreifiable_function, so an application stays a structural term inside the mark that carries it and nothing is minted for it. The term is the key the notify and stale sweeps read a mark back by (dispute/dispute-term). No predicate relates a DisputeFn term to the sentexes its digests identify: the term is a lookup key inside a mark, and no rule reads its arguments.")
 (unreifiable_function DisputeFn)
-(variable_arity_function DisputeFn)
 (unbounded_arity_function DisputeFn)
 (arityMin DisputeFn 1)
 

@@ -318,7 +318,7 @@
     (is (= '(greaterThan ?a . ?rest) (sx/sentence-of (sx/sentex '(greaterThan ?a . ?rest) 'CxA))))
     (testing "while the ordinary form still folds"
       (is (= '(lessThan 3 5) (sx/sentence-of (sx/sentex '(greaterThan 5 3) 'CxA))))))
-  (testing "two dotted lessThans do not merge into one variable-arity literal"
+  (testing "two dotted lessThans do not merge into one unbounded-arity literal"
     ;; the structure that *would* merge: the tail of the first is the head of the second,
     ;; which is exactly the (a<b)+(b<c) test `collapse-comparison-chains` looks for.
     ;; Splicing them yields (lessThan ?a . ?r . ?s) — a literal with two rest markers,

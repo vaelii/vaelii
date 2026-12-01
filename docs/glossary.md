@@ -92,17 +92,18 @@ leaves it dormant, an unreachable target convicts. `(interArgEqual pred n v m U)
 on argument *n* being the value `v`, a number, string, keyword, boolean or character.
 See [argtypes.md](argtypes.md).
 
-**Arity vocabulary** ![kb](../.github/badges/cat-kb.svg): `fixed_arity` and
-`variable_arity` partition `relation` into two argument policies. Unsuffixed `unary`,
+**Arity vocabulary** ![kb](../.github/badges/cat-kb.svg): `bounded_arity` and
+`unbounded_arity` partition `relation` into two argument policies, and `fixed_arity` is
+below `bounded_arity`. Unsuffixed `unary`,
 `binary` and `ternary` are the exact relation classes, each with predicate and function
 specializations. `arity` states one exact relation arity and derives its exact
-relation-wide class; `arityMin` states a variable relation's lower bound. These bindings
+relation-wide class; `arityMin` states an unbounded relation's lower bound. These bindings
 are forced monotonic, and a tuple breaking one is a placed nogood
 ([taxonomy.md](taxonomy.md#arity)).
 `at_least_binary` / `at_least_ternary` are the derived classes of relations of arity 2 or
-greater and 3 or greater, fixed or variable.
+greater and 3 or greater, fixed or unbounded.
 `admitsArgnum` names whether one positive position exists; `AdmitsArgnumProver` answers
-`(admitsArgnum P n)` as a computed query, from a relation's `arity` and `variable_arity`
+`(admitsArgnum P n)` as a computed query, from a relation's `arity` and `unbounded_arity`
 mark rather than a stored fact. See [taxonomy.md](taxonomy.md#relations-and-arity-policy).
 
 **Arm** ![kb](../.github/badges/cat-kb.svg): The function a table stores under a functor
@@ -273,8 +274,8 @@ positions one literal may permute, reduced from the commutativity marks a relati
 carries — `commutative`, `commutativeInArgs` and `commutativeInArgAndRest`. A ground
 fact stores sorted within each component and a pattern is fanned over its arrangements
 at match time, which is symmetric-argument sorting at any arity. Overlapping marks merge
-into one component, and a tail is closed by the literal's own arity, so two arities of a
-variable-arity relation stay two claims. See
+into one component, and a tail is closed by the literal's own arity, so two arities of an
+unbounded-arity relation stay two claims. See
 [canonicalization.md](canonicalization.md).
 
 **Composition table** ![qr](../.github/badges/cat-qr.svg): `r1 ∘ r2` → the base
@@ -470,7 +471,7 @@ a claim stated at the very tuple a goal asks about licenses nothing. See
 
 **`different`** ![kb](../.github/badges/cat-kb.svg): Provable exactly when no two
 arguments share an equivalence class — negation as failure over the equality
-closure, keeping the unique-name assumption. Variable-arity, ground-only, and
+closure, keeping the unique-name assumption. Unbounded-arity, ground-only, and
 not assertible. See [equality.md](equality.md).
 
 **Dilemma** ![tms](../.github/badges/cat-tms.svg): A placed nogood whose weakest
@@ -863,7 +864,7 @@ family joined to one in one spelling and not another is refused at namespace loa
 `:family-lane`. See [predicates.md](predicates.md#refused-at-namespace-load).
 
 **`lessThan` / `greaterThan`** ![inference](../.github/badges/cat-inference.svg):
-Evaluable arithmetic comparators, variable-arity — a ground chain
+Evaluable arithmetic comparators, unbounded-arity — a ground chain
 `(lessThan 1 2 3)` is checked end to end. `greaterThan` is stored as reversed
 `lessThan`. See [inference.md](inference.md).
 
@@ -1529,7 +1530,7 @@ rather than a walk over every record. A name enters with the first sentex to men
 it and leaves with the last. See [indexing.md](indexing.md).
 
 **`termsRelated`** ![kb](../.github/badges/cat-kb.svg): A curation grouping —
-`(termsRelated t1 t2 …)`, variable-arity, saying the named terms form one cluster so a
+`(termsRelated t1 t2 …)`, unbounded-arity, saying the named terms form one cluster so a
 reader meeting one is pointed at the rest. Documentation vocabulary beside `comment` and
 `seeAlso`, read by `describe`'s definitional block and by no inference path. See
 [predicates.md](predicates.md).

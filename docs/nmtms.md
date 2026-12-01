@@ -101,7 +101,7 @@ not it loads the upper layer:
 
 | member | forced-monotonic because |
 |---|---|
-| `arity`, the nine exact-arity classes, `variable_arity` and its two specializations, `arityMin` | grounds of the arity family |
+| `arity`, the nine exact-arity classes, `unbounded_arity` and its two specializations, `arityMin` | grounds of the arity family |
 | `irreflexive`, `anti_symmetric` | grounds of the self and converse family |
 | `functional`, `functionalInArg`, `anti_transitive`, `asymmetric`, `negates` | grounds of the tuple-mark family |
 | `genl` between two predicates of arity 2 or more: arguments spelled as predicates, or minted constants whose length bindings give two or more places ([naming.md](naming.md)) | grounds of the arity, self and converse, and tuple-mark families, which read the stored predicate edges |
@@ -112,7 +112,7 @@ not it loads the upper layer:
 | `injective_predicate`, `surjective_predicate`, `bijective_predicate` | premises of `core.txt`'s rules concluding `functional`, `functionalInArg`, `injective_predicate` and `surjective_predicate` (decision 17) |
 | `functionCorrespondingPredicate`, `result` | premises of `core.txt`'s rule concluding `(arg P n T)` from a function's `result`, since `arg` is forced-monotonic |
 | `functionCorrespondingBinaryPredicate` | the premise of `core.txt`'s rule concluding `(functionCorrespondingPredicate F P 2)`, which is forced-monotonic |
-| `fixed_arity`, `fixed_arity_predicate`, `fixed_arity_function`, `bounded_arity`, `unbounded_arity`, `at_least_binary`, `at_least_ternary`, `at_least_quaternary`, `at_least_quinary`, `arityMax`, `admitsArgnum` | the arity policies, read beside the arity bindings, so a policy goes OUT only by retraction as a length does |
+| `fixed_arity`, `fixed_arity_predicate`, `fixed_arity_function`, `bounded_arity`, `at_least_binary`, `at_least_ternary`, `at_least_quaternary`, `at_least_quinary`, `arityMax`, `admitsArgnum` | the arity policies, read beside the arity bindings, so a policy goes OUT only by retraction as a length does |
 | `relation`, `predicate`, `function`, `truth_valued_relation`, `logical_constant`, `logical_connective`, `quantifier`, `symbol`, `context`, `unrepresented_term` and its value kinds (`boolean`, `character`, `keyword`, `number`, `integer` and its four sign classes, `string`) | the term kinds: a clash between two of them is a conflict and never a defeat, so a `:default` `(predicate X)` beside a `:default` `(string X)` is reported in `conflicts` with both believed |
 | `greaterThan`, `lessThan` | the numeric comparators: each holds of numbers only, and `core.txt`'s rules concluding `at_least_binary` through `at_least_quinary` read `greaterThan` beside `arity` and `arityMin` |
 | `quantityGreaterThan`, `quantityGreaterThanOrEqual`, `quantityLessThan`, `quantityLessThanOrEqual`, `sameQuantity` | the quantity comparators, computed from the unit table as the numeric comparators are from the numbers |
@@ -1815,8 +1815,8 @@ one. The mechanism has three parts, and a family adds one row to each:
    them ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)).
 
 **The arity family.** The family places no nogood for a tuple. A binding is a forced-monotonic
-sentence read as storage: `(arity P n)`, an exact-arity class membership, a
-`variable_arity` membership or `(arityMin P m)`, read off the index family
+sentence read as storage: `(arity P n)`, an exact-arity class membership, an
+`unbounded_arity` membership or `(arityMin P m)`, read off the index family
 `:arity-binding` ([indexing.md](indexing.md#the-arity-bindings)) by predicate, in every
 context. A stored tuple whose length breaks its functor's length
 (`arity/relation-length`, read the same at every context,

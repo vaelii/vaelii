@@ -3,7 +3,7 @@
 (ns vaelii.covering-arg-test
   "The covering argument constraints — `args` / `argsGenl` type EVERY accepted position,
   `argAndRest` / `argAndRestGenl` a position and every later one.  The generalizations of
-  `arg` / `genlArg` for a variable-arity tail, where naming a largest finite `arg` would
+  `arg` / `genlArg` for an unbounded-arity tail, where naming a largest finite `arg` would
   make an unbounded relation look finite.
 
   Each reuses its singular twin's per-argument reading — `args` the instance one,
@@ -30,7 +30,7 @@
       (:message (tu/write-conviction kb sentence context))))
 
 (defn- variable-relation
-  "A variable-arity predicate with an `arityMin` of 2, plus a two-level type hierarchy.
+  "An unbounded-arity predicate with an `arityMin` of 2, plus a two-level type hierarchy.
   Returns `[rel animal dog other]` — `dog` a subtype of `animal`, `other` a type outside
   it."
   [kb]
@@ -39,7 +39,7 @@
     (v/assert kb (list 'genl dog animal) 'CxUniverse)
     (v/assert kb (list 'genl other 'thing) 'CxUniverse)
     (v/assert kb (list 'binary_predicate rel) 'CxUniverse)
-    (v/assert kb (list 'variable_arity rel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity rel) 'CxUniverse)
     (v/assert kb (list 'arityMin rel 2) 'CxUniverse)
     [rel animal dog other]))
 
@@ -137,7 +137,7 @@
     (v/assert kb (list 'disjoint red dog) 'CxUniverse)
     (v/assert kb (list 'disjoint stone animal) 'CxUniverse)
     (v/assert kb (list 'binary_predicate rel) 'CxUniverse)
-    (v/assert kb (list 'variable_arity rel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity rel) 'CxUniverse)
     (v/assert kb (list 'arg rel 1 red) 'CxUniverse)       ; position 1 must be red
     (v/assert kb (list 'argAndRest rel 1 animal) 'CxUniverse) ; every position an animal
     (v/assert kb (list red RedDog) 'CxUniverse)
@@ -169,7 +169,7 @@
         (tu/with-entailing
           (v/assert kb (list other c) 'CxUniverse)
           (v/assert kb (list 'binary_predicate gr) 'CxUniverse)
-          (v/assert kb (list 'variable_arity gr) 'CxUniverse)
+          (v/assert kb (list 'unbounded_arity gr) 'CxUniverse)
           (let [decls [(list 'args rel animal) (list 'argsGenl gr kind_of)]
                 facts [(list rel a b c) (list gr k1 k2)]]
             (v/assert kb (list 'genl kind_of 'thing) 'CxUniverse)
@@ -188,7 +188,7 @@
     (v/assert kb (list 'argAndRest super 1 animal) 'CxUniverse)
     (v/assert kb (list 'binary_predicate sub) 'CxUniverse)
     (v/assert kb (list 'genl sub super) 'CxUniverse)
-    (v/assert kb (list 'variable_arity sub) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity sub) 'CxUniverse)
     (v/assert kb (list dog a) 'CxUniverse)
     (testing "the sub's tuple is held to the super's covering constraint"
       (is (v/assert kb (list sub a a) 'CxUniverse))
@@ -248,7 +248,7 @@
         trigger (tu/tmp-pred) bad (tu/tmp-ind)]
     (v/assert kb (list 'argAndRest rel 1 animal) 'CxUniverse)
     (v/assert kb (list 'binary_predicate trigger) 'CxUniverse)
-    (v/assert kb (list 'variable_arity trigger) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity trigger) 'CxUniverse)
     (v/assert kb (list dog bad) 'CxUniverse)
     (v/clear-violations! kb)
     ;; a rule concluding (rel ?x "notAnimal") — the second tail argument is a bad value
@@ -301,7 +301,7 @@
   (let [[rel animal dog other] (variable-relation kb)
         super (tu/tmp-pred)]
     (v/assert kb (list 'binary_predicate super) 'CxUniverse)
-    (v/assert kb (list 'variable_arity super) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity super) 'CxUniverse)
     (v/assert kb (list 'genl rel super) 'CxUniverse)
     (v/assert kb (list 'arg rel 1 dog) 'CxUniverse)
     (v/assert kb (list 'argAndRest rel 3 animal) 'CxUniverse)

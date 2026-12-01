@@ -775,7 +775,7 @@ answer it, since a positive fact's path carries no length.
 ### The arity bindings
 
 A stored fact binding a relation's length (`sx/arity-binding`: `(arity P n)`, an
-exact-arity class membership, a `variable_arity` membership or `(arityMin P m)`) enters
+exact-arity class membership, an `unbounded_arity` membership or `(arityMin P m)`) enters
 the count trie `:arity-binding` under the node `[P kind value]`, the context last. Two
 levels sit above the node: `[:arity-binding-kinds P]` lists the `[kind value]` of P's
 nodes, and `[:arity-bound]` every predicate holding one. The index write posts all three

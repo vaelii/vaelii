@@ -183,7 +183,7 @@
 (defn- arity-bound-predicates
   "Declares `per` predicates of each of five bindings in `cx` and returns their names by
   kind: `:own` `(arity P 2)`, `:cls` `(binary_predicate P)`, `:inh` a `genl` spec of an
-  `:own` predicate, `:min` `variable_arity` with `(arityMin P 2)`, and `:none`, unbound."
+  `:own` predicate, `:min` `unbounded_arity` with `(arityMin P 2)`, and `:none`, unbound."
   [kb per]
   (let [ps (fn [k] (mapv #(arity-predicate k %) (range per)))]
     (v/with-deferred-settle kb
@@ -191,14 +191,14 @@
       (doseq [p (ps :cls)] (v/assert kb (list 'binary_predicate p) cx strong))
       (doseq [[p q] (map vector (ps :inh) (ps :own))] (v/assert kb (list 'genl p q) cx strong))
       (doseq [p (ps :min)]
-        (v/assert kb (list 'variable_arity p) cx strong)
+        (v/assert kb (list 'unbounded_arity p) cx strong)
         (v/assert kb (list 'arityMin p 2) cx strong)))
     (zipmap [:own :cls :inh :min :none] (map ps [:own :cls :inh :min :none]))))
 
 (defn- arity-assert
   "12,000 facts of length two to four over 5 groups of 20 predicates (100 predicates, 120
   facts each): bound by `(arity P 2)`, by `(binary_predicate P)`, by inheritance through a
-  `genl` edge, by `arityMin` under `variable_arity` (length two, three and four), and
+  `genl` edge, by `arityMin` under `unbounded_arity` (length two, three and four), and
   unbound.  The declarations are built outside the timed window."
   []
   (let [n 120

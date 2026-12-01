@@ -431,7 +431,7 @@
   (tu/with-terms [relP relQ relR relS relU]
     (doseq [s [(list 'ternary_predicate relP)
                (list 'binary_predicate relQ) (list 'genl relR relQ)
-               (list 'variable_arity_predicate relS) (list 'unbounded_arity_predicate relS)
+               (list 'unbounded_arity_predicate relS)
                (list 'arityMin relS 2)
                (list 'unbounded_arity_predicate relU)]]
       (v/assert kb s 'CxUniverse))
@@ -445,7 +445,7 @@
 
 (tu/deftest-kb a-predicate-no-length-binds-has-its-arity-part-missing
   (tu/with-terms [relP]
-    (v/assert kb (list 'variable_arity_predicate relP) 'CxUniverse)
+    (v/assert kb (list 'predicate relP) 'CxUniverse)
     (is (= :missing (:arity (block (v/describe kb relP 'CxUniverse)))))))
 
 (tu/deftest-kb an-unlisted-definitional-predicate-is-shown-after-every-listed-one

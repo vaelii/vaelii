@@ -696,7 +696,7 @@
 (defn binding-problem
   "The spelling violation of the length binding `sentence` states (`sx/arity-binding`),
   as `{:class :symbol :binding}`, or nil: `length-class` of the bound relation over the
-  lengths the binding admits, `{:exact n}` or `{:min m}`.  A `variable_arity` binding
+  lengths the binding admits, `{:exact n}` or `{:min m}`.  An `unbounded_arity` binding
   admits every length and breaks no spelling."
   [sentence]
   (when-let [[q kind v] (sx/arity-binding sentence)]

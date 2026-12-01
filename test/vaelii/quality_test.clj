@@ -262,14 +262,14 @@
       (is (= 3 (:rooted t)) "known unary and unknown types both remain")
       (is (= 2 (:islands t)) "untyped disconnected islands are still findings"))))
 
-(tu/deftest-kb taxonomy-coverage-excludes-a-sub-relation-edge-between-variable-arity-relations
+(tu/deftest-kb taxonomy-coverage-excludes-a-sub-relation-edge-between-unbounded-arity-relations
   ;; `(genl partition covering)` is an edge between two relations, not two types: neither
   ;; has an exact arity, so the unique-arity exclusion above does not reach them, and
   ;; counting them made a true sub-relation edge read as a two-node island.
   (tu/with-terms [root_type leaf_type covers splits]
     (v/assert kb (list 'genl leaf_type root_type) 'CxUniverse)
     (doseq [relation [covers splits]]
-      (v/assert kb (list 'variable_arity relation) 'CxUniverse))
+      (v/assert kb (list 'unbounded_arity relation) 'CxUniverse))
     (v/assert kb (list 'genl splits covers) 'CxUniverse)
     (let [t (:taxonomy (v/kb-quality kb))]
       (is (= root_type (:root t)))
@@ -431,7 +431,7 @@
     (v/assert kb (list 'binary_predicate chainOf) 'CxUniverse)
     (is (= 2 (:stranded-count (stranded kb)))
         "binary and nothing else, so both declarations reach past the length")
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
     (let [d (stranded kb)]
       (is (= 2 (:total d)) "both are still there to be read")
       (is (zero? (:stranded-count d))
@@ -452,7 +452,7 @@
     (let [e (first (:stranded (stranded kb)))]
       (is (= subChainOf (:predicate e)))
       (is (= chainOf (:via e)) "two arguments, taken through the super"))
-    (v/assert kb (list 'variable_arity subChainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity subChainOf) 'CxUniverse)
     (is (zero? (:stranded-count (stranded kb)))
         "the mark on the sub releases what the super bound it to")))
 
@@ -521,7 +521,7 @@
          declaration nobody wrote")
     (is (str/includes? md (str "the fix is to correct the position, to declare the arity"
                                " the author meant,\nor to mark the predicate"
-                               " `variable_arity` where its tuples really do reach that\n"
+                               " `unbounded_arity` where its tuples really do reach that\n"
                                "far."))
         "all three ways out, the third being the one the entry point itself releases on")
     (testing "a census answer from before this reading existed still renders"
@@ -1051,7 +1051,7 @@
   (tu/with-terms [actsIn acting_relation idle_relation walker strides lazes
                   mammalish furred_kind bald_kind shaves listsOf relatesTo]
     (v/assert kb (list 'arity actsIn 2) 'CxUniverse)
-    (v/assert kb (list 'variable_arity listsOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity listsOf) 'CxUniverse)
     (v/assert kb (list 'arity mammalish 1) 'CxUniverse)
     (doseq [c '[unary binary]] (v/assert kb (list 'genl c 'relation) 'CxUniverse))
     (doseq [t [acting_relation idle_relation]] (v/assert kb (list 'genl t 'binary) 'CxUniverse))
@@ -1071,7 +1071,7 @@
       (is (not (paired? kb furred walks)) "a type is no walker")
       (is (paired? kb acting idle) "binary excludes neither class of relations")
       (is (paired? kb furred bald) "unary excludes neither class of types")
-      (is (paired? kb lists walks) "listsOf is variable_arity")
+      (is (paired? kb lists walks) "listsOf is unbounded_arity")
       (is (paired? kb relates walks) "relatesTo binds no length"))))
 
 (tu/deftest-kb an-application-is-typed-by-its-functions-result-and-arg-declarations

@@ -572,7 +572,7 @@ default-chain-opts                              ; the bounds a chain run takes w
 (genl? kb sub super [context])                          ; subtype test, scoped the same way
 (types kb) / (contexts kb)                              ; the nodes of each hierarchy, over supported
                                                         ; edges, a defeated one included
-(relation? kb term [context])                           ; a stored arity of 2+ or variable_arity,
+(relation? kb term [context])                           ; a stored arity of 2+ or unbounded_arity,
                                                         ; else an inherited length of 2+:
                                                         ; a `types` node that is a relation, not a type
 (relation-arity kb term)                                ; the exact arity, own or inherited through
@@ -1322,7 +1322,9 @@ from, or a context below that one, believes. Below that context an `except` can 
 record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-vantage)).
 
 - the sentence against believed content: a `:disjoint`, `:functional`, `:asymmetric`,
-  `:anti-transitive` or `:cover` clash, from the checks `assert` runs;
+  `:anti-transitive` or `:cover` clash, from the checks `assert` runs. An `(arity P N)`
+  binding is also checked as the exact-class membership it spells, and a clash is
+  `:disjoint` ([taxonomy.md](taxonomy.md#arity));
 - a positive tuple against its functor's length (`arity/relation-length`): a tuple whose
   argument count breaks the length is `:violation :arity`, `:clashes-with` names the
   bindings stating the length, and `:detail` holds `:length` (or `:min`), `:via` (the
@@ -1336,7 +1338,7 @@ record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-va
   are symbols and the write and the converse are both `:monotonic`, which merges the two.
   `:detail :pred` is the marked predicate. `assert` stores both, and the settle places
   each ([nmtms.md](nmtms.md#the-nogood-families));
-- a length binding (`arity`, `arityMin`, an exact-arity class, `variable_arity`), a `genl`
+- a length binding (`arity`, `arityMin`, an exact-arity class, `unbounded_arity`), a `genl`
   edge, or a `:monotonic` membership or `genl` edge of a metatype route
   ([taxonomy.md](taxonomy.md#arity)) against the believed positive tuples of each functor
   whose length the write moves: a stored length that the length with the write breaks,
@@ -1497,7 +1499,7 @@ on an imported ontology one type has nearly all of its ~114k types as subtypes
 list without its total has been told something false.
 
 Stored content overrides `term-role`'s spelling read. A term `relation?` answers for at the
-asking context (an arity of two or more, or `variable_arity`) is described as a
+asking context (an arity of two or more, or `unbounded_arity`) is described as a
 **predicate**, and any other node of the `genl` hierarchy as a **type**: a type *is* a unary
 predicate, and no spelling separates the two ([naming.md](naming.md)). A term with neither
 keeps the spelling's role, which is a display read only.

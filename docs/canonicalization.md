@@ -609,7 +609,7 @@ arguments or the declaration is stored or removed, and the settle drains the que
 
 ## Comparison chains collapsed
 
-`lessThan` is **variable arity**, and chains in a rule merge: `(lessThan ?a ?b)` +
+`lessThan` is **unbounded arity**, and chains in a rule merge: `(lessThan ?a ?b)` +
 `(lessThan ?b ?c)` ⇒ `(lessThan ?a ?b ?c)`. A branch (`?a<?b`, `?a<?c`) is left
 alone.
 

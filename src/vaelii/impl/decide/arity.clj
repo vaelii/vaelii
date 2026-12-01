@@ -182,7 +182,7 @@
 
 (defn- own-entry
   "`{:own :mins :var?}`: `f`'s own exact lengths, `arityMin` floors and whether it stores
-  a `variable_arity` binding, one probe of the bound predicates and `f`'s kinds where it
+  an `unbounded_arity` binding, one probe of the bound predicates and `f`'s kinds where it
   holds one."
   [kb f]
   (let [idx   (:index kb)
@@ -294,7 +294,7 @@
   "Does a length binding of the engine term `q`, `kind` and `v` as `sx/arity-binding`
   answers them, admit every length `q`'s shape admits (`shape-length`, `admits-length?`)?
   An exact length agrees with an exact shape of that length, an `arityMin` floor with a
-  shape whose shortest length is at or above it, and `variable_arity` with every shape.
+  shape whose shortest length is at or above it, and `unbounded_arity` with every shape.
   True for a term with no shape."
   [q kind v]
   (if-let [s (shape-length q)]
@@ -302,7 +302,7 @@
     true))
 
 (defn- reduce-own
-  "The binding `q`'s own bindings `own` give it: under `variable_arity` its single
+  "The binding `q`'s own bindings `own` give it: under `unbounded_arity` its single
   `arityMin` floor, else its single exact length; nil for none, or for two."
   [q own]
   (cond
@@ -312,7 +312,7 @@
                          (let [[n hs] (first (:exact own))] {:exact n :via q :grounds hs}))))
 
 (defn released?
-  "Does a `variable_arity` binding of `q`, IN in any context, release it?  `relation-length`
+  "Does an `unbounded_arity` binding of `q`, IN in any context, release it?  `relation-length`
   answers `{:min m}` or nil for such a `q` and does not report the release, which
   `admitsArgnum` and the integrity pass's undeclared-arity read beside it."
   [kb q]
@@ -321,8 +321,8 @@
 (defn own-length
   "The length `q` itself is known to have, as `{:exact n}` or `{:min m}`, or nil, read the
   same at every context and with no `genl` closure read.  It comes from an engine term's
-  `:shape` (`shape-length`), else `q`'s own IN bindings (`reduce-own`), else, for a
-  `variable_arity` release with no single `arityMin`, the highest of its floors, zero
+  `:shape` (`shape-length`), else `q`'s own IN bindings (`reduce-own`), else, for an
+  `unbounded_arity` release with no single `arityMin`, the highest of its floors, zero
   without one.  An exact-arity class membership and a `:monotonic` membership reaching one
   are own bindings.  A length the bound predicates above `q` agree on is not `q`'s own
   (`relation-length` reads it), so the integrity pass's undeclared-arity and
@@ -345,7 +345,7 @@
 
 (defn mintable-type?
   "Is `t` a type a minted membership holds in: a `mint-target?` whose own arity admits one
-  argument and no other?  No IN binding of a length other than one, no `variable_arity`
+  argument and no other?  No IN binding of a length other than one, no `unbounded_arity`
   release and no `arityMin` floor above one, so a type bound to one length and another
   admits neither.  A mint in a target this refuses is stored with its justification held
   void (`special/hold-type-mints!`).  The stored bindings, held in the length entries
@@ -363,7 +363,7 @@
                    (ok? (keys exact) (seq var) (keys min))))))))
 
 (defn- bound-above
-  "The predicates at or above `q` storing an exact or `variable_arity` binding, `q` left
+  "The predicates at or above `q` storing an exact or `unbounded_arity` binding, `q` left
   out unless `self?`, over the unscoped closure: a relation's length is read the same at
   every context (docs/taxonomy.md, \"Arity\"), so the cut reads every `genl` edge whoever
   can see it.  `tax/genls-global-union` probes the bound predicates once per type above
@@ -396,7 +396,7 @@
   "What binds `q`'s length, as `{:exact n :via p}` or `{:min m :via q}`, or nil, read the
   same at every context: an engine term's `:shape` (`shape-length`), else `q`'s own
   bindings (`reduce-own`), else the one exact length the bound predicates above it agree
-  on, none of them `variable_arity`, with `:via` the first of them by name.  With
+  on, none of them `unbounded_arity`, with `:via` the first of them by name.  With
   `grounds?`, the result also carries `:grounds #{h}`: the bindings stating the length,
   an engine term's own bindings stating its shape's length.  The rule is
   docs/taxonomy.md's \"Arity\"; `why-not` reads the grounds of an inert tuple's length
@@ -462,7 +462,7 @@
 
 (defn two-or-more-places?
   "Does `q` take two or more places by its length bindings, read the same at every context:
-  a `variable_arity` release (`released?`), or an exact length or an `arityMin` floor of two
+  an `unbounded_arity` release (`released?`), or an exact length or an `arityMin` floor of two
   or more (`relation-length`)?  `decide/forced-literal?` reads a minted constant's role
   here, since its name states none."
   [kb q]
@@ -716,7 +716,7 @@
 
 (defn- gives-each?
   "Do `s`'s own bindings, IN, give each of the bindings `bs` (`[kind value]`): the exact
-  length, or a `variable_arity` release?"
+  length, or an `unbounded_arity` release?"
   [kb s bs]
   (let [own (held-bindings kb s)]
     (every? (fn [[k v]] (if (= :var k) (seq (:var own)) (contains? (:exact own) v))) bs)))
@@ -914,7 +914,7 @@
 
 (defn- root-exact
   "`{n #{h}}`: the exact bindings of `q` stored in CxUniverse, empty when a stored
-  `variable_arity` binding releases `q`."
+  `unbounded_arity` binding releases `q`."
   [kb q]
   (let [idx (:index kb)]
     (if (and (reads/stored-arity-bound? idx q)

@@ -1043,7 +1043,7 @@
 (def evaluable-predicates
   "Predicates a prover computes from its ground arguments rather than looks up.
 
-  - `lessThan` / `greaterThan`: variable-arity arithmetic comparisons, `(lessThan 1 2 3)`
+  - `lessThan` / `greaterThan`: unbounded-arity arithmetic comparisons, `(lessThan 1 2 3)`
     states 1 < 2 < 3.  `greaterThan` is folded to `lessThan` when stored (`vaelii.impl.sentex`)
     and answered directly when asked.
   - `integer`: the unary EDN-kind check, which lets the sign-refined integer collections in
@@ -1306,7 +1306,7 @@
             ;; yields no solution, so a failing `(matchesPattern ?x p)` is a sound negative
             ;; witness the way `integer` is for a non-integer.
             (and (= 2 (count (rest goal))) (ground? goal))
-            ;; lessThan / greaterThan: the variable-arity arithmetic comparisons
+            ;; lessThan / greaterThan: the unbounded-arity arithmetic comparisons
             (and (>= (count (rest goal)) 2)
                  (every? number? (rest goal)))))))
   (est-bindings [_ _ _ _] 1)
@@ -1335,7 +1335,7 @@
 
   `admitsArgnum`, `checks/arg-position-problem` and `quality`'s position census all read it, so
   they cannot answer one position two ways.  `variable?` is whether the relation reads a chain
-  of any length; `declared` is its exact declared arity or nil.  A variable-arity relation
+  of any length; `declared` is its exact declared arity or nil.  An unbounded-arity relation
   admits every positive position, a fixed-arity one one through its declared arity, and a
   relation with neither leaves the question open."
   [variable? declared n]
@@ -1354,7 +1354,7 @@
   (est-bindings [_ _ _ _] 1)
   (cost         [_ _ _ _] :lookup)
   ;; Authoritative for a ground goal: the answer is computed from the relation's length,
-  ;; inherited through `genl` included (`arity/relation-length`), and its `variable_arity`
+  ;; inherited through `genl` included (`arity/relation-length`), and its `unbounded_arity`
   ;; release (`arity/released?`), each read the same at every context.
   (completeness [_ _ _ _] 100)
   (solve [_ kb goal _]

@@ -759,7 +759,7 @@
 (defn relation?
   "Is `term` a relation of two or more places by what the KB stores of it, visible from
   `context` (default `?ctx`, every context): an `(arity P n)` declaration or exact-arity
-  class membership of two or more, or a `variable_arity` membership, or, where none of these
+  class membership of two or more, or an `unbounded_arity` membership, or, where none of these
   answers, a length of two or more inherited through `genl`.  A `genl` edge between
   two relations puts both in `types`; such a node is a relation and not a type, and a node
   with an arity of one or none is a type.  No spelling is read.  docs/taxonomy.md."
@@ -768,7 +768,7 @@
 
 (defn relation-arity
   "The exact number of places that binds `term`, its own or one inherited through `genl`,
-  or nil when no exact length binds it (a `variable_arity` relation, or none stored).
+  or nil when no exact length binds it (an `unbounded_arity` relation, or none stored).
   Read the same at every context.  docs/taxonomy.md, \"Arity\"."
   [kb term] (kb/relation-arity kb term))
 

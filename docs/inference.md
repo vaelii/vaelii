@@ -3264,7 +3264,7 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   expressions work; an unbound variable or unknown operator yields no solution; a
   ground `?result` slot is checked rather than bound. Complete (100).
 - **EvaluableProver** — `lessThan` / `greaterThan` **computed** from ground numeric
-  arguments rather than looked up (nothing is stored). Both are **variable arity**: a
+  arguments rather than looked up (nothing is stored). Both are **unbounded arity**: a
   ground chain `(lessThan 1 2 3)` is checked end to end — every adjacent pair must
   hold — not just as a binary comparison. Complete for a ground comparison, so a rule
   antecedent like `(lessThan ?bx ?by)` is discharged by computation once its variables
@@ -3412,7 +3412,7 @@ Built-in provers (`default-provers`, held per-KB in an atom):
 - **AdmitsArgnumProver** — `(admitsArgnum P n)`, whether a well-formed application of `P`
   has a positive position `n`, computed from `P`'s length, inherited through `genl`
   included (`arity/relation-length`, [taxonomy.md](taxonomy.md#arity)), and its
-  `variable_arity` release (`arity/released?`), both read the same at every context
+  `unbounded_arity` release (`arity/released?`), both read the same at every context
   (`admits-position?`)
   rather than read from a stored fact. Ground relation and position only. `:lookup`,
   complete (100). core.txt states the same definition as eight backward rules, so the

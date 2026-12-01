@@ -141,11 +141,11 @@
       (is (= :true (:verdict (v/argue kb (list 'minCommonGenl side_kind a b) CxSide))))
       (is (= :false (:verdict (v/argue kb (list 'minCommonGenl side_kind a b) 'CxUniverse)))))))
 
-(tu/deftest-kb the-predicates-are-declared-variable-arity-and-are-not-assertible
+(tu/deftest-kb the-predicates-are-declared-unbounded-arity-and-are-not-assertible
   (with-hierarchy
     (doseq [p '[minCommonGenl maxCommonSpec]]
       (testing (str p)
-        (is (v/ask? kb (list 'variable_arity_predicate p) 'CxUniverse))
+        (is (v/ask? kb (list 'unbounded_arity_predicate p) 'CxUniverse))
         (is (v/ask? kb (list 'arityMin p 2) 'CxUniverse))
         (is (:enforced (v/interpreted p)))
         (let [e (try (v/assert kb (list p top a b) 'CxUniverse)

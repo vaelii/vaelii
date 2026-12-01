@@ -924,8 +924,8 @@
      :from (some->> es (remove :to) (map :from) seq (apply min))}))
 
 (defn- arity-census
-  "`{pred n-or-:variable}` over every predicate `context` sees declared an arity: an
-  `(arity P n)`, an exact-arity class membership, or `variable_arity_predicate`.  A
+  "`{pred n-or-:unbounded}` over every predicate `context` sees declared an arity: an
+  `(arity P n)`, an exact-arity class membership, or `unbounded_arity_predicate`.  A
   predicate told two different arities is skipped, as `kb/relation-arity` reads it."
   [kb context]
   (let [subjects (fn [pattern]
@@ -937,7 +937,7 @@
         fixed    (distinct (concat (subjects '(arity ?p ?n))
                                    (mapcat #(subjects (list % '?p))
                                            (keys tax/exact-arity-classes))))]
-    (merge (into {} (map (fn [p] [p :variable])) (subjects '(variable_arity_predicate ?p)))
+    (merge (into {} (map (fn [p] [p :unbounded])) (subjects '(unbounded_arity_predicate ?p)))
            (into {} (keep (fn [p]
                             (budget/spend!)
                             (when-let [n (kb/relation-arity kb p)] [p n])))
@@ -952,16 +952,16 @@
       1))
 
 (defn- untyped-positions
-  "Each position 1..n of `pred` (1..`arityMin` for a variable arity, and `:rest` for its
+  "Each position 1..n of `pred` (1..`arityMin` for an unbounded arity, and `:rest` for its
   tail) no declaration `context` sees types, as a vector.  A unary predicate's one
   position is typed by any visible `genl` edge out of it, which says of its members what
   `(arg P 1 T)` would."
   [kb tx pred arity context]
   (let [{:keys [at from]} (typed-positions kb pred context)
         typed?  (fn [n] (or (contains? at n) (and from (>= n from))))
-        n       (if (= :variable arity) (arity-min kb pred context) arity)
+        n       (if (= :unbounded arity) (arity-min kb pred context) arity)
         missing (cond-> (vec (remove typed? (range 1 (inc n))))
-                  (and (= :variable arity) (not (and from (<= from (inc n)))))
+                  (and (= :unbounded arity) (not (and from (<= from (inc n)))))
                   (conj :rest))
         missing (if (and (= 1 arity) (= [1] missing)
                          (seq (disj (set (tax/direct-genls tx pred context)) pred)))
@@ -1237,14 +1237,14 @@
 
 (defn- arity-is?
   "Does `pred`, read from `context`, take exactly `n` arguments: declared with arity `n`,
-  or, with `unknown-ok?`, declared with no arity and no variable arity?"
+  or, with `unknown-ok?`, declared with no arity and no unbounded arity?"
   [kb pred n context unknown-ok?]
   (budget/spend!)
   (let [declared (kb/relation-arity kb pred)]
     (if declared
       (= n declared)
       (and unknown-ok?
-           (do (budget/spend!) (not (kb/isa? kb pred 'variable_arity context)))))))
+           (do (budget/spend!) (not (kb/isa? kb pred 'unbounded_arity context)))))))
 
 (defn- universal?
   "Is a rule stored in `rule-ctx` read wherever a relation mark is: is it visible from
@@ -1480,7 +1480,7 @@
 
 (defn- undeclared-arity?
   "Is `term` known to have no exact length of its own (`arity/own-length`) and released by
-  no `variable_arity` binding (`arity/released?`), each read the same at every context?  A
+  no `unbounded_arity` binding (`arity/released?`), each read the same at every context?  A
   length `term` would read through `genl` from a bound predicate above it does not
   declare `term`: arity is part of a predicate's own definition, as `arg` is."
   [kb term]
@@ -1642,7 +1642,7 @@
 ;; constraining a position the predicate does not have, whichever arrived first, and
 ;; `try-assert` refuses the second of the two (docs/taxonomy.md).
 ;;
-;; A `variable_arity` predicate is the case where the length is not the last word, and the
+;; An `unbounded_arity` predicate is the case where the length is not the last word, and the
 ;; entry point's arm releases it: such a predicate reads a tuple of any length from its
 ;; declared arity upward, so a position past that length is one its tuples really do
 ;; reach.  Nothing of its is a finding, however high the position, because nothing of its

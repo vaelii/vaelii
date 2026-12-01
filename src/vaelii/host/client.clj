@@ -847,14 +847,14 @@
 
 (defn ^:daemon-op relation-arity
   "The exact number of places that binds `term`, its own or one inherited through `genl`,
-  or nil when no exact length binds it (a `variable_arity` relation, or none stored)."
+  or nil when no exact length binds it (an `unbounded_arity` relation, or none stored)."
   [conn term]
   (call conn :relation-arity [term]))
 
 (defn ^:daemon-op relation?
   "Is `term` a relation of two or more places by what the KB stores of it, visible from
   `context` (default `?ctx`, every context): an `(arity P n)` declaration or exact-arity
-  class membership of two or more, or a `variable_arity` membership, or, where none of
+  class membership of two or more, or an `unbounded_arity` membership, or, where none of
   these answers, a length of two or more inherited through `genl`."
   ([conn term] (call conn :relation? [term]))
   ([conn term context] (call conn :relation? [term context])))

@@ -117,7 +117,7 @@
                  'CxUniverse))
   (testing "every member of arity_type, through one genl edge"
     (is (v/ask? kb '(genl arity_type time_invariant_relation) 'CxUniverse))
-    (all-of-kind kb 'time_invariant_relation '[unary binary at_least_binary variable_arity]
+    (all-of-kind kb 'time_invariant_relation '[unary binary at_least_binary unbounded_arity]
                  'CxUniverse))
   (testing "metatypes"
     (all-of-kind kb 'time_invariant_relation

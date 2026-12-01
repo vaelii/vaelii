@@ -1,7 +1,7 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.arity-vocabulary-test
-  "The relation-wide exact/variable arity partition and its documentary floor vocabulary."
+  "The relation-wide bounded/unbounded arity partition and its documentary floor vocabulary."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [clojure.walk :as walk]
             [vaelii.core :as v]
@@ -94,9 +94,7 @@
 
 (tu/deftest-kb the-arity-policy-intersections-are-stated-inert
   (doseq [[kind policy class] '[[predicate fixed_arity fixed_arity_predicate]
-                                [function fixed_arity fixed_arity_function]
-                                [predicate variable_arity variable_arity_predicate]
-                                [function variable_arity variable_arity_function]]]
+                                [function fixed_arity fixed_arity_function]]]
     (let [h (v/handle-of kb (list 'set/inertRule
                                   (list 'implies
                                         (list 'and (list kind '?relation) (list policy '?relation))
@@ -300,11 +298,11 @@
       (is (empty? (v/sentexes-matching kb (list floor salaryAt) 'CxUniverse)) (str floor))
       (is (v/ask? kb (list floor salaryAt) 'CxUniverse) (str floor)))))
 
-(tu/deftest-kb exact-arity-and-variable-floors-are-distinct
+(tu/deftest-kb exact-arity-and-unbounded-floors-are-distinct
   (testing "an exact declaration is fixed, not an overloaded floor"
     (is (v/ask? kb '(fixed_arity interArg) 'CxUniverse))
     (is (not (v/ask? kb '(arityMin interArg 5) 'CxUniverse))))
-  (testing "the three current variable-arity predicates state only their lower bounds"
+  (testing "the three current unbounded-arity predicates state only their lower bounds"
     (doseq [relation '[greaterThan lessThan termsRelated]]
       (is (some? (v/handle-of kb (list 'arityMin relation 2) 'CxUniverse))
           (str relation " has an asserted minimum"))
@@ -357,19 +355,19 @@
     (boolean (and ha hb (some #(= #{ha hb} (set (:nogood %))) (v/conflicts kb))))))
 
 (tu/deftest-kb disjoint-arity-policies-are-an-irreducible-conflict
-  ;; `fixed_arity` and `variable_arity` are both forced-monotonic, so the
+  ;; `fixed_arity` and `unbounded_arity` are both forced-monotonic, so the
   ;; disjoint pair has no member to defeat: both stay believed and `conflicts` names the
   ;; pair, the same in either order
-  (doseq [[first-policy second-policy] '[[fixed_arity variable_arity]
-                                         [variable_arity fixed_arity]]]
+  (doseq [[first-policy second-policy] '[[fixed_arity unbounded_arity]
+                                         [unbounded_arity fixed_arity]]]
     (tu/with-terms [candidateRelation]
       (v/assert kb (list first-policy candidateRelation) 'CxUniverse)
       (v/assert kb (list second-policy candidateRelation) 'CxUniverse)
       (is (v/ask? kb (list 'fixed_arity candidateRelation) 'CxUniverse)
           (str second-policy " after " first-policy ": fixed_arity stays believed"))
-      (is (v/ask? kb (list 'variable_arity candidateRelation) 'CxUniverse))
+      (is (v/ask? kb (list 'unbounded_arity candidateRelation) 'CxUniverse))
       (is (conflict-between? kb (list 'fixed_arity candidateRelation)
-                             (list 'variable_arity candidateRelation))
+                             (list 'unbounded_arity candidateRelation))
           "and the pair is reported as a conflict")))
   (tu/with-terms [compatiblePredicate]
     (v/assert kb (list 'unary_predicate compatiblePredicate) 'CxUniverse)
@@ -379,18 +377,18 @@
 (tu/deftest-kb the-arity-policy-clash-is-the-same-clash-in-either-order
   ;; the entailing reading: the derivation is the subject
   (tu/with-entailing
-    ;; The clash between an exact class and the variable policy is one contradiction, so
+    ;; The clash between an exact class and the unbounded policy is one contradiction, so
     ;; the write order must not decide which violation names it.  An arg declaration on
     ;; a policy class — (arg fixed_arity_predicate 1 predicate) — would break that: a
-    ;; relation whose only stated type is variable_arity reaches relation and not
+    ;; relation whose only stated type is unbounded_arity reaches relation and not
     ;; predicate, so the exact class would be convicted for the argument's type rather
     ;; than for the policy it contradicts.  No unary predicate declares its position
     ;; (docs/argtypes.md), so the genl edges alone decide.
-    (doseq [[first-class second-class] '[[variable_arity binary_predicate]
-                                         [binary_predicate variable_arity]
-                                         [variable_arity_predicate unary_predicate]
-                                         [variable_arity unary_function]
-                                         [unary_function variable_arity]]]
+    (doseq [[first-class second-class] '[[unbounded_arity binary_predicate]
+                                         [binary_predicate unbounded_arity]
+                                         [unbounded_arity_predicate unary_predicate]
+                                         [unbounded_arity unary_function]
+                                         [unary_function unbounded_arity]]]
       (tu/with-terms [candidateRelation]
         (v/assert kb (list first-class candidateRelation) 'CxUniverse)
         (is (tu/stored-in-clash? kb (list second-class candidateRelation) 'CxUniverse)
@@ -439,6 +437,60 @@
     (is (v/assert kb (list 'fixed_arity compatibleRelation) 'CxUniverse)
         "an exact class and its fixed policy are compatible")))
 
+(defn- second-write
+  "What becomes of `later` written after `assert` stores `earlier`, both about `R`.  Each
+  write gets a fresh relation.  The result is `[try-assert assert]`.  `try-assert` gives
+  `[:definitional-clash violation]` for a refusal, or `:stored`.  `assert` gives whether it
+  stores `later` and `conflicts` then reports a clash over `R`."
+  [kb earlier later]
+  (let [about (fn [r s] (walk/postwalk-replace {'R r} s))]
+    [(tu/with-terms [candidateRelation]
+       (v/assert kb (about candidateRelation earlier) 'CxUniverse)
+       (try (v/try-assert kb (about candidateRelation later) 'CxUniverse) :stored
+            (catch clojure.lang.ExceptionInfo e ((juxt :type :violation) (ex-data e)))))
+     (tu/with-terms [candidateRelation]
+       (v/assert kb (about candidateRelation earlier) 'CxUniverse)
+       (and (integer? (v/assert kb (about candidateRelation later) 'CxUniverse))
+            (boolean (some (fn [c] (some #(= candidateRelation (second (:sentence %))) (:sides c)))
+                           (v/conflicts kb)))))]))
+
+(defn- refused-as-its-class-is
+  "Each row `[first second first' second']` spells one pair of writes twice: with an
+  `(arity R n)` binding, and with the exact class `relationTypeByArity` maps `n` to.  Both
+  spellings are refused by `try-assert` as `:disjoint`, and stored by `assert` beside a
+  clash `conflicts` reports."
+  [kb rows]
+  (doseq [[a b a' b'] rows]
+    (is (= [[:definitional-clash :disjoint] true] (second-write kb a b) (second-write kb a' b'))
+        (str (pr-str b) " after " (pr-str a) ", as " (pr-str b') " after " (pr-str a')))))
+
+(tu/deftest-kb an-arity-on-an-unbounded-arity-predicate-is-refused-as-its-class-is
+  (refused-as-its-class-is
+   kb '[[(unbounded_arity_predicate R) (arity R 2) (unbounded_arity_predicate R) (binary R)]
+        [(arity R 2) (unbounded_arity_predicate R) (binary R) (unbounded_arity_predicate R)]]))
+
+(tu/deftest-kb a-second-exact-length-keeps-its-functional-refusal
+  (doseq [[a b] '[[(arity R 2) (arity R 3)] [(arity R 3) (arity R 2)]]]
+    (is (= [:definitional-clash :functional] (first (second-write kb a b)))
+        (str (pr-str b) " after " (pr-str a)))))
+
+(tu/deftest-kb an-exact-length-against-an-exact-class-is-refused-as-two-classes-are
+  (refused-as-its-class-is
+   kb '[[(binary_predicate R) (arity R 3) (binary_predicate R) (ternary R)]
+        [(arity R 3) (binary_predicate R) (ternary R) (binary_predicate R)]]))
+
+(tu/deftest-kb a-genl-edge-between-two-exact-lengths-is-stored-as-a-pair
+  (doseq [last-in [:edge :sub]]
+    (tu/with-terms [parentRel fatherRel]
+      (let [ss {:super (list 'arity parentRel 2) :sub (list 'arity fatherRel 3)
+                :edge  (list 'genl fatherRel parentRel)}]
+        (doseq [k [:super :edge :sub] :when (not= k last-in)]
+          (v/assert kb (ss k) 'CxUniverse))
+        (is (integer? (v/try-assert kb (ss last-in) 'CxUniverse)) (name last-in))
+        (is (some #{[:arity-descension #{(:super ss) (:sub ss)}]}
+                  (map (juxt :kind #(into #{} (map :sentence) (:sides %))) (v/conflicts kb)))
+            (name last-in))))))
+
 (tu/deftest-kb four-and-five-argument-relations-have-exact-classes
   (testing "an arity of four or five concludes its relation-wide class"
     (doseq [[type arity] '[[quaternary 4] [quinary 5]]]
@@ -477,13 +529,13 @@
       (is (not (v/isa? kb 'calendarInstant type))))))
 
 (def ^:private arity-classes
-  "The relation-wide classes an arity is read from: the five exact ones and the variable
+  "The relation-wide classes an arity is read from: the five exact ones and the unbounded
   policy."
-  '[unary binary ternary quaternary quinary variable_arity])
+  '[unary binary ternary quaternary quinary unbounded_arity])
 
 (tu/deftest-kb every-shipped-predicate-declares-an-arity-class
   ;; A predicate is read by its arity, so every shipped one is in an exact class or is
-  ;; variable_arity.  A fixed arity above five has no named class, and its fixed_arity
+  ;; unbounded_arity.  A fixed arity above five has no named class, and its fixed_arity
   ;; membership with its (arity P n) stands in for one.
   (testing "every predicate is in an arity class, or is fixed_arity above five arguments"
     (is (empty? (for [term (v/terms kb)
@@ -501,21 +553,21 @@
                       :when (and (symbol? term) (not (v/isa? kb term 'relation)))]
                   term)))))
 
-(tu/deftest-kb fixed-and-variable-arity-have-relation-kind-specializations
+(tu/deftest-kb fixed-and-unbounded-arity-have-relation-kind-specializations
   (testing "a predicate carrying an exact arity declaration is classified"
     (is (v/isa? kb 'interArg 'fixed_arity_predicate))
     (is (v/isa? kb 'interArg 'fixed_arity))
     (is (v/isa? kb 'interArg 'relation)))
-  (testing "all current variable predicates carry the predicate specialization"
+  (testing "all current unbounded predicates carry the predicate specialization"
     (doseq [relation '[greaterThan lessThan termsRelated]]
-      (is (v/isa? kb relation 'variable_arity_predicate))
-      (is (v/isa? kb relation 'variable_arity))
+      (is (v/isa? kb relation 'unbounded_arity_predicate))
+      (is (v/isa? kb relation 'unbounded_arity))
       (is (v/isa? kb relation 'relation))))
   (testing "the function specializations exist without inventing instances"
     (is (v/genl? kb 'fixed_arity_function 'fixed_arity))
     (is (v/genl? kb 'fixed_arity_function 'function))
-    (is (v/genl? kb 'variable_arity_function 'variable_arity))
-    (is (v/genl? kb 'variable_arity_function 'function)))
+    (is (v/genl? kb 'unbounded_arity_function 'unbounded_arity))
+    (is (v/genl? kb 'unbounded_arity_function 'function)))
   (testing "the shipped functions use their exact relation-wide specializations"
     (doseq [[function type] '[[GeneticKinFn unary_function]
                               [StartFn unary_function]
@@ -532,12 +584,12 @@
       (is (v/isa? kb function type) (str function " is " type)))
     (is (v/isa? kb 'InstantFn 'fixed_arity_function)
         "the six-argument function stays explicitly fixed without minting a named family"))
-  (testing "a function may use the relation-wide variable vocabulary"
+  (testing "a function may use the relation-wide unbounded vocabulary"
     (tu/with-terms [RepeatFn]
-      (v/assert kb (list 'variable_arity_function RepeatFn) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity_function RepeatFn) 'CxUniverse)
       (v/assert kb (list 'arityMin RepeatFn 2) 'CxUniverse)
       (is (v/isa? kb RepeatFn 'function))
-      (is (v/isa? kb RepeatFn 'variable_arity))
+      (is (v/isa? kb RepeatFn 'unbounded_arity))
       (is (v/isa? kb RepeatFn 'at_least_binary)))))
 
 (tu/deftest-kb arity-minimum-classifies-relations-generically
@@ -584,7 +636,7 @@
     (doseq [[minimum floors non-floors] '[[4 [at_least_ternary at_least_quaternary] [at_least_quinary]]
                                           [5 [at_least_quaternary at_least_quinary] []]]]
       (tu/with-terms [longChainOf]
-        (v/assert kb (list 'variable_arity_predicate longChainOf) 'CxUniverse)
+        (v/assert kb (list 'unbounded_arity_predicate longChainOf) 'CxUniverse)
         (let [h (v/assert kb (list 'arityMin longChainOf minimum) 'CxUniverse)]
           (doseq [floor floors]
             (is (v/isa? kb longChainOf floor) (str "minimum " minimum " derives " floor)))
@@ -671,13 +723,13 @@
         (is (cites? answers '{?n 5} quinary-rule))
         (is (not (contains? answers '{?n 6}))))
       (is (not (v/ask? kb '(admitsArgnum interArg 6) 'CxUniverse))))
-    (testing "different, unbounded variable arity: 2 through at_least_binary, 7 through unbounded_arity"
+    (testing "different, unbounded arity: 2 through at_least_binary, 7 through unbounded_arity"
       (is (cites? (admitted-with-proofs kb '(admitsArgnum different ?n)) '{?n 2} binary-rule))
       (is (cites? (admitted-with-proofs kb '(admitsArgnum ?r 7)) '{?r different} unbounded-rule)))))
 
 (tu/deftest-kb admits-argnum-answers-the-position-query
   ;; #68: (admitsArgnum R n) is answered at query time from R's declared arity and
-  ;; variable-arity mark — not from a finite rule set — so the declared vocabulary now
+  ;; unbounded-arity mark — not from a finite rule set — so the declared vocabulary now
   ;; carries an answer.
   (is (v/isa? kb 'admitsArgnum 'binary_predicate))
   (is (v/ask? kb '(arg admitsArgnum 1 relation) 'CxUniverse))
@@ -690,10 +742,10 @@
             (str "position " n " is admitted")))
       (is (not (v/ask? kb (list 'admitsArgnum ternaryRel 4) 'CxUniverse))
           "the first position above the arity is not admitted")))
-  (testing "a variable-arity relation admits its guaranteed positions and every higher one"
-    (doseq [n [1 2 3 212]]                                ; lessThan is variable_arity, arityMin 2
+  (testing "an unbounded-arity relation admits its guaranteed positions and every higher one"
+    (doseq [n [1 2 3 212]]                                ; lessThan is unbounded_arity, arityMin 2
       (is (v/ask? kb (list 'admitsArgnum 'lessThan n) 'CxUniverse)
-          (str "variable-arity position " n " is admitted"))))
+          (str "unbounded-arity position " n " is admitted"))))
   (testing "zero and negative positions never admit"
     (is (not (v/ask? kb '(admitsArgnum lessThan 0) 'CxUniverse)))
     (is (not (v/ask? kb '(admitsArgnum lessThan -1) 'CxUniverse))))
@@ -708,7 +760,7 @@
     (tu/with-terms [unknownRel]
       (v/assert kb (list 'predicate unknownRel) 'CxUniverse)
       (is (not (v/ask? kb (list 'admitsArgnum unknownRel 1) 'CxUniverse))
-          "open-world: no declared arity and no variable mark means no proven position"))))
+          "open-world: no declared arity and no unbounded mark means no proven position"))))
 
 (tu/deftest-kb admits-argnum-and-the-position-census-answer-one-question
   ;; #68 single source: admitsArgnum and checks/arg-position-problem read one decision,
@@ -726,12 +778,12 @@
           "and admitsArgnum does not prove the position it refused"))))
 
 (tu/deftest-kb admits-argnum-parity-for-functions
-  ;; a variable-arity function admits every positive position, like the predicate case; a
+  ;; an unbounded-arity function admits every positive position, like the predicate case; a
   ;; fixed-arity function alone invents no numeric arity, so its positions stay unknown.
   (tu/with-terms [ChainFn PlainFn]
-    (v/assert kb (list 'variable_arity_function ChainFn) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_function ChainFn) 'CxUniverse)
     (v/assert kb (list 'arityMin ChainFn 2) 'CxUniverse)
-    (testing "a variable-arity function admits every positive position"
+    (testing "an unbounded-arity function admits every positive position"
       (doseq [n [1 2 3 9]]
         (is (v/ask? kb (list 'admitsArgnum ChainFn n) 'CxUniverse))))
     (v/assert kb (list 'fixed_arity_function PlainFn) 'CxUniverse)
@@ -739,11 +791,11 @@
       (is (not (v/ask? kb (list 'admitsArgnum PlainFn 1) 'CxUniverse))
           "the numeric arity table is predicate-specific, so a function has no proven position"))))
 
-(tu/deftest-kb admits-argnum-reads-a-variable-arity-release-stated-in-any-context
+(tu/deftest-kb admits-argnum-reads-an-unbounded-arity-release-stated-in-any-context
   (tu/with-terms [CxBelow relP]
     (v/assert kb (list 'genlCx CxBelow 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'arity relP 2) 'CxUniverse {:strength :monotonic})
-    (v/assert kb (list 'variable_arity relP) CxBelow {:strength :monotonic})
+    (v/assert kb (list 'unbounded_arity relP) CxBelow {:strength :monotonic})
     (doseq [cx ['CxUniverse CxBelow]
             n  [1 5]]
       (is (v/ask? kb (list 'admitsArgnum relP n) cx) (str "position " n " at " cx)))))
@@ -756,17 +808,17 @@
                          (keep (fn [relation]
                                  (let [fixed?    (v/ask? kb (list 'fixed_arity relation)
                                                          'CxInference)
-                                       variable? (v/ask? kb (list 'variable_arity relation)
-                                                         'CxInference)]
-                                   (when (= fixed? variable?)
-                                     [relation {:fixed fixed? :variable variable?}]))))
+                                       unbounded? (v/ask? kb (list 'unbounded_arity relation)
+                                                          'CxInference)]
+                                   (when (= fixed? unbounded?)
+                                     [relation {:fixed fixed? :unbounded unbounded?}]))))
                          relations)]
     (is (> (count relations) 300)
         "the oracle enumerates the loaded CxInference vocabulary, not an empty fixture")
     (is (empty? violations)
         (str "relations outside the exactly-one arity-policy partition: "
              (pr-str violations)))
-    (is (some? (v/handle-of kb '(partition relation fixed_arity variable_arity) 'CxUniverse))
+    (is (some? (v/handle-of kb '(partition relation bounded_arity unbounded_arity) 'CxUniverse))
         "the partition is declared in KB data")))
 
 ;; ---- the declarations the merge added to the shipped functions ------------
@@ -791,15 +843,15 @@
 
 (tu/deftest-kb the-relation-wide-declarations-are-what-the-inert-tuple-test-reads
   ;; The vocabulary is not documentation: a reader decides a tuple against the arity these
-  ;; declarations bind, and `variable_arity` is the one exemption from it.
+  ;; declarations bind, and `unbounded_arity` is the one exemption from it.
   (testing "an exact class takes a tuple of the wrong length OUT"
     (tu/with-terms [pairOf A B C]
       (v/assert kb (list 'binary_predicate pairOf) 'CxUniverse)
       (v/assert kb (list pairOf A B) 'CxUniverse)
       (is (tu/stored-in-clash? kb (list pairOf A B C) 'CxUniverse))))
-  (testing "and the variable policy exempts one, at any length"
+  (testing "and the unbounded policy exempts one, at any length"
     (tu/with-terms [chainOf A B C]
-      (v/assert kb (list 'variable_arity_predicate chainOf) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity_predicate chainOf) 'CxUniverse)
       (v/assert kb (list 'arityMin chainOf 2) 'CxUniverse)
       (is (v/assert kb (list chainOf A B C) 'CxUniverse))
       (is (v/ask? kb (list chainOf A B C) 'CxUniverse)))))
@@ -936,7 +988,7 @@
   ;; rule fires on nothing in CxUniverse.  It is stated vocabulary either way, and this is
   ;; the case that reads it.
   (tu/with-terms [wideChainOf]
-    (v/assert kb (list 'variable_arity_predicate wideChainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate wideChainOf) 'CxUniverse)
     (let [h (v/assert kb (list 'arityMin wideChainOf 4) 'CxUniverse)]
       (is (v/isa? kb wideChainOf 'at_least_ternary))
       (is (v/isa? kb wideChainOf 'at_least_binary)
@@ -945,14 +997,14 @@
       (is (not (v/isa? kb wideChainOf 'at_least_ternary))
           "the floor rests on the minimum and goes with it")
       (is (not (v/isa? kb wideChainOf 'at_least_binary)))
-      (is (v/isa? kb wideChainOf 'variable_arity)
+      (is (v/isa? kb wideChainOf 'unbounded_arity)
           "the policy was asserted separately and stands"))))
 
 (tu/deftest-kb the-minimum-does-not-become-an-exact-arity
   ;; `arityMin` is documentary: it derives the floors and nothing numeric.  A KB that
   ;; read it as an arity would refuse the chains the policy exists to admit.
   (tu/with-terms [chainOf]
-    (v/assert kb (list 'variable_arity_predicate chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate chainOf) 'CxUniverse)
     (v/assert kb (list 'arityMin chainOf 2) 'CxUniverse)
     (is (empty? (v/sentexes-matching kb (list 'arity chainOf '?n) 'CxUniverse)))
     (is (not (v/isa? kb chainOf 'binary)))
@@ -1054,7 +1106,7 @@
                 (fn []
                   {:derived-arity (v/ask? kb (list 'arity chainOf 4) 'CxUniverse)
                    :derived-fixed (v/isa? kb chainOf 'fixed_arity)
-                   :no-variable   (v/isa? kb chainOf 'variable_arity)
+                   :no-unbounded   (v/isa? kb chainOf 'unbounded_arity)
                    :unrelated-fixed (v/isa? kb pairOf 'fixed_arity)
                    :converse      (v/ask? kb (list wide_arity pairOf) 'CxUniverse)
                    :conflicts     (count (v/conflicts kb))})])))
@@ -1062,7 +1114,7 @@
     (testing "and the one reading is the intended one"
       (is (false? (:derived-arity result)) "the class derives no arity")
       (is (true? (:derived-fixed result)))
-      (is (false? (:no-variable result)))
+      (is (false? (:no-unbounded result)))
       (is (true? (:unrelated-fixed result)) "an exact arity marks the policy on its own")
       (is (true? (:converse result))
           "and the converse classifies it under the mapped type, in any order")
@@ -1125,15 +1177,15 @@
                [{:exact #(v/assert kb (list 'arity pairOf 2) 'CxUniverse)
                  :class #(v/assert kb (list 'binary_predicate pairOf) 'CxUniverse)
                  :kind  #(v/assert kb (list 'instance_relation_predicate pairOf) 'CxUniverse)
-                 :other #(v/assert kb (list 'variable_arity_predicate chainOf) 'CxUniverse)}
+                 :other #(v/assert kb (list 'unbounded_arity_predicate chainOf) 'CxUniverse)}
                 (fn []
                   {:fixed     (v/isa? kb pairOf 'fixed_arity)
                    :binary    (v/isa? kb pairOf 'binary)
                    :bin-pred  (v/isa? kb pairOf 'binary_predicate)
                    :fixed-pred (v/isa? kb pairOf 'fixed_arity_predicate)
                    :kind-mark (v/isa? kb pairOf 'instance_relation_predicate)
-                   :not-var   (v/isa? kb pairOf 'variable_arity)
-                   :other-var (v/isa? kb chainOf 'variable_arity)
+                   :not-var   (v/isa? kb pairOf 'unbounded_arity)
+                   :other-var (v/isa? kb chainOf 'unbounded_arity)
                    :other-fixed (v/isa? kb chainOf 'fixed_arity)
                    ;; a COUNT, not the sentences: every ordering runs on its own fresh
                    ;; terms, so a reading that carried a name would differ 24 ways for
@@ -1285,7 +1337,7 @@
   ;; Neither the record nor the class moves from the strength it was written at.
   (tu/with-terms [boundRel varRel]
     (doseq [s [(list 'binary_predicate boundRel) (list 'arity boundRel 2)
-               (list 'variable_arity varRel) (list 'arityMin varRel 2)]]
+               (list 'unbounded_arity varRel) (list 'arityMin varRel 2)]]
       (let [h (v/assert kb s 'CxUniverse {:strength :default})]
         (is (= [:default :default] [(:strength (v/sentex kb h)) (v/defeat-class kb h)])
             (pr-str s))))))
@@ -1348,12 +1400,12 @@
 
 ;; ---- arityMin as an enforced floor, not documentary vocabulary -----------
 
-(tu/deftest-kb variable-arity-application-is-floored-at-arity-min
-  ;; #68: a variable-arity relation reads a chain of any length at or above the minimum
+(tu/deftest-kb unbounded-arity-application-is-floored-at-arity-min
+  ;; #68: an unbounded-arity relation reads a chain of any length at or above the minimum
   ;; arityMin states.  An application shorter than the minimum is inert, as a fixed-arity
   ;; relation's wrong length is; one at or above it is believed.
   (tu/with-terms [chainRel a b c]
-    (v/assert kb (list 'variable_arity_predicate chainRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate chainRel) 'CxUniverse)
     (let [floor (v/assert kb (list 'arityMin chainRel 2) 'CxUniverse)]
       (testing "an application shorter than the minimum is read OUT"
         (is (tu/stored-in-clash? kb (list chainRel a) 'CxUniverse)))
@@ -1367,20 +1419,20 @@
         (v/assert kb (list chainRel a b c) 'CxUniverse)
         (is (v/ask? kb (list chainRel a b c) 'CxUniverse))))))
 
-(tu/deftest-kb a-variable-arity-relation-with-no-minimum-keeps-its-exemption
-  ;; The floor is the minimum's alone: a variable-arity relation the KB gives no arityMin
+(tu/deftest-kb an-unbounded-arity-relation-with-no-minimum-keeps-its-exemption
+  ;; The floor is the minimum's alone: an unbounded-arity relation the KB gives no arityMin
   ;; reads a chain of any length, including one argument, as it did before the minimum was
   ;; read.
   (tu/with-terms [freeRel a]
-    (v/assert kb (list 'variable_arity_predicate freeRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate freeRel) 'CxUniverse)
     (is (v/assert kb (list freeRel a) 'CxUniverse)
-        "a one-argument application of an unfloored variable-arity relation is admitted")))
+        "a one-argument application of an unfloored unbounded-arity relation is admitted")))
 
 (tu/deftest-kb a-late-minimum-takes-a-short-fact-stored-before-it-out
   ;; the floor is read at the reader, so the arrival order of the minimum and the short
   ;; application decides nothing
   (tu/with-terms [lateRel a]
-    (v/assert kb (list 'variable_arity_predicate lateRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate lateRel) 'CxUniverse)
     (v/assert kb (list lateRel a) 'CxUniverse)             ; one argument, no minimum yet
     (is (v/ask? kb (list lateRel a) 'CxUniverse) "believed while nothing floors it")
     (v/assert kb (list 'arityMin lateRel 2) 'CxUniverse)
@@ -1440,10 +1492,10 @@
 (tu/deftest-kb a-tuple-that-breaks-its-binding-is-inert-and-nothing-is-placed
   ;;   CxUniverse  (arity rel 2) monotonic
   ;;     └─ CxB    (rel Xa Xb Xc) default
-  ;;          └─ CxV  (variable_arity rel)
+  ;;          └─ CxV  (unbounded_arity rel)
   ;; The tuple is held in the `:out` forced set at every context, and `why-not` names the
   ;; binding.  A relation's length reads the same at every context, so the
-  ;; `variable_arity` stated in CxV releases `rel` at CxB too.
+  ;; `unbounded_arity` stated in CxV releases `rel` at CxB too.
   (tu/with-terms [rel Xa Xb Xc CxB CxV]
     (v/assert kb (list 'genlCx CxB 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'genlCx CxV CxB) 'CxUniverse)
@@ -1457,8 +1509,8 @@
       (let [{r :reason {:keys [length via grounds]} :binding} (v/why-not kb t)]
         ;; the rule that derives `(binary rel)` from the arity adds a second ground
         (is (= [:inert 2 rel true] [r length via (contains? (set grounds) bind)])))
-      (testing "a variable_arity stated below releases the functor at every context"
-        (let [va (v/assert kb (list 'variable_arity rel) CxV {:strength :monotonic})]
+      (testing "an unbounded_arity stated below releases the functor at every context"
+        (let [va (v/assert kb (list 'unbounded_arity rel) CxV {:strength :monotonic})]
           (is (= [true true] [(v/believed? kb t CxV) (v/believed? kb t CxB)]))
           (v/retract! kb va)
           (is (false? (v/believed? kb t CxB)))))
@@ -1580,7 +1632,7 @@
                            [(list 'arity 'partition 3)         :length-against-shape]
                            [(list 'arityMin 'partition 4)      :length-against-shape]
                            [(list 'ternary_predicate 'genl)    :length-against-shape]
-                           [(list 'variable_arity 'partition)  nil]
+                           [(list 'unbounded_arity 'partition)  nil]
                            [(list 'arityMin 'partition 2)      nil]
                            [(list 'arity 'genl 2)              nil]
                            [(list 'binary_predicate warm_t)    :length-against-spelling]
@@ -1589,7 +1641,7 @@
                            [(list 'unary_predicate likesRel)   :length-against-spelling]
                            [(list 'arity warm_t 1)             nil]
                            [(list 'arityMin likesRel 1)        nil]
-                           [(list 'variable_arity warm_t)      nil]])
+                           [(list 'unbounded_arity warm_t)      nil]])
             :let [thrown (fn [write k] (try (write k s 'CxUniverse) nil
                                             (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))]]
       (testing (pr-str s)
@@ -1625,7 +1677,7 @@
                        [:binary_predicate          (fn [p _] (list 'binary_predicate p))]
                        [:unbounded_arity_predicate (fn [p _] (list 'unbounded_arity_predicate p))]
                        [:binary_function           (fn [_ f] (list 'binary_function f))]
-                       [:variable_arity_function   (fn [_ f] (list 'variable_arity_function f))]]
+                       [:unbounded_arity_function   (fn [_ f] (list 'unbounded_arity_function f))]]
           order [[:below :universe] [:universe :below]]]
     (tu/with-terms [CxBelow CxSide pairOf PairFn]
       (testing (pr-str kind order)

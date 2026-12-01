@@ -69,9 +69,11 @@ context is not walked ([A read with no reader](nmtms.md#a-read-with-no-reader)).
 arguments, while only predicates hold or fail and only functions denote values. Arity
 policy and the exact `arity` table are therefore relation-wide.
 
-`fixed_arity` and `variable_arity` partition `relation` into two policies, with predicate
-and function specializations for each. Unsuffixed `unary`, `binary`, `ternary`,
-`quaternary` and `quinary` classify exact relations; `unary_predicate` / `unary_function`
+`bounded_arity` and `unbounded_arity` partition `relation` into two policies, and
+`fixed_arity` is below `bounded_arity`. `fixed_arity_predicate` and `fixed_arity_function`
+specialize `fixed_arity`, and `unbounded_arity_predicate` and `unbounded_arity_function`
+are the intersections of `unbounded_arity` with `predicate` and `function`. Unsuffixed
+`unary`, `binary`, `ternary`, `quaternary` and `quinary` classify exact relations; `unary_predicate` / `unary_function`
 and their binary through quinary peers specialize those relation-wide classes.
 `relationTypeByArity` owns the shared mapping; `predicateTypeByArity` and
 `functionTypeByArity` are related to it by `termsRelated`, not `genl`, so a predicate
@@ -87,30 +89,28 @@ the `genl` edge from `binary_predicate` to `binary` while the converse proves `(
 2)` from `(binary ?r)`, a cycle every `(binary ?r)` and `(arity ?p ?n)` query paid for.
 `kb-integrity`'s `implicit-arity-class` pass applies the rule instead, and its findings are
 stated ([integrity.md](integrity.md#what-an-implicit-arity-class-finding-means)): every
-predicate and function the starter ships states its class. `bounded_arity` and
-`unbounded_arity` partition `relation`: `fixed_arity` is below `bounded_arity`, and
-`unbounded_arity` below `variable_arity`, with `unbounded_arity_predicate` and
-`unbounded_arity_function` its intersections with `predicate` and `function`.
-`(arityMax R N)` states the upper bound of a `bounded_arity` relation. The three are
-documentary: the arity check reads `fixed_arity`, `variable_arity` and `arityMin`.
-`arityMin` states the lower bound of a variable-arity relation. Prefer
-variable arity for a repeatable, homogeneously typed argument role. No shipped relation
-is both variable-arity and bounded, so `core.txt` states no `arityMax`.
+predicate and function the starter ships states its class.
+`(arityMax R N)` states the upper bound of a `bounded_arity` relation. `bounded_arity` and
+`arityMax` are documentary: the arity check reads `fixed_arity`, the three
+`unbounded_arity` kinds and `arityMin`. `arityMin` states the lower bound of an
+unbounded-arity relation. Prefer unbounded arity for a repeatable, homogeneously typed
+argument role. No shipped relation is bounded without a fixed arity, so `core.txt` states
+no `arityMax`.
 
 `at_least_binary`, `at_least_ternary`, `at_least_quaternary` and `at_least_quinary` are
 the generic derived classes of relations of arity 2, 3, 4 and 5 or greater, fixed or
-variable. Each specializes the one before it, each exact class from `binary` to `quinary`
+unbounded. Each specializes the one before it, each exact class from `binary` to `quinary`
 is below its floor, and rules over `arity` and `arityMin` derive them. Callers can conjoin them with
 `predicate` or `function` instead of maintaining duplicate predicate/function classes. `admitsArgnum` names the
 separate question of whether one positive argument position exists. No WFF/query reader
 currently consumes it, and no parallel finite position list is inferred.
 
 Exact `(arity R N)` entails `fixed_arity`; it is not also an `arityMin` floor. The nine
-shipped variable predicates state their lower bound with `arityMin` instead of carrying
+shipped unbounded predicates state their lower bound with `arityMin` instead of carrying
 an exact binary classification.
 
 The mapping's rule runs one way: `(arity R 2)` concludes `(binary R)`, and no rule
-concludes an arity. `arity`, the fifteen exact-arity classes, `variable_arity` with its two
+concludes an arity. `arity`, the fifteen exact-arity classes, `unbounded_arity` with its two
 specializations and `arityMin` are forced-monotonic
 ([nmtms.md](nmtms.md#the-forced-monotonic-set)): each is never the loser of a nogood
 whatever strength it was written at, and a firing concluding one from an antecedent that is
@@ -1366,7 +1366,7 @@ the sweep, the way an opt-in theory's own type is outside `CxWell`'s. A relation
 `genl` edge between relations names, such as `performedBy` under `doneBy` or `core.txt`'s
 `siblingDisjointException` under `orthogonal`, is a node of the hierarchy and not a type,
 so the audit leaves it out. `relation?` decides it at the audit's vantage context: an arity
-of two or more, read from `(arity P n)` or an exact-arity class, or a `variable_arity`
+of two or more, read from `(arity P n)` or an exact-arity class, or an `unbounded_arity`
 membership. A node with an arity of one or none is a type, and no spelling is read.
 `describe` reads the same fn and describes such a node as a predicate. An entry whose `:statuses`
 holds `:orthogonal` also carries `:witness` — `:declared`, `:shared-instance`,
@@ -1460,7 +1460,7 @@ make them:
 the same separation over a named few, with no metatype term to invent and no claim about
 the specializations nobody named.
 
-All three relations are variable-arity, and each takes a whole followed by two or more
+All three relations are unbounded-arity, and each takes a whole followed by two or more
 distinct parts. The whole and the parts are types: a relation named in either place is
 minted below `thing`, and the arity clash that follows names the cover
 ([Disjointness](#disjointness)). Argument 1 is the whole, and the part list commutes
@@ -2103,9 +2103,11 @@ Predicates are **reified** and classified in the genl hierarchy under `predicate
 
 **The five arity classes separate each other**, as one
 `(separating fixed_arity unary binary ternary quaternary quinary)` declaration in `core.txt`.
-A predicate takes one number of arguments, so a second classification is refused where it
-is written (`:disjoint`) rather than stored and convicted a step later as two values in
-the `functional` `(arity P N)` table. It is stated over the named classes and **not** as
+A predicate takes one number of arguments, so `try-assert` refuses a second
+classification where it is written, as `:disjoint`, rather than convicting it a step later
+as two values in the `functional` `(arity P N)` table. `assert` stores it, and the settle
+reports the clash. An `(arity P N)` binding is refused where the class it spells is
+([Arity](#arity)). It is stated over the named classes and **not** as
 `(sibling_disjoint predicate)`: `predicate`'s specializations are every classification of a
 relation there is, and a predicate is rightly several of those at once — `arity` is a
 `binary_predicate` and an `instance_relation_predicate` — so the mark would separate pairs
@@ -2238,9 +2240,9 @@ A tuple is held to the length its predicate is **bound** to, and a tuple that br
 held inert in the `:out` forced set ([nmtms.md](nmtms.md#the-forced-monotonic-set)). Four spellings
 bind, every one of them in the forced-monotonic set and read as storage: `(arity P N)`,
 an exact-class membership (`tax/exact-arity-classes`: the relation-wide `unary` /
-`binary` / `ternary` and their six predicate and function specializations), a
-`variable_arity` membership (`variable_arity`, `variable_arity_predicate` or
-`variable_arity_function`) and `(arityMin P M)`. A membership that is not forced-monotonic
+`binary` / `ternary` and their six predicate and function specializations), an
+`unbounded_arity` membership (`unbounded_arity`, `unbounded_arity_predicate` or
+`unbounded_arity_function`) and `(arityMin P M)`. A membership that is not forced-monotonic
 binds through its type's `genl` edges only at forced-monotonic strength. When a membership `(T P)` is stored as a
 fact at `:monotonic` and a path of `genl` edges IN at `:monotonic` leads from `T` to an
 exact-arity class `C`, the engine stores `(C P)` in CxUniverse
@@ -2267,7 +2269,7 @@ length, its own binding or the one exact length it inherits through `genl`, and 
 argument-position check, the inert-tuple test, `describe` and `admitsArgnum` call it.
 The undeclared-arity pass reads `arity/own-length` instead: the length a relation is
 known to have of itself, with no `genl` closure read. `describe` reports the length as
-`:arity` and the predicate it is bound on as `:arity-via`. `arity/released?` reports a `variable_arity`
+`:arity` and the predicate it is bound on as `:arity-via`. `arity/released?` reports an `unbounded_arity`
 membership stated in any context as the release, which `admitsArgnum` and the
 undeclared-arity pass read beside the length. An engine grammar term's length is its `:shape`
 (`vaelii.impl.predicates`): its argument count, or a floor at it for a shape with an
@@ -2275,7 +2277,7 @@ optional or variadic tail, and no KB binding moves it. The `arity` or `arityMin`
 ships for an engine term states the same length. `assert` refuses a binding of an engine
 term that does not admit every length its shape admits (`arity/admits-shape?`), as
 `:length-against-shape`: `(arity genl 3)`, `(arity partition 3)` and `(arityMin partition
-4)` are refused, and `(arityMin partition 2)` and `(variable_arity partition)` are stored.
+4)` are refused, and `(arityMin partition 2)` and `(unbounded_arity partition)` are stored.
 A binding of any other term is held to the term's spelling
 ([naming.md](naming.md#a-length-binding-is-held-to-the-spelling)). Both read the written
 sentence alone, so arrival order cannot move either refusal. A relation's length is the same
@@ -2284,8 +2286,9 @@ any context and the `genl` edges above the relation over the unscoped closure. A
 therefore binds a length through an edge or a binding its ancestor set does not see.
 `kb/relation?` reads the believed arity from the reader's context instead, and falls back
 to an inherited length of two or more where no visible declaration answers. Two
-exact lengths of one relation bind nothing, and the pair is stored as one `contradicts`
-(below). Open-world: a predicate nothing binds takes a tuple of any length.
+exact lengths of one relation bind nothing. `try-assert` refuses the second, and `assert`
+stores it with the pair as one `contradicts` (below). Open-world: a predicate nothing
+binds takes a tuple of any length.
 
 A tuple that breaks the binding is **inert**: the settle puts it in the `:out` forced set
 ([nmtms.md](nmtms.md#the-forced-monotonic-set)), at `:default` and at `:monotonic` alike, so it is
@@ -2317,10 +2320,10 @@ in the network, which the length reads, so an inherited length stays bound as we
 binding OUT in the network (a binding a rule concluded, whose antecedents left) binds
 nothing.
 
-`(variable_arity P)` releases a predicate from one exact length. `lessThan` has `arityMin`
+`(unbounded_arity P)` releases a predicate from one exact length. `lessThan` has `arityMin`
 two and reads a chain of any length (`(lessThan 1 2 3)` is `1 < 2 < 3`); the membership is
-what says so, rather than the check carrying a list of predicates it quietly skips. A
-`variable_arity` predicate is still floored at its `arityMin`: a shorter tuple breaks it.
+what says so, rather than the check carrying a list of predicates it quietly skips. An
+`unbounded_arity` predicate is still floored at its `arityMin`: a shorter tuple breaks it.
 
 **A predicate that binds no length takes its super-predicates'**, and only then: a
 `fatherOf` tuple is a `parentOf` tuple, so a ternary `fatherOf` fact is a ternary
@@ -2328,8 +2331,8 @@ what says so, rather than the check carrying a list of predicates it quietly ski
 are those above it through any `genl` edge. The
 restriction to predicates that bind nothing is what keeps this a *check* rather than a
 preserved fact: `(arity fatherOf ?n)` answers the one value somebody wrote of `fatherOf`,
-and nothing where nobody wrote one. Supers that disagree bind nothing, and a
-`variable_arity` super releases the inheritance for the reason it releases the predicate
+and nothing where nobody wrote one. Supers that disagree bind nothing, and an
+`unbounded_arity` super releases the inheritance for the reason it releases the predicate
 carrying it.
 
 **A predicate that binds a length is held to match its super-predicates'.** Two
@@ -2341,8 +2344,25 @@ justified by the two copies, at `:arity-descension` (`chain/sync-arity-pairs!`).
 searches no route and places no `defeat`, since both members are forced-monotonic and stay
 believed. `why` names the two bindings and no `genl` path, and `conflicts` reports the
 pair. The pairs are kept in step with the bindings and the predicate `genl` edges over
-the unscoped closure, so a pair stands at every context. Neither the edge nor a
-declaration is refused, in either arrival order. A `variable_arity` end forms no pair.
+the unscoped closure, so a pair stands at every context. An `unbounded_arity` end forms
+no pair.
+
+**A length is refused the same in every spelling.** `(arity P N)` states what a membership
+of the exact class `C` with `(relationTypeByArity C N)` states, so `try-assert` reads the
+binding as `(C P)` and asks the disjointness check of that membership
+(`checks/spelled-class-conflict`). Two exact classes of one predicate, a binding beside a
+different exact class, and an exact length beside an `unbounded_arity` membership are
+refused as `:disjoint` in either arrival order. Two bindings of one predicate stay
+`arity`'s `:functional` clash. `assert` stores each of them, and the
+settle reports the clash and, for two exact lengths, the pair. A `genl` edge between two
+predicates whose exact lengths differ is not refused: `try-assert` stores the edge and
+either binding in either arrival order, and the settle stores the pair. The shipped
+classes stop at five arguments, so an `N` above five spells no membership. Such a binding
+written after an `unbounded_arity` membership is refused as `:arg-type`, through `(arg
+arity 1 fixed_arity)`, and one written after a second exact-length binding is refused as
+`:functional`. Such a binding written after an exact class is stored, with the pair. A
+membership written after such a binding, of an exact class or an `unbounded_arity` kind,
+is refused as `:disjoint`.
 
 A specialization therefore does not carry a signature of its own. This is the one point
 where an arity constraint is stricter than the argument constraints beside it, and the
@@ -2367,7 +2387,7 @@ second ([api.md](api.md#refusing-a-clash)):
   concludes the class from `(arity P N)`, and the converse is a lazy-forward rule that
   stores nothing ([inference.md](inference.md#a-lazy-forward-rule)), so a predicate written only as a class member has
   no `arity` sentex, and the check reads both spellings (`arity/relation-length`).
-  **`variable_arity` releases this arm too**: such a predicate reads a tuple of any
+  **`unbounded_arity` releases this arm too**: such a predicate reads a tuple of any
   length from its declared
   arity upward, so a position past that length is one its tuples really do reach and a
   constraint on it fires on the tuples long enough to have it. The release is read off
@@ -2560,7 +2580,7 @@ clash at the contexts that see it whole ([nmtms.md](nmtms.md#the-nogood-families
 | `functional` | stores the value; a nogood | reaches back as a nogood, over the spec subtree of the predicate it names and not that predicate alone | two values to weigh |
 | `asymmetric` | same | same | the converse is the second side |
 | `irreflexive`, and `anti_symmetric` over a converse that does not merge | stores the tuple; a nogood | same — the next settle places it, and a `genl` edge below the marked predicate or a `genlCx` edge into the tuple's sight does the same | the tuple's own arguments find the nogood |
-| an arity binding: `arity`, an exact-arity class, `variable_arity`, `arityMin` | stores the tuple; a nogood | same — and a `genl` edge that binds a sub-predicate's length, or a `genlCx` edge that brings a binding into a tuple's sight, does the same | the tuple's own length finds the nogood |
+| an arity binding: `arity`, an exact-arity class, `unbounded_arity`, `arityMin` | stores the tuple; a nogood | same — and a `genl` edge that binds a sub-predicate's length, or a `genlCx` edge that brings a binding into a tuple's sight, does the same | the tuple's own length finds the nogood |
 | `arg` / `genlArg` / `interArg` / `interArgEqual`, the covering `args` / `argAndRest` and the homogeneity `interArgs` / `interArgAndRest`, over a symbol, under the entailing reading | stores the fact and derives the type | same — the derivation reaches back, and a conditional form's trigger type arriving last derives through the settle | a derived type disjoint from a held one is a clash, weighed at settle, which `try-assert` refuses ([argtypes.md](argtypes.md)) |
 | the same under the constraint-only reading, and a value in either reading | `assert` stores the fact and holds it inert; `try-assert` refuses it under either reading | same — the settle holds the stored fact inert, for the conditional forms whichever of the declaration, the trigger's type or the target's type arrives last. `try-assert` of the declaration refuses it over the stored tuples it breaks | convicted by a separation over `:monotonic` climbs, read off the stored state ([argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)) |
 | `quotedArg` | holds the fact inert | same | convicted by the absence of a path over the syntactic lattice |
@@ -2613,7 +2633,7 @@ A stranded declaration enters no arity reading: `admitsArgnum` denies the positi
 a tuple long enough to have it stays inert. It constrains nothing, mints nothing and
 refuses nothing. `assert` refuses it in neither order, since a refusal when the length
 arrived first would make the binding's arrival order decide what the KB stores, and
-`try-assert` refuses whichever of the two arrives second. A `variable_arity` predicate
+`try-assert` refuses whichever of the two arrives second. An `unbounded_arity` predicate
 is the length that is not the last word, and it releases both readings: its tuples
 reach any length from the declared one upward, so a position past that length is one
 they really do have, and nothing of such a predicate's is stranded or refused however
