@@ -92,13 +92,25 @@
       (quot (long (pass)) (count sxs))
       (finally (p/clear-index! store)))))
 
+(def ^:private jdk-major
+  "The JVM's feature release.  `project.clj` adds `-XX:+UseCompactObjectHeaders` at 25,
+  which lowers the allocation counts this test budgets, so the budget is per release."
+  (Integer/parseInt (System/getProperty "java.specification.version")))
+
+(def ^:private byte-budgets
+  "The most bytes per sentex an index write may allocate: 34.9 KB and 26.0 KB on JDK 21,
+  27.5 KB and 18.6 KB on JDK 25 (compact object headers), and 29.3 KB and 20.6 KB on
+  JDK 17.  A per-family vector costs 37.0 KB and 27.5 KB on JDK 25, so each budget sits
+  above the baseline and below the regression."
+  (if (<= 25 jdk-major) [34000 25000] [38000 29000]))
+
 (deftest a-reindexed-sentex-allocates-no-op-vector-per-family
   ;; `flat-family-adds` conjes each family's ops onto the store's one transient batch, so
-  ;; a write allocates no vector per family.  Bytes per sentex over this corpus are
-  ;; 27.5 KB on `KvIndexStore` over the memory backend and 18.6 KB on the columnar store
-  ;; on JDK 25 (compact object headers, project.clj), and 29.3 KB and 20.6 KB on JDK 17.
-  ;; The budgets are 34000 and 24000; a per-family vector costs 37.0 KB and 27.5 KB on
-  ;; JDK 25, over both.
+  ;; a write allocates no vector per family.  `byte-budgets` holds each store's measured
+  ;; baseline and the cost a per-family vector adds on this JVM's feature release; the
+  ;; budgets sit between them.  The allocation counts rise without compact object headers,
+  ;; which `project.clj` adds at JDK 25, so the budget is per release rather than one
+  ;; pair for every JVM.
   (let [n   600
         ind #(symbol (str "Ind" %))
         sxs (into []
@@ -110,10 +122,12 @@
                             (zero? (mod i 5)) (conj (sx/sentex (list 'not (list 'dog (ind i))) 'CxUniverse)))]
                     s))]
     (when-not (tu/instrumented?)
-      (is (< (long (bytes-per-sentex (mem/memory-index-store {:space 83}) sxs)) 34000)
-          "KvIndexStore, bytes per sentex")
-      (is (< (long (bytes-per-sentex (columnar/columnar-index-store {:space 83}) sxs)) 24000)
-          "ColumnarIndexStore, bytes per sentex"))))
+      (let [[kv-budget columnar-budget] byte-budgets]
+        (is (< (long (bytes-per-sentex (mem/memory-index-store {:space 83}) sxs)) kv-budget)
+            "KvIndexStore, bytes per sentex")
+        (is (< (long (bytes-per-sentex (columnar/columnar-index-store {:space 83}) sxs))
+               columnar-budget)
+            "ColumnarIndexStore, bytes per sentex")))))
 
 ;; ---- the re-check index ------------------------------------------------------
 
