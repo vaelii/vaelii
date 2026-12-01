@@ -25,6 +25,19 @@ keyword a refusal carries is looked up in
 which holds the whole vocabulary and the page that owns each; come here for why the entry point
 refuses, go there for what a keyword you caught means.
 
+## Integrity
+
+Defends [integrity.md](integrity.md).
+
+### The shipped ontology states `acknowledgedFinding`, not `declined_rule_macro`
+
+The shipped ontology writes each declined rule-macro suggestion as an `acknowledgedFinding`
+record ([integrity.md](integrity.md#what-a-rule-macro-finding-means)). One
+`declined_rule_macro` fact in `CxBiology` took a starter load from 924 computed goals to
+4,956 and from 14.6 to 21.8 s of CPU, measured in paired runs on 2026-11-01. The load solved
+`(wff_expression D)` for that fact's one `D` 116 times in each reader context. No perf case
+holds these figures.
+
 ## Belief and truth maintenance
 
 Defends [nmtms.md](nmtms.md).
@@ -333,8 +346,8 @@ One check per standing pair per settle is quadratic in the clashes a load create
 at roughly 35 ms an assert with 300 standing definitional clashes against under 10 ms with
 50; `lein perf`'s `clash-arbitration` and `negation-arbitration` hold the per-assert cost
 flat in the standing set. The index is sound because it reads as **values** every input a
-separation reads — the separating and covering part lists, the disjoint metatypes' membership
-and the `siblingDisjointException` exemptions (`tax/separation-inputs`) — and the lower end of
+separation reads — the separating and covering part lists and the disjoint metatypes'
+membership (`tax/separation-inputs`) — and the lower end of
 every `genl` edge that moved (`tax/moves-since`), and reads the separations again over the
 type pairs a move can reach.
 
@@ -447,6 +460,37 @@ Do not replace it with `(arg transitiveInArg 3 transitive)`. `arg` is open-world
 argument with no type violates nothing, so the declaration would convict a relation that
 carries some other type and admit one that carries none. Naming a relation before typing
 it is the common authoring order, so the admitted case is the common one.
+
+### A both-open transitive goal is answered from the extent, not the closure
+
+`TransitivePredicateProver` answers `(P ?x ?y)` with nothing, and the registry answers the
+goal from `P`'s stored extent ([taxonomy.md](taxonomy.md#predicate-metadata), "The other
+direction: a forward join reads the walk"). Do not enumerate the closure for it. A
+transitive closure is quadratic in a chain's length, so the closure of a 1M-node chain
+holds about 5 × 10^11 pairs. A lazy sequence does not bound the work: `reach` is a
+fixpoint, so the first pair costs a whole node's closure. A bound end bounds both the work
+and the answer by one node's reach, and a caller that wants the closure binds one end per
+source term.
+
+### A composite mark derives its parts by rule, not by a `genl` edge
+
+Three `core.txt` forward rules derive `(symmetric P)`, `(transitive P)` and `(reflexive P)`
+from `(equivalence_relation P)`, and the function marks derive `(functional P)` and
+`(functionalInArg P 1)` the same way ([taxonomy.md](taxonomy.md#predicate-metadata)). Do
+not replace the rules with `(genl equivalence_relation symmetric)` and its siblings. A
+`genl` edge answers the query `(symmetric P)`, but a membership inherited through `genl` is
+not a stored `(symmetric P)` sentex, and only a stored one reaches the mark ingestion that
+sets the `:symmetric` property the enforcement reads. `core.txt` states the edges as well,
+and they classify while the rules enforce.
+
+### The arity classes are separated by name, not by `sibling_disjoint`
+
+One `(separating fixed_arity unary binary ternary quaternary quinary)` declaration in
+`core.txt` separates the five arity classes
+([taxonomy.md](taxonomy.md#the-predicate-meta-ontology)). Do not replace it with
+`(sibling_disjoint predicate)`. `predicate`'s specializations are every classification of a
+relation, and one predicate belongs to several at once: `arity` is a `binary_predicate` and
+an `instance_relation_predicate`. The mark would separate pairs that hold together.
 
 ### `TransitiveInArgProver` answers no goal open at a preserved position
 
@@ -950,6 +994,29 @@ load — so a body that leaks one would otherwise reach a `persistent!`-ed trans
 throw from wherever it happened to be realized. Cleared, `txn-for` answers nil and the
 write takes the atom, which is where a write outside the batch belongs.
 
+## Canonicalization
+
+Defends [canonicalization.md](canonicalization.md).
+
+### A late mark rewrites the stored rows, not an alias table
+
+A `(symmetric P)` or commuting mark arriving after `P`'s facts re-spells and folds the stored
+rows. An alias recording that two records mean one proposition would have to be rebuilt on
+every `recover`, from records that still spell the fact two ways. Matching, retraction, the
+TMS and every handle entry point would then consult it on every read.
+
+### A shape check walks the sentence directly, not through `tree-seq`
+
+A check for a form a sentence almost never holds (a `do/` imperative, an `ist`, a quantifier,
+a variable) walks the sentence with `sentex/some-symbol?`, `some-form` or `forms-where`, which
+stop at the first hit and allocate nothing on a miss. A `tree-seq` builds a lazy seq of every
+node before the predicate sees one. The walks were timed per call against the `tree-seq` form
+each replaced, and gave the same answers over 90 predicate and shape pairs. The imperative
+check went 3,933 → 153 ns per rule assert, the quantity shape check 1,398 → 163 ns,
+`form-variables` 2,708 → 196 ns, and `ground?` 583 → 46 ns. With `check-naf-closed` counting occurrences only for a rule that
+consumes bindings, a one-antecedent rule's checks went 5,731 → 731 ns and a six-antecedent
+rule's 25,897 → 1,066 ns. No perf case holds these figures.
+
 ## Indexing and retrieval
 
 Defends [indexing.md](indexing.md).
@@ -1007,9 +1074,9 @@ every excepted rule with a firing placed in the ancestor set the edge widened
 query actually read. Exception-bearing rules are few, so a coarse address is cheaper than a
 fine-grained one — and it cannot be subtly wrong the way a closure-tracking scheme could,
 since it re-checks everything the change could possibly affect rather than trusting a
-derived subset. Where a channel's own narrowing is blind — a `recover`, an equality class
-splitting — the answer is the blanket `special/recheck-every-exception`, which is the same
-preference stated at its limit: queue conservatively, never skip. The unit indexed is coarse
+derived subset. Where a channel's own narrowing is blind, as for a `recover`, the answer is
+the blanket `special/recheck-every-exception`, which is the same preference stated at its
+limit: queue conservatively, never skip. The unit indexed is coarse
 too: the rule, never the individual firing. A rule handle is already an antecedent
 of every justification it licenses, so each conclusion it produced is reachable
 through the consequence links that exist anyway. Indexing individual derivations
@@ -1103,6 +1170,19 @@ count trie, `:mint-in`, whose node is `[]` and whose leaves are keyed by the con
 more posting per mint, and the read is O(|below| + members).  Its node count also answers
 whether any mint is stored.
 
+### A set membership is a probe, not a fetch
+
+`KvBackend` has a `kv-member?` op beside `kv-members`, and each backend answers it with the
+probe its representation holds: a hash lookup, a binary search, a bitmap test.  On a
+flat-map backend, fetching the set and testing the result reads the same, because the
+backend hands the stored set back by reference.  A dense backend holds the set as an
+`IntPostings`, so a fetch builds a Clojure set from it.  `reads/watched-rule?` runs once
+per candidate rule per new datum, so a fetch there makes forward chaining a product of two
+KB-sized quantities.  1e5 membership calls against a set of 1,000 rules cost 15,926 ms
+built-then-tested against 87 ms on the flat map.  `lein perf --only
+watched-rule-membership` is the perf check, and `kv_membership_test` checks that every
+adapter's probe agrees with its own `kv-members`.
+
 
 ## Taxonomy and disjointness
 
@@ -1125,6 +1205,48 @@ than a rule sentence nothing runs, and the argument above only says the account 
 somewhere a reader finds it, never that it must be a rule. The lift cannot be written as a
 rule at all, because its consequent would be an `(ist CxUniverse …)`, which a rule is
 refused ([contexts.md](contexts.md#ist-find-or-create-in-a-context)).
+
+### The closure is answered on demand, not materialized
+
+Defends [taxonomy.md](taxonomy.md#the-closure-is-not-materialized--it-is-answered-on-demand).
+A materialized closure is Θ(V²) for a deep hierarchy: a 10k-node `genl` chain holds ~50M
+pairs. Building it incrementally makes a bulk load quadratic however each insert extends
+it, since the representation is the cost. Loading a 4k-edge chain that way took ~13 s and
+grew ~4× per doubling.
+
+### A deferred insert lifts its own source rather than going loose
+
+Defends [taxonomy.md](taxonomy.md#what-a-batch-does-to-the-depth-potential). A deferred
+batch could mark the relation `:loose?` at its first edge and repair once at the settle.
+A loose relation's `reachable?` walks the source's whole ancestor set where the potential
+answers in O(1), measured at about 1,300× on an 8k-deep chain, and `wff` runs one per
+taxonomy edge asserted. Marking the relation loose would move the quadratic rather than
+remove it: child-first arrival would stop paying a descendant walk per edge, and
+parent-first arrival, the order hierarchies are written in, would start paying an
+unpruned walk per edge. `local-lift` keeps both orders linear, since a parent-first edge
+never breaks an edge above its fresh source (`lein perf`'s
+`genl-chain-child-first-in-one-batch`).
+
+### The belief reconcile reads forward from the moved handles
+
+Defends [taxonomy.md](taxonomy.md#the-belief-reconcile-is-scoped-to-the-moved-region).
+Read backward off the relation, both halves of the reconcile are O(vocabulary): asking
+whether anything moved walks every supporter, and answering which edges are active
+evaluates belief for every edge. No test sees either, because both answer correctly and
+slowly: ~180 ms per flip in a 64k-edge relation and ~8 ms to decide the relation was
+untouched, against ~10 µs per flip read forward at any size. Across an 8× taxonomy
+`taxonomy-belief-flip` measured the backward reading growing 6.9× and the forward one
+0.6×. Over the flat caches the backward reading measured ~95 ms per flip over 32k
+declarations and ~5 ms to decide nothing moved, against ~5 µs and ~1 µs forward; across
+an 8× KB `flat-cache-belief-flip` measured 7.0× against 1.2×.
+
+The reconcile also holds to its own contract, that `moved` is the handles whose belief
+flipped, rather than to the width of the region its caller passes. `jtms/touched` passes a
+superset wide enough that no engine path leaves a stale edge without `:dirty`: a
+retraction's region names the edge's other supporters, over forty intervening settles as
+well as none. Relying on that width would rest correctness on a property nothing states
+and nothing tests, and a stale edge answers wrongly with no error. So a writer that
+touches a shared edge names it in `:dirty`.
 
 ### Recording a disjoint clique beats asserting it
 

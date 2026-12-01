@@ -136,6 +136,10 @@
 :root {
   --rb1:#ed5565; --rb2:#fc6e51; --rb3:#ffce54; --rb4:#a0d468; --rb5:#48cfad;
   --rb6:#4fc1e9; --rb7:#5d9cec; --rb8:#ac92ec; --rb9:#ec87c0;
+  /* the dark spectrum under light-mode names: light-mode term fills derive from the
+     dark role colours (docs/web.md), so they cannot read the light --rb* override. */
+  --dk-rb1:#ed5565; --dk-rb2:#fc6e51; --dk-rb3:#ffce54; --dk-rb4:#a0d468; --dk-rb5:#48cfad;
+  --dk-rb6:#4fc1e9; --dk-rb7:#5d9cec; --dk-rb8:#ac92ec; --dk-rb9:#ec87c0;
 }
 /* cyan against the warm accent, amber against the cool one: a cross-temperature pair
    reads as two tones rather than one hue twice */
@@ -164,6 +168,11 @@
     --belief-bg:#faf7f2; --err-bg:#fdeceb; --err-ink:#c0392b;
     --t-var:#8b8f99; --g-sub:#1661c0; --g-disjoint:#b97800;
     --g-stated:#4b20b6; --g-derived:#0a7d5a;
+    /* light-mode formula ink and fills (docs/web.md): sentence parts take the title ink,
+       and each term carries a band; the band's structure is the `.sx-term` block below */
+    --sentence-ink:var(--title);
+    --band-display:block; --term-position:relative; --term-display:inline-block;
+    --term-line-height:1; --term-isolation:isolate;
     --rb1:#c21527; --rb2:#d32704; --rb3:#d69900; --rb4:#6da72f; --rb5:#2daa8a;
     --rb6:#1893be; --rb7:#1661c0; --rb8:#4b20b6; --rb9:#b91d75;
     --accent: var(--lt-accent); --accent-2: var(--lt-accent-2);
@@ -179,6 +188,11 @@
   --belief-bg:#faf7f2; --err-bg:#fdeceb; --err-ink:#c0392b;
   --t-var:#8b8f99; --g-sub:#1661c0; --g-disjoint:#b97800;
   --g-stated:#4b20b6; --g-derived:#0a7d5a;
+  /* light-mode formula ink and fills (docs/web.md): sentence parts take the title ink,
+     and each term carries a band; the band's structure is the `.sx-term` block below */
+  --sentence-ink:var(--title);
+  --band-display:block; --term-position:relative; --term-display:inline-block;
+  --term-line-height:1; --term-isolation:isolate;
   --rb1:#c21527; --rb2:#d32704; --rb3:#d69900; --rb4:#6da72f; --rb5:#2daa8a;
   --rb6:#1893be; --rb7:#1661c0; --rb8:#4b20b6; --rb9:#b91d75;
   --accent: var(--lt-accent); --accent-2: var(--lt-accent-2);
@@ -648,12 +662,48 @@ a.t-num     { --sx-c: var(--t-num); }                    /* 1970                
 /* every sentence part above, and a depth paren (`.rb1`…), is its colour at `--lit` */
 :is(.rb1, .rb2, .rb3, .rb4, .rb5, .rb6, .rb7, .rb8, .rb9, a.t-type, a.t-ind, a.t-pred,
     a.t-conn, a.t-context, a.t-num, .t-str, .cx-in, .t-var, .nat-paren, .struct-paren) {
-  color: color-mix(in srgb, var(--sx-c) calc(var(--lit, 100%) * var(--quoted, 1)), var(--bg));
+  color: color-mix(in srgb, var(--sentence-ink, var(--sx-c)) calc(var(--lit, 100%) * var(--quoted, 1)), var(--bg));
 }
 /* a string's text is English, so it takes --prose between quotes that keep --mono; a
    term, formula or variable a comment's text marks up is `.sx` or `.t-var` and keeps --mono.
    It inherits `.sx`'s --x-height, so the prose stands at the height of the mono beside it */
 .t-str .str-text { font-family: var(--prose); }
+
+/* ---- the light-mode formula band -------------------------------------- */
+/* vaelii.js writes `sx-term`, one `L-*` and one `R-*` class, and the two neighbour fill
+   sources onto every term of a sentence.  A light theme sets `--band-display` and the
+   `--term-*` properties; the dark theme leaves each term inline and draws no band.
+   docs/web.md holds the geometry and the pick. */
+.sx-term {
+  position: var(--term-position, static); display: var(--term-display, inline);
+  line-height: var(--term-line-height, normal); isolation: var(--term-isolation, auto);
+  --fill: color-mix(in srgb, var(--fill-src) 20%, var(--bg));
+  --dip-l: color-mix(in oklab, color-mix(in oklab, color-mix(in srgb, var(--fp-src, var(--fill-src)) 20%, var(--bg)) 50%, var(--fill)), var(--bg) 25%);
+  --dip-r: color-mix(in oklab, color-mix(in oklab, var(--fill), color-mix(in srgb, var(--fn-src, var(--fill-src)) 20%, var(--bg)) 50%), var(--bg) 25%);
+}
+.sx-term.t-type   { --fill-src: var(--dk-rb3); }
+.sx-term.t-ind    { --fill-src: var(--dk-rb8); }
+.sx-term.t-pred   { --fill-src: color-mix(in srgb, var(--dk-rb2) 55%, var(--dk-rb3)); }
+.sx-term.t-pred-n { --fill-src: color-mix(in srgb, var(--dk-rb1) 50%, color-mix(in srgb, var(--dk-rb2) 55%, var(--dk-rb3))); }
+.sx-term.t-conn   { --fill-src: var(--dk-rb4); }
+.sx-term.t-context{ --fill-src: var(--dk-rb7); }
+.sx-term.t-var    { --fill-src: oklch(0.80 0 0); }
+.sx-term::before {
+  content: ""; display: var(--band-display, none); position: absolute;
+  top: -0.22em; height: 1.09em; left: calc(-1 * var(--l)); width: calc(100% + var(--l) + var(--r));
+  background: linear-gradient(in oklab, var(--ls) 0, var(--fill) var(--lp), var(--fill) calc(100% - var(--rp)), var(--rs) 100%);
+  border-radius: var(--rl) var(--rr) var(--rr) var(--rl); z-index: -1;
+}
+.L-int { --l: 0.30em; --ls: var(--dip-l); --lp: 0.6em; }
+.L-pill{ --l: 0.318em; --ls: transparent; --lp: 0.40em; --rl: 0.545em; }
+.L-free{ --l: 0.30em; --ls: transparent; --lp: 0.40em; --rl: 0.545em; }
+.L-rev { --l: 0.808em; --ls: var(--fill); --lp: 0em; }
+.R-int { --r: 0.30em; --rs: var(--dip-r); --rp: 0.6em; }
+.R-pill{ --r: 0.318em; --rs: transparent; --rp: 0.40em; --rr: 0.545em; }
+.R-free{ --r: 0.30em; --rs: transparent; --rp: 0.40em; --rr: 0.545em; }
+.R-rev { --r: 0.808em; --rs: var(--fill); --rp: 0em; }
+.L-rev::before { -webkit-mask-image: radial-gradient(circle at 0% 50%, transparent 0.545em, #000 calc(0.545em + 0.40em)); mask-image: radial-gradient(circle at 0% 50%, transparent 0.545em, #000 calc(0.545em + 0.40em)); }
+.R-rev::before { -webkit-mask-image: radial-gradient(circle at 100% 50%, transparent 0.545em, #000 calc(0.545em + 0.40em)); mask-image: radial-gradient(circle at 100% 50%, transparent 0.545em, #000 calc(0.545em + 0.40em)); }
 
 /* the front page's browsing history (vaelii.js): one row per kind, each entry a link
    whose remove button shows while the pointer or the focus is on it */
@@ -723,6 +773,11 @@ a.stat:hover { border-color: var(--accent); text-decoration: none; }
 .stats-table thead th { border-bottom: 1px solid var(--edge); font-weight: 600;
                         color: var(--title); }
 .stats-table tbody tr:hover { background: var(--btn-hover); }
+
+/* a predicate's arg constraint table: a column per argument position, so each cell keeps a
+   gutter from the next one */
+.arg-table { border-collapse: collapse; }
+.arg-table th, .arg-table td { text-align: left; padding: .1rem 1.1rem .1rem 0; }
 
 /* ---- dashboard: health cards, table scroll, funnel card-list -------- */
 
@@ -1519,6 +1574,8 @@ a:hover > .g-node .g-box { fill: var(--btn-hover); }
 .g-row            { color: var(--muted); }
 .g-row.g-stated   { color: var(--g-stated); }
 .g-row.g-derived  { color: var(--g-derived); }
+.g-row.g-rule     { color: var(--ink); }
+.g-row.g-rule .g-row-box { fill: var(--code-bg); }
 .g-row-box        { fill: var(--card); stroke: currentColor; stroke-width: 1; }
 .g-row.g-out .g-row-box { stroke-dasharray: 4 3; }
 a:hover > .g-row .g-row-box { fill: var(--btn-hover); }

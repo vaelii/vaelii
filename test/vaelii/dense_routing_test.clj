@@ -21,6 +21,7 @@
             [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]
             [vaelii.impl.dense-roots :as dense-roots]
+            [vaelii.impl.kv :as kv]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.rules :as vr]
             [vaelii.test-util :as tu])
@@ -37,13 +38,13 @@
     (case (nth k 0)
       :trie            [:trie (nth k 1)]
       (:argument-root :predicate-extent :rule-antecedent :rule-consequent :rule-extent
-                      :opposed :tax-support :mint :mint-in :self-tuple :arity-binding :shape-tuple
+                      :opposed :tax-support :tax-named :mint :mint-in :self-tuple :arity-binding :shape-tuple
                       :calendar :nat-argument :rule-consequent-head :application-argument)
       [(nth k 0) (nth k 1)]
       :exception-index (if (= :rules (nth k 1)) [:exception-index :rules] [:exception-index :predicate])
       (:context-root :argument-slot :unary-slot :term-index :term-names :rule-antecedent-keys
                      :opposed-in :opposed-bodies :opposed-functor :opposed-between
-                     :tax-installs :mint-terms :mint-rules :unary-multi
+                     :tax-installs :exception-keys :mint-terms :mint-rules :unary-multi
                      :unary-kept :unary-kept-types :unary-denied :unary-denied-types
                      :shape-lengths :arity-binding-kinds :arity-bound :calendar-buckets
                      :application-symbols)
@@ -59,6 +60,7 @@
     [:opposed :handles] [:opposed-in] [:self-tuple :handles] [:arity-binding :handles]
     [:shape-tuple :handles] [:calendar :handles] [:nat-argument :handles]
     [:rule-consequent-head :handles] [:application-argument :handles] [:tax-support :handles]
+    [:tax-named :handles]
     [:mint :handles] [:mint-in :handles]
     [:exception-index :predicate] [:exception-index :rules]})
 
@@ -70,7 +72,7 @@
   rule key, are counters in its fallback."
   #{[:trie :count] [:argument-root :count] [:predicate-extent :count]
     [:rule-antecedent :count] [:rule-consequent :count] [:rule-extent :count]
-    [:opposed :count] [:tax-support :count] [:mint :count] [:mint-in :count]
+    [:opposed :count] [:tax-support :count] [:tax-named :count] [:mint :count] [:mint-in :count]
     [:self-tuple :count] [:arity-binding :count] [:shape-tuple :count] [:calendar :count]
     [:nat-argument :count] [:rule-consequent-head :count] [:application-argument :count]})
 
@@ -85,7 +87,7 @@
           [:rule-antecedent :children] [:rule-consequent :children] [:rule-extent :children]
           [:opposed :children] [:self-tuple :children] [:term-names] [:argument-slot] [:unary-slot]
           [:rule-antecedent-keys] [:opposed-bodies] [:opposed-functor] [:opposed-between]
-          [:tax-support :children] [:tax-installs]
+          [:tax-support :children] [:tax-named :children] [:tax-installs] [:exception-keys]
           [:mint :children] [:mint-in :children] [:mint-terms] [:mint-rules] [:unary-multi]
           [:unary-kept]
           [:unary-kept-types] [:unary-denied] [:unary-denied-types] [:shape-lengths]
@@ -107,7 +109,7 @@
 (def ^:private counted-families
   "The node counts the columnar roots answer from the node's leaves: `kv-get` computes
   them, and no entry holds them."
-  #{[:argument-root :count] [:opposed :count] [:mint :count] [:tax-support :count]
+  #{[:argument-root :count] [:opposed :count] [:mint :count] [:tax-support :count] [:tax-named :count]
     [:arity-binding :count] [:shape-tuple :count] [:calendar :count] [:nat-argument :count]
     [:rule-consequent-head :count] [:application-argument :count]})
 
@@ -127,7 +129,7 @@
   writes with the entailment forced on.  A family the fixture never writes cannot be checked, so the
   completeness assertion below fails when the fixture misses a family."
   [kb]
-  (tu/with-terms [bird penguin animal flies feathered parentOf grandparentOf relatesTo
+  (tu/with-terms [bird penguin animal flies feathered perched parentOf grandparentOf relatesTo
                   Tweety Opus Ann Bob Cid CxRouting PairFn]
     (v/assert kb (list 'genl penguin bird) CxRouting {:strength :monotonic})
     (v/assert kb (list 'genl bird animal) CxRouting {:strength :monotonic})
@@ -162,7 +164,9 @@
     (v/assert kb (list 'binary_predicate grandparentOf) CxRouting {:strength :monotonic})
     (v/assert kb (list 'hatchedIn Tweety '(DayFn 1970 1 15)) CxRouting)
     (v/assert kb (list 'natFormula Cid (list PairFn Ann Bob)) CxRouting)   ; the `:nat-argument` trie
-    (v/assert kb (list relatesTo Ann (list PairFn Bob Cid)) CxRouting)))   ; the `:application-argument` trie
+    (v/assert kb (list relatesTo Ann (list PairFn Bob Cid)) CxRouting)     ; the `:application-argument` trie
+    (let [edge (v/assert kb (list 'genl perched animal) CxRouting {:strength :monotonic})]
+      (v/assert kb (list 'except (list 'sentexHandle edge)) CxRouting))))     ; the `:tax-named` trie
 
 (defn- families-present
   "The families the built index actually holds, with one representative key each."
@@ -170,6 +174,10 @@
   (reduce (fn [m [k _]] (assoc m (family k) k)) {} (p/index-entries (:index kb))))
 
 ;;; ── every family is classified ────────────────────────────────────────
+
+(deftest every-registered-family-is-classified
+  (is (= #{} (set/difference (set (keys kv/index-families))
+                             (into #{} (map first) (set/union handle-families other-families))))))
 
 (deftest the-fixture-writes-every-declared-family-and-no-other
   ;; The required half of this namespace: a family that exists but is declared

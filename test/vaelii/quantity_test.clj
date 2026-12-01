@@ -3,7 +3,7 @@
 (ns vaelii.quantity-test
   "The measure-evaluating quantity prover (`vaelii.impl.provers/QuantityProver`): measure
   comparisons — `sameQuantity`, `quantityLessThan`, `quantityGreaterThan`,
-  `quantityLessThanOrEqual`, `quantityGreaterThanOrEqual` — that normalize a measure
+  `quantityLessThanOrEqual`, `quantityGreaterThanOrEqual`, `measuresAgree` — that normalize a measure
   `(QuantityFn N Unit)` / `(QuantityIntervalFn Lo Hi Unit)` against the KB's
   `dimensionOf` / `conversionFactor` table and compare.  Check-only over ground
   measures; a dimension mismatch is never comparable and never throws."
@@ -84,6 +84,25 @@
   (testing "an interval equals only the identical interval"
     (is (v/ask? kb '(sameQuantity (QuantityIntervalFn 1 2 Meter) (QuantityIntervalFn 1 2 Meter)) C))
     (is (not (v/ask? kb '(sameQuantity (QuantityFn 2 Meter) (QuantityIntervalFn 1 2 Meter)) C)))))
+
+(tu/deftest-kb measures-agree-holds-when-the-two-intervals-meet
+  (v/assert kb '(dimensionOf Meter Length) C)
+  (testing "a point and an interval agree when the interval holds the point"
+    (is (v/ask? kb '(measuresAgree (QuantityFn 2 Meter) (QuantityIntervalFn 1 3 Meter)) C))
+    (is (v/ask? kb '(measuresAgree (QuantityIntervalFn 1 3 Meter) (QuantityFn 2 Meter)) C)
+        "the reading is symmetric"))
+  (testing "two intervals agree when they overlap, and not when they do not"
+    (is (v/ask? kb '(measuresAgree (QuantityIntervalFn 1 3 Meter) (QuantityIntervalFn 2 5 Meter)) C))
+    (is (v/ask? kb '(measuresAgree (QuantityIntervalFn 1 3 Meter) (QuantityIntervalFn 3 5 Meter)) C)
+        "a shared endpoint is a meeting")
+    (is (not (v/ask? kb '(measuresAgree (QuantityIntervalFn 1 3 Meter) (QuantityIntervalFn 4 6 Meter)) C))))
+  (testing "two points agree when they are the same magnitude in different units"
+    (v/assert kb '(dimensionOf Gram Mass) C)
+    (v/assert kb '(dimensionOf Kilogram Mass) C)
+    (v/assert kb '(conversionFactor Kilogram Gram 1000) C)
+    (is (v/ask? kb '(measuresAgree (QuantityFn 1 Kilogram) (QuantityFn 1000 Gram)) C)))
+  (testing "a dimension mismatch is not comparable"
+    (is (not (v/ask? kb '(measuresAgree (QuantityFn 2 Meter) (QuantityFn 2 Kilogram)) C)))))
 
 ;; ---- rule antecedent -----------------------------------------------------
 

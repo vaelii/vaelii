@@ -220,8 +220,10 @@
 (unary_predicate proposition)
 (set/monotonic (time_invariant_relation proposition))
 ;; What a sentence says is neither an operator nor what the sentence holds in.  core.txt
-;; separates relation from context; this declaration adds proposition.
-(set/monotonic (separating logical relation proposition context))
+;; places relation under logical; this declaration separates proposition from it.
+(set/monotonic (separating logical relation proposition))
+;; context is disjoint from proposition.
+(set/monotonic (disjoint context proposition))
 
 (comment means "(means ?expression ?meaning) means that ?expression, a closed wff_expression, has ?meaning as its semantic content: for a term what it denotes, for a sentence the proposition it expresses. Read in the context the sentence is stated in, which supplies the interpretation. The relation includes fixed interpretations and time-dependent indexicals, so it is time-agnostic rather than invariant or eternal. Functional: an expression has at most one meaning in a context.")
 (positiveExampleComment means "(means (Quote Muffet) Muffet)")
@@ -274,7 +276,6 @@
 (at_least_metatype arity_independent)
 (set/monotonic (typeGenl arity_independent relation))
 (set/monotonic (genl arity_independent unary_predicate))
-(forced_monotonic_predicate arity_independent)
 (set/monotonic (time_invariant_relation arity_independent))
 (orthogonalMetatypes arity_independent arity_type)
 (arity_independent target_following_predicate)

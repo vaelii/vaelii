@@ -1,35 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.commutative-test
-  "The three commutativity marks — `commutative`, `commutativeInArgs` and
-  `commutativeInArgAndRest` — which say that named arguments of a relation may be
-  permuted without changing the proposition.
-
-  `symmetric` is the case that already existed: a binary predicate whose two arguments
-  interchange, sorted into canonical order so the two spellings of a ground fact are one
-  sentex.  These state the same licence at any arity, over a tail from a position or over
-  a named set of positions, and reduce to one runtime group descriptor the canonicalizer
-  reads (`sentex/commuting-components`).
-
-  **Canonicalization is the feature.**  Every row below that asks about a query, a rule,
-  a retraction or a recovery is asking the same question one step downstream: did the
-  permitted permutations resolve to *one* stored sentex.  So the storage rows come first
-  and the rest rest on them.
-
-  Three places the engine can be wrong here, and a row for each:
-
-  - **Variable arity conflated.**  A `:rest` group is closed by the literal's own arity,
-    so `(covering W A B)` and `(covering W A B C)` are two claims and no permutation moves
-    an argument between them.
-  - **Multiplicity lost.**  Sorting a sequence is not deduping one: `(P W a b b)` keeps
-    three tail arguments.
-  - **One spelling leaning on the other.**  `commutative` and `commutativeInArgAndRest … 1`
-    state one licence, and each installs it at its own arm rather than deriving the other.
-    Each has to licence the permutation alone, withdraw it alone, and survive `recover`
-    alone.  The CxUniverse bridges between the marks carry the directions that are not a
-    backward cycle — two `set/inertRule`s for the equivalence, `set/forwardOnlyRule` for
-    the arity bridge to `symmetric` — and a row below asserts each one."
-  (:require [clojure.test :refer [is testing use-fixtures]]
+  "The three commutativity marks, `commutative`, `commutativeInArgs` and
+  `commutativeInArgAndRest` (docs/canonicalization.md, \"Commuting arguments sorted\"):
+  storage first, then the query, rule, retraction and recovery reads over it."
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.taxonomy :as tax]
@@ -165,13 +140,8 @@
           "?x reaches each of the three parts across the arrangements"))))
 
 (tu/deftest-kb a-rule-antecedent-matches-a-permuted-fact-in-either-arrival-order
-  ;; The arrival order is the whole point, and each half reaches the fact by a different
-  ;; route.  **Fact first**: the rule's initial scan runs the matcher, which fans the
-  ;; arrangements.  **Rule first**: the fact arrives as a datum and forward chaining runs
-  ;; `res/match1`, a plain unify against the antecedent as written — so without
-  ;; `trigger-bindings`' own fan the same two ingredients derive a conclusion or not
-  ;; depending on which was written second, which is `symmetric-mirror`'s argument at a
-  ;; longer arity.
+  ;; fact first, the rule's initial scan fans the arrangements; rule first, the arriving
+  ;; datum reaches the antecedent through `trigger-bindings`' fan
   (testing "the fact is stored before the rule"
     (tu/with-terms [covering W A B C flagged]
       (v/assert kb (list 'commutativeInArgAndRest covering 2) U)
@@ -191,11 +161,7 @@
           "and the trigger reaches it the same way, so belief does not read the order"))))
 
 (tu/deftest-kb two-rules-differing-only-by-a-permutation-are-one-rule
-  ;; A rule's antecedent literal canonicalizes exactly as a fact does when it is ground,
-  ;; so the two spellings of a permitted permutation are one rule and one handle.  A
-  ;; literal holding a variable is a **pattern** and is never reordered — `symmetric`'s
-  ;; rule and this one's — so two rules differing by a permutation of a *pattern* stay
-  ;; two, which is the normal canonical-variable behaviour and not a gap here.
+  ;; a ground antecedent literal canonicalizes as a fact does; a pattern is never reordered
   (tu/with-terms [covering W A B C flagged]
     (v/assert kb (list 'commutativeInArgAndRest covering 2) U)
     (is (= (v/assert-rule kb [(list covering W A B C)] (list flagged W) U {:direction :forward})
@@ -307,18 +273,10 @@
           "and a tail-at-1 concludes no sugar"))))
 
 (tu/deftest-kb no-bridge-between-the-marks-is-walkable-backward
-  ;; Four CxUniverse rules bridge these marks, and each concludes something another of them
-  ;; needs.  `set/forwardRule` adds forward chaining *without* taking the backward use
-  ;; away (its engines are `#{:forward :backward}`), so written that way all four answer
-  ;; goals — and `provers/candidate-rules` carries no ancestor-goal guard to stop the
-  ;; descent.  `(genl commutative relation)` puts `(commutative ?p)` under every open
-  ;; `(relation ?x)` query, so the cost reached every caller of the inference engine:
-  ;; `vaelii.arity-vocabulary-test` never finished under `VAELII_QUERY_ENGINE=inference`.
-  ;;
-  ;; The two directions of the equivalence are **inert** — each mark installs its group
-  ;; at its own arm, so neither has to derive the other.  The arity bridge is
-  ;; **forward-only** — it does derive, and only its backward direction is the cycle.
-  ;; Either one written as `set/forwardRule` returns the stall, which is what this asserts.
+  ;; the four CxUniverse bridges conclude what one another need, and
+  ;; `provers/candidate-rules` has no ancestor-goal guard, so a backward direction on any
+  ;; of them recurses under every open `(relation ?x)` goal.  The equivalence is inert and
+  ;; the arity bridge forward-only.
   (doseq [[rule want]
           [['(implies (and (commutative ?p)) (commutativeInArgAndRest ?p 1))      #{}]
            ['(implies (and (commutativeInArgAndRest ?p 1) (arity ?p ?n) (greaterThan ?n 1))
@@ -442,12 +400,7 @@
           "and a permutation written after the restart still resolves to that row"))))
 
 (tu/deftest-kb a-restart-replays-the-sugars-group-too
-  ;; `(commutative P)` installs `[:rest 1]` at its own arm, so its `:rebuild` arm has to
-  ;; replay the group as well as the `:commutative` prop.  A rebuild that replayed only
-  ;; the prop would answer queries — the records are already spelled canonically — and
-  ;; start storing a second row for the next permutation written, which is the failure
-  ;; `a-restart-reads-the-commuting-table-back-off-the-records` describes for the other
-  ;; two spellings.
+  ;; `(commutative P)`'s `:rebuild` arm replays the group as well as the `:commutative` prop
   (tu/with-terms [mixes A B C]
     (v/assert kb (list 'commutative mixes) U)
     (let [live (v/assert kb (list mixes A B C) U)
@@ -951,6 +904,23 @@
         (when-not decl-first? (v/assert kb decl U))
         (is (= #{want} (stored-under kb p))
             (str name (if decl-first? ", declaration first" ", facts first")))))))
+
+(deftest a-meet-application-left-with-one-argument-is-that-argument
+  (testing "under a meet order with no idempotent mark"
+    (let [below? (fn [x y] (and (= 'A x) (= 'B y)))]
+      (is (= '(holds A)
+             (sx/sentence-of (sx/sentex '(holds (MeetFn B A)) 'CxA {:meet-order {'MeetFn below?}})))))))
+
+(tu/deftest-kb an-idempotent-function-not-associative-collapses-only-an-all-equal-application
+  (doseq [decl-first? [true false]]
+    (tu/with-terms [p PairFn A B]
+      (let [decl (list 'idempotent PairFn)]
+        (when decl-first? (v/assert kb decl U))
+        (v/assert kb (list p (list PairFn A A)) U)
+        (v/assert kb (list p (list PairFn A B A)) U)
+        (when-not decl-first? (v/assert kb decl U))
+        (is (= #{(list p A) (list p (list PairFn A B A))} (stored-under kb p))
+            (if decl-first? "declaration first" "facts first"))))))
 
 (tu/deftest-kb a-named-time-pair-is-not-absorbed-by-a-stored-order-fact
   ;; Absorption reads the order's comparator, never a stored `(subintervalOf a b)`.

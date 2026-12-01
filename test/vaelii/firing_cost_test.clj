@@ -173,9 +173,9 @@
 ;;
 ;; `:trie-counts` carries the `except` and `defeat` presence checks, four or five count reads per
 ;; firing on the trie's `[except]` and `[defeat]` nodes (`exc/placed-reads?`,
-;; `exc/except-hidden-fn`), where a KB storing neither reads 0 from each.  The negation
-;; family adds no trie count per firing: the index write reads the conclusion's
-;; `[:false B]` count itself, untallied (`kv/opposed-adds`).
+;; `exc/except-hidden-fn`), where a KB storing neither reads 0 from each.  The existence
+;; presence check (`checks/existence-checked?`) adds two.  The negation family adds no
+;; trie count: the index write reads the conclusion's `[:false B]` count, untallied.
 ;;
 ;; `:arity-binding` 2: the conclusion's functor computes its arity length entry once, its
 ;; own probe and its closure's (`arity/entry`), and no firing after the first reads it.
@@ -193,24 +193,24 @@
     ;; the conclusion is a second membership of the datum's term: the membership candidates
     ;; (`membership/note-membership!`) and the eternal check each read a unary predicate set once
     :reads {:arity-binding 2 :argument-root 100 :argument-slot 200 :exception-index 200
-            :predicate-extent 701 :rule-index 300 :tax-support 100 :trie-counts 300}}
+            :predicate-extent 702 :rule-index 300 :tax-support 100 :trie-counts 700}}
 
    {:name :unfanned-join
     :build unfanned-join
-    :reads {:arity-binding 2 :argument-slot 100 :exception-index 200 :predicate-extent 703 :rule-index 300
-            :trie-counts 400 :trie-lookup 100}}
+    :reads {:arity-binding 2 :argument-slot 100 :exception-index 200
+            :predicate-extent 704 :rule-index 300 :trie-counts 800 :trie-lookup 100}}
 
    {:name :fanned-join
     :build fanned-join
     :reads {:arity-binding 2 :argument-root 200 :argument-slot 300 :exception-index 200
-            :predicate-extent 1103 :rule-index 300 :trie-counts 500}}
+            :predicate-extent 1104 :rule-index 300 :trie-counts 900}}
 
    ;; two `:trie-lookup` per firing, not one: the mirror is a second orientation to look
    ;; the conclusion's own handle up under, and both orientations reach `join-matches`
    {:name :symmetric-trigger
     :build symmetric-trigger
-    :reads {:arity-binding 2 :argument-slot 100 :exception-index 200 :predicate-extent 703 :rule-index 300
-            :trie-counts 400 :trie-lookup 200}}])
+    :reads {:arity-binding 2 :argument-slot 100 :exception-index 200
+            :predicate-extent 704 :rule-index 300 :trie-counts 800 :trie-lookup 200}}])
 
 ;; ---- measuring -----------------------------------------------------------
 

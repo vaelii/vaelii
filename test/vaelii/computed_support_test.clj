@@ -433,6 +433,36 @@
     (is (v/ask? kb (list outranks Bob Cy) C))
     (is (not (v/ask? kb (list outranks Cy Ann) C)))))
 
+(tu/deftest-kb a-rule-reading-a-stored-length-fires-at-its-first-fact-and-goes-with-its-last
+  (tu/with-terms [tagged likes known Ann Bob]
+    (v/assert kb (tu/fwd [(list tagged '?p) (list 'storedTupleLength '?p 2)] (list known '?p)) C)
+    (v/assert kb (list tagged likes) C)
+    (testing "no fact of likes is stored, so no length is"
+      (is (not (v/ask? kb (list 'storedTupleLength likes 2) C)))
+      (is (empty? (believed kb known))))
+    (let [h1 (v/assert kb (list likes Ann Bob) C)
+          h2 (v/assert kb (list likes Bob Ann) C)]
+      (testing "the length's first fact fires the rule"
+        (is (v/ask? kb (list 'storedTupleLength likes 2) C))
+        (is (= #{(list known likes)} (believed kb known))))
+      (v/retract! kb h1)
+      (testing "a fact at the length remains, so the firing stays"
+        (is (= #{(list known likes)} (believed kb known))))
+      (v/retract! kb h2)
+      (testing "the length's last fact leaving withdraws the firing"
+        (is (not (v/ask? kb (list 'storedTupleLength likes 2) C)))
+        (is (empty? (believed kb known)))))))
+
+(tu/deftest-kb a-rule-reading-a-stored-length-stated-after-its-facts-goes-with-their-last
+  (tu/with-terms [tagged likes known Ann Bob]
+    (let [h (v/assert kb (list likes Ann Bob) C)]
+      (v/assert kb (tu/fwd [(list tagged '?p) (list 'storedTupleLength '?p 2)] (list known '?p)) C)
+      (v/assert kb (list tagged likes) C)
+      (is (= #{(list known likes)} (believed kb known)))
+      (v/retract! kb h)
+      (is (empty? (believed kb known))
+          "the rule's store dropped the no-reader answer the first fact's write read"))))
+
 ;; A datum on a source owes the rule a re-join (`chain/owe-computed-rejoins`).  A run
 ;; joins the rule once, behind every datum that owed it, and keeps past the computed
 ;; antecedent only the rows whose answer rests on one of them: the firings the datum made

@@ -6,7 +6,8 @@
   a CxSocial relation or type.  CxTra sees CxSocial as well as CxUniverse, and CxWell does not see CxTra,
   so the everyday contexts below CxWell derive none of it, and a user's own context
   opts in by placing itself under CxTra, which carries CxSocial's own relations to it."
-  (:require [clojure.test :refer [is testing use-fixtures]]
+  (:require [clojure.set :as set]
+            [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
 
@@ -98,7 +99,7 @@
     (is (v/disjoint? kb 'alter 'plural_system SOCX))))
 
 (tu/deftest-kb the-plurality-terms-are-time-varying
-  ;; This branch states rigidity in the type's comment (handbook ch. 12): the comment says
+  ;; This branch states rigidity in the type's comment: the comment says
   ;; whether a member can stop being one and go on existing, with the case that shows it.
   (doseq [k '[singlet plural_system alter]]
     (let [cs (map (comp last :sentence) (v/sentexes-matching kb (list 'comment k '?c) SOCX))]
@@ -216,3 +217,33 @@
     (is (tu/holds-ask (list 'originatorOf Maker Made) CxHome))
     (is (not (tu/holds-ask (list 'kinOf Maker Made) CxHome)))
     (is (not (tu/holds-ask (list 'organism Made) CxHome)))))
+
+(defn- in-room
+  "The members of `kind` that `ctx` believes are located in `room`."
+  [kb kind room ctx]
+  (let [fillers (fn [goal] (into #{} (map '?p) (v/query kb goal ctx)))]
+    (set/intersection (fillers (list kind '?p)) (fillers (list 'locatedIn '?p room)))))
+
+(tu/deftest-kb a-plural-system-walking-into-an-empty-room-is-one-human-and-five-people
+  ;; "I walk into an empty room.  How many people are in the room?"  Asked of a plural
+  ;; system with four alters, the KB answers one human and five people: the partition
+  ;; counts the body as a person beside its alters.  Four, the alters alone, is the more
+  ;; exact count, and the vocabulary takes the simpler one.
+  ;; Only the system is placed in the room; each alter is located there because its
+  ;; system is.
+  (tu/with-terms [CxHome Thistledown Alder Briony Corrin Delphine Room]
+    (v/assert kb (list 'genlCx CxHome SOCX) 'CxUniverse)
+    (v/assert kb (list 'dwelling Room) CxHome)
+    (v/assert kb (list 'human Thistledown) CxHome)
+    (v/assert kb (list 'plural_system Thistledown) CxHome)
+    (doseq [a [Alder Briony Corrin Delphine]]
+      (v/assert kb (list 'alter a) CxHome)
+      (v/assert kb (list 'alterOf a Thistledown) CxHome))
+    (v/assert kb (list 'locatedIn Thistledown Room) CxHome)
+    (testing "each alter is located where its system is"
+      (doseq [a [Alder Briony Corrin Delphine]]
+        (is (tu/holds-ask (list 'locatedIn a Room) CxHome) (str a))))
+    (testing "one human is in the room"
+      (is (= 1 (count (in-room kb 'human Room CxHome)))))
+    (testing "the system and its four alters are the people in the room"
+      (is (= #{Thistledown Alder Briony Corrin Delphine} (in-room kb 'person Room CxHome))))))

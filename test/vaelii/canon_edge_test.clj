@@ -1,29 +1,11 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.canon-edge-test
-  "Canonicalization at its edges: the places where the canonical form could quietly
-  stop being **a function of the rule's content alone**.
-
-  `canon_test` specifies the mechanisms.  This namespace attacks the two ways they
-  can fail without looking broken:
-
-    * **arrival order leaking back in.**  Canonical antecedent order is decided by
-      searching the orderings of a tie group, and any shortcut in that search — a
-      size cutoff, a comparison that stops before the consequent — hands the decision
-      back to the order the author happened to write.  Nothing throws; two spellings
-      of one rule simply become two rules, and every guarantee resting on dedup (one
-      handle, one direction, one set of justifications) is silently off.  Both shortcuts
-      were real: see `a-tie-group-past-the-old-cutoff-still-dedups` and
-      `a-cross-product-dedups-on-what-its-consequent-says`.
-    * **an operational hold-back being treated as a logical one.**  Deferred
-      evaluables, a dotted-rest splice, and a partially-ground symmetric literal all
-      keep the position the author gave them, on purpose.  Each guard reads like dead
-      code, and removing any of them yields *no solutions* rather than an error.
-
-  Claims about the canonical form itself are asserted on the sentex `sx/sentex`
-  builds, not through a query: `res/raw-match` probes both argument orders for a
-  symmetric predicate, so an end-to-end query would answer correctly even if
-  canonicalization had mangled what was stored."
+  "Canonicalization where the canonical form could depend on author order: the tie-group
+  search, the whole-rule comparison, and the literals held back in the author's order.
+  Claims about the canonical form are asserted on the sentex `sx/sentex` builds, since
+  `res/raw-match` probes both argument orders for a symmetric predicate and a query would
+  answer correctly over a mis-stored form."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [clojure.walk :as walk]
             [vaelii.core :as v]
@@ -51,15 +33,10 @@
 
 ;; ---- tie-group search: no cutoff, and the whole rule decides -------------
 
-(tu/deftest-kb a-tie-group-past-the-old-cutoff-still-dedups
-  ;; THE BUG: `candidate-orders` enumerated every permutation of every tie group and
-  ;; gave up past 720 candidates, returning the `sort cmp-blind` order instead.
-  ;; Clojure's sort is *stable*, so past that threshold the canonical form was the
-  ;; author's written order — seven tied literals (5040) or four tied triples (1296)
-  ;; stopped deduplicating, with nothing to show for it.  Six literals (720) stayed
-  ;; correct, which is exactly why the cutoff never surfaced.
+(tu/deftest-kb a-tie-group-past-720-orderings-still-dedups
+  ;; the search has no size cutoff: past one, a stable sort would return the author's order
   (tu/with-terms [linksTo spans]
-    (testing "seven tied literals — 5040 orderings, seven times the old cutoff"
+    (testing "seven tied literals — 5040 orderings"
       (let [h1 (v/assert-rule kb (chain linksTo 7 "?p") (list spans '?p0 '?p7) 'CxU)
             n1 (sentex-count kb)
             h2 (v/assert-rule kb (vec (reverse (chain linksTo 7 "?w")))
@@ -70,7 +47,7 @@
       (is (not= (v/assert-rule kb (chain linksTo 7 "?p") (list spans '?p0 '?p7) 'CxU)
                 (v/assert-rule kb (chain linksTo 7 "?p") (list spans '?p7 '?p0) 'CxU)))))
   (tu/with-terms [aTo bTo cTo dTo spans]
-    (testing "four tie groups of three — 1296 candidates, also past the old cutoff"
+    (testing "four tie groups of three — 1296 candidates"
       (let [gs (mapcat (fn [pd pfx] (chain pd 3 pfx))
                        [aTo bTo cTo dTo] ["?a" "?b" "?c" "?d"])
             h1 (v/assert-rule kb (vec gs) (list spans '?a0 '?d3) 'CxU)
@@ -80,23 +57,14 @@
         (is (= n1 (sentex-count kb)))))))
 
 (deftest every-ordering-of-a-tied-rule-canonicalizes-alike
-  ;; The property the tie-group search exists for, checked exhaustively rather than on
-  ;; one pair: a five-literal cycle over a single predicate ties completely under
-  ;; `cmp-blind`, and all 120 spellings must land on one form.  Picking the winner on
-  ;; the antecedents alone produces *five* here — the 120 orderings enumerate fine under
-  ;; the cutoff, and the tiebreak is what fails (see the next test).
+  ;; a five-literal cycle over one predicate ties completely under `cmp-blind`; comparing
+  ;; the antecedents alone gives five forms over the 120 spellings
   (let [lits '[(p ?a ?b) (p ?b ?c) (p ?c ?d) (p ?d ?e) (p ?e ?a)]
         forms (into #{} (map #(sx/sentence-of (sx/sentex (list 'implies (cons 'and %) '(out ?a)) 'CxA)))
                     (tu/permutations lits))]
     (is (= 1 (count forms)) (str "one canonical form, got " (count forms) ": " (pr-str forms)))))
 
 (deftest a-cross-product-dedups-on-what-its-consequent-says
-  ;; THE BUG: the winning ordering was chosen by comparing the numbered *antecedents*
-  ;; only.  Two orderings of a tie group can render identical antecedents and still
-  ;; disagree about which of them the consequent points at, and the loop kept whichever
-  ;; it saw first — i.e. the author's order.  A two-literal tie group is enough, so
-  ;; this was reachable a thousand times below the cutoff and independent of it.
-  ;;
   ;; (p ?a ?b) and (p ?c ?d) share nothing, so both orders give
   ;; [(p ?var0 ?var1) (p ?var2 ?var3)]; only (q ?var0 ?var2) vs (q ?var2 ?var0) differ,
   ;; and they are the same rule up to renaming.
@@ -107,10 +75,6 @@
     (testing "so the consequent decides, the same way round both times"
       (is (= '(q ?var0 ?var2) (:consequent s1) (:consequent s2)))
       (is (= (sx/path s1) (sx/path s2)))))
-  ;; (An exceptWhen exception no longer participates in the rule's canonical tiebreak —
-  ;; it is a separate meta-sentex — so it cannot re-introduce arrival-order dependence
-  ;; here; its own conjunct-order independence is `canon_test`'s
-  ;; `a-vector-exceptions-conjuncts-are-order-insensitive`.)
   (testing "a rule whose antecedents are *wholly* interchangeable still dedups"
     ;; four disconnected copies of one predicate: every ordering renders the same
     ;; antecedents, and only the consequent says which copy matters
@@ -120,13 +84,7 @@
       (is (= 1 (count forms))))))
 
 ;; ---- the automorphic cross product is bounded, not enumerated -----------
-;; k joinless literals of one predicate whose consequent numbers each differently are a
-;; genuine automorphism: every ordering renders the identical antecedents, so only the
-;; consequent separates them and the exact search would materialise all k! orderings
-;; before choosing.  `prune-by-tail` folds the consequent into the search — the group is
-;; joinless and tail-isolated, so its ordering changes nothing but its own consequent —
-;; keeping only the minimal-so-far survivors each round.  The result is unchanged (still
-;; the whole-rule minimum); only the cost is, from k! to O(k²).
+;; `prune-by-tail`, docs/canonicalization.md "Canonical literal order".
 
 (defn- joinless-antes [k]
   (mapv (fn [i] (list 'rel (symbol (str "?a" (* 2 i))) (symbol (str "?a" (inc (* 2 i))))))
@@ -202,6 +160,14 @@
                 (list linksTo '?var1 '?var2)
                 (list linksTo '?var2 '?var3)]
                (:antecedent (v/sentex kb h1))))))))
+
+(deftest a-one-variable-binder-is-stored-bare
+  (let [s (sx/sentence-of
+           (sx/sentex '(implies (and (pair ?x ?z) (unknown (thereExists (?c) (likes ?x ?c))))
+                                (out ?x ?z))
+                      'CxA))
+        ex (first (filter #(and (seq? %) (= 'thereExists (first %))) (tree-seq seq? seq s)))]
+    (is (symbol? (second ex)) (pr-str s))))
 
 (deftest every-ordering-of-a-nested-NAF-conjunction-canonicalizes-alike
   ;; Each row's conjuncts tie under `cmp-blind`, sit in a conjunction nested inside
@@ -280,11 +246,7 @@
 ;; ---- deferred (evaluable) literals: the author's order is operational ----
 
 (tu/deftest-kb chained-evaluables-keep-the-authors-order-and-fire
-  ;; `defs` is appended verbatim, precisely so one computation can feed the next.
-  ;; Sorting or reversing it would look harmless — the rule still stores, still
-  ;; matches, still has the right variables — and would yield *no solutions*, because
-  ;; the second evaluate would run before the first bound its input.  Only an
-  ;; end-to-end firing catches that, so this test does both halves.
+  ;; a reordered `defs` still stores and matches, and yields no solutions, so this fires
   (tu/with-terms [startsAt twoOn A]
     (v/assert kb (list startsAt A 1) 'CxU)
     (let [h (v/assert-rule kb [(list startsAt '?x '?n)
@@ -310,10 +272,7 @@
 ;; ---- dotted rest: a splice, not a positional argument list ---------------
 
 (deftest a-dotted-rest-is-never-folded-or-merged
-  ;; `fold-comparison` and `collapse-comparison-chains` both refuse forms containing
-  ;; the dot marker.  The guards look like dead code — every ordinary comparison is a
-  ;; flat list — but a dotted form's arguments are a *splice*, and treating the tail
-  ;; variable as an argument produces a literal that quietly matches nothing.
+  ;; `fold-comparison` and `collapse-comparison-chains` both leave a dotted form alone
   (testing "a dotted greaterThan is not reversed onto lessThan"
     (is (= '(greaterThan ?a . ?rest) (sx/sentence-of (sx/sentex '(greaterThan ?a . ?rest) 'CxA))))
     (testing "while the ordinary form still folds"
@@ -336,12 +295,6 @@
 ;; ---- symmetric arguments: only a *ground* literal is reordered -----------
 
 (deftest a-partially-ground-symmetric-literal-keeps-its-argument-order
-  ;; `every? ground-term?` is required.  A literal holding a variable is a pattern
-  ;; — a query, or an antecedent about to be matched — and variables sort last, so
-  ;; sorting one would move its ground argument into slot 1 and stop it matching the
-  ;; stored fact.  Asserted on the constructed sentex on purpose: `res/raw-match`
-  ;; probes both argument orders for a symmetric predicate, so a query would keep
-  ;; answering correctly while the stored antecedent was wrong.
   (let [sym #{'sib}]
     (testing "a pattern is left exactly as written, either way round"
       (is (= '(sib ?x B) (sx/sentence-of (sx/sentex '(sib ?x B) 'CxA {:symmetric? sym}))))
@@ -357,10 +310,7 @@
 ;; ---- nested exceptions conjoin ------------------------------------------
 
 (tu/deftest-kb two-nested-exceptions-conjoin
-  ;; `peel-rule-wrapper` loops through the wrappers and `into`s each exception onto the
-  ;; one below, so two `exceptWhen`s written together are **one** two-conjunct exception
-  ;; (block-if-all).  Keeping only the outer (or only the inner) would silently widen
-  ;; the rule, which no test of a single wrapper can see.
+  ;; two `exceptWhen`s written together are one two-conjunct exception (block-if-all)
   (let [bird (tu/tmp-type) penguin (tu/tmp-type) young (tu/tmp-type) flies (tu/tmp-pred)
         rule-form (vr/rule-sentence [(list bird '?b)] (list flies '?b))
         nested (v/assert kb (list 'exceptWhen (list young '?b)
@@ -403,10 +353,7 @@
 ;; ---- the lexical last resort actually resolves something ----------------
 
 (tu/deftest-kb constants-break-a-tie-lexically
-  ;; `cmp-term` / `cmp-blind` end with (compare (str a) (str b)).  The tie-break looks like a
-  ;; defensive default, and reducing it to 0 compiles, passes every structural test,
-  ;; and turns two literals differing only in a ground constant into a *tie group* —
-  ;; handing their order back to the author and breaking dedup.
+  ;; `cmp-term` / `cmp-blind` end with (compare (str a) (str b))
   (testing "two literals separated only by a constant symbol are ordered, not tied"
     (let [s (sx/sentex '(implies (and (p Zed) (p Ann)) (q Zed)) 'CxA)]
       (is (= '[(p Ann) (p Zed)] (:antecedent s)) "lexically ascending, not as written")))
@@ -427,13 +374,8 @@
         (is (= n1 (sentex-count kb)))))))
 
 ;; ---- the two comparators agree where they overlap ------------------------
-;;
-;; `cmp-blind` is `cmp-term` with one arm changed (any two variables tie), and the
-;; tie-group machinery is sound only while they agree on everything ELSE — a
-;; divergence on ground terms would let the pre-numbering order and the final
-;; numbered order disagree about which candidates even form a tie group.  Nothing
-;; but a comment tied them together; this asserts it.  Privates reached via #' —
-;; the invariant is exactly about internals no public fn exposes.
+;; `cmp-blind` is `cmp-term` with any two variables tied; the tie groups are sound only
+;; while the two agree on everything else.
 
 (deftest cmp-blind-agrees-with-cmp-term-on-variable-free-terms
   (let [cmp-blind @#'sx/cmp-blind

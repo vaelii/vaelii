@@ -1366,7 +1366,7 @@
     [genl intangible thing CxUniverse "partition thing tangible intangible"]
     [genl nowhere_never intangible CxUniverse "nowhere_never genl aspatial genl intangible"]
     [genl organization intangible CxUniverse "organization genl aspatial genl intangible"]
-    [genl context intangible CxUniverse "context genl nowhere_never genl aspatial genl intangible"]
+    [genl context intangible CxUniverse "context genl acausal genl intangible"]
     [genl language intangible CxUniverse "language genl nowhere_never genl aspatial genl intangible"]
     [genl number thing CxUniverse "number genl unrepresented_term genl linguistic genl nowhere_never genl aspatial; partition thing spatial aspatial"]
     [genl keyword thing CxUniverse "keyword genl unrepresented_term genl linguistic genl nowhere_never genl aspatial; partition thing spatial aspatial"]
@@ -1423,23 +1423,21 @@
     [genl variable_order_type unary_predicate CxUniverse "partition unary_predicate fixed_order_type variable_order_type"]
     [genl equivalence_relation binary_predicate CxUniverse "intersection equivalence_relation reflexive symmetric transitive; reflexive genl binary_predicate"]
     [genl linguistic nowhere_never CxUniverse "separating nowhere_never logical linguistic quantitative"]
-    [genl relation nowhere_never CxUniverse "separating logical relation context; separating nowhere_never logical linguistic quantitative"]
-    [genl context nowhere_never CxUniverse "separating logical relation context; separating nowhere_never logical linguistic quantitative"]
+    [genl relation nowhere_never CxUniverse "genl relation logical; separating nowhere_never logical linguistic quantitative"]
     [genl measure nowhere_never CxUniverse "measure genl quantitative; separating nowhere_never logical linguistic quantitative"]
     [disjoint linguistic relation CxUniverse "relation genl logical; separating nowhere_never logical linguistic quantitative"]
     [disjoint linguistic measure CxUniverse "measure genl quantitative; separating nowhere_never logical linguistic quantitative"]
     [disjoint measure relation CxUniverse "measure genl quantitative, relation genl logical; separating nowhere_never logical linguistic quantitative"]
-    [disjoint relation context CxUniverse "separating logical relation context"]
     [genl unit_of_measure nowhere_never CxUniverse "unit_of_measure genl quantitative; separating nowhere_never logical linguistic quantitative"]
     [genl physical_dimension nowhere_never CxUniverse "physical_dimension genl quantitative; separating nowhere_never logical linguistic quantitative"]
     [genl sign_value nowhere_never CxUniverse "sign_value genl quantitative; separating nowhere_never logical linguistic quantitative"]
     [disjoint unit_of_measure relation CxUniverse "unit_of_measure genl quantitative, relation genl logical; separating nowhere_never logical linguistic quantitative"]
     [disjoint physical_dimension relation CxUniverse "physical_dimension genl quantitative, relation genl logical; separating nowhere_never logical linguistic quantitative"]
-    [genl proposition nowhere_never CxUniverse "separating logical relation proposition context; separating nowhere_never logical linguistic quantitative"]
+    [genl proposition nowhere_never CxUniverse "separating logical relation proposition; separating nowhere_never logical linguistic quantitative"]
     [disjoint proposition linguistic CxUniverse "proposition genl logical; separating nowhere_never logical linguistic quantitative"]
-    [disjoint proposition relation CxUniverse "separating logical relation proposition context"]
+    [disjoint proposition relation CxUniverse "separating logical relation proposition"]
     [disjoint expression relation CxUniverse "expression genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
-    [disjoint expression context CxUniverse "expression genl linguistic, context genl logical; separating nowhere_never logical linguistic quantitative"]])
+    [disjoint expression context CxUniverse "expression genl linguistic; disjoint context linguistic"]])
 
 (tu/deftest-kb the-kb-states-no-relation-it-already-derives
   ;; Each relation is read from the context that held the removed sentence, so a removal
@@ -1450,6 +1448,34 @@
     ;; stated means a premise: a derived copy is the KB deriving it, which is the point
     (is (not-any? #(v/premise? kb (:id %)) (v/sentexes-matching kb (list pred a b) '?ctx))
         (str "and (" pred " " a " " b ") is not stated"))))
+
+(def ^:private restated-context-separations
+  "The relations core.txt, reflection.txt, structure.txt and measure.txt state in place of
+  the separations a context loses by leaving logical.  Each pair would otherwise read
+  unknown (docs/taxonomy.md, \"measure a removed separation\")."
+  '[[genl context aspatial]
+    [genl context acausal]
+    [genl context sempiternal]
+    [disjoint relation context]
+    [disjoint context time]
+    [disjoint context situation]
+    [disjoint context linguistic]
+    [disjoint context quantitative]
+    [disjoint context proposition]
+    [disjoint context data_structure]
+    [disjoint context map_entry]
+    [disjoint context quantity]])
+
+(tu/deftest-kb the-restated-context-separations-are-stated
+  (doseq [[pred a b] restated-context-separations]
+    (is (true? (if (= 'genl pred) (v/genl? kb a b) (v/disjoint? kb a b)))
+        (str "(" pred " " a " " b ") holds"))
+    (is (some #(v/premise? kb (:id %))
+              (v/sentexes-matching kb (list pred a b) 'CxUniverse))
+        (str "(" pred " " a " " b ") is stated")))
+  (testing "and context no longer reaches logical or nowhere_never"
+    (is (not (v/genl? kb 'context 'logical)))
+    (is (not (v/genl? kb 'context 'nowhere_never)))))
 
 ;; ---- the literal types: one vocabulary, and one exception ----------------
 ;; `string` / `number` / `integer` / `symbol` are the KB's only names for text, numbers

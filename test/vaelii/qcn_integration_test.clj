@@ -1006,3 +1006,10 @@
           (str "the arrival moved 13 pairs and their converses; a full re-join would have "
                "answered 78, and it answered " @calls)))))
 
+(tu/deftest-kb calculus-predicate-names-the-registered-calculus-predicates
+  (testing "each registered calculus answers its own predicates"
+    (is (v/ask? kb '(calculus_predicate nonTangentialProperPart) C))
+    (is (v/ask? kb '(calculus_predicate subintervalOf) C)))
+  (testing "a predicate no calculus owns is not one, and the extent is closed"
+    (is (not (v/ask? kb '(calculus_predicate dog) C)))
+    (is (v/ask? kb '(not (calculus_predicate dog)) C))))

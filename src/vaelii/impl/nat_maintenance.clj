@@ -9,10 +9,14 @@
   (:require [taoensso.trove :as trove]
             [vaelii.impl.chain :as chain]
             [vaelii.impl.context-nat :as context-nat]
+            [vaelii.impl.integrate :as integrate]
+            [vaelii.impl.kb :as kb]
             [vaelii.impl.nat :as nat]
             [vaelii.impl.nat-read :as nat-read]
+            [vaelii.impl.point-order :as po]
             [vaelii.impl.settle :as settle]
             [vaelii.impl.special :as special]
+            [vaelii.impl.timepoint :as tp]
             [vaelii.impl.wiring :as wiring]))
 
 ;; ---- computed genlCx edges: the merges they license -----------------------
@@ -82,38 +86,115 @@
       (settle/settle-write kb seed?))
     (distinct eqs)))
 
+;; ---- re-placing result memberships at a moved existence interval ---------
+
+(defn- re-place-value!
+  "Re-place the result memberships of the reified value constant `k` and apply the network
+  removals of the copies left at the old placement.  A no-op for a symbol that is not a
+  reified object constant."
+  [kb k]
+  (when (nat-read/reified-object-symbol? k)
+    (when-let [r (nat/re-place-result-types! kb k)]
+      (integrate/apply-removals! kb r))))
+
+(defn- re-place-applications!
+  "Re-place the result memberships of every constant minted for each function of `fs`."
+  [kb fs]
+  (doseq [f fs, [_ k] (nat/minted-applications kb f)]
+    (re-place-value! kb k)))
+
+(defn- re-place-context!
+  "Re-place the result memberships of the constants whose `result` declaration holds in
+  `context`."
+  [kb context]
+  (re-place-applications! kb (distinct (map #(second (:sentence %))
+                                            (kb/sentexes-matching kb (list 'result '?f '?t) context)))))
+
+(defn- re-place-time!
+  "Re-place the result memberships of the constants whose existence names the time `t`
+  (`nat/bounded-values`), or whose declaring context's time is `t`.  Then do the same for
+  each time `t` is a part of, and for each time whose start or end is `t`."
+  [kb t]
+  (loop [open [t], seen #{}]
+    (when-let [t (peek open)]
+      (if (contains? seen t)
+        (recur (pop open) seen)
+        (let [seen (conj seen t)
+              up   #(map (fn [sx] (nth (:sentence sx) %2)) (kb/sentexes-matching kb %1 '?ctx))]
+          (run! #(re-place-value! kb %) (nat/bounded-values kb t))
+          (run! #(re-place-context! kb %) (up (list 'cxTimeOf '?c t) 1))
+          (recur (into (pop open) (concat (up (list 'partOf t '?w) 2)
+                                          (up (list 'startOf '?x t) 1)
+                                          (up (list 'endOf '?x t) 1)))
+                 seen))))))
+
+(defn- re-place-for!
+  "Re-place the result memberships a `sentence` stored in `context` (`stored?`) or removed
+  from it moves.  A bound (`nat/existence-predicate?`), or a `natFormula` stated outside a
+  mint, moves its value.  A `cxTimeOf` or a `genlCx` edge moves the constants declared in
+  or below its context, and a declaration its minted applications.  A `partOf`, an
+  `intermittent_time` or a point-order link (`po/link-heads`) moves the constants whose
+  existence or context time names a time it names.  A `genlCx` edge or a link re-places
+  nothing on a KB storing no declaration (`nat/any-result-declarations?`)."
+  [kb sentence context stored?]
+  (when (sequential? sentence)
+    (let [[head x y] sentence]
+      (case head
+        (startDate endDate timeOf) (re-place-value! kb x)
+        natFormula (when (and stored? (not nat-read/*minting?*)) (re-place-value! kb x))
+        cxTimeOf (re-place-context! kb x)
+        genlCx (when (nat/any-result-declarations? kb)
+                 (re-place-applications! kb (nat/result-functions-below kb x)))
+        partOf (re-place-time! kb y)
+        intermittent_time (re-place-time! kb x)
+        (result genlResult) (when (symbol? x) (re-place-applications! kb [x]))
+        (cond
+          (contains? po/link-heads head)
+          (when (nat/any-result-declarations? kb)
+            (doseq [a (rest sentence)
+                    :let [t (or (tp/thing-of a) a)]
+                    :when (symbol? t)]
+              (re-place-time! kb t)))
+
+          (and (nat-read/reified-object-symbol? x) (nat/existence-predicate? kb head context))
+          (re-place-value! kb x))))))
+
 (defn- reconcile-reified
-  "The reified-constant maintenance of `reconcile-assert` for `sentence`, and in turn for
-  each merge its collision repair stored."
-  [kb sentence opts]
+  "The reified-constant maintenance of `reconcile-assert` for `sentence` stored in
+  `context`, and in turn for each merge its collision repair stored."
+  [kb sentence context opts]
   (doseq [eq (derive-collision-merges kb sentence (:chain? opts true))]
-    (reconcile-reified kb eq opts))
-  (nat/reconcile-nats! kb sentence)
+    (reconcile-reified kb eq context opts))
+  (re-place-for! kb sentence context true)
   (reconcile-values! kb [sentence] true (:chain? opts true))
   (settle-computed-edges kb (context-nat/reconcile-genlCx kb sentence (special/take-producer-moves!))
                          opts))
 
 (defn reconcile-assert
   "The reified-NAT maintenance a just-stored `sentence` calls for, run after its own
-  chaining has settled: the collision repair (`derive-collision-merges`),
-  `nat/reconcile-nats!`, the correspondence derivations it moves (`reconcile-values!`),
-  then the structural `genlCx` edges `context-nat/reconcile-genlCx` builds, settled, when
+  chaining has settled: the collision repair (`derive-collision-merges`), the re-placement
+  of the result types a declaration, a stated map, a bound or a time moves
+  (`re-place-for!`), the correspondence derivations it moves (`reconcile-values!`), then
+  the structural `genlCx` edges `context-nat/reconcile-genlCx` builds, settled, when
   constants or rewrite rows are stored; and on every KB the rules a `formula` position it
-  moves holds or releases (`reconcile-formula-positions`).  `opts` is the assert's; the
-  stored context is not read."
-  [kb sentence _context opts]
+  moves holds or releases (`reconcile-formula-positions`).  `opts` is the assert's;
+  `context` is where `sentence` is stored."
+  [kb sentence context opts]
   (when (sequential? sentence)
     (when (or (nat/any-reified-constants? kb) (nat-read/named-values-reachable? kb))
-      (reconcile-reified kb sentence opts))
+      (reconcile-reified kb sentence context opts))
     (reconcile-formula-positions kb [sentence])))
 
 ;; ---- the teardown path ----------------------------------------------------
 
 (defn reconcile-revivals!
-  "Rebuild the structural `genlCx` edges the belief moves of a teardown and its removed
-  sentexes (`sink`) call for, and settle what it built (`context-nat/reconcile-revivals`,
-  docs/context-nat.md)."
+  "Re-place the result memberships the removed sentexes moved (`re-place-for!`), rebuild
+  the structural `genlCx` edges the belief moves of a teardown and its removed sentexes
+  (`sink`) call for, and settle what it built
+  (`context-nat/reconcile-revivals`, docs/context-nat.md)."
   [kb sink]
+  (when (nat/any-reified-constants? kb)
+    (doseq [sx @sink] (re-place-for! kb (:sentence sx) (:context sx) false)))
   (settle-computed-edges
    kb (context-nat/reconcile-revivals kb (special/take-producer-moves!) (map :sentence @sink)) nil))
 

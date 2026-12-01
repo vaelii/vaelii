@@ -1,22 +1,9 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.rules
-  "A rule *is* a sentex — same structure (sentence + context), different indexing.
-  Its sentence is an implication:
-
-    (implies (and <antecedent> ...) <consequent>)     ; single antecedent needs no `and`
-
-  Antecedents and consequent are sentence patterns that may contain variables.
-  Rules are indexed by their antecedent/consequent predicates (see the index
-  store) so forward chaining finds candidate rules without scanning, and — being
-  ordinary sentexes — they get handles, TMS support, and retraction for free.
-
-  Rules must be range-restricted: every consequent variable appears in some
-  antecedent, so a fired consequent is ground.  The one exemption is a **head
-  existential** `(exists ?y C)`, whose marked variable forward firing skolemizes
-  (docs/skolem.md).  The same closure is required of an `exceptWhen` exception, which is a
-  query rather than a conclusion but must be ground for the same reason (checked at the
-  assert layer via `sentex/check-exception-closed`)."
+  "Rule-as-sentex helpers: the rule form's parts, the keys a rule is indexed and triggered
+  by, the `set/*` wrappers on the record, range restriction, and the two polycanonicalization
+  expansions.  See docs/canonicalization.md, docs/indexing.md and docs/generators.md."
   (:require [clojure.set :as set]
             [clojure.string :as str]
             [vaelii.impl.naming :as nm]
@@ -25,12 +12,7 @@
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.taxonomy :as tax]))
 
-;; The rule *form* — its functor, its parts, its builder — has one owner:
-;; `vaelii.impl.sentex`, whose constructor both parses and rebuilds it, so its
-;; spelling decisions are the stored spelling.  The names below are delegations
-;; kept for this namespace's readers; the dependency direction — rules already
-;; requires sentex for the wrapper tables, peeling, and exception machinery —
-;; decides which namespace owns the form.
+;; The rule form is `vaelii.impl.sentex`'s; the names below delegate to it.
 
 (defn rule-sentence?
   "Is `sentence` a rule form `(implies <ante> <conseq>)`?"
@@ -58,7 +40,7 @@
 
 (defn antecedent-key
   "The antecedent-index key an antecedent `literal` files under: its functor, or
-  `[:not f]` for a negation whose body has functor `f`.
+  `[:not f]` for a negation whose body has functor `f`.  A `(stored S)` files under `S`'s key.
 
   Keyed under the bare `not` every negated antecedent of every rule shares one bucket,
   and each arriving negation decodes, and tries to match, every one of them;
@@ -69,11 +51,24 @@
   index side (`antecedent-keys`, every writer) and the trigger side
   (`trigger-keys`)."
   [literal]
-  (let [f (nm/functor literal)]
+  (let [literal (sx/read-literal literal)
+        f       (nm/functor literal)]
     (if (and (= sx/not-functor f) (= 2 (count literal)))
       (let [g (nm/functor (second literal))]
         (if (symbol? g) [:not g] f))
       f)))
+
+(defn stored-read-key
+  "The antecedent key a stored fact files under when it satisfies `(stored g)`: `g`'s own
+  key, so a fact on a spec of `g`'s predicate does not satisfy it.  Nil for a variable functor."
+  [g]
+  (let [k (antecedent-key g)]
+    (when-not (sx/variable? k) k)))
+
+(defn negation-key?
+  "Is antecedent-index key `k` a negation's `[:not g]` (`antecedent-key`)?"
+  [k]
+  (and (vector? k) (= :not (nth k 0 nil))))
 
 (defn antecedent-keys
   "`antecedent-key` of each of `antes` — a rule record's `:antecedent`, or the antecedents
@@ -159,28 +154,12 @@
   (consequent-key (consequent sentence)))
 
 ;; ---- virtual rule-direction predicates ----------------------------------
-;; Wrapping a rule sets the engines that run it (`:engines` on the record,
-;; `sx/direction-engines`).  Default (a bare implies) is backward — forward chaining
-;; materializes a conclusion per match, intractable on a large KB, so forward is opt-in
-;; (set/forwardRule).  Five directions:
-;;   #{:forward :backward}  set/forwardRule — forward AND backward (the wrapper adds forward
-;;                          without taking the backward use away); the forward mode the
-;;                          ontology uses.
-;;   #{:backward}           backward only (the default).
-;;   #{:forward}            forward-chains, never backward (set/forwardOnlyRule): a rule
-;;                          whose conclusion answers a goal its own antecedent poses.
-;;   #{:backward :lazy}     backward; a forward join proves it (set/lazyForwardRule).
-;;   #{}                    neither engine (set/inertRule, documentation).
-;; A choice or constraint rule holds #{:solve}: a solve reads it and neither chainer does.
-;; The *index* is complete either way — a rule is filed under both its antecedent and its
-;; consequent predicates whatever its engines (`special/index-rule-sentex`) — and the
-;; engines on the record are what the two chainers read.
+;; docs/canonicalization.md, "Rule wrappers become fields".  A rule is indexed under its
+;; antecedent and consequent predicates whatever its engines (`special/index-rule-sentex`).
 
 (defn forward-sentex?
   "Does this stored rule sentex forward-chain?  Read off the record's `:engines`, which
-  its `set/*Rule` wrapper set.  An `assumptionRule` (a choice head) and a
-  `hard`/`softConstraint` (a contradiction marker) hold `#{:solve}` — their heads are
-  decided or forbidden by a solve, not derived — so neither chainer runs them."
+  its `set/*Rule` wrapper set."
   [sentex] (contains? (:engines sentex) :forward))
 
 (defn backward-sentex?
@@ -272,6 +251,20 @@
   "Does this rule carry a `(different …)` antecedent?"
   [sentex]
   (boolean (seq (different-antecedents sentex))))
+
+(defn flips-different?
+  "Can the sentence `s` arriving or leaving flip a `(different …)` antecedent: an equality
+  sentence, a membership of `indeterminate_term` or a kind below it, or a `genl` edge into
+  `indeterminate_term` or a kind below it?  Reads the global closure, as the re-check fan
+  does."
+  [tx s]
+  (let [s     (or (sx/underlying-body s) s)
+        f     (nm/functor s)
+        below (fn [t] (and (symbol? t) (or (= 'indeterminate_term t)
+                                           (contains? (tax/genls-global tx t) 'indeterminate_term))))]
+    (boolean (cond ('#{rewriteOf sameAs equals} f) true
+                   (= 'genl f)                     (below (nth s 2 nil))
+                   (= 1 (count (nm/args s)))       (below f)))))
 
 (defn watched-literals
   "The literals a re-check watches for query literal `q`, an `unknown` antecedent's query
@@ -532,8 +525,8 @@
 (defn recheck-predicates
   "The predicates whose change must re-check this rule for its own re-check conditions: the
   predicates its `unknown` antecedents and aggregate bodies mention, plus
-  `different-flip-predicates` where it reads `different`.  A closed-extent negative antecedent
-  adds its own (`closed-extent-predicates-of`), since that is a taxonomy read.  An exceptWhen
+  `different-flip-predicates` where it reads `different`.  `special/rule-recheck-keys` adds a
+  closed-extent negative antecedent's keys, since those are a taxonomy read.  An exceptWhen
   exception is registered under its rule by the meta-sentex's own indexing.  This is the key
   set the `[:exception-index …]` index posts a rule under.  Each kind reads what the KB
   believes at firing time, so a fact arriving on those predicates brings the firing back for
@@ -981,10 +974,7 @@
   preserving any virtual wrapper (default / forward / backward / inert / assumptionRule).
   A rule `(implies A (and C1 C2))` becomes `[(implies A C1) (implies A C2)]`; anything
   else (a non-rule, or a rule with a single consequent) returns `[sentence]` unchanged.
-
-  Runs on a rule whose exceptWhen has already been split off (`split-exceptWhen`), so
-  the exception is re-attached once per conjunct by the caller, against each conjunct's
-  own handle."
+  Runs on a rule whose exceptWhen `split-exceptWhen` has split off."
   [sentence]
   (let [[dir def? _exc assum con inner] (sx/peel-rule-wrapper sentence)
         mods (sx/modifiers sentence)]
@@ -995,21 +985,10 @@
       [sentence])))
 
 ;; ---- polycanonicalization: distribute a disjunctive antecedent ----------
-;; The antecedent twin of the conjunctive-consequent split above, and the same trick:
-;; `or` never reaches the record.  `(implies (or A B) C)` is stored as the two rules
-;; `(implies A C)` and `(implies B C)`, each an ordinary rule sentex with its own
-;; handle, its own justifications and its own retraction — so nothing downstream of the
-;; assert entry point has to know the connective exists.  The two splits compose: a rule that
-;; disjoins its antecedent *and* conjoins its consequent stores the **product**
-;; (`expand-rule`).  See docs/canonicalization.md.
 
 (def max-alternatives
-  "How many alternatives one rule may expand to.  A disjunctive antecedent is *stored*
-  expanded, so the width is paid in handles, index entries and TMS nodes rather than at
-  query time — and a nest of `or`s multiplies, so the cost of a typo is exponential in a
-  sentence that still reads like one line.  Sixteen is the width past which a rule is
-  better written as a type: assert a `genl` and one rule on the supertype, which is one
-  handle however many members it covers."
+  "How many alternatives one rule may expand to (docs/canonicalization.md, \"Two things
+  about the whole rule\")."
   16)
 
 (defn- distributes-or?
@@ -1024,10 +1003,8 @@
 
 (defn- alternative-count
   "How many DNF alternatives one antecedent form yields — a sum over an `or`'s
-  disjuncts, a product over a distributing `and`'s conjuncts, one for a literal.
-  Arithmetic rather than a count of the expansion, so a rule far over the cap is
-  refused without ever being materialized: `+'` and `*'` promote, so a nest deep enough
-  to overflow a long still reports its own width."
+  disjuncts, a product over a distributing `and`'s conjuncts, one for a literal.  `+'` and
+  `*'` promote, so a nest deep enough to overflow a long still reports its own width."
   [form]
   (cond
     (sx/disjunction? form) (reduce +' 0 (map alternative-count (sx/disjuncts form)))
@@ -1091,11 +1068,8 @@
 (defn expand-rule
   "Both polycanonicalizations of a rule, composed: one rule per DNF alternative of the
   antecedent, and within each, one per conjunct of the consequent.  A rule that does
-  neither returns `[sentence]`, so every caller can treat the result uniformly.
-
-  The **product**, and in that order — alternatives outermost, conjuncts within — which
-  is the order `assert` stores them and therefore the order an `exceptWhen` is
-  re-attached along.  `(implies (or A B) (and C1 C2))` stores four rules."
+  neither returns `[sentence]`.  Alternatives are outermost and conjuncts within, the
+  order `assert` stores them in."
   [sentence]
   (into [] (mapcat expand-consequent) (expand-antecedent sentence)))
 
@@ -1106,11 +1080,7 @@
   literals in the author's variable names, block-if-all-hold), and `inner` is what the
   exceptWhen qualifies: the wrapped rule with its exceptWhen(s) stripped but its
   direction / default / assumption wrappers intact, or the `(sentexHandle H)` a
-  bare-handle exceptWhen named.  `[nil sentence]` when there is no exceptWhen.
-
-  This is the layer at which an exceptWhen becomes a separate meta-sentex: the assert
-  layer stores `inner` as the rule (or resolves the handle) and the exception as
-  `(exceptWhen <aligned-query> (sentexHandle H))` against it."
+  bare-handle exceptWhen named.  `[nil sentence]` when there is no exceptWhen."
   [sentence]
   (let [[dir def? exc assum con inner] (sx/peel-rule-wrapper sentence)]
     (if (seq exc)
@@ -1273,12 +1243,7 @@
 
 (defn check-range-restricted
   "Throw `:type :not-range-restricted` unless every consequent variable is bound by
-  some antecedent (and the consequent is a well-formed conclusion).
-
-  Uses `ex-info`, not `clojure.core/assert`: an elidable check under `*assert*` false
-  would store the junk rule *silently* — the exact failure `check-ground` exists to
-  prevent — and an `AssertionError` carries no `:type` for callers to discriminate
-  on."
+  some antecedent (and the consequent is a well-formed conclusion)."
   [antecedents consequent]
   (when-let [problems (seq (range-problems antecedents consequent))]
     (throw (ex-info (first problems)
@@ -1288,11 +1253,7 @@
                      :consequent  consequent}))))
 
 ;; ---- what a disjunction may not do --------------------------------------
-;; `or` is accepted only where it *disappears* (`expand-antecedent`), so the refusals below
-;; are the positions from which it cannot: a place where nothing would expand it, or a
-;; width at which expanding it is the wrong storage.  Every one is a pure read of the
-;; sentence, which is why they are reported at the shape entry point — before the KB is read
-;; at all, by both storage entry points and by `core/check` alike.
+;; docs/canonicalization.md, "Where `or` cannot go".
 
 (defn- some-disjunction
   "The first `or` anywhere in `form`, arguments included, or nil."
@@ -1315,14 +1276,8 @@
   (merge {:type :not-well-formed :sentence sentence :message message} extra))
 
 (defn- query-body-problem
-  "The refusal an `or` inside a closed-query body carries.  `unknown`, `thereExists` and
-  the aggregates are answered as **one** closed query each (docs/naf.md,
-  docs/aggregate.md): the evaluator runs the body's conjuncts and reads whether they
-  held, and nothing there unions two runs — so an `or` under one of them is a query the
-  answer is not computed from, which is the one way a guard can silently pass
-  everything.  Not expanded either, because the body is not the rule: splitting the rule
-  on it would make `(unknown (or A B))` mean \"A is underivable **or** B is\", which is
-  the De Morgan opposite of what it reads as."
+  "The refusal an `or` inside the body of `frame`, an `unknown`, `thereExists` or
+  aggregate, carries."
   [sentence frame rewrite]
   (malformed
    sentence {:frame frame}
@@ -1384,13 +1339,7 @@
     :else []))
 
 (defn- consequent-disjunction-problem
-  "The refusal an `or` in a rule's conclusion carries.  A disjunctive *head* is not
-  something forward chaining can place: it says one of two things holds without saying
-  which, and belief is a label on a sentex rather than on a set of them.  What the
-  engine does have is the choice itself — `set/assumptionRule` offers the head to a
-  solve, and the solver picks a model (docs/solving.md).  So the head is written as one
-  assumptionRule per alternative, with a constraint saying what may not be chosen
-  together."
+  "The refusal an `or` in a rule's conclusion carries."
   [sentence conseq]
   (malformed
    sentence {:consequent conseq}
@@ -1402,13 +1351,7 @@
         " the answer with solve (docs/solving.md)")))
 
 (defn- exception-disjunction-problem
-  "The refusal an `or` inside an `exceptWhen` query carries.  The exception is *already*
-  disjunctive across assertions: each `exceptWhen` meta-sentex is an independent
-  \"unless\" clause and a firing is blocked if **any** of them holds
-  (`provers/rule-exceptions`), while the conjuncts within one all must hold.  So a
-  disjunctive exception is two exceptions, and writing it that way keeps each one
-  separately assertable, retractable and believable — which one `or` inside a single
-  query would not be."
+  "The refusal an `or` inside an `exceptWhen` query carries."
   [sentence q]
   (malformed
    sentence {:exception q}
@@ -1430,16 +1373,8 @@
         " member and one rule on the supertype — or split the rule by hand")})
 
 (defn- alternative-range-problems
-  "Range restriction, asked **per alternative**, naming the disjuncts that alternative
-  took.
-
-  This is the check a disjunctive rule cannot inherit from the ordinary one, because the
-  ordinary one reads the disjunction whole: `(implies (or (dog ?p) (cat ?q)) (fed ?p))`
-  has `?p` somewhere in its antecedents, so the flat read passes — and then one of the
-  two rules it expands to concludes about a variable nothing binds.  Refusing the
-  **whole** rule rather than the bad half is what keeps the expansion invisible: a rule
-  the author wrote is stored entirely or not at all, exactly as a conjunctive consequent
-  is."
+  "Range restriction, asked per alternative of `level`'s antecedents, each problem naming
+  the disjuncts its alternative took."
   [sentence level]
   (let [{:keys [antecedents consequent bound]} level]
     (vec (for [alt (antecedent-alternatives antecedents)
@@ -1660,20 +1595,21 @@
   nil)
 
 (defn- watched-ops [op handle preds]
-  (conj (mapv (fn [pd] [op :exception-index [pd] handle]) preds)
+  (conj (into [] (mapcat (fn [pd] [[op :exception-index [pd] handle] [op :exception-keys [handle] pd]]))
+              preds)
         [op :exception-index [:rules] handle]))
 
 (defn index-exception
-  "Post rule `handle` under each predicate of `preds` in the re-check index, and into the
-  `[:rules]` set whatever `preds` holds."
+  "Post rule `handle` under each predicate of `preds` in the re-check index and into its
+  `[:exception-keys handle]` set, and into the `[:rules]` set whatever `preds` holds."
   [index handle preds]
   (p/family-apply! index (watched-ops :post handle preds))
   (forget-stratification)
   nil)
 
 (defn unindex-exception!
-  "Retire rule `handle` from each predicate of `preds` in the re-check index and from the
-  `[:rules]` set."
+  "Retire rule `handle` from each predicate of `preds` in the re-check index and from its
+  `[:exception-keys handle]` set, and from the `[:rules]` set."
   [index handle preds]
   (p/family-apply! index (watched-ops :retire handle preds))
   (forget-stratification)

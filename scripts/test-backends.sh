@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/test-backends.sh — run the whole suite once per storage backend and
-# report a ✔ / ✘ per test namespace as it goes, then one per run.
+# report its progress per test namespace as it goes, then one row per run.
 #
 # Storage is two independent choices (docs/storage.md): the RECORD store, which
 # must survive (`:memory` / `:disk`), and the INDEX, which is derived state
@@ -22,18 +22,14 @@
 # durable run's concern, so a RAM-only one is given no `-D` at all and reads as
 # the plain `lein test` it is.
 #
-# Then the run's own output becomes a ✔/✘ per test namespace, printed as each
-# one finishes rather than at the end — so a suite eight minutes in has said
-# eight minutes' worth about where it is.  On a TERMINAL that is the marks alone,
-# in groups of ten across rows as wide as it, each row closing with the count: a
-# progress bar whose bricks each mean something, and three lines a backend rather
-# than 165.  Redirected to a log or a pipe it is one line per namespace instead —
-# named, counted and timed — because an unterminated row of ticks in a file
-# answers none of the questions a tail of it is asking.  `SUITE_PROGRESS` forces
-# either.  Everything else the suite prints (reflection warnings, the engine's own
-# :warn logs, the failure reports) goes to the log, and a failing run names its
-# failing namespaces under its summary line — which is where a name is worth
-# reading, since by then it is the answer to a question.
+# Then the run's own output drives its progress as each namespace finishes
+# (scripts/lib/suite-marks.sh).  On a TERMINAL that is one row per run, repainted in
+# place: a bar of the namespaces reached, the run's clock, the namespace running and
+# the count failing.  Redirected to a log or a pipe it is one line per namespace,
+# named, counted and timed.  `SUITE_PROGRESS` forces either.  Everything else the
+# suite prints (reflection warnings, the engine's own :warn logs, the failure
+# reports) goes to the log, and a failing run names its failing namespaces under its
+# summary row.
 #
 # Every line that carries a verdict carries the REVISION it is a verdict about:
 # the header, each backend's summary row, and the log's own first line.  Read per
@@ -41,11 +37,11 @@
 # runs are ~40 minutes, and a commit landing in the middle of them moves the
 # counts under the runs still to come.
 #
-# The FIRST mark of a run lands ~20s after its command line, and none of that
+# The FIRST namespace of a run starts ~20s after its command line, and none of that
 # gap is this script: `lein test` boots a JVM and then compiles and loads every
-# test namespace before it runs any of them, so there is nothing to mark until
-# it has.  The run says as much on the line under the command, because silence
-# nobody accounted for is indistinguishable from a hang.
+# test namespace before it runs any of them.  The live row counts that load, and off
+# a terminal a line under the command says it, because silence nobody accounted for
+# is indistinguishable from a hang.
 #
 # The suite is expected to be **failing-set-identical** across every run — a
 # backend that answers differently is a bug in the backend, not a feature of
@@ -237,7 +233,7 @@ stop_child() {
 
 # shellcheck disable=SC2317,SC2329  # ditto — `trap on_interrupt INT TERM`
 on_interrupt() {
-  trap - INT TERM                                  # a second ^C is the OS's now
+  trap '' INT TERM   # the stop ends in SIGKILL within 5 s; a signal now would cut it short
   echo
   echo "  ${RED}^C${OFF} ${DIM}stopping ${current_backend:-the run}${OFF}"
   # 2>/dev/null over both: reaping a signalled job is where bash prints its
@@ -251,10 +247,8 @@ on_interrupt() {
 }
 trap on_interrupt INT TERM
 
-echo "${BOLD}running the suite on ${#BACKENDS[@]} backend(s)${OFF}" \
-     "${DIM}$SELECTOR — $RUN_NS_COUNT of $NS_COUNT namespaces${OFF}${TMS:+  (tms=$TMS)}"
-echo "${DIM}at $(revision_line)${OFF}"
-echo "${DIM}logs in $OUT_DIR/${OFF}"
+suite_title test-backends "${#BACKENDS[@]} backend(s) · $SELECTOR · $RUN_NS_COUNT of $NS_COUNT namespaces${TMS:+ · tms=$TMS} · $(revision_brief)"
+suite_note "logs in $OUT_DIR/"
 echo
 
 for backend in "${BACKENDS[@]}"; do
@@ -292,8 +286,7 @@ for backend in "${BACKENDS[@]}"; do
   # costs an investigation.
   rev=$(revision_hash)
   if [[ -n "$prev_rev" && "$rev" != "$prev_rev" ]]; then
-    echo "  ${RED}⚠${OFF} ${DIM}the tree moved: $prev_rev → $rev —" \
-         "counts below are not comparable with the ones above${OFF}"
+    suite_warn "the tree moved: $prev_rev → $rev — counts below are not comparable with the ones above"
   fi
   prev_rev="$rev"
   REVS+=("$rev")
@@ -301,14 +294,15 @@ for backend in "${BACKENDS[@]}"; do
   # the command verbatim, so a run can be reproduced by copying the line, and
   # the log it is going to — printed BEFORE the run, so a suite still going is
   # already tailable
-  echo "  ${DIM}env ${envv[*]} lein test $SELECTOR  # $log${OFF}"
+  suite_note "env ${envv[*]} lein test $SELECTOR  # $log"
   # ~20s of silence follows, and none of it is this script: `lein test` boots a
   # JVM (~6s to its first byte), then compiles and LOADS every test namespace
   # before running any of them, so there is no namespace to mark until it has.
   # Every one of them, whatever the selector — narrowing what runs does not narrow
   # what is compiled.  Said out loud, because a silence nobody accounted for reads
   # as a hang.
-  echo "  ${DIM}loading a JVM and all $NS_COUNT test namespaces; the first namespace waits on that${OFF}"
+  [[ "$PROGRESS" == marks ]] \
+    || suite_note "loading a JVM and all $NS_COUNT test namespaces; the first namespace waits on that"
   start=$SECONDS
   # backgrounded and waited on, so ^C reaches the handler above rather than
   # being swallowed by a foreground child.  `tee` keeps the whole run in the
@@ -339,28 +333,15 @@ for backend in "${BACKENDS[@]}"; do
   DONE_RUNS+=("$backend")
   elapsed=$((SECONDS - start))
 
-  # the two lines clojure.test prints last, tightened into one column; absent
-  # when the run died before reaching them
-  summary=$(run_summary "$log")
-  counts=$(run_counts "$log")
   # the count on its own, for the cross-run comparison at the foot of this script
   run_asserts=$(run_assertions "$log")
   [[ -n "$run_asserts" ]] && COUNT_PAIRS+=("$backend:$run_asserts")
 
   # the revision on the row itself: this is the line that gets quoted into a
-  # report, and a count quoted without one is a count nobody can reproduce
-  if [[ $code -eq 0 ]]; then mark="$TICK"; else mark="$CROSS"; FAILED+=("$backend"); fi
-  printf '  %s %-16s %-52s %8s  %s\n' \
-    "$mark" "$backend" "${summary:-did not finish}${counts:+, $counts}" "$(hms $elapsed)" "$rev"
-
-  # what failed, again, under the run's own summary — the marks above have
-  # scrolled by the time a nine-run matrix ends
-  if [[ $code -ne 0 ]]; then
-    while read -r ns; do
-      [[ -z "$ns" ]] && continue
-      printf '      %s %s\n' "$CROSS" "$ns"
-    done < <(failing_namespaces "$log")
-  fi
+  # report, and a count quoted without one is a count nobody can reproduce.  A red
+  # run's failing namespaces follow the row.
+  ok=1; [[ $code -eq 0 ]] || { ok=0; FAILED+=("$backend"); }
+  suite_row "$ok" "$backend" "$log" "$elapsed" "$rev"
 
   [[ $KEEP -eq 1 || -z "$diskdir" ]] || rm -rf "$diskdir"
   if [[ $code -ne 0 && $FAIL_FAST -eq 1 ]]; then
@@ -397,7 +378,7 @@ deltas_bad=0
 if [[ ${#FAILED[@]} -eq 0 && ${#COUNT_PAIRS[@]} -gt 1 ]]; then
   if [[ $(printf '%s\n' "${REVS[@]}" | sort -u | wc -l) -le 1 ]]; then
     if ! delta_report=$(assertion_deltas_ok "${COUNT_PAIRS[@]}"); then
-      echo "${BOLD}assertion counts: a run did not run what the others ran${OFF}"
+      echo "${U_BOLD}${U_ERR}assertion counts: a run did not run what the others ran${OFF}"
       echo "$delta_report"
       echo "  ${DIM}Every run passed, so this is a test that did not run rather than one that"
       echo "  failed.  Find what the short run skipped — or, where an artifact really is"
@@ -410,21 +391,22 @@ if [[ ${#FAILED[@]} -eq 0 && ${#COUNT_PAIRS[@]} -gt 1 ]]; then
 fi
 
 if [[ ${#FAILED[@]} -eq 0 ]]; then
-  echo "${GREEN}${BOLD}all ${#BACKENDS[@]} backends green${OFF} ${matrix_rev}" \
-       "${DIM}($OUT_DIR/)${OFF}"
-  [[ $deltas_bad -eq 0 ]] && exit 0
+  if [[ $deltas_bad -eq 0 ]]; then
+    suite_verdict 1 "all ${#BACKENDS[@]} backends green ${matrix_rev}" "$OUT_DIR/"; exit 0
+  fi
+  suite_verdict 0 "all ${#BACKENDS[@]} backends green, and their assertion counts differ" "${matrix_rev} · $OUT_DIR/"
   exit 1
 fi
-echo "${RED}${BOLD}${#FAILED[@]} of ${#BACKENDS[@]} failed:${OFF} ${FAILED[*]} ${DIM}(${matrix_rev})${OFF}"
+suite_verdict 0 "${#FAILED[@]} of ${#BACKENDS[@]} failed: ${FAILED[*]}" "${matrix_rev}"
 # Same naming rule the run used, not a hardcoded `<backend>.log` — under any
 # selector but `:default` the log is `<backend>.<selector>.log`, and printing the
 # wrong path on a red run points whoever has to debug it at a file that isn't there.
 # `deep.yml` runs exactly such a selector.
 for b in "${FAILED[@]}"; do
   if [[ "$SELECTOR" == ":default" ]]; then
-    echo "  ${DIM}$OUT_DIR/$b.log${OFF}"
+    suite_note "$OUT_DIR/$b.log"
   else
-    echo "  ${DIM}$OUT_DIR/$b${SELECTOR/:/.}.log${OFF}"
+    suite_note "$OUT_DIR/$b${SELECTOR/:/.}.log"
   fi
 done
 exit 1

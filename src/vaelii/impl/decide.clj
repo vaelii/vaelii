@@ -65,7 +65,6 @@
     fixed_arity_predicate "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     fixed_arity_function  "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     bounded_arity         "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
-    unbounded_arity       "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_binary       "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_ternary      "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_quaternary   "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
@@ -99,6 +98,7 @@
     quantityLessThan           "a quantity comparator, computed from the unit table as lessThan is from the numbers"
     quantityLessThanOrEqual    "a quantity comparator, computed from the unit table as lessThan is from the numbers"
     sameQuantity               "a quantity comparator, computed from the unit table"
+    measuresAgree              "a quantity comparator, computed from the unit table"
     arg                   "an argument declaration, read beside the arity bindings"
     arg1                  "a binary projection of arg, concluded from it and concluding it"
     arg2                  "a binary projection of arg, concluded from it and concluding it"
@@ -226,14 +226,63 @@
   as stored, or as the ground instance the bindings make of it.  As stored it is forced
   for every firing; a variable is no predicate, so an antecedent of a
   `:forced-between-predicates` functor is forced only at a firing whose instance is ground
-  and between predicates.  A firing's conclusion rests on the instances it matched, so
-  reading them is what the forced-monotonic set asks of the rule as stored, firing by
-  firing (docs/nmtms.md, \"The forced-monotonic set\")."
+  and between predicates.  `bindings` may be a delay, forced only when `a` as stored is not
+  forced.  `unforced-matches` reads the stored literals the firing matched (docs/nmtms.md,
+  \"The forced-monotonic set\")."
   [kb a on? bindings]
   (or (forced-literal? kb a on?)
-      (and (seq bindings)
-           (let [g (instantiate a bindings)]
-             (and (sx/ground-term? g) (forced-literal? kb g on?))))))
+      (let [b (force bindings)]
+        (and (seq b)
+             (let [g (instantiate a b)]
+               (and (sx/ground-term? g) (forced-literal? kb g on?)))))))
+
+(defn unforced-matches
+  "The functors of the stored literals among a firing's antecedent handles `antes` that are
+  not `forced-literal?` under `on?`, distinct, in the order of `antes`.  A rule, a `genl`
+  edge, and a permuting mark `(M P)` beside a literal applying `P` at any depth support a
+  match and are not read: the matcher read that literal through the mark
+  (`inherit/permuted-read-supports`).  `forced-instance?` reads an antecedent they matched.
+  A literal matched through a `genl` edge is read as stored: `(K P)` matched as
+  `(unbounded_arity P)` is read at `K` (docs/nmtms.md, \"The forced-monotonic set\")."
+  [kb antes on?]
+  (let [recs (:records kb)
+        ss   (into [] (comp (keep #(when (integer? %) (p/get-sentex recs %)))
+                            (remove :antecedent) (map :sentence))
+                   antes)
+        fs   (into #{} (comp (mapcat #(tree-seq seq? seq %)) (filter seq?) (map first)) ss)]
+    (into [] (comp (remove #(let [f (nm/functor %)]
+                              (or (= 'genl f)
+                                  (and (sx/permuting-mark? f) (contains? fs (second %))))))
+                   (remove #(forced-literal? kb % on?))
+                   (map nm/functor)
+                   (distinct))
+          ss)))
+
+(defn unforced-antecedents
+  "The functors of the stored rule `rsx`'s antecedents that are not `forced-instance?` under
+  `on?` at a firing with `bindings`, `unknown` antecedents aside.  The `unforced-matches` of
+  the firing's antecedent handles `antes` follow, and the result is distinct.  A declaration
+  of each would let the firing conclude a forced-monotonic literal."
+  [kb rsx on? bindings antes]
+  (into [] (distinct)
+        (concat (into [] (comp (remove sx/unknown?)
+                               (remove #(forced-instance? kb % on? bindings))
+                               (map nm/functor))
+                      (:antecedent rsx))
+                (unforced-matches kb antes on?))))
+
+(defn forced-rule?
+  "Does the firing of the stored rule `rsx` with `bindings` and antecedent handles `antes`
+  conclude a forced-monotonic literal as an ordinary belief under `on?`?  It does when the
+  rule has an antecedent, is no `set/defaultRule`, has no `unknown` antecedent, and has no
+  `unforced-antecedents` at the firing.  The matched literals are read only when every
+  antecedent is forced.  A believed `exceptWhen` voids the firing too: the network
+  (`checks/forced-conclusion-violation`) and a reader (`except`) each read it."
+  [kb rsx on? bindings antes]
+  (let [as (:antecedent rsx)]
+    (boolean (and (seq as) (not (:defeasible rsx)) (not-any? sx/unknown? as)
+                  (every? #(forced-instance? kb % on? bindings) as)
+                  (empty? (unforced-matches kb antes on?))))))
 
 (defn literal-declarations
   "`{handle context}` of the stored declarations that make `literal` forced-monotonic in
@@ -401,17 +450,17 @@
 
 (defn exempt-at?
   "Does a reader with ancestor set `up` read no conviction of the placed nogood over the
-  member handles `ms`: a membership nogood whose separation a `siblingDisjointException`
-  it sees removes (`membership/exempt-at?`), a contradicted `orthogonal` whose separation
-  such an exception removes (`related/exempt-at?`),
-  or a determinant pair whose fillers it reads as one class (`tuple/exempt-at?`).
-  `hidden?` names the handles the reader does not believe or see, or is nil.  False for
-  any other nogood."
+  member handles `ms`?  It reads none of a membership nogood whose separation a
+  `siblingDisjointException` it believes and sees removes (`membership/exempt-at?`), or of
+  a contradicted `orthogonal` whose separation such an exception removes
+  (`related/exempt-at?`).  It reads none of a determinant pair whose fillers it reads as
+  one class (`tuple/exempt-at?`).  `hidden?` names the handles the reader does not believe
+  or see, or is nil.  False for any other nogood."
   [kb ms up hidden?]
   (let [tax  (reasoning/taxonomy kb)
         recs (:records kb)]
-    (or (membership/exempt-at? tax recs ms up)
-        (related/exempt-at? kb (unscoped-closures tax) (holding-class kb) ms up)
+    (or (membership/exempt-at? tax recs ms up hidden?)
+        (related/exempt-at? kb (unscoped-closures tax) (holding-class kb) ms up hidden?)
         (and (seq (tax/equality-edges tax)) (tuple/exempt-at? kb (synced kb) ms up hidden?)))))
 
 (defn verdict

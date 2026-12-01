@@ -31,8 +31,6 @@
 (metatype origin_type)
 (set/monotonic (genl origin_type type))
 (set/monotonic (typeGenl origin_type tangible))
-;; Each membership is definitional, so origin_type is forced-monotonic.
-(forced_monotonic_predicate origin_type)
 (set/monotonic (time_invariant_relation origin_type))
 (origin_type made)
 (origin_type natural)
@@ -79,7 +77,7 @@
 (set/defaultRule (set/forwardRule (implies (and (container ?x)) (hollow ?x))))
 (declined_rule_macro (Quote (genl container hollow)))
 
-(comment context "A context: the second half of a sentex, and what a sentence holds in.")
+(comment context "A context: the second half of a sentex, and what a sentence holds in. A context covers a time, which a stated cxTimeOf names.")
 (set/monotonic (time_invariant_relation context))
 
 (comment electronic_device "A mechanism built around an electronic circuit: the circuit and the parts that carry it make up the whole object. An organism with an implanted circuit contains an electronic device but is not one. Defined by how it is built, not by what it does, so it is rigid: a dead phone or an unplugged board is still one.")
@@ -480,6 +478,12 @@
 ;; --- causal / acausal: whether a thing can occupy a cause slot -----------------
 (comment causal "A thing that can be a cause, i.e. can occupy the cause slot of a causal relation. A cause is in time, so causal is below temporal. One side of the causal/acausal division of thing.")
 (set/monotonic (time_invariant_relation causal))
+(positiveExampleComment causal "a chemical reaction")
+(positiveExampleComment causal "a historical event")
+(positiveExampleComment causal "a mechanical failure")
+(negativeExampleComment causal "an abstract concept")
+(negativeExampleComment causal "a mathematical constant")
+(negativeExampleComment causal "a color")
 
 (comment acausal "A thing that cannot be a cause. The other side of the causal/acausal division of thing.")
 (set/monotonic (time_invariant_relation acausal))
@@ -487,6 +491,7 @@
 (positiveExampleComment acausal "a property line")
 (positiveExampleComment acausal "an attribute")
 (positiveExampleComment acausal "the information a record or piece of evidence carries: a reading of it can cause, and the information itself causes nothing")
+(negativeExampleComment acausal "a cause")
 
 ;; core.txt states (partition thing causal acausal), (genl causal temporal) and (genl
 ;; atemporal acausal).  The partition also makes causal_event and acausal_event disjoint,

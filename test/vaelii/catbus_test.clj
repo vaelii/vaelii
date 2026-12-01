@@ -56,26 +56,34 @@
       (is (not (v/ask? kb (list 'vehicle OrdinaryCat) 'CxWell)))
       (is (not (v/ask? kb (list tu_bus OrdinaryCat) 'CxWell))))))
 
-(defn- reported?
-  "Whether the clash a membership is in is reported: as a dilemma, as a conflict, or as
-  the defeat that took the membership OUT."
+(defn- report
+  "How the clash the membership at `h` is in is reported: `:dilemma`, `:conflict`, or the
+  `why-not` reason of a membership taken OUT; nil for a believed membership in no clash."
   [kb h]
-  (boolean
-   (or (some #(contains? (:nogood %) h) (concat (v/contradictions kb) (v/conflicts kb)))
-       (= :defeated (:reason (v/why-not kb h))))))
+  (cond (some #(contains? (:nogood %) h) (v/contradictions kb)) :dilemma
+        (some #(contains? (:nogood %) h) (v/conflicts kb))      :conflict
+        :else                                                   (:reason (v/why-not kb h))))
 
 (tu/deftest-kb an-overlap-under-a-provable-separation-is-always-reported
-  ;; Where (disjoint animal vehicle) is provable and both memberships are visible, the
-  ;; clash is reported whatever strengths the memberships were written at.
-  (tu/with-terms [tu_bus DefaultBoth MonoCat MonoBoth]
+  ;; Two defaults are a dilemma, a monotonic cat defeats a default bus, two monotonics
+  ;; conflict.  CxRealWorld's time is Forever, so a default cat there is defeated (time.md).
+  (tu/with-terms [tu_bus CxHere]
     (v/assert kb (list 'genl tu_bus 'vehicle) 'CxUniverse {:strength :monotonic})
-    (doseq [[term cat-strength bus-strength] [[DefaultBoth :default :default]
-                                              [MonoCat :monotonic :default]
-                                              [MonoBoth :monotonic :monotonic]]]
-      (v/assert kb (list 'cat term) 'CxRealWorld {:strength cat-strength})
-      (v/assert kb (list tu_bus term) 'CxRealWorld {:strength bus-strength})
-      (testing (str "cat " cat-strength ", bus " bus-strength " in CxRealWorld")
-        (is (reported? kb (v/handle-of kb (list tu_bus term) 'CxRealWorld)))))))
+    (v/assert kb (list 'genlCx CxHere 'CxRealWorld) 'CxUniverse {:strength :monotonic})
+    (is (= {[CxHere :default :default]           [:dilemma :dilemma]
+            [CxHere :monotonic :default]         [nil :defeated]
+            [CxHere :monotonic :monotonic]       [:conflict :conflict]
+            ['CxRealWorld :default :default]     [:defeated nil]
+            ['CxRealWorld :monotonic :default]   [nil :defeated]
+            ['CxRealWorld :monotonic :monotonic] [:conflict :conflict]}
+           (into {} (for [cx            [CxHere 'CxRealWorld]
+                          [cat-s bus-s] [[:default :default] [:monotonic :default]
+                                         [:monotonic :monotonic]]]
+                      (let [term (tu/tmp-ind "Catbus")
+                            cat  (v/assert kb (list 'cat term) cx {:strength cat-s})
+                            bus  (v/assert kb (list tu_bus term) cx {:strength bus-s})]
+                        [[cx cat-s bus-s] [(report kb cat) (report kb bus)]]))))
+        "[cat bus] per context and strengths")))
 
 (tu/deftest-kb a-default-separation-yields-to-a-fiction-that-states-the-overlap
   ;; The five separations are not forced-monotonic. CxUniverse states

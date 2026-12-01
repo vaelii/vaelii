@@ -1,37 +1,13 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.functional-in-arg-test
-  "`(functionalInArg P n)` says the other arguments of `P` determine argument `n`.
+  "`(functionalInArg P n)`: the arguments of `P` other than `n` determine argument `n`
+  (docs/taxonomy.md, \"Predicate metadata\").
 
-  `functional` is the arity-2 special case with `n` fixed at 2: `functional-clashes`
-  destructures `(nm/args sentence)` as `[a b]` and probes `(list q a '?fv)`, so arg 1
-  determines arg 2 and nothing else can be said.  `namesObject(namespace, path, object)`
-  wants `(namespace, path) → object` — a composite determinant — and there is no way to
-  spell it.  The generalization is a *determinant set*: every argument position except
-  `n`, taken together, fixes the filler at `n`.
-
-  Two degenerate ends bracket it, and both are tested here rather than assumed:
-
-  - `(functionalInArg P 2)` on a binary predicate must behave exactly as `(functional P)`
-    does.  That is the regression half — the generalization is not allowed to move
-    arity-2 behaviour.
-  - `(functionalInArg P 1)` on a **unary** predicate has an *empty* determinant, which
-    reads as \"at most one filler, full stop.\"  Every filler must reconcile with every
-    other, so it is the sharpest available probe of the merge/reject rule and it is what
-    the matrix below uses.
-
-  The merge-or-nogood rule itself is not new and is not ours to invent.  CxUniverse's
-  comment on `functional`:
-
-      two symbols both known true (monotonic) derive (equals V1 V2) and merge, so
-      retracting either fact or the declaration un-merges them. Any other collision is
-      a nogood each context reading the pair decides
-
-  and `mergeable-values?` (decide/tuple.clj) is the code half.  So the matrix below is one
-  question asked five ways: *does the generalized determinant reach the same verdict the
-  arity-2 path reaches, in every context that can see both fillers?*
-
-  Context shape throughout:
+  The regression half holds `(functionalInArg P 2)` on a binary predicate to
+  `(functional P)`'s behaviour.  The matrix declares `(functionalInArg P 1)` on a unary
+  predicate, whose determinant is empty, so every filler is compared with every other, and
+  asks whether each context that sees both fillers reaches the arity-2 verdict:
 
       CxUniverse
         ├── CxLeft   (p ThingOne)
@@ -40,24 +16,12 @@
         ├── CxBottomOne   sees CxLeft and CxRight
         └── CxBottomTwo   sees CxLeft and CxRight
 
-  Neither CxLeft nor CxRight sees the other, so each is individually consistent and the
-  clash exists only from a context below both.  The two bottoms are not redundant: they
-  assert that the verdict is a property of *what a context sees*, not of which context ran
-  first or of state left behind by the first descent.
-
-  The rows split by filler kind, since the two kinds take different lanes.  A pair of
-  symbol fillers takes the *merge* lane: `special/equate-existing`, `equate-under-edge`
-  and `equate-under-context-edge` when a declaration, a `genl` edge or a `genlCx` edge
-  arrives last, and `derive-functional-equalities` when a fact arrives last, reading
-  every context below the fact's own.  A pair no merge can reconcile takes the *clash*
-  lane: `vaelii.impl.decide.tuple` places the nogood, and when the mark arrives last
-  `special/offer-marked-existing` offers the stored tuples to `decide/offer!`.  The
-  declaration-last blocks at the end of this file assert both lanes.
-
-  Row 3 (`an-asserted-difference-leaves-two-default-fillers-a-represented-dilemma`)
-  asserts a represented dilemma at `:default` strength — belief order-independent,
-  contradiction reported once, exactly `nixon-diamond-is-the-same-dilemma-every-time`'s
-  shape — because a represented dilemma is what \"the clash is not lost\" means."
+  CxLeft and CxRight do not see each other, so the clash exists only below both.  The two
+  bottoms assert that the verdict depends on what a context sees, not on which context ran
+  first.  A pair of symbol fillers takes the merge path (`special/equate-existing`,
+  `equate-under-edge`, `equate-under-context-edge`, `derive-functional-equalities`), and a
+  pair no merge reconciles takes the nogood path (`vaelii.impl.decide.tuple`,
+  `special/offer-marked-existing`); the declaration-last blocks at the end assert both."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -157,22 +121,13 @@
       (is (tu/stored-in-clash? kb (list birthYearOf Tom 1990) U)
           "no merge can make 1980 and 1990 one thing"))))
 
-;; The third arrival order of the same three ingredients, and the one the arity-2
-;; regression above does not reach: the declaration and the facts are both stored, and
-;; the `genl` edge that puts the facts under the mark arrives LAST
-;; (`special/equate-under-edge`).
-;;
-;; The entry point's body asks `derive-functional-equalities`, which reads both
-;; spellings, and its presence check is `tax/functional-family-declared?`, read by every
-;; entry point of the family.  A presence check reading `props :functional` alone would
-;; take the "declares nothing functional" exit for a KB whose only mark is
-;; `(functionalInArg P n)`, and merge nothing.
-;; **Two tests and not one parameterized over the spelling**: the presence check under
-;; test is *global* (does the taxonomy hold any functional-family mark at all), so two
-;; arms sharing one KB cannot tell the spellings apart.  The control arm's
-;; `(functional …)` makes the presence check answer true, and the generalized arm then
-;; passes whether or not its own spelling is read.  `:each` gives each `deftest` its own
-;; fresh KB, so the isolation has to be at that grain.
+;; The third arrival order: the declaration and the facts are stored, and the `genl` edge
+;; that puts the facts under the mark arrives last (`special/equate-under-edge`).  Its
+;; presence check is `tax/functional-family-declared?`; one reading `props :functional`
+;; alone would merge nothing on a KB whose only mark is `(functionalInArg P n)`.  The two
+;; spellings are two tests: the presence check is global, so a `(functional …)` control in
+;; the same KB would make the generalized arm pass whether or not its spelling is read,
+;; and `:each` gives each `deftest` its own KB.
 (defn- merges-when-the-edge-arrives-last?
   "Assert `decl` on a super-predicate and two fillers on a sub-predicate, then the `genl`
   edge between them LAST.  True iff the fillers ended up merged.  Checks along the way
@@ -263,14 +218,8 @@
       (check (not (equality-in? kb 1 2 CxBottom)) "no (equals 1 2)"))))
 
 (tu/deftest-kb a-clash-no-context-can-see-is-not-a-clash
-  ;; The converse of the row above, and the half that makes it a rule rather than a
-  ;; labelling choice: a clash between two leaf contexts that no context sees together
-  ;; is not computed.
-  ;;
-  ;; Same two facts as the row above, with **no context below either side**.  Neither
-  ;; leaf can see the other, so no vantage exists from which the two fillers are both
-  ;; present, and there is nothing to report.  A contradiction here would mean the engine
-  ;; is computing clashes eagerly across mutually blind contexts.
+  ;; The row above with no context below either leaf: no context sees both fillers, so
+  ;; no clash is computed.
   (tu/with-terms [p CxLeft CxRight]
     (doseq [c [CxLeft CxRight]]
       (v/assert kb (list 'genlCx c U) U))
@@ -312,25 +261,15 @@
 
 ;; ---- row 3: the explicit different ---------------------------------------
 
-;; The row expects a dilemma.  `(p ThingOne)` and `(p ThingTwo)` are asserted `:default`,
-;; and a merge needs every member `:monotonic` (docs/reference.md, decision 6), so no
-;; equality is derived: the two fillers are a `functionalInArg` nogood at CxBottom, and
-;; two `:default` members tied at the weakest class are a represented dilemma, the shape
-;; of `nixon-diamond-is-the-same-dilemma-every-time` (order_independence_test.clj).  The
-;; asserted `(not (equals ThingOne ThingTwo))` is a denial of a forced-monotonic literal, and no
-;; equality stands beside it, so it is believed.
-;; The row asserts that the clash is not lost: both fillers believed, neither
-;; defeated, the pair reported exactly once, in both orders.
+;; `(p ThingOne)` and `(p ThingTwo)` are `:default`, and a merge needs every member
+;; `:monotonic` (docs/reference.md, decision 6), so the two fillers are a nogood at
+;; CxBottom and, tied at the weakest class, a represented dilemma.  The asserted
+;; `(not (equals ThingOne ThingTwo))` denies a forced-monotonic literal no equality
+;; contradicts, so it is believed.
 (tu/deftest-kb an-asserted-difference-leaves-two-default-fillers-a-represented-dilemma
-  ;; Row 3.  Two paths meet here: the functional constraint over two `:default` symbol
-  ;; fillers, and the asserted `(not (equals ThingOne ThingTwo))`.  Whichever runs first
-  ;; must not decide the answer, so this is asserted in both orders, and the reading
-  ;; must not vary between them.
-  ;; NOTE: spelled `(not (equals …))`, not `(different …)`.  `different` is **not
-  ;; assertible** — it is negation as failure over the equality closure, answered by a
-  ;; prover and never stored (`wff.clj` `different-problems`, `docs/equality.md:83`), and
-  ;; an assertible one would be OWL's `differentFrom`, which equality.md:540 declines on
-  ;; purpose.  A stored negated equality is the only way to commit to distinctness here.
+  ;; Both orders, so neither the constraint nor the denial decides the answer by running
+  ;; first.  The denial is `(not (equals …))` because `different` is not assertible
+  ;; (`wff/different-problems`, docs/equality.md).
   (doseq [[label difference-first?] [["difference asserted first" true]
                                      ["difference asserted last" false]]]
     (tu/with-neutral-kb [kb tu/isolated-fresh]
@@ -455,6 +394,19 @@
         (v/assert kb (list namesObject NsA PathB ObjTwo) U)
         (is (not (merged? kb ObjOne ObjTwo))
             "the determinant differs, so these fill two slots and neither constrains the other")))))
+
+;; A position past the predicate's arity is well-formed, since the declaration may arrive
+;; before the arity.
+(tu/deftest-kb a-position-past-the-arity-constrains-no-tuple
+  (tu/with-terms [likes Ann Bob Cy]
+    (is (v/assert kb (list 'functionalInArg likes 9) U))
+    (v/assert kb (list likes Ann Bob) U {:strength :monotonic})
+    (v/assert kb (list likes Ann Cy) U {:strength :monotonic})
+    (check (not (merged? kb Bob Cy)) "no binary tuple has a ninth position")
+    (is (not (any-contradiction? kb)))
+    (testing "the control: position 2 merges the same two fillers"
+      (v/assert kb (list 'functionalInArg likes 2) U)
+      (check (merged? kb Bob Cy) "arg 1 determines arg 2"))))
 
 ;; ---- the wide case: arity 212 ------------------------------------------
 

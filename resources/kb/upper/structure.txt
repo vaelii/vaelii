@@ -13,6 +13,8 @@
 (set/monotonic (disjoint data_structure linguistic))
 (set/monotonic (disjoint data_structure quantitative))
 (set/monotonic (disjoint data_structure syncategorematic))
+;; No context sits below logical, so a context's separation is stated.
+(set/monotonic (disjoint context data_structure))
 
 (comment list "A finite sequence: its items in an order, each repeat kept. (ListFn a b b) and (ListFn b a b) are two lists of three items.")
 (unary_predicate list)
@@ -44,6 +46,8 @@
 (set/monotonic (disjoint map_entry linguistic))
 (set/monotonic (disjoint map_entry quantitative))
 (set/monotonic (disjoint map_entry syncategorematic))
+;; No context sits below logical, so a context's separation is stated.
+(set/monotonic (disjoint context map_entry))
 
 (comment ListFn
          "(ListFn . ?items) denotes the list of ?items in the order written. (ListFn) is the empty list.")

@@ -152,9 +152,9 @@
 (defn- syntactic-type?
   "Is `t` a type `quotedArg` can judge a value against — a syntactic root or a subtype
   of one, or a kind of `expression` (reflection.txt), which every value kind and
-  `symbol` sit below?  `(quotedArg except 1 sentex_handle_term)` so refuses `(except
-  212)`, an integer being no `sentex_handle_term`, and `denotational_term` admits a
-  symbol or a value.  A declared type outside this lattice leaves the constraint
+  `symbol` sit below?  `(quotedArgAndRest contradicts 1 sentex_handle_term)` so refuses
+  `(contradicts 212)`, an integer being no `sentex_handle_term`, and `denotational_term`
+  admits a symbol or a value.  A declared type outside this lattice leaves the constraint
   open-world."
   [tax t context]
   (or (contains? syntactic-roots t)
@@ -3527,6 +3527,220 @@
   [[:arity length-declaration-conflict]
    [:irreflexive self-tuple-declaration-conflict]])
 
+(defn- stores-below?
+  "Does the store hold a positive fact whose functor is `f` or a predicate below it?  One
+  count read per predicate, up to the first that holds one.  The read is unscoped: a
+  presence check answers for every context, and the derivation behind it reads scoped."
+  [kb f]
+  (let [idx (:index kb)]
+    (boolean (some #(reads/stores-any? idx %) (tax/specs-global (reasoning/taxonomy kb) f)))))
+
+(defn existence-marks-stored?
+  "Can a predicate be non-eternal: does the store hold a membership in
+  `time_invariant_relation` or a type below it, an `existenceBoundedInArg`, or a
+  `time_varying_relation`?  Given `arity`, the first two read the mark a relation of that
+  many arguments uses; `time_varying_relation` applies to any arity."
+  ([kb] (or (existence-marks-stored? kb 1) (existence-marks-stored? kb 2)))
+  ([kb arity]
+   (or (stores-below? kb (if (= 1 arity) 'time_invariant_relation 'existenceBoundedInArg))
+       (stores-below? kb 'time_varying_relation))))
+
+(defn existence-checked?
+  "Can the existence checks apply to `sentence` in `context`: is it a positive literal
+  stated outside CxUniverse, and does the store hold the mark its arity reads
+  (`existence-marks-stored?`)?  The presence check in front of the existence defeat and
+  the time-slice inference, so a KB that marks nothing reads one count per fact."
+  [kb sentence context]
+  (boolean (and (seq? sentence) (symbol? (first sentence)) (not (sx/negation? sentence))
+                (not (tax/root-context? context))
+                (existence-marks-stored? kb (count (nm/args sentence))))))
+
+(defn existence-bounded-positions
+  "The argument positions of `pred` whose argument's existence bounds a tuple of it, read
+  from `context`. A unary predicate answers `#{1}` when it is `time_invariant_relation`
+  (directly or through `genl`), is not `eternal_predicate`, and is disjoint from
+  `sempiternal`; its bound is the member's `timeOf`. Any other relation answers the
+  positions `(existenceBoundedInArg pred n)` declares. Empty when neither holds, and for
+  a predicate that is not a symbol. Every mark is read through the contexts `context`
+  sees, so a mark stated in a context it does not see bounds none of its tuples.
+  `cached?` false fills no literal-cache entry, for a caller reading inside a write."
+  ([kb pred context] (existence-bounded-positions kb pred context true))
+  ([kb pred context cached?]
+   (when (symbol? pred)
+     (if (seq (res/matches-visible kb (list 'unary_predicate pred) context cached?))
+       (if (and (seq (res/matches-visible kb (list 'time_invariant_relation pred) context cached?))
+                (not (seq (res/matches-visible kb (list 'eternal_predicate pred) context cached?)))
+                (tax/disjoint? (reasoning/taxonomy kb) pred 'sempiternal context))
+         #{1}
+         #{})
+       (into #{}
+             (keep (fn [[_ b]] (let [n (get b '?n)] (when (integer? n) n))))
+             (res/matches-visible kb (list 'existenceBoundedInArg pred '?n) context cached?))))))
+
+(defn- existence-bound-handles
+  "The handles of the believed facts that state `value`'s existence in `context`
+  (`nat/existence-bound-facts`), each of which a violation rests on."
+  [kb value context]
+  (into [] (map first) (nat/existence-bound-facts kb value context false)))
+
+(defn- time-outside-existence?
+  "True when some moment of the time `t` provably falls outside the value's existence
+  `factors` (`nat/existence-factors`), read through the point order.  The meet of `t` and
+  the factors (`nat/meet-pieces`) gives the moments they share: an empty meet is no
+  moment, and a piece of the meet that is not a piece of `t` is a factor `t` extends
+  beyond.  A meet the order does not place (a `TimeIntersectionFn`) and a value with no
+  factor prove nothing, so the fact is not defeated on them.  So a named interval, an
+  `IntervalAfterFn`/`IntervalBeforeFn` and an intermittent time are compared as the
+  placement compares them."
+  [kb t factors context]
+  (let [meet (nat/meet-pieces kb (cons t factors) context)
+        t-ps (set (nat/meet-pieces kb [t] context))]
+    (boolean
+     (or (empty? meet)
+         (some #(and (not (t-ps %))
+                     (not (and (seq? %) (= 'TimeIntersectionFn (first %)))))
+               meet)))))
+
+(defn existence-classification-handles
+  "The handles of the facts an existence-bounded classification of `pred` at `positions`
+  (`existence-bounded-positions`' answer) rests on in `context`: its `unary_predicate`,
+  `time_invariant_relation` and `existenceBoundedInArg` memberships, and its stated
+  separation from `sempiternal`."
+  [kb pred positions context]
+  (into []
+        (map first)
+        (concat (res/matches-visible kb (list 'unary_predicate pred) context false)
+                (res/matches-visible kb (list 'time_invariant_relation pred) context false)
+                (res/matches-visible kb (list 'time_varying_relation pred) context false)
+                (mapcat (fn [n]
+                          (res/matches-visible kb (list 'existenceBoundedInArg pred n) context false))
+                        positions)
+                (res/matches-visible kb (list 'disjoint pred 'sempiternal) context false))))
+
+(defn existence-violation
+  "The existence violation a positive literal `sentence` carries in `context`, as a value,
+  or nil.  The fact violates when the context's stated time is `Forever`, or when some
+  bounded time the context covers provably extends beyond the argument's stated existence
+  (`startDate`/`endDate`/`timeOf`).  A context that states no time (no `cxTimeOf` stored)
+  and is no slice violates nothing, and so does CxUniverse.  Answers `{:type :existence
+  :sentence :context :time :position :value :because}`, `:because` the facts the answer
+  rests on.  Value-first: it never throws.  A caller asks `existence-checked?` first.  See
+  docs/time.md."
+  [kb sentence context]
+  (when (and (seq? sentence) (not (sx/negation? sentence)) (symbol? (first sentence))
+             (not (tax/root-context? context))
+             (or (stores-below? kb 'cxTimeOf) (provers/slice-parts kb context false)))
+    (let [{:keys [stated] :as parts} (provers/context-time-parts kb context context false)
+          map-time (:map parts)
+          bounded  (cond-> (vec stated) map-time (conj map-time))
+          times    (remove #{'Forever} bounded)
+          forever? (boolean (some #{'Forever} stated))]
+      (when (or forever? (seq times))
+        (let [chk       (checked-sentence kb sentence)
+              pred      (nm/functor chk)
+              positions (existence-bounded-positions kb pred context false)
+              varying?  (boolean (and (symbol? pred)
+                                      (seq (res/matches-visible kb
+                                                                (list 'time_varying_relation pred)
+                                                                context false))))
+              time-hs   (into (map first (res/matches-visible kb (list 'cxTimeOf context '?t) context false))
+                              (when-let [nf (nth (provers/slice-parts kb context false) 2 nil)] [nf]))
+              args      (vec (nm/args chk))]
+          (cond
+            (and forever? varying? (empty? positions))
+            {:type     :existence
+             :sentence sentence
+             :context  context
+             :time     'Forever
+             :because  (vec (distinct (concat time-hs
+                                              (existence-classification-handles
+                                               kb pred positions context))))}
+
+            (seq positions)
+            (some (fn [n]
+                    (when-let [value (nth args (dec n) nil)]
+                      (let [factors  (nat/existence-factors kb value context)
+                            outside  (when (seq times) ; read beside one another: differing times are a contradiction
+                                       (some #(when (time-outside-existence? kb % factors context) %)
+                                             times))]
+                        (when (or forever? outside)
+                          {:type     :existence
+                           :sentence sentence
+                           :context  context
+                           :time     (if forever? 'Forever outside)
+                           :position n
+                           :value    value
+                           :because  (vec (distinct (concat time-hs
+                                                            (existence-classification-handles
+                                                             kb pred positions context)
+                                                            (existence-bound-handles
+                                                             kb value context))))}))))
+                  (sort positions))))))))
+
+(defn existence-clash
+  "The `:existence` violation that refuses a positive literal of a non-eternal predicate
+  in a context that states `Forever`, as `existence-violation` answers it when the context
+  states `Forever`, or nil.  `try-assert` asks it; `assert` stores the fact and
+  `deduce-existence-defeat` defeats it, so the belief is the same whichever order the fact
+  and the `Forever` arrive.  See docs/time.md."
+  [kb sentence context]
+  (when-let [v (existence-violation kb sentence context)]
+    (when (= 'Forever (:time v))
+      (assoc v :message (str (pr-str sentence) " holds at Forever in " context
+                             ", which a non-eternal predicate cannot")))))
+
+(defn- states-forever?
+  "Does `c` state the time `Forever`, as `c` sees it?"
+  [kb c]
+  (boolean (some (fn [[_ b]] (= 'Forever (get b '?t)))
+                 (res/matches-visible kb (list 'cxTimeOf c '?t) c false))))
+
+(defn- time-slice-premise?
+  "Is `c` a believed `time_slice_context` stated as a premise, as `c` sees it?  An
+  inferred membership is not a premise: a stated `Forever` defeats the fact it rests on
+  and the inference withdraws."
+  [kb c]
+  (let [tms (reasoning/tms kb)]
+    (boolean (some (fn [[h _]] (jtms/premise? tms h))
+                   (res/matches-visible kb (list 'time_slice_context c) c false)))))
+
+(defn- non-eternal-slice-premise?
+  "Is `c` a believed `non_eternal_time_slice_context` stated as a premise, as `c` sees
+  it?  An inferred membership is not a premise: a stated `Forever` defeats the fact it
+  rests on and the inference withdraws."
+  [kb c]
+  (let [tms (reasoning/tms kb)]
+    (boolean (some (fn [[h _]] (jtms/premise? tms h))
+                   (res/matches-visible kb (list 'non_eternal_time_slice_context c) c false)))))
+
+(defn check-time-slice-clash
+  "Throw `:not-well-formed` when a write would put a time-slice classification and a
+  stated `Forever` on one context.  The two shapes are a direct `(time_slice_context C)`
+  or `(non_eternal_time_slice_context C)` where `C` states `Forever`, and `(cxTimeOf C
+  Forever)` where `C` holds a `time_slice_context` or `non_eternal_time_slice_context`
+  premise.  The check runs on both writes, so the refusal does not depend on which arrives
+  first.  An inferred membership is not a premise, so the `Forever` write defeats the fact
+  it rests on and the inference withdraws.  `assert` and `check` read it.  See
+  docs/time.md."
+  [kb sentence context]
+  (when (and (seq? sentence) (symbol? (first sentence)) (not (sx/negation? sentence)))
+    (let [[f & args] sentence]
+      (cond
+        (and (contains? '#{time_slice_context non_eternal_time_slice_context} f)
+             (= 1 (count args)))
+        (let [c (first args)]
+          (when (and (symbol? c) (states-forever? kb c))
+            (throw (ex-info (str c " states Forever, which clashes with " f)
+                            {:type :not-well-formed :sentence sentence :context context}))))
+
+        (and (= 'cxTimeOf f) (= 2 (count args)) (= 'Forever (second args)))
+        (let [c (first args)]
+          (when (and (symbol? c)
+                     (or (time-slice-premise? kb c)
+                         (non-eternal-slice-premise? kb c)))
+            (throw (ex-info (str c " is a time slice, which clashes with a stated Forever")
+                            {:type :not-well-formed :sentence sentence :context context}))))))))
+
 (defn constraint-checks
   "Throw the first definitional violation that `refuses-assert?`, as typed ex-info: the
   assert path.  Under `*refuse-clashes?*`, the first violation of any kind (`refusal`),
@@ -3553,7 +3767,8 @@
                            (concat fact-clash-checks declaration-clash-checks)))
                    (constraint-problem kb chk context types decls entry-refuses?)
                    (when *refuse-clashes?*
-                     (or (below-declaration-conflict kb chk context)
+                     (or (existence-clash kb chk context)
+                         (below-declaration-conflict kb chk context)
                          (declaration-conflict kb chk context)
                          (relation-kind-conflict kb chk context)
                          (rule-declaration-conflict kb chk context)
@@ -3726,13 +3941,19 @@
   (check-sentex-ground (res/kb-sentex kb sentence context) sentence context))
 
 (defn check-except-target
-  "Refuse an `(except (sentexHandle H))` when no sentex is stored under H
-  (`:unknown-handle`), and when H stores a rule of `kv/mint-rules` (`:mint-rule`,
-  `kb/mint-rule-refusal`).  Handles are allocated in assertion order, so every except this
+  "Refuse an `except` whose argument is not a `(sentexHandle H)` (`:not-well-formed`),
+  whatever argument declarations the KB holds.  Refuse an `(except (sentexHandle H))` when
+  no sentex is stored under H (`:unknown-handle`), and when H stores a rule of
+  `kv/mint-rules` (`:mint-rule`, `kb/mint-rule-refusal`).  Handles are allocated in assertion order, so every except this
   admits names a handle below its own, and the except graph `assert` builds is acyclic.
   A target retracted after its except leaves the except naming nothing, and a handle is
   never reissued (docs/contexts.md, except)."
   [kb sentence]
+  (when (and (sequential? sentence) (= sx/except-functor (first sentence))
+             (not (sx/sentex-handle? (second sentence))))
+    (throw (ex-info (str "not well-formed: except takes the (sentexHandle H) of the sentex it"
+                         " hides, not " (pr-str (second sentence)))
+                    {:type :not-well-formed :sentence sentence})))
   (when-let [h (kb/except-target sentence)]
     (when (nil? (p/get-sentex (:records kb) h))
       (throw (ex-info (str "except names handle " h ", and no sentex is stored under it")
@@ -3762,7 +3983,8 @@
                 '[arity unary binary ternary quaternary quinary unary_predicate
                   binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                   unary_function binary_function ternary_function quaternary_function
-                  quinary_function variable_arity variable_arity_predicate variable_arity_function arityMin]
+                  quinary_function variable_arity variable_arity_predicate variable_arity_function
+                  unbounded_arity unbounded_arity_predicate unbounded_arity_function arityMin]
                 :unforced-equality '[rewriteOf sameAs equals]}
                p preds]
            [['forced_monotonic_predicate p] missing])
@@ -3793,33 +4015,6 @@
   [kb]
   (partial decide/forced-monotonic? (reasoning/taxonomy kb)))
 
-(defn unforced-antecedents
-  "The predicates of the stored rule `rule-sentex`'s antecedents that are not
-  `forced-monotonic?` literals (over every reader, or under the forced-monotonic reading `on?`),
-  `unknown` antecedents aside, distinct and in antecedent order: the predicates a
-  `(forced_monotonic_predicate P)` declaration would make forced-monotonic for the rule's
-  firings to conclude a forced-monotonic literal.  Given a firing's `bindings`, an
-  antecedent whose ground instance under them is forced-monotonic is not among them
-  (`decide/forced-instance?`)."
-  ([kb rule-sentex] (unforced-antecedents kb rule-sentex (union-reading kb)))
-  ([kb rule-sentex on?] (unforced-antecedents kb rule-sentex on? nil))
-  ([kb rule-sentex on? bindings]
-   (into [] (comp (remove sx/unknown?) (remove #(decide/forced-instance? kb % on? bindings))
-                  (map nm/functor) (distinct))
-         (:antecedent rule-sentex))))
-
-(defn forced-rule?
-  "Is the stored rule `rule-sentex` one whose firings conclude a forced-monotonic literal as an
-  ordinary belief: not `set/defaultRule`, no `unknown` antecedent, and no
-  `unforced-antecedents`.  Given a firing's `bindings`, the question is of that firing: its
-  antecedents are read as the ground instances it matched.  Its `exceptWhen` exceptions are
-  meta-sentexes, which `forced-conclusion-violation` reads at the firing."
-  ([kb rule-sentex] (forced-rule? kb rule-sentex nil))
-  ([kb rule-sentex bindings]
-   (let [antes (:antecedent rule-sentex)]
-     (boolean (and (seq antes) (not (:defeasible rule-sentex)) (not-any? sx/unknown? antes)
-                   (empty? (unforced-antecedents kb rule-sentex (union-reading kb) bindings)))))))
-
 (defn firing-bindings
   "The bindings of the stored firing `jid`, read off its record: the network keeps none
   (`jtms/graph-just`).  nil when no record is stored."
@@ -3830,23 +4025,23 @@
   "The `:forced-conclusion` violation of a firing of the rule at `rule-handle` concluding the
   ground `conseq`, or nil when the firing is admitted.  A firing concluding a denial of a
   `forced-monotonic?` literal is convicted.  A firing concluding a forced-monotonic literal
-  is convicted unless its rule is a `forced-rule?` at the firing's `bindings` with no
-  believed `exceptWhen`.  A convicted firing is held void (the `:void` forced set), and the
-  violation names the antecedents not forced-monotonic at the firing (docs/nmtms.md).  The
-  3-arity reads the conclusion over every reader and the rule as stored; `on?` is the
+  is convicted unless its rule is a `decide/forced-rule?` at the firing's `bindings` and antecedent
+  handles `antes` with no believed `exceptWhen`.  A convicted firing is held void (the
+  `:void` forced set), and the violation names the antecedents not forced-monotonic at the
+  firing (docs/nmtms.md).  The 3-arity reads the conclusion over every reader and the rule as stored; `on?` is the
   forced-monotonic reading of the conclusion (`network-void?`)."
   ([kb rule-handle conseq]
-   (forced-conclusion-violation kb rule-handle conseq (union-reading kb) nil))
+   (forced-conclusion-violation kb rule-handle conseq (union-reading kb) nil nil))
   ([kb rule-handle conseq on?]
-   (forced-conclusion-violation kb rule-handle conseq on? nil))
-  ([kb rule-handle conseq on? bindings]
+   (forced-conclusion-violation kb rule-handle conseq on? nil nil))
+  ([kb rule-handle conseq on? bindings antes]
    (let [neg? (sx/negation? conseq)
          body (if neg? (second conseq) conseq)]
      (when (forced-monotonic? kb body on?)
        (let [rsx (p/get-sentex (:records kb) rule-handle)]
-         (when (or neg? (nil? rsx) (not (forced-rule? kb rsx bindings))
+         (when (or neg? (nil? rsx) (not (decide/forced-rule? kb rsx (union-reading kb) bindings antes))
                    (seq (provers/rule-exception-entries kb rule-handle)))
-           (let [off (if rsx (unforced-antecedents kb rsx (union-reading kb) bindings) [])]
+           (let [off (if rsx (decide/unforced-antecedents kb rsx (union-reading kb) bindings antes) [])]
              {:violation :forced-conclusion
               :detail    {:not-forced-monotonic off
                           :message    (str (pr-str conseq) " is not concluded: " (nm/functor body)
@@ -3864,11 +4059,11 @@
   (`decide/global-reading`) and the antecedents on the union over every reader.  A
   conclusion forced-monotonic only by a declaration stated outside CxUniverse is valid in the
   network, and the read walk voids the firing at a reader that sees the declaration
-  (`exc/forced-void`).  `bindings` are the firing's (`forced-conclusion-violation`)."
-  ([kb rule-handle conseq] (network-void? kb rule-handle conseq nil))
-  ([kb rule-handle conseq bindings]
+  (`exc/forced-void`).  `bindings` and `antes` are the firing's (`forced-conclusion-violation`)."
+  ([kb rule-handle conseq] (network-void? kb rule-handle conseq nil nil))
+  ([kb rule-handle conseq bindings antes]
    (some? (forced-conclusion-violation kb rule-handle conseq
-                                       (decide/global-reading (reasoning/taxonomy kb)) bindings))))
+                                       (decide/global-reading (reasoning/taxonomy kb)) bindings antes))))
 
 (defn forced-premise?
   "Does a premise mark on the stored sentex `sx` confer `:monotonic` in the labeller (the
@@ -3968,51 +4163,72 @@
         (into [] (keep (fn [[jid f x]] (when (contains? (seen f) x) jid))) firings)))))
 
 (defn forced-conclusion-entries
-  "The `:forced-conclusion` violations of the stored firings `forced-conclusion-violation`
-  convicts over every reader, read off the stored state: the firings the network holds
-  void (the `:void` forced set), and the `declared-firings`, which a reader that sees the
-  declaration reads void.  Each entry is the violation with `:sentence` the conclusion's
-  stored spelling, `:context` its context and `:rule` the rule's handle, and carries no
-  `:run`.  Equal entries are one; the order is content order of the conclusion, its
-  context and the rule's sentence, never a handle's."
+  "The `:forced-conclusion` violations `forced-conclusion-violation` reads over every reader
+  of the firings in the `:void` forced set and the `declared-firings`.  A firing has none
+  when its rule concludes the same sentex through a valid firing it does not convict
+  (`jtms/justification-confers`) whose handles the conclusion's context believes.  Each
+  entry is the violation with `:sentence` the conclusion's stored spelling, `:context` its
+  context and `:rule` the rule's handle, and carries no `:run`.  Equal entries are one; the
+  order is content order of the conclusion, its context and the rule's sentence, never a
+  handle's."
   [kb]
-  (let [tms  (reasoning/tms kb)
-        recs (:records kb)]
-    (->> (into (set (jtms/forced-members tms :void)) (declared-firings kb))
-         (into #{} (keep (fn [jid]
-                           (let [j  (jtms/justification tms jid)
-                                 rh (:informant j)
-                                 c  (some->> (:consequence j) (p/get-sentex recs))]
-                             ;; a mint held void is no firing (`special/hold-type-mints!`)
-                             (when (and c (integer? rh) (not (kb/mint-informant? kb rh)))
-                               (let [s  (sx/sentence-of c)
-                                     on (union-reading kb)]
-                                 (some-> (when (forced-conclusion-violation kb rh s on nil)
-                                           (forced-conclusion-violation kb rh s on
-                                                                        (firing-bindings kb jid)))
-                                         (assoc :sentence s :context (:context c) :rule rh))))))))
+  (let [tms       (reasoning/tms kb)
+        recs      (:records kb)
+        on        (union-reading kb)
+        convicted (into {} (keep (fn [jid]
+                                   (let [j  (jtms/justification tms jid)
+                                         rh (:informant j)
+                                         c  (some->> (:consequence j) (p/get-sentex recs))]
+                                     ;; a mint held void is no firing (`special/hold-type-mints!`)
+                                     (when (and c (integer? rh) (not (kb/mint-informant? kb rh)))
+                                       (let [s (sx/sentence-of c)]
+                                         (when-let [v (when (forced-conclusion-violation kb rh s on nil (:antecedents j))
+                                                        (forced-conclusion-violation kb rh s on (firing-bindings kb jid)
+                                                                                     (:antecedents j)))]
+                                           [jid (assoc v :sentence s :context (:context c) :rule rh)]))))))
+                        (into (set (jtms/forced-members tms :void)) (declared-firings kb)))
+        hidden    (memoize #(exc/belief-hidden-fn kb %))
+        twin?     (fn [[jid {cx :context}]]
+                    (let [j (jtms/justification tms jid)]
+                      (some #(let [k (jtms/justification tms %)]
+                               (and (not (contains? convicted %)) (= (:informant j) (:informant k))
+                                    (jtms/justification-confers tms %)
+                                    (not-any? (hidden cx) (jtms/rests-on k))))
+                            (jtms/supports tms (:consequence j)))))]
+    (->> convicted
+         (into #{} (comp (remove twin?) (map val)))
          (nm/sort-by-content-key (fn [e] [(:sentence e) (:context e)
                                           (some-> (p/get-sentex recs (:rule e)) sx/sentence-of)]))
          vec)))
 
+(defn- put-forced
+  "`acc` with `id` under `[kind on?]` when its membership in forced set `kind` moves."
+  [tms acc kind id on?]
+  (let [on? (boolean on?)]
+    (if (= on? (jtms/forced? tms kind id))
+      acc
+      (update acc [kind on?] (fnil conj []) id))))
+
+(defn- put-void
+  "`acc` with the `:void` membership of the firing `jid` of the rule at `rh`, concluding
+  the stored `conclusion`, put (`put-forced`)."
+  [kb acc jid rh conclusion]
+  (let [tms   (reasoning/tms kb)
+        s     (:sentence conclusion)
+        antes (:antecedents (jtms/justification tms jid))
+        v?    #(and (forced-conclusion-violation kb rh s (union-reading kb) % antes)
+                    (network-void? kb rh s % antes))]
+    (put-forced tms acc :void jid (and (v? nil) (v? (firing-bindings kb jid))))))
+
 (defn- forcing-moves
   "Add to `acc` the forced memberships that move for the stored sentex `sx` and for the
-  firings that conclude it or that its rule informs, as `{[kind on?] [id …]}`."
-  [kb acc sx]
+  firings that conclude it or that its rule informs, as `{[kind on?] [id …]}`.  With
+  `matched?`, the firings citing `sx` as an antecedent are read as well."
+  [kb matched? acc sx]
   (let [tms  (reasoning/tms kb)
         recs (:records kb)
         h    (:id sx)
-        put  (fn [acc kind id on?]
-               (let [on? (boolean on?)]
-                 (if (= on? (jtms/forced? tms kind id))
-                   acc
-                   (update acc [kind on?] (fnil conj []) id))))
-        void (fn [acc jid rh conclusion]
-               (let [s  (:sentence conclusion)
-                     v? #(and (forced-conclusion-violation kb rh s (union-reading kb) %)
-                              (network-void? kb rh s %))]
-                 (put acc :void jid (and (v? nil) (v? (firing-bindings kb jid))))))
-        acc  (put acc :mono h (forced-premise? sx))]
+        acc  (put-forced tms acc :mono h (forced-premise? sx))]
     (cond
       ;; a mint is no firing, so a rule of `kv/mint-rules` holds none void
       (kv/mint-rule-kind sx) acc
@@ -4031,49 +4247,82 @@
                   (let [j (jtms/justification tms jid)]
                     (if (and (= h (:informant j)) (or reach? (jtms/forced? tms :void jid)))
                       (if-let [conclusion (p/get-sentex recs (:consequence j))]
-                        (void acc jid h conclusion)
+                        (put-void kb acc jid h conclusion)
                         acc)
                       acc)))
                 acc (sort (jtms/dependents tms h))))
       :else
-      (reduce (fn [acc jid]
-                (let [rh (:informant (jtms/justification tms jid))]
-                  (if (rule-sentex kb rh) (void acc jid rh sx) acc)))
-              (put acc :out h (forced-out? kb sx))
-              (sort (jtms/supports tms h))))))
+      (let [acc (reduce (fn [acc jid]
+                          (let [rh (:informant (jtms/justification tms jid))]
+                            (if (rule-sentex kb rh) (put-void kb acc jid rh sx) acc)))
+                        (put-forced tms acc :out h (forced-out? kb sx))
+                        (sort (jtms/supports tms h)))]
+        (if-not matched?
+          acc
+          (reduce (fn [acc jid]
+                    (let [j  (jtms/justification tms jid)
+                          rh (:informant j)
+                          c  (when (rule-sentex kb rh) (p/get-sentex recs (:consequence j)))]
+                      (if c (put-void kb acc jid rh c) acc)))
+                  acc (sort (jtms/dependents tms h))))))))
+
+(defn- set-moves!
+  "Write the forced memberships `moves`, `{[kind on?] [id …]}`, into the network, and answer
+  whether any moved."
+  [kb moves]
+  (doseq [[[kind on?] ids] moves]
+    (jtms/set-forced (reasoning/tms kb) kind ids on?))
+  (boolean (seq moves)))
 
 (defn force-sentexes!
   "Rewrite the network's forced memberships for the stored sentexes `sxs` and the
   firings each concludes or informs, from the forced-monotonic set as it stands.  It logs nothing: the
   chainer logs a convicted firing once, as its justification is added.  The relabel each
   set change runs is the whole recompute: nothing stored is written or deleted.  Answers
-  whether any membership moved."
-  [kb sxs]
-  (let [tms   (reasoning/tms kb)
-        moves (reduce #(forcing-moves kb %1 %2) {} sxs)]
-    (doseq [[[kind on?] ids] moves]
-      (jtms/set-forced tms kind ids on?))
-    (boolean (seq moves))))
+  whether any membership moved.  With `matched?` false, the firings citing each sentex as an
+  antecedent are left out; `force-stored!` reads each through its forced conclusion."
+  ([kb sxs] (force-sentexes! kb sxs true))
+  ([kb sxs matched?]
+   (set-moves! kb (reduce #(forcing-moves kb matched? %1 %2) {} sxs))))
+
+(defn- released-moves
+  "The `:void` moves of the firings held void that cite a stored literal of `pred` among
+  their antecedent handles, each read again (`put-void`): a predicate joining the
+  forced-monotonic set releases no firing outside the `:void` set."
+  [kb pred]
+  (let [tms  (reasoning/tms kb)
+        recs (:records kb)]
+    (reduce (fn [acc jid]
+              (let [j  (jtms/justification tms jid)
+                    rh (:informant j)]
+                (if (and (rule-sentex kb rh)
+                         (some #(and (integer? %) (= pred (some-> (p/get-sentex recs %) :sentence nm/functor)))
+                               (:antecedents j)))
+                  (if-let [c (p/get-sentex recs (:consequence j))] (put-void kb acc jid rh c) acc)
+                  acc)))
+            {} (sort (jtms/forced-members tms :void)))))
 
 (defn force-reach!
   "Rewrite the forced memberships over what `pred` reaches after it joins or leaves the
   forced-monotonic set (docs/nmtms.md, \"The forced-monotonic set\"), and answer the
-  handles of the rules in that reach, which a firing swept while it was held void is
-  restored from by a re-join.  `global?` names a move of the baseline set (`decide/global?`): the reach is
-  every stored sentex mentioning `pred` (its literals, their denials, the rules reading
-  or concluding it) and their firings.  A declaration elsewhere moves no denial's `:out`
-  membership, so its reach is the rules reading or concluding `pred`, the rules with a
-  variable consequent among them, and their firings: flat in `pred`'s facts.  Both read
-  every context, since the forced sets are network state, the union over every reader."
-  ([kb pred] (force-reach! kb pred true))
-  ([kb pred global?]
-   (let [idx (:index kb)
-         sxs (if global?
-               (into [] (kb/find-sentexes kb pred))
-               (into [] (comp (distinct) (keep #(p/get-sentex (:records kb) %)))
-                     (concat (reads/as-stored-rules-by-antecedent-global idx pred)
-                             (res/concluding-rule-handles kb pred))))]
-     (force-sentexes! kb sxs)
+  handles of the rules in that reach, which a re-join restores a swept void firing from.
+  `global?` names a move of the baseline set (`decide/global?`): the reach is every stored
+  sentex mentioning `pred` and their firings.  A declaration elsewhere moves no denial's
+  `:out` membership, so its reach is the rules reading or concluding `pred`, the rules with
+  a variable consequent among them, their firings, and the firings citing a literal of
+  `pred`: read off `pred`'s literals on a leave, and the `released-moves` on a join
+  (`joined?`).  Both read every context, since the forced sets are network state."
+  ([kb pred global?] (force-reach! kb pred global? false))
+  ([kb pred global? joined?]
+   (let [idx  (:index kb)
+         join (and joined? (not global?))
+         sxs  (if global?
+                (into [] (kb/find-sentexes kb pred))
+                (into [] (comp (distinct) (keep #(p/get-sentex (:records kb) %)))
+                      (concat (reads/as-stored-rules-by-antecedent-global idx pred)
+                              (res/concluding-rule-handles kb pred)
+                              (when-not join (reads/as-stored-with-functor idx pred)))))]
+     (set-moves! kb (reduce #(forcing-moves kb true %1 %2) (if join (released-moves kb pred) {}) sxs))
      (into [] (comp (filter rules/rule?) (map :id)) sxs))))
 
 (defn force-stored!
@@ -4099,7 +4348,7 @@
         sxs  (vals by-h)]
     (with-open [r (progress/start ::force-stored "recover: write the forced memberships"
                                   (count by-h))]
-      (force-sentexes! kb (progress/each r sxs)))
+      (force-sentexes! kb (progress/each r sxs) false))
     (run! #(force-sentex! kb %) (nat/held-application-rules kb))
     (doseq [{h :id s :sentence} sxs
             :when (and (sx/negation? s) (forced-monotonic? kb (second s))
@@ -4949,9 +5198,10 @@
   "The `:not-well-formed` problem a meet over a time order whose arguments share no time is
   refused with, or nil: an application of a function `(meetFunctionOf F R)` declares, `R`
   an order with a calendar comparator (`res/meet-order`), two of whose arguments, nested
-  applications of `F` flattened, are `datetime/disjoint?`.  Read in `sentence` and in the
-  context slot as it folds (`nat/context-form`).  `assert`, `assert-inert` and `check`
-  read it."
+  applications of `F` flattened, are `datetime/disjoint?`.  Read in `sentence`, in the
+  context slot as it folds (`nat/context-form`), and in the time the context covers
+  (`provers/cx-time-of`, which intersects a slice's time with the time the context it
+  slices states).  `assert`, `assert-inert` and `check` read it."
   [kb sentence context]
   (let [timed? (res/meet-order (reasoning/taxonomy kb))
         args   (fn args [f t] (mapcat #(if (and (seq? %) (= f (first %))) (args f %) [%]) (rest t)))
@@ -4959,9 +5209,13 @@
                    (and (seq? t) (symbol? (first t)) (timed? (first t))
                         (let [as (vec (args (first t) t))]
                           (some (fn [i] (some #(datetime/disjoint? (as i) %) (subvec as (inc i))))
-                                (range (count as))))))]
+                                (range (count as))))))
+        covered (when (and (seq? context) (= 'CxTimeFn (first context)))
+                  (some no-time? (provers/cx-time-of kb context
+                                                     (provers/monad-of kb context))))]
     (when-some [t (or (sx/some-form no-time? sentence)
-                      (sx/some-form no-time? (nat/context-form kb context)))]
+                      (sx/some-form no-time? (nat/context-form kb context))
+                      covered)]
       {:type :not-well-formed :sentence sentence :context context
        :message (str "not well-formed: " (pr-str t) " is the meet of times that share no time,"
                      " and it denotes no time")})))
@@ -5246,7 +5500,7 @@
                     (if (.containsKey by-pred g)
                       (.get by-pred g)
                       (let [ante-keys (if (= sx/not-functor g)
-                                        (cons g (filter vector? (reads/as-stored-rule-keys index)))
+                                        (cons g (filter rules/negation-key? (reads/as-stored-rule-keys index)))
                                         [g])
                             found     (ordered (concat (mapcat #(reads/as-stored-rules-by-antecedent-global index %)
                                                                ante-keys)

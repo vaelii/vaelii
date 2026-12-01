@@ -762,6 +762,14 @@
                 (is (= 3 (:status r)))
                 (is (re-find #"ok\.vae:5: #show .* stopped short of its answer: :truncated" (:err r))
                     (:err r))))
+            (testing "a #models whose program grounds no choice says it answered nothing"
+              (let [r (run-captured "run" (vae "nothing.vae" (str "#context " CxZoo)
+                                               (str "#models " (pr-str (list flies '?x)))))]
+                (is (= 3 (:status r)))
+                (is (re-find #"nothing\.vae:2: #models .* answered nothing: :no-choices" (:err r))
+                    (:err r))
+                (is (not (re-find #"stopped short" (:err r)))
+                    "a read that never reached a limit is not called a truncated one")))
             (when (solver/available?)
               (tu/with-terms [menu_item picked weightOf Aa Bb CxPick]
                 (let [pick  (fn [n & extra]

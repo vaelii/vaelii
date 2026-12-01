@@ -1,9 +1,8 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.negation-test
-  "Explicit negation with contradiction detection, and defeasible defaults
-  (penguins don't fly).  Each test invents gensym'd terms; the fixture rebuilds
-  an empty KB per test and asserts the test tore its additions back down."
+  "Explicit negation with contradiction detection, and defeasible defaults (penguins
+  don't fly)."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.reads :as reads]
@@ -57,7 +56,7 @@
     (testing "with no contrary evidence the default conclusion holds"
       (is (v/believed? kb (v/handle-of kb (list flies eagle) 'CxUniverse))))))
 
-;; ---- nogood discovery is driven off the opposed bodies (settle F1) -------
+;; ---- nogood discovery is driven off the opposed bodies --------------------
 ;; The negation family reads a body's pairs only when the body is stored in both
 ;; polarities (`reads/stored-opposed?`).  These tests check the two things that existence
 ;; check could get wrong: it must not miss a real clash, and a negation with no positive

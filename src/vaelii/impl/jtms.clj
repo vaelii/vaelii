@@ -591,9 +591,20 @@
                                   #(get-in justs [% :consequence])
                                   #(get-in nodes [% :depth] 0)))))))
 
+(defn- held-void?
+  "Does `d` have a void justification that is valid but for the void: no block, and every
+  handle it rests on IN?  A fresh write stores such a firing (docs/nmtms.md, \"The
+  forced-monotonic set\"), so the sweep keeps its conclusion stored and OUT."
+  [state in d]
+  (let [void    (forced-set state :void)
+        blocked (:blocked state #{})]
+    (boolean (some #(and (contains? void %)
+                         (valid? (get-in state [:justs %]) in blocked #{}))
+                   (get-in state [:nodes d :supports] #{})))))
+
 (defn- sweep*
-  "Collect the datums in `suspects` that are no longer derivable (OUT) and not premises,
-  delete them and every justification touching them, and return `[new-state {:removed-sentexes
+  "Collect the datums in `suspects` that are no longer derivable (OUT), not premises and
+  not `held-void?`, delete them and every justification touching them, and return `[new-state {:removed-sentexes
   [datum...] :removed-justifications [jid...] :removed-supports [[consequence informant]...]}]`;
   the map is absent when nothing was removed.  A survivor that lost a justification, and each
   of `raised`, has its depth re-solved (`redepth*`).  The caller must have relabelled
@@ -604,7 +615,8 @@
   (let [in       (:in state #{})
         dead     (filter (fn [d]
                            (and (not (get-in state [:nodes d :premise?]))
-                                (not (contains? in d))))
+                                (not (contains? in d))
+                                (not (held-void? state in d))))
                          suspects)
         ;; The justifications touching a dead datum are the ones its node names: `:supports` and
         ;; `:consequences`.  Reading them keeps the sweep proportional to the region (docs/nmtms.md).
@@ -1679,31 +1691,27 @@
   `grounded-in-region` answer: the classes belief carries with that answer's `extra` forced
   OUT, the rest of the graph held at its current classes.  The same least fixpoint
   `region-classes` computes during a relabel, built on the protocol reads.  The settle reads it
-  for a nogood weighed at a vantage (docs/nmtms.md, \"A defeat is scoped to its vantage\")."
-  [tms region in]
-  (let [blocked-set (blocked tms)
-        members     (filterv #(contains? in %) region)
-        believed?*  (fn [d] (if (contains? region d)
-                              (contains? in d)
-                              (raw-in? tms d)))
-        class-of    (fn [classes d] (if (contains? region d)
-                                      (get classes d :default)
-                                      (or (defeat-class tms d) :default)))
+  for a nogood weighed at a vantage (docs/nmtms.md, \"A defeat is scoped to its vantage\").
+  `belief-only` is the `region-in` call's: a justification is read by `region-valid-fn`, and
+  an antecedent `belief-only` names for it caps its class at the network's class."
+  [tms region in belief-only]
+  (let [members     (filterv #(contains? in %) region)
+        valid?      (region-valid-fn tms region belief-only #{})
+        net-class   #(or (defeat-class tms %) :default)
+        class-of    (fn [classes d] (if (contains? region d) (get classes d :default) (net-class d)))
         node-class  (fn [classes d]
                       (let [prem (when (premise? tms d) (or (premise-class tms d) :default))
                             strs (for [jid  (supports tms d)
                                        :let [j (justification tms jid)]
-                                       :when (and j
-                                                  (every? believed?* (:antecedents j))
-                                                  (let [inf (:informant j)]
-                                                    (or (not (integer? inf)) (believed?* inf)))
-                                                  (not (contains? blocked-set (:id j)))
-                                                  (not (forced? tms :void (:id j))))]
-                                   (cond-> (reduce (fn [c a] (strength/min c (class-of classes a)))
+                                       :when (and j (valid? in j))
+                                       :let [b      (when belief-only (belief-only j))
+                                             label? (cond (set? b) b (some? b) #{b} :else #{})
+                                             cls    #(if (label? %) (net-class %) (class-of classes %))]]
+                                   (cond-> (reduce (fn [c a] (strength/min c (cls a)))
                                                    (or (:strength j) :monotonic)
                                                    (class-antecedents j))
                                      (let [inf (:informant j)] (and (integer? inf) (not (premise? tms inf))))
-                                     (strength/min (class-of classes (:informant j)))))]
+                                     (strength/min (cls (:informant j)))))]
                         (reduce strength/max :default (remove nil? (cons prem strs)))))]
     (loop [classes (zipmap members (repeat :default))]
       (let [next (reduce (fn [m d] (assoc m d (node-class classes d))) classes members)]

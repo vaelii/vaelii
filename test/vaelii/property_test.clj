@@ -1,63 +1,22 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.property-test
-  "Property-based tests for the engine's crown-jewel invariant: **the same
-  knowledge, given in any order, yields the same beliefs.**
+  "test.check properties for order independence: the same knowledge in any order yields
+  the same beliefs (docs/nmtms.md).
 
-  `order_independence_test` asserts this on a handful of hand-built scenarios and
-  enumerates *every* permutation of each.  That is exhaustive but shallow — it only
-  ever sees the shapes someone thought to write down.  Here test.check generates the
-  scenarios instead: a random sub-multiset of a fixed, well-formed pool and two random
-  orderings of it, thousands of shapes across a run, each shrunk to a minimal
-  counterexample when it fails.  A generated ordering that reads differently from
-  another ordering of the same operations is exactly the order-dependence this file
-  exists to catch.
+  A scenario is a random sub-multiset of a fixed pool of chains and two random linear
+  extensions of it (`gen-linearization`).  A chain keeps its own order, so a `retract!`
+  runs after the assertion whose handle it names, and chains interleave freely.  Every
+  chain runs without throwing in every linear extension, so a failing property is an order
+  dependence and not a bad input.  A `genl` edge drawn after the rule and the fact it
+  connects re-fires the rule over the stored fact (`special/subsumption-seeds`).
 
-  The pool holds **chains**, not bare operations, and that is what lets a `retract!`
-  into it: a retraction names the handle its own assertion allocated, so it may not be
-  shuffled ahead of it, and a flat permutation has no way to say so.  A chain keeps its
-  own order and interleaves freely with the others (`gen-linearization`).  Removals earn
-  their place by asking what adds alone cannot: an operation whose net effect on the
-  knowledge is nothing must leave the reading it found, whichever operations ran between
-  the two halves.
+  Each step also checks the touched-set contract: a belief that moved lies inside
+  `jtms/touched` (docs/defenses.md).  The region half of that containment is
+  `jtms_dense_oracle_test`'s.
 
-  The pool is deliberately the interaction-dense corner of the engine — a defeasible
-  default, its exception, direct type facts, a monotonic premise that defeats the
-  default, a bare rule that propagates the default's conclusion, a `genl` edge that
-  reaches the default's antecedent through the type hierarchy, and two chains that end
-  where they began — so a generated subset routinely exercises defeat, revival,
-  subsumption and a sweep together.  Every chain is well-formed and any sub-multiset of
-  them runs in any *linear extension* without throwing, so a failing property is a real
-  order-dependence and not a bad input.
-
-  The `genl` edge is the one operation in the pool that reaches backwards.  An edge arriving
-  *after* the rule and the fact it connects has to re-fire that rule over facts already
-  stored, which is not the same work as firing the rules keyed on `genl` — the seeding
-  `vaelii.impl.special/subsumption-seeds` does, and the claim
-  `order_independence_test/a-firing-that-subsumes-is-order-independent` asserts on four
-  hand-written sentences.  Here it is one draw among the rest, so the seeding is asked
-  about against defeat, revival and a removal at once rather than on its own.
-
-  **Each generated step is also read for the touched-set contract**, which is the same
-  invariant seen from the other side.  A settle publishes the region it moved
-  (`jtms/touched`) so three readers — a consequence preview, a consequence report, a
-  change feed — get one answer instead of each diffing the believed set at O(KB) per
-  write.  The touched set is deliberately a *superset* of the flip set
-  ([docs/defenses.md](../../docs/defenses.md)), and a belief that moved *outside* it is a
-  stale answer handed to all three with nothing to notice it.  So the property does the
-  O(KB) diff the readers are spared, per step, and asks whether the touched set covered it.
-  The region half of the containment — the touched set inside the affected region of the
-  step's own seeds — is `jtms_dense_oracle_test`'s, where the seeds are the operation's
-  own arguments rather than something a public assert decides internally.
-
-  **Two runs of one property, and the difference is the seed.**  The `:default` sweep
-  fixes it, so the forty scenarios it draws are the same forty on every machine and every
-  run: a red is reproducible from the failure alone, and a regression test that is red for one person
-  is red for everybody — which is what makes it a check to run before landing rather than
-  a source of flakes.  What a fixed seed cannot do is find a shape nobody has drawn yet,
-  so the `^:slow` run leaves the seed to the clock and takes 300 draws of it; between them
-  the property is both a regression test and a search.  A counterexample from either shrinks to the
-  same minimal chain list."
+  The `:default` run fixes the seed and draws 40 scenarios, so a red reproduces on any
+  machine; the `^:slow` run takes its seed from the clock and draws 300."
   (:require [clojure.set :as set]
             [clojure.test :refer [use-fixtures]]
             [clojure.test.check.clojure-test :refer [defspec]]
@@ -137,18 +96,9 @@
      :flies-classes      [(v/defeat-class kb tw) (v/defeat-class kb rb)]
      :contradictions     (count (v/contradictions kb))
      :conflicts          (count (v/conflicts kb))
-     ;; The two content sets are here for the removals.  A chain that ends where it began
-     ;; contributes nothing to any belief named above, so a sweep that stopped short —
-     ;; a conclusion left believed on a support that is gone, a premise mark left on a
-     ;; handle the retraction was supposed to give back — needs a reading that does not
-     ;; depend on the test having named the sentence in advance.
-     ;;
-     ;; **Content, and belief, and nothing else.**  Which sentexes are *stored* is not
-     ;; order-independent and is not claimed to be: a conclusion drawn and then defeated
-     ;; leaves a record that is OUT, where an ordering that defeated its antecedent first
-     ;; never drew it at all, and the two read the same belief off different record sets:
-     ;; a stored sentex is not a believed one (README.md, "Belief filtering").  So this
-     ;; counts neither records nor handles — it is the sentences believed, and asserted.
+     ;; The two content sets read what a removal left behind without naming a sentence.
+     ;; They hold sentences, not handles or records: the stored set depends on order (a
+     ;; conclusion drawn and then defeated stays stored OUT), and the believed set does not.
      :believed-set       (into #{} (comp (filter #(v/believed? kb %))
                                          (map #(v/sentence-of (v/sentex kb %))))
                                (tu/sentex-ids kb))

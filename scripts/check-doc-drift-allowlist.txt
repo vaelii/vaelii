@@ -1,6 +1,6 @@
 # check-doc-drift.py allowlist — one literal token per line, matched against the
 # flagged token. `#` comments allowed. A dead entry (matched nothing this run)
-# is reported as an advisory — prune it.
+# fails the check — prune it.
 
 # Third-party var legitimately named in docs (taoensso.trove).
 trove/log!
@@ -25,12 +25,6 @@ nat/minted
 nat/g17
 nat/k
 nat/a
-
-# The weighted cardinality bounds docs/solving.md names as the extension the
-# surface does NOT carry ("Every head weighs one, today").  A spelling the tree
-# states as an absence resolves to nothing by design.
-asp/atMostSum
-asp/atLeastSum
 
 # Bare names W3 reads that are not this repo's code: Cyc's API (from-cyc.md), reitit's
 # resource handler and a CSS media feature (web.md), a private clojure.core fn

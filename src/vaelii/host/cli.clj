@@ -687,7 +687,7 @@
   non-optimal `:among` prints each answer set's cost after it instead.  A solve with no
   answer set prints `unsatisfiable`.  Returns exit 1 after one `<file>:<line>: error: …`
   line on stderr per refused form, 3 after one stderr line per read that stopped short
-  (`run-file/stopped-short?`), else 0."
+  (`run-file/stopped-short?`) or answered nothing (`run-file/answered-nothing?`), else 0."
   [[path] opts]
   (when-let [named (seq (filter opts [:dir :memory :starter]))]
     (throw (ex-info (str "run starts from the base its file names, so "
@@ -698,7 +698,8 @@
         depth   (if-let [d (:depth opts)] (count-option "--depth" d) (config/max-query-depth))
         kb      (run-file/base-kb (or (:base program) run-file/default-base))
         {:keys [refused answers]} (try (run-file/run-in kb program depth) (finally (v/close! kb)))
-        short   (filter run-file/stopped-short? answers)]
+        short   (filter (some-fn run-file/stopped-short? run-file/answered-nothing?)
+                        answers)]
     (doseq [{:keys [file line error]} refused]
       (err! (str file ":" line ": " (refusal-line error))))
     (if (= "edn" (:format opts))
@@ -714,9 +715,12 @@
                                 costs             (println "Optimization:" (str/join " " costs))))
           (= :unsat status) (println "unsatisfiable")
           :else       (run! (comp println pr-str) (:answers a)))))
-    (doseq [{:keys [file line directive arg status]} short]
-      (err! (str file ":" line ": #" directive " " (pr-str arg) " stopped short of its answer: "
-                 status)))
+    (doseq [{:keys [file line directive arg status] :as a} short]
+      (err! (str file ":" line ": #" directive " " (pr-str arg) " "
+                 (if (run-file/answered-nothing? a)
+                   "answered nothing"
+                   "stopped short of its answer")
+                 ": " status)))
     (cond refused 1 (seq short) 3 :else 0)))
 
 (def ^:private without-a-kb

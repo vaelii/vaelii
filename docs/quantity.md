@@ -129,6 +129,7 @@ comparison:
 | goal | holds iff |
 |------|-----------|
 | `sameQuantity A B` | `A.lo = B.lo` and `A.hi = B.hi` |
+| `measuresAgree A B` | `A.lo ≤ B.hi` and `B.lo ≤ A.hi`: the one possible reading, the two meet |
 | `quantityLessThan A B` | `A.hi < B.lo` |
 | `quantityGreaterThan A B` | `A.lo > B.hi` |
 | `quantityLessThanOrEqual A B` | `A.hi ≤ B.lo` |
@@ -145,6 +146,7 @@ when they normalize under one `[dimension base-unit]` key and their bounds meet 
 tolerance. So `(QuantityFn 20 Kilogram)` agrees with `(QuantityFn 20000 Gram)`, with
 `(QuantityIntervalFn 18 22 Kilogram)` and with `(QuantityIntervalFn 20 25 Kilogram)`, and
 clashes with `(QuantityFn 30 Kilogram)` and with `(QuantityFn 20 Meter)`.
+`(measuresAgree A B)` asks the same question as a goal, and the quantity prover answers it.
 
 The functional check (`checks/functional-problems`) reads the agreement at the writing
 context, so `try-assert` stores an agreeing filler. The settle reads it at each placement

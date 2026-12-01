@@ -416,6 +416,32 @@
         (is (empty? (kb/find-sentexes kb k)))
         (is (empty? (nat/orphaned-constants kb)))))))
 
+(tu/deftest-kb a-result-membership-placed-in-a-named-context-is-the-constants-bookkeeping
+  (tu/with-terms [FruitFn AppleTree fruit CxStory]
+    (v/assert kb (list 'reifiable_function FruitFn) 'CxUniverse)
+    (v/assert kb (list 'context CxStory) 'CxUniverse)
+    (v/assert kb (list 'result FruitFn fruit) CxStory)
+    (let [h (v/assert kb (list 'color (list FruitFn AppleTree) 'Red) CxStory)
+          k (k-of kb h)]
+      (is (= #{[(list fruit k) CxStory] [(list 'natFormula k (list FruitFn AppleTree)) 'CxUniverse]}
+             (set (map #(let [sx (v/sentex kb %)] [(:sentence sx) (:context sx)])
+                       (nat/bookkeeping-handles kb k)))))
+      (is (true? (nat/orphan? kb k #{h})) "the use is all that names it besides its bookkeeping")
+      (v/retract! kb h)
+      (is (empty? (kb/find-sentexes kb k))))))
+
+(tu/deftest-kb a-stated-result-membership-outside-its-placement-is-a-use-the-sweep-keeps
+  (tu/with-terms [FruitFn AppleTree fruit CxStory]
+    (v/assert kb (list 'reifiable_function FruitFn) 'CxUniverse)
+    (v/assert kb (list 'context CxStory) 'CxUniverse)
+    (v/assert kb (list 'result FruitFn fruit) CxStory)
+    (let [h (v/assert kb (list 'color (list FruitFn AppleTree) 'Red) CxStory)
+          k (k-of kb h)
+          s (v/assert kb (list fruit (list FruitFn AppleTree)) 'CxUniverse)]
+      (v/retract! kb h)
+      (is (= (list fruit k) (:sentence (v/sentex kb s))) "the stated membership stays")
+      (is (some? (nat/nat-expression kb k)) "and keeps its constant"))))
+
 (tu/deftest-kb a-materialized-result-type-is-no-premise-and-rests-on-its-declaration
   (tu/with-terms [FruitFn AppleTree fruit]
     (v/assert kb (list 'reifiable_function FruitFn) 'CxUniverse)
@@ -1184,19 +1210,23 @@
       (is (= before (stored-sentences kb))))))
 
 (tu/deftest-kb an-application-whose-corresponding-predicate-is-not-assertible-takes-the-provers-value
-  ;; cxMonadOf and cxTimeOf are not_assertible, and ContextPartsProver answers both.
+  ;; cxMonadOf is not_assertible, so ContextPartsProver answers it and a write stores its
+  ;; value.  cxTimeOf is assertible: a write mints the application's constant, and a
+  ;; calendar time does not merge onto it (docs/nat.md, The corresponding predicate).
   (tu/with-terms [p tagged CxStory]
-    (let [s     (:context (v/sentex kb (v/assert kb (list p) (list 'CxTimeFn CxStory '(YearFn 2000)))))
-          maps  #(count (v/sentexes-matching kb (list 'natFormula '?k '?e) 'CxUniverse))
+    (let [s      (:context (v/sentex kb (v/assert kb (list p) (list 'CxTimeFn CxStory '(YearFn 2000)))))
+          maps   #(count (v/sentexes-matching kb (list 'natFormula '?k '?e) 'CxUniverse))
           before (maps)
-          h     (v/assert kb (list tagged (list 'CxTimeOfFn s)) 'CxUniverse)]
-      (testing "a write stores the value in the application's place and mints nothing"
-        (is (= (list tagged '(YearFn 2000)) (:sentence (v/sentex kb h))))
-        (is (= before (maps))))
-      (testing "and a read of either application resolves the same way"
-        (is (true? (v/ask? kb (list tagged (list 'CxTimeOfFn s)) 'CxUniverse)))
-        (v/assert kb (list tagged CxStory) 'CxUniverse)
-        (is (true? (v/ask? kb (list tagged (list 'CxMonadOfFn s)) 'CxUniverse)))))))
+          h      (v/assert kb (list tagged (list 'CxTimeOfFn s)) 'CxUniverse)]
+      (testing "an assertible correspondence mints the application's constant"
+        (is (= (inc before) (maps)))
+        (is (nat-read/reified-object-symbol? (nth (:sentence (v/sentex kb h)) 1))))
+      (testing "a calendar time does not merge onto that constant"
+        (is (not (v/ask? kb (list tagged '(YearFn 2000)) 'CxUniverse))))
+      (testing "a not_assertible correspondence still stores the prover's value"
+        (let [hm (v/assert kb (list tagged (list 'CxMonadOfFn s)) 'CxUniverse)]
+          (is (= (list tagged CxStory) (:sentence (v/sentex kb hm))))
+          (is (= (inc before) (maps))))))))
 
 (tu/deftest-kb an-ill-formed-correspondence-is-refused
   (tu/with-terms [MotherFn motherOf Mary]
@@ -3318,3 +3348,12 @@
           (is (v/ask? kb (list admires Ann (list LeaderFn Blues)) 'CxUniverse))
           (is (= 1 (count (set (map #(v/term-expression kb %) ks)))))
           (is (every? es (map #(v/term-expression kb %) ks))))))))
+
+(tu/deftest-kb proxy-term-answers-a-stored-member-and-a-reified-constant
+  (tu/with-terms [Someone Ann]
+    (v/assert kb (list 'proxy_term Someone) 'CxUniverse)
+    (is (v/ask? kb (list 'proxy_term Someone) 'CxUniverse) "a stored membership answers")
+    (is (not (v/ask? kb (list 'proxy_term Ann) 'CxUniverse)) "a determinate individual does not")
+    (let [k (symbol "nat" "tmp1")]
+      (is (v/ask? kb (list 'proxy_term k) 'CxUniverse)
+          "a reified constant answers with no stored membership"))))

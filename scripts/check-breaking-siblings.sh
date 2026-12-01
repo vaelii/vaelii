@@ -66,6 +66,7 @@
 #   bash scripts/check-breaking-siblings.sh --limit 0       # every hit, not the first 5
 #   bash scripts/check-breaking-siblings.sh --all-files     # prose and data too
 #   bash scripts/check-breaking-siblings.sh --strict        # fail on an entry saying too little
+#   bash scripts/check-breaking-siblings.sh --no-tty        # no colour (`--tty`: colour on a pipe)
 #
 # `lein check-siblings` runs it over the unreleased section.
 { # one brace group, read whole before it runs: scripts/lint-shellcheck.sh says why
@@ -113,6 +114,9 @@ fi
 SCAN_GLOBS=('*.clj' '*.cljc' '*.cljs' '*.edn' '*.txt' '*.sh' '*.py' '*.java'
             '*.sql' '*.yml' '*.yaml')
 
+# `--tty` / `--no-tty` come from the `lein check-siblings` alias: lein-shell pipes this
+# script's stdout, so `-t 1` cannot say whether a terminal is watching.
+IS_TTY=0; [[ -t 1 ]] && IS_TTY=1
 section=""
 limit=5
 strict=0
@@ -132,6 +136,8 @@ while [[ $# -gt 0 ]]; do
     --limit)     limit="${2:-5}"; shift 2 ;;
     --strict)    strict=1; shift ;;
     --all-files) all_files=1; shift ;;
+    --tty)       IS_TTY=1; shift ;;
+    --no-tty)    IS_TTY=0; shift ;;
     -h|--help)   usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -153,18 +159,14 @@ fi
 # suppression per printf is more noise than the variable is.
 BQ='`'
 
-color=0
-case "$(printf '%s' "${VAELII_COLOR:-}" | tr '[:upper:]' '[:lower:]')" in
-  always) color=1 ;;
-  never)  color=0 ;;
-  *) [[ -z "${NO_COLOR:-}" && -z "${CI:-}" \
-        && ( -t 1 || ( -n "${TERM:-}" && "${TERM:-}" != dumb ) ) ]] && color=1 ;;
-esac
-if [[ $color -eq 1 ]]; then
-  BOLD=$'\e[1m'; DIM=$'\e[2m'; YELLOW=$'\e[33m'; RST=$'\e[0m'
-else
-  BOLD=''; DIM=''; YELLOW=''; RST=''
-fi
+# shellcheck source=scripts/lib/ui.sh
+. "$ROOT/scripts/lib/ui.sh"
+# shellcheck source=scripts/lib/revision.sh
+. "$ROOT/scripts/lib/revision.sh"
+color=0; ui_color_wanted "$IS_TTY" && color=1
+ui_init "$color"
+COLS=$(ui_cols); (( COLS > 110 )) && COLS=110
+BOLD="$U_BOLD$U_INK"; DIM="$U_MUTED"; YELLOW="$U_WARN"; RST="$U_OFF"
 
 # ── the siblings actually on this machine ──────────────────────────────────
 present_names=(); present_dirs=(); absent=()
@@ -310,7 +312,9 @@ if [[ -n "$section" ]]; then
   [[ -n "$header" ]] || header="$(grep -m1 '^## .*unreleased' CHANGELOG.md)"
 fi
 
-printf '%sbreaking-siblings%s  %s\n' "$BOLD" "$RST" "${header#\#\# }"
+# The rule names the section's version and date; the release title stays in the changelog.
+title="${header#\#\# }"; title="${title%% — \"*}"
+printf '%s\n' "$(ui_rule "$COLS" check-siblings "$(ui_clip "$title" $((COLS - 24)))")"
 if [[ ${#present_names[@]} -gt 0 ]]; then
   printf '  %sread: %s%s\n' "$DIM" "${present_names[*]}" "$RST"
 else
@@ -363,7 +367,7 @@ report_entry() {
       quiet+=("$token")
     else
       entry_hits=$((entry_hits + token_hits)); total_hits=$((total_hits + token_hits))
-      printf '  %s%s%s\n%s' "$BQ" "$token" "$BQ" "$body"
+      printf '  %s%s%s%s%s\n%s' "$U_ACC" "$BQ" "$token" "$BQ" "$RST" "$body"
     fi
   done
   if [[ ${#quiet[@]} -gt 0 ]]; then
@@ -385,8 +389,8 @@ while IFS=$'\t' read -r kind a b; do
 done <"$records"
 report_entry
 
-printf '%s%d Breaking/Refusal entries, %d with sibling hits, %d hits in all%s\n' \
-       "$BOLD" "$entries" "$with_hits" "$total_hits" "$RST"
+printf '%s\n' "$(ui_rule "$COLS" "" "$(revision_brief)")"
+printf '%s\n' "$(ui_nums "$entries Breaking/Refusal entries · $with_hits with sibling hits · $total_hits hits in all")"
 bad=0
 if [[ ${#malformed[@]} -gt 0 ]]; then
   printf '%s%d entry(ies) the class check refuses:%s\n' "$YELLOW" "${#malformed[@]}" "$RST"

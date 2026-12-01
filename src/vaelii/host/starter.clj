@@ -53,8 +53,8 @@
         - CxNormalPhysicalConditions.txt — the states of matter at room temperature
                                  and pressure: stone, wood and glass are solid,
                                  mercury is liquid, metal_stuff is solid by default. Opt-in.
-        - CxRealWorld.txt — the real world: restates monotonic the separations
-                                 a fiction may deny.
+        - CxRealWorld.txt — the real world, a monad of time Forever: restates
+                                 monotonic the separations a fiction may deny.
         - CxSize.txt      — comparative size: stated between kinds, computed
                                  between objects from their measures.
         - CxSocial.txt    — what acquaintance follows from; employment as one way

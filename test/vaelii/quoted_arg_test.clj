@@ -269,15 +269,15 @@
         "the tail is typed, the position below the start is not")))
 
 (tu/deftest-kb a-meta-sentex-names-the-sentex-it-is-about-by-its-handle
-  ;; except, exceptWhen and contradicts each name a stored sentex as (sentexHandle N), a
-  ;; sentex_handle_term taken as written, so a bare integer or a symbol there is refused.
+  ;; except, exceptWhen and contradicts name a stored sentex as (sentexHandle N), so a bare
+  ;; integer or a symbol there is refused: by the quotedArg declaration, or by shape for except.
   (tu/with-terms [dog cat Rex]
     (v/assert kb (list 'unary_predicate dog) 'CxUniverse)
     (let [f (v/assert kb (list dog Rex) 'CxUniverse)
           r (v/assert kb (list 'implies (list dog '?x) (list cat '?x)) 'CxUniverse)]
       (testing "except"
-        (is (= :quoted-arg-type (refusal kb (list 'except 212))))
-        (is (= :quoted-arg-type (refusal kb (list 'except Rex))))
+        (is (= :not-well-formed (refusal kb (list 'except 212))))
+        (is (= :not-well-formed (refusal kb (list 'except Rex))))
         (is (nil? (refusal kb (list 'except (list 'sentexHandle f))))))
       (testing "exceptWhen's rule"
         (is (some? (refusal kb (list 'exceptWhen (list dog '?x) 212))))

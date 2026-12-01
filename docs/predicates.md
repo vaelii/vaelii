@@ -363,9 +363,8 @@ exists to surface: a declaration that landed in the grammar without anybody deci
 the engine reads it. Both are on `vaelii.core`; see [api.md](api.md).
 
 The audit's population is named in the KB. A `definitional_predicate` is a predicate whose
-sentences about a term make up that term's definitional block
-([handbook ch. 6](../handbook/06-definitional-block.md)). Its members are `comment`, the
-example annotations, `genl`, the separations and the orders `type_type_by_order` holds.
+sentences about a term make up that term's definitional block. Its members are `comment`,
+the example annotations, `genl`, the separations and the orders `type_type_by_order` holds.
 They also include the relation kinds `relation_kind` holds, the rigidity kinds
 `rigidity_kind` holds, `eternal_predicate`, `arity` and the arity classes. The argument
 declarations, the algebraic relation properties, `termsRelated` and `seeAlso` are members

@@ -45,6 +45,23 @@
     (testing "a fully ground literal is a test — it matches at most once"
       (is (= 1 (plan/est-matches kb (list parentOf Tom Bob) #{}))))))
 
+(tu/deftest-kb a-stored-or-monotonic-literal-is-priced-as-its-inner-literal
+  (tu/with-terms [parentOf Tom Bob Ann Cid pug dog mammal CxPlan]
+    (doseq [[p c] [[Tom Bob] [Tom Ann] [Bob Cid] [Ann Cid]]]
+      (v/assert kb (list parentOf p c) CxPlan))
+    (v/assert kb (list 'genl pug dog) CxPlan)
+    (v/assert kb (list 'genl dog mammal) CxPlan)
+    (testing "stored reads the inner literal's counts, which bound the stored subset"
+      (is (= (plan/est-matches kb (list parentOf Tom '?y) #{})
+             (plan/est-matches kb (list 'stored (list parentOf Tom '?y)) #{})))
+      (is (= (plan/est-rows kb (list parentOf '?x '?y))
+             (plan/est-rows kb (list 'stored (list parentOf '?x '?y))))))
+    (testing "monotonic reads the inner genl literal's counts"
+      (is (= (plan/est-matches kb (list 'genl pug '?y) #{})
+             (plan/est-matches kb (list 'monotonic (list 'genl pug '?y)) #{})))
+      (is (= (plan/est-rows kb (list 'genl '?x '?y))
+             (plan/est-rows kb (list 'monotonic (list 'genl '?x '?y))))))))
+
 (tu/deftest-kb a-bound-token-is-not-charged-an-average
   ;; Three facts over two first arguments average 1 per value while Tom matches twice,
   ;; so an average charged to a bound ?x would read below the true match count.

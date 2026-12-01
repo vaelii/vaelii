@@ -27,6 +27,8 @@
             [vaelii.impl.decide.argument :as argument]
             [vaelii.impl.kb :as kb]
             [vaelii.impl.rules :as vr]
+            [vaelii.impl.sentex :as sx]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -290,3 +292,28 @@
      (is (some #(and (= :inert-argument (:violation %)) (= :inter-arg-type (:type (:detail %))))
                (v/violations kb))
          "and it is reported rather than silently lost"))))
+
+(tu/deftest-kb a-mark-or-prop-declaration-queues-no-membership-term
+  (tu/without-entailing
+   (tu/with-terms [metatype_target propRel]
+     (let [cands (reasoning/nogood-candidates kb)]
+       (doseq [s [(list 'disjoint_metatype metatype_target) (list 'symmetric propRel)]]
+         (argument/note! kb (sx/sentex s 'CxUniverse) true))
+       (is (not (contains? (::argument/terms @cands #{}) metatype_target))
+           "the mark's subject is not queued as a membership term")
+       (is (not (contains? (::argument/terms @cands #{}) propRel))
+           "the prop's subject is not queued as a membership term")
+       (argument/note! kb (sx/sentex (list 'type_relation_predicate propRel) 'CxUniverse) true)
+       (is (contains? (::argument/kinds @cands #{}) propRel)
+           "a type_relation_predicate still yields its subject")))))
+
+(tu/deftest-kb a-registered-declaration-queues-no-membership-term-and-a-type-does
+  (tu/without-entailing
+   (tu/with-terms [CxStory dog Fido]
+     (let [cands (reasoning/nogood-candidates kb)]
+       (argument/note! kb (sx/sentex (list 'non_eternal_time_slice_context CxStory) 'CxUniverse) true)
+       (is (not (contains? (::argument/terms @cands #{}) CxStory))
+           "a wff declaration's context is not queued as a membership term")
+       (argument/note! kb (sx/sentex (list dog Fido) 'CxUniverse) true)
+       (is (contains? (::argument/terms @cands #{}) Fido)
+           "a real type's member is queued as a membership term")))))

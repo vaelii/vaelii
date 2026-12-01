@@ -148,11 +148,11 @@
   "The taxonomy keys an image leaves as the open made them: the six callbacks, the
   index store `kb/open-kb` installs with its `:raw?` flag and the change clock, which
   belong to the KB, the
-  three side caches, each keyed by a relation's own `:gen` or the change clock,
+  four side caches, each keyed by a relation's own `:gen` or the change clock,
   the supporter cache, which fills from the index on a read, and the reach memo, which
   the KB installs beside its callbacks and fills on a read (`kb/held-forward-reach`)."
   [:supporter-filter-active? :supporter-visible? :network-filter-active? :network-visible?
-   :edge-visible? :network-edge-visible? :supporter-reaches? :supporter-sentence :index :raw? :closure-memo :closure-lru :rewrite-order
+   :edge-visible? :network-edge-visible? :supporter-reaches? :supporter-sentence :index :raw? :closure-memo :closure-lru :rewrite-order :genl-kind
    :supporters :supporter-reach :clock])
 
 ;; ---- which KB ---------------------------------------------------------------
@@ -539,6 +539,7 @@
                         (if (contains? (:taxonomy st) rewrite-query/consumer-key)
                           installed
                           (dissoc installed rewrite-query/consumer-key)))))
+             (reset! (:genl-kind @(reasoning/taxonomy kb)) {})
              (doseq [[a v] (:atoms st)] (reset! (get (reasoning/of kb) a) v))
              ;; the discovery memo's `:mark` names a point in the writer's touched set,
              ;; and the installed network opens touched sets of its own at generation 0, where

@@ -386,6 +386,23 @@
             (v/retract! kb c))
           (v/retract! kb d))))))
 
+(tu/deftest-kb the-denial-of-a-stated-genlCx-edge-loses-and-the-edge-stays-believed
+  ;; `genlCx` is a `decide/held-members` baseline forced-monotonic member, so a stated
+  ;; edge is never the loser of a clash: its denial is, and a monotonic denial takes the
+  ;; placed defeat.  The edge reads believed at every reader, and the withdrawal read
+  ;; answers false there.
+  (tu/with-terms [CxA CxB]
+    (v/assert kb (list 'genlCx CxA 'CxUniverse) 'CxUniverse M)
+    (let [E (v/assert kb (list 'genlCx CxB CxA) 'CxUniverse)
+          D (v/assert kb (list 'not (list 'genlCx CxB CxA)) CxA M)]
+      (testing "the edge is believed where the denial states itself"
+        (doseq [cx [CxA CxB]]
+          (is (true? (:believed? (v/belief-status kb E cx)))))
+        (is (false? (:withdrawn? (v/belief-status kb E CxB)))
+            "a denial a forced member never loses withdraws nothing"))
+      (testing "the denial takes the placed defeat at its own context"
+        (is (false? (:believed? (v/belief-status kb D CxA))))))))
+
 ;; ---- the definition over random worlds
 
 (def ^:private world-up

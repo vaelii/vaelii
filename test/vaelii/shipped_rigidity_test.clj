@@ -395,7 +395,7 @@
 (tu/deftest-kb the-time-slice-and-monad-vocabulary-is-eternal-and-cxtimefn-time-invariant
   ;; CxTimeFn is a function, so it takes the invariant kind and no eternal_predicate mark.
   (all-eternal kb '[cxMonadOf cxTimeOf datetimeRangeOf genlMonad intervalAfterOf
-                    intervalBeforeOf monad_context subtimeOf timeIntersectionOf
+                    intervalBeforeOf subtimeOf timeIntersectionOf
                     time_slice_context]
                'CxUniverse)
   (all-of-kind kb 'time_invariant_relation '[CxTimeFn timezone zonedDatetimeOf] 'CxUniverse)

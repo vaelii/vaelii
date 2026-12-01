@@ -115,12 +115,9 @@
       (is (v/disjoint? kb dog cat)))))
 
 (tu/deftest-kb a-rule-concluded-membership-is-recorded-where-an-asserted-one-is
-  ;; The member arm keys on nothing a table can name — the functor *is* the metatype —
-  ;; so it is one of the structural integrate arms, and the derivation path has to reach
-  ;; it.  `rebuild-taxonomy`'s member pass walks every stored `(M T)` whatever put it
-  ;; there, so an arm the derivation path skipped would separate the pair only once a
-  ;; restart had replayed it: the running KB and the recovered one disagreeing about one
-  ;; store, which is the one thing a derivation-path integration exists to prevent.
+  ;; The member arm is a structural integrate arm, keyed on the functor.  `rebuild-taxonomy`'s
+  ;; member pass walks every stored `(M T)`, so a derivation path that skipped the arm would
+  ;; record a member only after a restart.
   (let [species (tu/tmp-pred) dog (tu/tmp-type) cat (tu/tmp-type) seed (tu/tmp-pred)
         Kim (tu/tmp-ind) t (reasoning/taxonomy kb)]
     (v/assert kb (list 'genlCx 'CxNaturalWorld 'CxUniverse) 'CxUniverse)
@@ -143,8 +140,8 @@
         (is (v/disjoint? kb dog cat))))))
 
 (tu/deftest-kb a-metatype-separates-predicates-not-only-individuals
-  ;; the definitional checks admit any term, so the predicate meta-ontology is
-  ;; enforced the way the domain is — this is what makes relation_kind bite
+  ;; the definitional checks admit any term, so a metatype over predicate kinds separates
+  ;; predicates as it separates individuals
   (let [kind (tu/tmp-pred) instanceKind (tu/tmp-type) typeKind (tu/tmp-type)
         rel (tu/tmp-pred) other (tu/tmp-pred)]
     (v/assert kb (list 'genl instanceKind 'predicate) 'CxUniverse)
@@ -186,15 +183,10 @@
 ;;; ── the reach of a disjointness: exactly its declaration's visibility ──
 
 (tu/deftest-kb a-disjointness-counts-only-where-its-declaration-is-visible
-  ;; The OpenCyc shape, now answered the way Cyc answers it: the context ancestor set is
-  ;; applied at lookup, so a `(disjoint …)` stated in one context separates the
-  ;; pair exactly where that statement is visible.  Cyc states `(disjointWith
-  ;; #$Place #$Agent-Generic)` in PhysicalGeographyMt alone, and separately makes a
-  ;; city both a place and (via GeopoliticalEntity, an Organization) an agent — and
-  ;; stays consistent, because the disjointness and the full subsumption path never
-  ;; coexist in any one context's ancestor set.  A sibling context that cannot see the
-  ;; declaration is not constrained by it; the unscoped read still reports every
-  ;; declaration in the KB, which is what a global auditor wants.
+  ;; A `(disjoint …)` separates the pair only where its statement is visible.  OpenCyc
+  ;; states `(disjointWith #$Place #$Agent-Generic)` in PhysicalGeographyMt alone and makes
+  ;; a city both a place and an agent elsewhere, and no one context's ancestor set holds
+  ;; both.  The unscoped read reports every declaration in the KB.
   (tu/with-terms [a_place an_agent a_city CxPhysicalGeography CxGeography
                   Delhi Cairo Rome]
     (v/assert kb (list 'genl a_place 'thing) 'CxUniverse)
@@ -228,8 +220,7 @@
              (mapv #(set (map :sentence (:sides %))) (v/contradictions kb)))))
 
     (testing "retracting the one supporter releases the declaring context too"
-      ;; refcounting is orthogonal to scoping: one supporter, so retraction tears
-      ;; the cache entry down and the declaring context stops convicting
+      ;; one supporter, so retracting it removes the cache entry at every reader
       (v/retract! kb (v/handle-of kb (list 'disjoint a_place an_agent) CxPhysicalGeography))
       (is (not (v/disjoint? kb a_place an_agent)))
       (v/assert kb (list a_city Rome) CxPhysicalGeography)
@@ -329,9 +320,7 @@
 
 (tu/deftest-kb a-disjoint-metatype-does-not-separate-genl-related-members
   ;; Two members of a disjoint metatype separate only when neither generalizes the
-  ;; other: `(genl bb aa)` says every `bb` is an `aa`, so they overlap and cannot be
-  ;; disjoint — the same rule the explicit-`disjoint` entry point applies.  Without the guard a
-  ;; type came out disjoint from its own supertype, and from itself.
+  ;; other: `(genl bb aa)` says every `bb` is an `aa`, so they overlap.
   (let [mkind (tu/tmp-pred)
         aa (tu/tmp-type) bb (tu/tmp-type) x (tu/tmp-ind)]
     (v/assert kb (list 'genlCx 'CxNaturalWorld 'CxUniverse) 'CxUniverse)
@@ -345,7 +334,7 @@
     (testing "nor from its own supertype it shares the metatype with"
       (is (not (v/disjoint? kb bb aa)))
       (is (not (v/disjoint? kb aa bb))))
-    (testing "and the entailed membership is admitted, not refused as a clash"
+    (testing "and the entailed membership holds beside the stated one"
       (v/assert kb (list bb x) 'CxNaturalWorld)
       (is (v/isa? kb x aa 'CxNaturalWorld) "every bb is an aa, so x is an aa"))))
 
@@ -387,3 +376,30 @@
         (v/assert kb (list 'genl pd pc) 'CxUniverse {:strength strength})
         (v/assert kb (list pd Yz) 'CxUniverse)
         (is (= verdict (:verdict (v/argue kb (list pb Yz) 'CxUniverse))))))))
+
+(tu/deftest-kb a-metatype-membership-or-a-cover-edge-carries-a-denial-only-at-monotonic
+  (doseq [[strength verdict] [[:default :unknown] [:monotonic :false]]]
+    (testing (str "a metatype membership at " strength)
+      (tu/with-terms [kind aa bb Xy]
+        (v/assert kb (list 'disjoint_metatype kind) 'CxUniverse)
+        (v/assert kb (list kind aa) 'CxUniverse {:strength strength})
+        (v/assert kb (list kind bb) 'CxUniverse {:strength strength})
+        (v/assert kb (list aa Xy) 'CxUniverse)
+        (is (= verdict (:verdict (v/argue kb (list bb Xy) 'CxUniverse))))))
+    (testing (str "a covering at " strength)
+      (tu/with-terms [whole pa pb other Xy]
+        (v/assert kb (list 'covering whole pa pb) 'CxUniverse {:strength strength})
+        (v/assert kb (list 'disjoint whole other) 'CxUniverse)
+        (v/assert kb (list other Xy) 'CxUniverse)
+        (is (= verdict (:verdict (v/argue kb (list pa Xy) 'CxUniverse))))))))
+
+(tu/deftest-kb an-exception-removes-a-denial-where-it-is-seen
+  (tu/with-terms [whole aa bb Xy CxBelow]
+    (v/assert kb (list 'genlCx CxBelow 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'genl aa whole) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (list 'genl bb whole) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (list 'sibling_disjoint whole) 'CxUniverse)
+    (v/assert kb (list aa Xy) 'CxUniverse)
+    (v/assert kb (list 'siblingDisjointException aa bb) CxBelow)
+    (is (= [:false :unknown]
+           (mapv #(:verdict (v/argue kb (list bb Xy) %)) ['CxUniverse CxBelow])))))

@@ -586,18 +586,20 @@
     ;; the record, as the premise bit does, and any write upgrades the slot.  The rank is a
     ;; cache over the record with the premise bit's flags-word residual (`rebuild-premises!`).
     ;; The id is guarded as `fetch` guards it, so a non-integer or negative id is the nil the
-    ;; memory store answers.
+    ;; memory store answers.  The slot read takes `premise-mark-read`'s read lock, so it runs
+    ;; parallel to fetches and blocks only against appends and compaction.
     (prof/record-fetch :premise-strength)
     (let [k (:sentexes kinds)]
       (if (and (integer? id) (not (neg? (long id))))
-        (if-let [slot (with-write (:lock k)
-                        (usable! k)
-                        (f/with-io-guard (:fault k) (:log-path k) false (f/read-slot (:idx k) id)))]
-          (let [rank (f/slot-strength (:flags slot))]
-            (if (pos? rank)
-              (strength/class-of-rank rank)
-              (or (:strength (fetch k id)) :default)))
-          :default)
+        (do (usable! k)
+            (if-let [slot (with-read (:lock k)
+                            (f/with-io-guard (:fault k) (:log-path k) false
+                              (f/read-slot (:idx k) id)))]
+              (let [rank (f/slot-strength (:flags slot))]
+                (if (pos? rank)
+                  (strength/class-of-rank rank)
+                  (or (:strength (fetch k id)) :default)))
+              :default))
         :default)))
 
   (clear-records! [_]

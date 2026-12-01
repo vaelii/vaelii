@@ -121,18 +121,19 @@
        :sentence (when rsx (sx/authored-sentence rsx))})))
 
 (defn log-entries
-  "Log `entries` at :warn as `report` logs them, tagged with the current chaining run,
-  and file nothing.  The forced-monotonic set's void firings log here: a `:forced-conclusion` entry is
-  read off the stored firings (`vaelii.core/violations`), not filed.  Logs nothing while
-  `*report-sink*` is bound."
-  [kb entries]
-  (when (and (seq entries) (not *report-sink*))
-    (let [run (:runs @(reasoning/chain-stats kb))]
-      (doseq [e entries]
-        (let [e (assoc e :run run)]
-          (trove/log! {:level :warn :id ::dropped-conclusion :data e})
-          (when (:rule e)
-            (trove/log! {:level :debug :id ::dropping-rule :data (dropping-rule kb e)})))))))
+  "Log `entries` at `level` (:warn by default, as `report` logs them), tagged with the
+  current chaining run, and file nothing.  The forced-monotonic set's void firings log here
+  at :debug: a `:forced-conclusion` entry is read off the stored firings
+  (`vaelii.core/violations`), not filed.  Logs nothing while `*report-sink*` is bound."
+  ([kb entries] (log-entries kb :warn entries))
+  ([kb level entries]
+   (when (and (seq entries) (not *report-sink*))
+     (let [run (:runs @(reasoning/chain-stats kb))]
+       (doseq [e entries]
+         (let [e (assoc e :run run)]
+           (trove/log! {:level level :id ::dropped-conclusion :data e})
+           (when (:rule e)
+             (trove/log! {:level :debug :id ::dropping-rule :data (dropping-rule kb e)}))))))))
 
 (defn report
   "Append dropped-conclusion entries to the accumulating ledger, tagged with the

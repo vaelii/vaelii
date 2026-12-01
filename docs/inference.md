@@ -1131,14 +1131,20 @@ about the rule.
   tuple it is stated at, and the pairs it adds through edges already stored are reached
   by joining, so `chain/closure-rejoins` re-joins every forward rule with an antecedent
   on that relation. A `(genl s t)` edge between symbols adds only pairs from the global
-  closure below `s` to the one above `t`. Each `genl` antecedent starts its join from those
-  pairs (`chain/edge-closure-starts`), and a rule whose antecedents take none is not
-  re-joined. Any other edge, a cover, and a `genl` antecedent of another shape re-join the
-  rule in full. A departing edge puts the same rules back on the agenda
-  (`special/resubsumption-seeds`, `special/departed-edge-seeds`), so a second path
-  re-derives the conclusion the departed edge's path licensed. Both are conditional on the
-  antecedent keys some stored rule reads (`reads/stored-rule-key?`), so a KB whose rules
-  read neither relation pays one membership test per edge. One chaining run re-joins a
+  closure below `s` to the one above `t`, and a cover adds them per part edge
+  (`tax/installed-edges`). Each `genl` antecedent starts its join from those pairs
+  (`chain/edge-closure-starts`), and a rule whose antecedents take none is not re-joined.
+  Any other edge and a `genl` antecedent of another shape re-join the rule in full. A
+  departing edge puts the same rules back on the agenda (`special/resubsumption-seeds`,
+  `special/departed-edge-seeds`), so a second path re-derives the conclusion the departed
+  edge's path licensed. A retracted `genl` edge re-joins them over its pairs
+  (`special/closure-edge-rejoins`), read before the teardown, and counts an
+  `(unknown (genl x y))` antecedent as a site too, since the departure can make it hold. An
+  edge that loses belief, or that a settle withdraws, re-joins them in full: one relabel can
+  take several edges, and pairs read after it miss a path through two of them. The arrival
+  and the departure re-joins are both conditional on the antecedent keys some stored rule
+  reads (`reads/stored-rule-key?`), so a KB whose rules read neither relation pays one
+  membership test per edge. One chaining run re-joins a
   rule in full once per taxonomy-generations value (`special/taxonomy-generations`,
   recorded in `chain/*closure-rejoins*`). A later edge datum at the same value fires the
   rule at its trigger position only. A full join reads the closure and the stored facts,
@@ -1211,11 +1217,19 @@ forward chaining agree about the rule.
   Withdrawing that mark respells the row as stated, and the matcher fires on it directly
   with no mark among the antecedents
   (`withdrawing-the-symmetric-mark-respells-the-pair-and-the-firing-stays-in`).
-- **An exception or a `genl` edge blocks at the conclusion's context.** The join reads
-  no `siblingDisjointException`, and a mark spares two types one of which is a `genl` of
-  the other. A firing whose conclusion's context reads the pair not separated, with no
-  stated `disjoint` there, is refused as `:separation` or blocked
-  (`chain/separation-exempted?`).
+- **A `genl` edge blocks at the conclusion's context, and an exception at its readers.**
+  The join and the placement read no `siblingDisjointException`, and a mark spares two
+  types one of which is a `genl` of the other. A firing whose conclusion's context reads
+  the pair not separated with exceptions left out, and sees no stated `disjoint`, is
+  refused as `:separation` or blocked (`chain/separation-exempted?`). A firing over a
+  mark route is placed whatever exception is stated. Each `siblingDisjointException`
+  over the route's pair places a guard defeat of the conclusion with the exception among
+  its blockers (`chain/separation-guard-placements`), so a reader that believes the
+  exception does not believe the firing. The guard removes the justification over that
+  route alone (`exc/guard-owners`), so a justification over a second route, whose pair no
+  exception names, keeps the conclusion believed. `chain-report` reports a firing that
+  guard holds out at its conclusion's context as a `:blocked` `:separation` refusal
+  (`a-separation-firing-is-believed-where-its-exception-is-not-in-every-order`).
 - **A separation moving re-checks and re-joins the rule over the types it moved.** A
   `partition`, `separating`, `disjoint_metatype`, `sibling_disjoint` or
   `siblingDisjointException` sentence, a membership in a disjoint metatype, a stated
@@ -1265,15 +1279,22 @@ Tom)` forward, as `prove` answers it backward.
   believed supporter per declaration, and a disjoint metatype's membership takes only a
   `:monotonic` supporter. The `genl` subsumptions the route climbs, on both sides, go on
   the firing as contrapositive links under the literal's `[:not T]` key, so placement
-  witnesses each with a path of `:monotonic` edges (`chain/negated-links`). A `:default`
+  witnesses each with a path of `:monotonic` edges (`chain/strict-links`). A `:default`
   edge on either side places nothing, which is the rule `res/separation-denials` applies
   to the query.
-- **The conclusion's context decides an exception or a mark spared.** The join reads no
-  `siblingDisjointException` and the global closure. A firing whose conclusion's context
-  sees no believed negation of the literal, and answers no denial of it at level 6
-  (`provers/exception-holds?`), is refused as `:separation` or blocked
-  (`chain/separation-exempted?`). The level-6 question reads a separation and a closed
-  extent alike, so a literal a grant withholds from the join is not refused here.
+- **A mark spared blocks at the conclusion's context, and an exception at its readers.**
+  The join and the placement read no `siblingDisjointException`, and the join reads the
+  global closure. A firing is refused as `:separation` or blocked
+  (`chain/separation-exempted?`) when its conclusion's context reads no denial of the
+  literal. The context reads a denial through a believed negation it sees, through a
+  separation read with exceptions left out (`res/separation-denied?`), or through the
+  level-6 question (`provers/exception-holds?`). The level-6 question reads a closed
+  extent too, so a literal a grant withholds from the join is not refused here. A firing
+  over a mark route is placed whatever exception is stated, and each
+  `siblingDisjointException` over the route's pair places a guard defeat of the
+  conclusion, as for a `disjoint` antecedent (`chain/separation-guard-placements`). A
+  context below the exception's that believes a denial of the exception believes the
+  firing (`a-separation-denial-firing-is-believed-below-a-denial-of-its-exception`).
 - **An arriving membership re-joins the rules it can satisfy.** The rule index files the
   antecedent under `[:not T]`, which `(S x)` does not trigger.
   `chain/separation-denial-rejoins` reads the stored `[:not T]` keys a declaration
@@ -1287,7 +1308,8 @@ Tom)` forward, as `prove` answers it backward.
   readers of a lazy-forward rule a separation moves are not re-joined.
 
 `closure_join_test` asserts the arrival orders, the withdrawal by each ingredient, the
-`:monotonic` edge rule on both sides, the exception, and an edge between two marked types.
+`:monotonic` edge rule on both sides, the exception and a denial of it below its context,
+and an edge between two marked types.
 
 ## A type an application's function declares
 
@@ -1363,6 +1385,70 @@ justifications from the network. `lein perf`'s `calendar-re-mention` holds the 4
 moment to the cost of the 100th
 (`computed_support_test/a-conclusion-rests-once-on-each-mention-in-every-order-and-after-a-retraction`
 holds the count of supports).
+
+## A `stored` antecedent reads the stored sentexes
+
+`(stored S)` holds for each believed, visible stored sentex whose sentence unifies
+with the literal `S` on `S`'s own predicate. No closure, separation, computed answer,
+lazy-forward rule or spec predicate's fact satisfies it. So `(stored (genl ?a
+?b))` reads the stated edges and not the closure, and `(stored (disjoint ?a ?b))`
+reads the stated declarations and none of the pairs the sections above answer. A sentex
+on a symmetric or commutative predicate satisfies `(stored S)` in each argument order its
+mark licenses, and the reordered reading rests on the mark, as a bare literal's does. So a
+rule over `(stored (disjoint ?a ?b))` fires once for each order of a stated declaration.
+
+- **A generator over a declaration a closure reaches uses it.** A generator whose
+  antecedent reads the closure mints one rule per pair the closure answers, and every
+  `genl` edge moves that set and re-joins the generator. Over the stored declaration it
+  fires once per declaration and argument order, and the generated rule reaches the
+  subtypes in its own antecedents, through a `genl` literal that reads the closure
+  ([generators.md](generators.md)).
+- **The forward join and the trigger read `S`.** The rule index files the antecedent
+  under `S`'s key (`rules/antecedent-key`), and an arriving fact on `S`'s predicate
+  triggers it. A fact on a spec of that predicate triggers nothing
+  (`rules/stored-read-key`). In a join, `chain/join-stored-shape` takes the matcher's
+  facts for `S` and runs no computing arm.
+- **A query reads the store.** `provers/StoredSentenceProver` answers the goal from
+  `res/matches-visible` and is authoritative, so the backward chainers agree with the
+  forward join.
+- **The planner prices it as `S`**, and prices `(monotonic S)` the same way:
+  `plan/est-matches` and `plan/est-rows` read `S`'s counts, which bound the stored subset
+  from above. A selective `(stored (dog ?x))` therefore leads an open `(stored (?p ?x))`.
+- **It is refused where it would mean nothing.** An asserted `(stored S)`, one in
+  a consequent, one under a `not`, and one over anything but a literal are refused at
+  assert.
+
+`closure_join_test` asserts the stated edges in both arrival orders, the query, a
+`disjoint` over an inherited and a partitioned pair, a spec predicate's fact, and the
+refusals. `plan_test` asserts the pricing.
+
+## A `monotonic` antecedent reads the routes held at `:monotonic`
+
+`(monotonic (genl x y))` holds for each pair the `genl` closure joins through edges a
+reader holds at `:monotonic`. A `:default` edge does not contrapose, so a rule that
+concludes from a denial of the upper type reads its edges this way, as the negative fan
+does ("Under a negation the fan reverses", [Predicate subsumption in
+matching](#predicate-subsumption-in-matching)).
+
+- **The join reads the closure alone.** `chain/join-stored-shape` answers the literal
+  from `chain/solve-closure` and from no stored edge, and records each pair as a closure
+  link carrying `:strict`. An arriving edge seeds the trigger with that link too
+  (`chain/closure-trigger-seed`).
+- **Placement holds the link at `:monotonic`.** `chain/strict-links` puts the link beside
+  a negated literal's contrapositive ones, so each placement names a path whose every
+  edge `res/holding-class` reads `:monotonic` (`chain/strict-witness`). A firing over a
+  `:default` path places nothing, and one whose `:monotonic` supporter is stated in
+  another context lands below that context.
+- **A query reads the same closure.** `provers/MonotonicReadProver` answers the goal from
+  `tax/contrapositive-closure` at the asking context.
+- **The rule index files it under `genl`** (`sx/read-literal`), so the closure re-joins
+  reach it as they reach a plain `genl` antecedent.
+- **It is refused where it would mean nothing.** An asserted `(monotonic S)`, one in a
+  consequent, one under a `not`, and one over anything but a `genl` literal are refused
+  at assert.
+
+`closure_join_test` asserts the read over a `:default` and a `:monotonic` edge, the
+placement below a `:monotonic` supporter and its retraction, and the refusals.
 
 ## Backward chaining
 
@@ -2744,11 +2830,12 @@ taxonomy generation (`chain/*closure-rejoins*`). A join from bound starts runs a
 ## Deferred antecedents in a forward join
 
 A **deferred** (evaluable) literal is computed, not stored. `sentex/deferred-predicates`
-is the set, twenty-two members: `evaluate`, `lessThan`, `greaterThan`, `matchesPattern`,
-`different`, `unknown`, the six value kinds (`integer`, `string`, `number`, `boolean`,
-`keyword`, `character`), the five measure comparisons (`sameQuantity`, `quantityLessThan`,
-`quantityGreaterThan`, `quantityLessThanOrEqual`, `quantityGreaterThanOrEqual`) and the
-five aggregates (`agg/count` / `sum` / `min` / `max` / `avg`). A forward join
+is the set, twenty-three members: `evaluate`, `lessThan`, `greaterThan`, `matchesPattern`,
+`different`, `unknown`, the six value kinds
+(`integer`, `string`, `number`, `boolean`, `keyword`, `character`), the six measure
+comparisons (`sameQuantity`, `quantityLessThan`, `quantityGreaterThan`,
+`quantityLessThanOrEqual`, `quantityGreaterThanOrEqual`, `measuresAgree`) and the five
+aggregates (`agg/count` / `sum` / `min` / `max` / `avg`). A forward join
 that ran *every* antecedent through `res/match-pattern` would look a deferred one up
 as a fact nobody ever asserts, find nothing, and kill the join — silently, since an
 empty join is indistinguishable from a rule with nothing to fire on. The backward
@@ -3174,11 +3261,13 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   the `genlCx` closure between the two contexts' monads (a `CxTimeFn` slice's monad is its
   first argument). **Complete (100)**: `genlMonad` is `not_assertible`, so no stored fact
   answers it ([time.md](time.md)).
-- **ContextPartsProver** — `monad_context`, `cxMonadOf` and `cxTimeOf` goals with the
-  context ground, answered from the `natFormula` map of a slice's `cx/` constant: a
-  context that is not a slice is its own monad and covers `Forever`. `monad_context`
-  further asks `(context c)` at level 6. **Complete (100)**: all three are
-  `not_assertible` ([time.md](time.md#a-context-at-a-time-cxtimefn-and-the-monad)).
+- **ContextPartsProver** — `cxMonadOf` and `cxTimeOf` goals with the context ground,
+  answered from the `natFormula` map of a slice's `cx/` constant and the believed
+  `(cxTimeOf c ?t)` facts the reader sees. A context that is not a slice is its own monad.
+  It answers the stated time and the slice time beside one another, or no time when
+  neither is known. Two differing times are a contradiction. **Complete (100)**: it reads
+  the believed `cxTimeOf` facts itself, and `cxMonadOf`
+  is `not_assertible` ([time.md](time.md#a-context-at-a-time-cxtimefn-and-the-monad)).
 - **SliceOrderProver** — `subtimeOf` and `subintervalOf` goals with at least one side
   ground, answered from the `genlCx` closure between two slices of one monad: the time of
   a slice that sees another lies within the other's. Each answered time takes the
@@ -3315,6 +3404,12 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   open `(different ?x Y)` is a search of the whole domain's complement, and
   `applicable?` refuses it rather than answering it explosively. `:lookup`, 100. See
   [equality.md](equality.md).
+- **ProxyTermProver** — `(proxy_term T)`, T ground: whether T is a placeholder or an
+  indeterminate term, read by `provers/proxy-term?` from a stored membership of
+  `proxy_term` or a subkind and from the reified constants that are built-in members
+  (`determinateness` reads the same predicate). A rule reads it as a guard on a
+  functional collision: a proxy filler merges onto the slot's one determinate constant
+  instead of forming a nogood. `:lookup`, 100. See [equality.md](equality.md).
 - **EqualityProver** — `(sameAs A B)` and `(equals A B)` read as the closure's relation:
   a ground goal holds when both sides reach one normal form in the asking context, so
   the stated, symmetric, reflexive and chained forms all answer, and a goal binding a
@@ -3347,6 +3442,13 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   *is* the negative answer. Ground only, for `unknown`'s reason. `:compute`, partial
   (50) — it augments the stored `(not (P a))` `FactProver` answers. See
   [naf.md](naf.md).
+- **StoredSentenceProver** — `(stored S)` answers from the sentexes stored for `S`'s own
+  predicate (`res/matches-visible`), with no closure, separation, computed or rule answer.
+  `:lookup`, authoritative (100). See [A `stored` antecedent](#a-stored-antecedent-reads-the-stored-sentexes).
+- **MonotonicReadProver** — `(monotonic (genl x y))` answers from
+  `tax/contrapositive-closure` at the asking context, so a `:default` edge on the path
+  places nothing. `:compute`, complete (100). See [A `monotonic`
+  antecedent](#a-monotonic-antecedent-reads-the-routes-held-at-monotonic).
 - **DefnSufficientProver** — a ground unary membership goal `(Coll a)` answered by
   *evaluating* a definitional condition rather than matching a stored one: the member is
   substituted into every `defnSufficient` condition in `Coll`'s **spec** ancestor set and the
@@ -3418,9 +3520,14 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   complete (100). core.txt states the same definition as eight backward rules, so the
   prover runs in the union beside the rules. A goal with the relation or the position
   open is answered by the rules, and each answer's proof cites its rule.
+- **StoredLengthProver** — `(storedTupleLength P n)`, P a constant: whether the index
+  stores a positive fact of `P` with `n` arguments, in any context and believed or not
+  (`reads/as-stored-shape-lengths`). `:lookup`, complete (100). A fact that is its length's
+  first or last names the predicate in `support-answers-reading`, which re-joins the rules
+  reading it.
 - **FactProver** — index matches (`matches-visible`). Partial (50).
 
-Thirty-seven in all (`provers/default-provers`), and `provers/registry` is the live list — an application's own
+Forty-one in all (`provers/default-provers`), and `provers/registry` is the live list — an application's own
 provers sit beside them in the same atom.
 
 **No prover expands a rule.** Rule search is `core/query`'s, at a depth the caller

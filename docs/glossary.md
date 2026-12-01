@@ -417,10 +417,10 @@ dilemma. See [nmtms.md](nmtms.md#a-defeat-dependency-cycle).
 
 **Deferred literal** ![inference](../.github/badges/cat-inference.svg): A literal
 whose position is operational, not logical, so canonicalization holds it in the
-author's order: the twenty-two `sentex/deferred-predicates` (`evaluate`, `lessThan`,
-`greaterThan`, `matchesPattern`, `different`, `unknown`, the six value kinds, the five
-quantity comparisons and the five aggregation operators) and a recursive rule's recursive
-literal. See
+author's order: the twenty-three `sentex/deferred-predicates` (`evaluate`, `lessThan`,
+`greaterThan`, `matchesPattern`, `different`,
+`unknown`, the six value kinds, the six quantity comparisons and the five aggregation
+operators) and a recursive rule's recursive literal. See
 [canonicalization.md](canonicalization.md).
 
 **`defnNecessary` / `defnSufficient` / `defnIff`** ![kb](../.github/badges/cat-kb.svg):
@@ -639,9 +639,9 @@ which in a closed world canonicalizes into the nested NAF
 the vacuous case (no `?y` satisfies `Body`) reads true. See [naf.md](naf.md).
 
 **Forced-monotonic set** ![tms](../.github/badges/cat-tms.svg): The predicates whose
-literals go OUT only by retraction: never the loser of a nogood, a denial of one the
-loser of its negation nogood, and concluded only by a rule whose antecedents are all
-forced-monotonic. The baseline
+literals go OUT only by retraction: never the loser of a nogood, and a denial of one the
+loser of its negation nogood. A firing concludes one only when its rule's antecedents and
+its matched literals are all forced-monotonic. The baseline
 forced-monotonic set is the engine's own, which every context reads; a
 `(forced_monotonic_predicate P)` stated in any context, CxUniverse's included, adds `P` to
 the set at the contexts that see and believe the declaration. See [nmtms.md](nmtms.md#the-forced-monotonic-set).

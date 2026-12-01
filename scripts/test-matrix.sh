@@ -154,14 +154,19 @@
 # and for MATRIX_RED_COOLDOWN seconds no matrix starts or queues: the refusal (exit 75)
 # names the red run's directory, which tests failed under which configurations, and who
 # asked for the run (`requested-by` in the run directory), and tells the requester to report
-# that to the user and wait.  A green run lifts it.
+# that to the user and wait.  A green run lifts it.  A red run whose HEAD moved, or whose
+# src/ or test/ went dirty, is not marked red.  Its red names no commit: a test that reads
+# a file at run time read the new file beside the old source.  Such a run writes
+# `tree-moved` in its run directory, starts no cooldown and drops no queue.  `--covered`
+# passes over its failed configurations.  An `--owed` one queues its own baseline again
+# and exits 75, as a yield does.
 #
 # Exit: 0 when every configuration run passed (and 0 with nothing run when `--owed`
-# finds nothing owed, which it says), 1 when one failed, 130 when interrupted.  A tree
-# that moved does not change the exit status — it is a fact about the runs, not a
-# verdict on them, and a green matrix across two revisions is still that many green runs.
+# finds nothing owed, which it says), 1 when one failed, 130 when interrupted.  A green
+# matrix across two revisions is still that many green runs, and exits 0.
 # 75 when the run did not start because another matrix holds the lock (queued, for
-# `--owed`), or when it yielded to a queued request.  `--covered`: 0 covered, 1 an owed configuration's newest run failed, 75 not
+# `--owed`), when it yielded to a queued request, or when an `--owed` run went red under
+# a moving tree and queued itself again.  `--covered`: 0 covered, 1 an owed configuration's newest run failed, 75 not
 # yet run.
 
 # Under `sh` — not bash, or bash in POSIX mode — the libraries' `< <(…)` is a syntax
@@ -183,7 +188,7 @@ case "${1:-}" in
   --no-tty) SUITE_TTY=0; shift ;;
 esac
 
-# colours, `hms`, the log readers, and — through it — the revision helpers
+# colours, the log readers, and — through it — the revision helpers
 # shellcheck source=scripts/lib/suite-marks.sh
 . scripts/lib/suite-marks.sh
 # shellcheck source=scripts/lib/suite-configs.sh
@@ -198,47 +203,23 @@ esac
 # shellcheck source=scripts/lib/runlog.sh
 . scripts/lib/runlog.sh
 
-# The live dashboard — a repainted frame in which each configuration's command line and
-# its bar alternate — runs on a terminal.  A pipe, a redirect or CI gets the scrolling
+# The live dashboard — a repainted frame with one row per configuration (`redraw`) — runs
+# on a terminal.  A pipe, a redirect or CI gets the scrolling
 # heartbeat lines instead: a log wants those, and cursor motion painted into one is
 # noise.  `SUITE_PROGRESS=lines` forces the heartbeat on a terminal too.
 if (( IS_TTY )) && [[ "$PROGRESS" == marks ]]; then LIVE=1; else LIVE=0; fi
 
 # ---- how wide, and how tall ---------------------------------------------------
 #
-# A BAR GETS ITS OWN LINE, alternating with the `command # log` line above it, and the
-# reason is arithmetic rather than taste.  **NO LINE MAY EXCEED `COLS`.**  A line that
-# does is two screen rows where the frame counts one, and the `\033[<n>A` that repaints
-# it then moves up one row short — every second, so the dashboard walks down the screen
-# leaving a trail of itself.  A bar sharing its line with a command and an absolute log
-# directory cannot be held under that bound: the directory alone runs to about fifty
-# columns and the command to eighteen, which leaves an 80-column terminal no room for a
-# bar at all.  So a bar shares its line with nothing, every line is clamped, and `BLOCK`
-# is counted from the rows actually painted rather than assumed.
-#
-# `BARW` is the COMPACT layout's bar — the one that does share its line, with a name and
-# a count of known width, so a constant is enough for it.  The alternating layout sizes
-# each bar from the text beside it instead (`bar_width`): the suffix there carries a
-# revision and a clock, and a constant that fits one frame is a constant that overflows
-# the next.
-BARW=$(( COLS - 46 )); (( BARW < 12 )) && BARW=12; (( BARW > 32 )) && BARW=32
-
-# How many cells are left for a bar once its indent and the text after it are spoken
-# for.  The suffix is ASCII — counts, a clock, a revision — so its length is its width,
-# which is exactly why the bar is sized from it and not the other way round.  The
-# leading `- 1` is the column of headroom a terminal that wraps ON the last cell needs.
-bar_width() {                                      # bar_width <indent> <suffix>
-  local w=$(( COLS - 1 - $1 - 2 - ${#2} ))
-  (( w < 12 )) && w=12
-  (( w > 56 )) && w=56
-  printf '%s' "$w"
-}
-
-# `ROWS` and `COLS` are suite-marks', measured off `/dev/tty` where there is one.  The
-# height settles one decision here: a frame taller than the terminal cannot be repainted
-# in place at all — it scrolls, and every cursor-up lands somewhere it did not mean to —
-# so `redraw` measures its frame against `ROWS` and falls back to the compact
-# one-line-per-configuration form rather than painting a broken one.
+# **NO LINE MAY EXCEED `COLS`.**  A line that does is two screen rows where the frame
+# counts one, and the `\033[<n>A` that repaints it then moves up one row short — every
+# second, so the dashboard walks down the screen leaving a trail of itself.  So every
+# row is clipped to its room, and `BLOCK` is counted from the rows actually painted.
+# `ROWS` and `COLS` are suite-marks', measured off `/dev/tty` where there is one.  A
+# frame taller than the terminal cannot be repainted in place either, so `redraw` folds
+# the passed rows into one line when the whole frame would not fit.  `RULE_W` is the
+# width of the title rules, which stop at 110 columns as `lein gate`'s and `lein perf`'s do.
+RULE_W=$COLS; (( RULE_W > 110 )) && RULE_W=110
 
 SELECTOR=":default"
 JOBS="${MATRIX_JOBS:-}"
@@ -365,7 +346,8 @@ red_notice() {
 # The owed set of the commits (`<rev>` alone is `<rev>^..<rev>`), each configuration in
 # it matched against the newest run of it, in the primary's run directories, whose
 # compiled revision contains the tip.  A run started over a dirty src/ or test/ answers
-# for no commit and is passed over.  Read-only, so it runs from any worktree.
+# for no commit and is passed over, as is a failed configuration of a run whose tree moved
+# (`tree-moved`).  Read-only, so it runs from any worktree.
 covered_report() {
   local from tip home c d row rev st dirty verdict pending=0 failed=0 want=() path got
   case "$1" in
@@ -397,6 +379,7 @@ covered_report() {
       [[ "$st" == passed || "$st" == failed ]] || continue   # stopped, skipped: no verdict
       git merge-base --is-ancestor "$tip" "$rev" 2>/dev/null || continue
       d=${d%/summary.tsv}
+      [[ "$st" == failed && -e "$d/tree-moved" ]] && continue   # a red the moved tree names no commit for
       dirty=$(awk -F'\t' -v l="logs/test-matrix/${d##*/}" '$4 == "matrix" && $11 == l { print $8 }' \
                 "$home/logs/runs.tsv" 2>/dev/null | tail -1)
       [[ "${dirty:-0}" -gt 0 ]] && continue
@@ -705,11 +688,13 @@ printf '%s\n' "${MATRIX_REQUESTED_BY:-$(matrix_requester)}" | tr , '\n' >|"$OUT_
 
 RUN_NS_COUNT=$(selected_ns_count "$SELECTOR")
 
-# ^C stops every running suite and then the script.  `set -m` puts each job in its own
-# process group so one signal reaches everything a run is — the `lein` wrapper, its JVM
-# and the project JVM it forks — rather than killing the wrapper and orphaning the JVM
-# that holds the CPU.  `test-backends.sh` carries the long form.
-set -m
+# ^C stops every running suite and then the script.  `set -m` around each launch puts
+# the job in its own process group so one signal reaches everything a run is — the `lein`
+# wrapper, its JVM and the project JVM it forks — rather than killing the wrapper and
+# orphaning the JVM that holds the CPU.  `test-backends.sh` carries the long form.  Job
+# control is off everywhere else: with it on, each fork of the poll loop calls
+# `setpgid`, and without a terminal (`nohup`) about one in a hundred prints `child
+# setpgid … Operation not permitted`.
 FAILED=()
 n=${#CONFIGS[@]}
 
@@ -768,33 +753,19 @@ for ((i = 0; i < n; i++)); do
   for c in ${prot_run[@]+"${prot_run[@]}"}; do [[ "${CONFIGS[i]}" == "$c" ]] && prot[i]=1; done
 done
 
-# ---- the per-row reproducer ---------------------------------------------------
+# ---- the reproducer ---------------------------------------------------------
 #
-# What each dashboard row is labelled with: the command that runs THAT configuration
-# and nothing else.  A row's name alone answers "which one is slow"; the command
-# answers the question a red row actually raises, which is "how do I run just this
-# again", and it is the same question the header's `lein lint` / `lein test` lines are
-# there to answer for the matrix as a whole.
-#
-# `lein test-matrix <cfg>` rather than the env-prefixed `lein test` it expands to.  Both
-# run the one configuration; only this one fits — the tactician row's environment is two
-# assignments and 84 columns before a log path is appended, and a label that wraps is the
-# defect this layout exists to fix.  It is also the spelling the docs teach.
+# The header states once the command that runs one configuration again, and each row
+# names its configuration; together they answer "how do I run just this again" for a red
+# row.  `lein test-matrix <cfg>` rather than the env-prefixed `lein test` it expands to:
+# both run the one configuration, and the env form of the tactician row is two
+# assignments and 84 columns.
 row_cmd() {                                        # row_cmd <config>
   if [[ "$SELECTOR" == ":default" ]]; then printf 'lein test-matrix %s' "$1"
   else printf 'lein test-matrix %s %s' "$1" "$SELECTOR"; fi
 }
-
-# One label column for every row including the header's, so the `#` comments line up
-# down the whole frame.  Measured rather than guessed: which configurations run is
-# decided at runtime, and `--owed` can pick any subset of names of any length.
-CMD_W=$(( ${#SELECTOR} + 11 ))                     # `lein test <selector>`
-rcmd=()
-for ((i = 0; i < n; i++)); do
-  rcmd[i]=$(row_cmd "${CONFIGS[i]}")               # once, not once a second: `redraw`
-  (( ${#rcmd[i]} > CMD_W )) && CMD_W=${#rcmd[i]}   # repaints at 1 Hz and a command
-done                                               # substitution there is a fork a row
-(( CMD_W > COLS - 24 )) && CMD_W=$(( COLS - 24 ))  # a narrow terminal wins the argument
+NAME_W=0
+for c in "${CONFIGS[@]}"; do (( ${#c} > NAME_W )) && NAME_W=${#c}; done
 
 # shellcheck disable=SC2317,SC2329  # invoked from the INT/TERM trap below
 stop_all() {
@@ -872,11 +843,12 @@ record_interrupted() {
 
 # shellcheck disable=SC2317,SC2329  # ditto — `trap on_interrupt INT TERM`
 on_interrupt() {
-  trap - INT TERM
+  trap '' INT TERM   # the stop ends in SIGKILL within 5 s; a signal now would cut it short
   echo; echo "  ${RED}^C${OFF} ${DIM}stopping every running suite${OFF}"
   { stop_all; } 2>/dev/null
   record_interrupted
   echo "  ${DIM}partial logs in $OUT_DIR/${OFF}"
+  memory_admit_release
   matrix_lock_release
   exit 130
 }
@@ -938,9 +910,11 @@ launch() {                                         # launch <index>
   # The status comes from the marker the run echoes into its own log, never from a
   # pipeline: `test-parallel.sh`'s rule, and here it is also how completion is noticed
   # without `wait -n`, which is bash 4.3 and this is the 3.2 macOS ships.
+  set -m
   ( env "${envv[@]}" lein test "$SELECTOR" < /dev/null >> "$log" 2>&1
     echo "MATRIX-EXIT:$?" >> "$log" ) &
   pid[i]=$!
+  set +m
   pgid[i]=$(ps -o pgid= -p "${pid[i]}" 2>/dev/null | tr -d ' ')
   pgid[i]="${pgid[i]:-${pid[i]}}"
   # the group is what says which configuration a JVM under it is running; see the
@@ -971,7 +945,7 @@ reap() {                                           # reap <index> -> prints its 
   # the row and its failures inline as they land.
   if (( ! LIVE )); then
     printf '  %s %-16s %-52s %8s  %s\n' \
-      "$mark" "$cfg" "${fin[i]}" "$(hms $elapsed)" "${rev[i]}"
+      "$mark" "$cfg" "${fin[i]}" "$(ui_dur $elapsed)" "${rev[i]}"
     # the failing TESTS, not just their namespaces: "which namespace" cannot tell a
     # broken test from a configuration that disagrees, and the rollup needs the names
     if [[ "$code" -ne 0 ]]; then
@@ -991,100 +965,49 @@ reap() {                                           # reap <index> -> prints its 
 }
 
 # ---- the live dashboard (a terminal only) -----------------------------------
-# `redraw` repaints one row per configuration in place — queued, a filling bar while
-# running, ✔/✘ when done — from the same `ns_reached` poll the heartbeat reads.  It runs
+#
+# `redraw` repaints, in place, the matrix's own gauge (every namespace of every
+# configuration is a cell, so it advances while a row is mid-run), one row per
+# configuration and a footer:
+#
+#    ━━━━━━━━━━━━━━━━━━━━━━━━━╾──────────────────  812/1554 · 52% · 12m04s
+#  ✔ memory         2112 tests, 154418 assertions      4m12s
+#  ⠹ disk-log       ━━━━━━━━━━━━━━━━━━╾───────────  132/222 · 6m01s
+#  · rete           queued
+#    1 running · 1 done · 1 queued · 4 at a time
+#
+# A row shows the revision it compiled only when that differs from the header's.  The
+# gauges take the accent until a configuration fails, then the error colour.  It runs
 # only under `LIVE`, so a pipe or CI never sees a cursor-motion byte; the scrolling
 # heartbeat is what those get.
-
-# a proportional bar `━━━╾────────` `w` cells wide: heavy for the reached fraction, a
-# half-heavy head at the frontier, light for the rest.  No padding follows it, so its
-# multi-byte cells never have to line up with a byte-counted `printf` width — the colour
-# escapes it emits are zero-width bytes, so they do not disturb that either.  The reached
-# run and its head carry the verdict colour `col`; the unreached remainder is dim grey,
-# so the bar looks like a filling gauge rather than a solid green (or red) block.
-bar() {                                            # bar <reached> <total> <width> <col>
-  local reached="$1" total="$2" w="$3" col="$4" fill i s=""
-  (( total < 1 )) && total=1
-  fill=$(( reached * w / total )); (( fill > w )) && fill=w
-  # `${s}` braced, not `$s`: in a non-UTF-8 locale bash's bare-`$s` name scanner
-  # swallows the high bytes of the glyph that follows, and under `set -u` the bogus
-  # name reads as unbound and the bar comes back empty.  The braces end the name.
-  s="${col}"
-  for ((i = 0; i < w; i++)); do
-    if   (( i <  fill )); then s="${s}━"
-    elif (( i == fill )); then s="${s}╾${DIM}"     # head, then dim for the unreached rest
-    else                       s="${s}─"
-    fi
-  done
-  printf '%s%s' "$s" "$OFF"
-}
-
 BLOCK=0                                            # rows painted last time; 0 = not yet
+FRAMES=0
 
-# One painted line.  Every line of a frame goes through here, for the two things a
-# repaint needs and a bare `printf` does not: the old content of the row is cleared
-# first (a short line must not leave the tail of a longer one behind it), and the row
-# is COUNTED — `BLOCK` is what the next frame moves the cursor up by, and a frame that
-# guesses its own height is a frame that walks down the screen.
-#
-# Reached through dynamic scope, so `rows` is `redraw`'s local; `ns_lines` in
-# suite-marks.sh takes the same shape for the same reason.
+# One painted line: the row is cleared first, so a short line leaves no tail of a longer
+# one, and COUNTED, since `BLOCK` is what the next frame moves the cursor up by.  `rows`
+# is `redraw`'s local, reached through dynamic scope; `ns_lines` in suite-marks.sh takes
+# the same shape.
 paint() { printf '\033[K%s\n' "$1"; rows=$((rows + 1)); }
 
-# `…/tail`, never `head…`.  What a path's last components say — which run, which
-# configuration — is the whole of what the reader wants from it; the `/Users/…` in front
-# is what they already know, and a right-truncation keeps exactly that and drops the
-# rest.
-elide() {                                          # elide <text> <room>
-  local tail
-  (( ${#1} <= $2 )) && { printf '%s' "$1"; return; }
-  tail="${1: -$(($2 - 1))}"
-  # cut back to a separator when there is one, so the elision lands between components
-  # rather than inside a name: `…/vaelii/logs/run-48213`, not `…ull/vaelii/logs/…`
-  [[ "$tail" == */* ]] && tail="/${tail#*/}"
-  printf '…%s' "$tail"
-}
-
-# The same for text whose HEAD is the informative end — a run summary, where the counts
-# come first.  Marked, because `154418 assertion` is a number of assertions and a lie,
-# where `154418 assertion…` is a column that ran out of room.
-clip() {                                           # clip <text> <room>
-  (( ${#1} <= $2 )) && { printf '%s' "$1"; return; }
-  printf '%s…' "${1:0:$(($2 - 1))}"
-}
-
-# Pad to a column width in CHARACTERS.  `printf`'s `%-*.*s` counts BYTES, and the two
-# functions above end their work with a three-byte `…`: a precision lands mid-glyph and
-# emits half of it, and a width counts it as three columns and pads two short.  So no
-# padded field in this frame goes through `printf`'s width — `clip` and `elide` have
-# already bounded the text, and this pads it the way they measured it.
-pad() {                                            # pad <text> <width>
-  (( ${#1} >= $2 )) && { printf '%s' "$1"; return; }
-  printf '%s%*s' "$1" $(( $2 - ${#1} )) ""
-}
-
-# A `<command>  # <comment>` label row, clamped to the terminal.  The command sits in
-# the measured column so every `#` in the frame lines up, and the comment is elided
-# rather than allowed to wrap — this is the row whose overflow broke the repaint.
-label() {                                          # label <lead> <command> <comment>
-  local room=$(( COLS - 1 - 4 - CMD_W - 4 ))
-  (( room < 8 )) && room=8
-  printf '%s %s%s  # %s%s' "$1" "$DIM" "$(pad "$2" "$CMD_W")" "$(elide "$3" "$room")" "$OFF"
+# room <used> [<max>] prints the cells left on a row once <used> are spoken for, between
+# 8 and <max> (default 60).  The `- 1` is the column of headroom a terminal that wraps ON
+# the last cell needs.
+room() {
+  local w=$(( COLS - 1 - $1 ))
+  (( w > ${2:-60} )) && w=${2:-60}
+  (( w < 8 )) && w=8
+  printf '%s' "$w"
 }
 
 redraw() {
   (( LIVE )) || return 0
-  # up over the block painted last time, so this paint lands on top of it rather than
-  # below it
   (( BLOCK > 0 )) && printf '\033[%dA' "$BLOCK"
-  # green until something fails, then red — the bars carry the matrix's verdict-so-far,
-  # not just each run's progress
-  local barcol="$GREEN"; (( ${#FAILED[@]} > 0 )) && barcol="$RED"
-  local i cfg run=0 donec=0 q=0 reached=0 rows=0 tall extra sfx room
+  local barcol="$U_ACC"; (( ${#FAILED[@]} > 0 )) && barcol="$U_ERR"
+  local i cfg run=0 donec=0 q=0 reached=0 rows=0 extra sfx w m total fold=0 npass=0 names=""
   local -a rv=()
-  # One poll per config, read by both the aggregate bar and its own row, so a running
-  # config's log is grepped once a paint rather than twice.  A finished config counts as
-  # its whole namespace budget reached; a queued one as none.
+  FRAMES=$((FRAMES + 1))
+  # One poll per config, read by both the gauge and its own row.  A finished config
+  # counts as its whole namespace budget reached; a queued one as none.
   for ((i = 0; i < n; i++)); do
     case "${state[i]}" in
       running)       rv[i]=$(ns_reached "${logf[i]}"); run=$((run + 1)) ;;
@@ -1093,88 +1016,42 @@ redraw() {
     esac
     reached=$((reached + rv[i]))
   done
+  (( n + 3 > ROWS - 2 )) && fold=1
 
-  # WHETHER THE ALTERNATING FRAME FITS.  Two lines per running configuration, one for
-  # every other, plus the aggregate pair and the footer.  A frame taller than the
-  # terminal cannot be repainted in place — the terminal scrolls out from under the
-  # cursor arithmetic — so when it does not fit, the bar lines are dropped and the
-  # compact row carries its bar inline, which is what this dashboard was before.  The
-  # fallback is chosen per frame: a matrix whose last runs are finishing shrinks back
-  # into the alternating form on its own.
-  tall=$(( 3 + n + run ))
-  local alt=1; (( tall > ROWS - 2 )) && alt=0
-
-  # THE MATRIX AS ONE BAR, under its own reproducer.  Every namespace of every
-  # configuration is a cell, so it advances even while a row is mid-run.
-  if (( alt )); then
-    paint "$(label "   " "lein test $SELECTOR" "$ABS_OUT_DIR")"
-    sfx=$(printf '%d/%d  %s' "$reached" "$((n * RUN_NS_COUNT))" "$(hms $((SECONDS - T0)))")
-    paint "$(printf '    %s  %s%s%s' \
-      "$(bar "$reached" "$((n * RUN_NS_COUNT))" "$(bar_width 4 "$sfx")" "$barcol")" \
-      "$DIM" "$sfx" "$OFF")"
-  else
-    paint "$(printf '  %s%-*s%s %s' "$DIM" "$CMD_W" "lein test $SELECTOR" "$OFF" \
-      "$(bar "$reached" "$((n * RUN_NS_COUNT))" "$BARW" "$barcol")")"
-  fi
+  total=$((n * RUN_NS_COUNT)); (( total < 1 )) && total=1
+  sfx="$reached/$total · $((reached * 100 / total))% · $(ui_dur $((SECONDS - T0)))"
+  paint "   $(ui_bar "$reached" "$total" "$(room $((5 + ${#sfx})))" "$barcol")  $(ui_nums "$sfx")"
 
   for ((i = 0; i < n; i++)); do
-    cfg="${CONFIGS[i]}"
+    cfg="$(ui_pad "${CONFIGS[i]}" "$NAME_W")"
     case "${state[i]}" in
       running)
-        if (( alt )); then
-          # the row's own two lines: what to type to run it, where its log is, and then
-          # the bar with nothing else on the line to push it off the edge
-          paint "$(label "  ${DIM}⋯${OFF}" "${rcmd[i]}" "${logf[i]##*/}")"
-          sfx=$(printf '%s/%s  %s %s' "${rv[i]}" "$RUN_NS_COUNT" \
-                       "$(hms $((SECONDS - startt[i])))" "${rev[i]}")
-          paint "$(printf '    %s  %s%s%s' \
-            "$(bar "${rv[i]}" "$RUN_NS_COUNT" "$(bar_width 4 "$sfx")" "$barcol")" \
-            "$DIM" "$sfx" "$OFF")"
-        else
-          paint "$(printf '  %s⋯%s %-16.16s %s %s/%s  %s%s %s%s' \
-            "$DIM" "$OFF" "$cfg" "$(bar "${rv[i]}" "$RUN_NS_COUNT" "$BARW" "$barcol")" \
-            "${rv[i]}" "$RUN_NS_COUNT" "$DIM" "$(hms $((SECONDS - startt[i])))" \
-            "${rev[i]}" "$OFF")"
-        fi ;;
+        sfx="${rv[i]}/$RUN_NS_COUNT · $(ui_dur $((SECONDS - startt[i])))"
+        [[ "${rev[i]}" != "$START_REV" ]] && sfx="$sfx · ${rev[i]}"
+        w=$(room $((3 + NAME_W + 2 + 2 + ${#sfx})) 40)
+        paint " $U_ACC${UI_SPIN[(FRAMES + i) % 10]}$OFF $cfg  $(ui_bar "${rv[i]}" "$RUN_NS_COUNT" "$w" "$barcol")  $(ui_nums "$sfx")" ;;
       passed|failed)
-        # one line: a finished row has no bar to alternate with, and its summary is the
-        # answer its command was asked for
-        local m="$TICK"; [[ "${state[i]}" == failed ]] && m="$CROSS"
-        if (( alt )); then
-          sfx=$(printf '%s %s' "$(hms "${secs[i]}")" "${rev[i]}")
-          room=$(( COLS - 1 - 4 - CMD_W - 2 - ${#sfx} ))
-          (( room < 8 )) && room=8
-          (( room > 34 )) && room=34                # a wide terminal is not a reason to
-                                                    # stretch a summary across it
-          paint "$(printf '  %s %s%s%s %s %s%s%s' \
-            "$m" "$DIM" "$(pad "${rcmd[i]}" "$CMD_W")" "$OFF" \
-            "$(pad "$(clip "${fin[i]}" "$room")" "$room")" "$DIM" "$sfx" "$OFF")"
-        else
-          paint "$(printf '  %s %-16.16s %-44.44s %s%s %s%s' \
-            "$m" "$cfg" "${fin[i]}" "$DIM" "$(hms "${secs[i]}")" "${rev[i]}" "$OFF")"
-        fi ;;
+        if (( fold )) && [[ "${state[i]}" == passed ]]; then
+          npass=$((npass + 1)); names="$names ${CONFIGS[i]}"; continue
+        fi
+        m="$TICK"; [[ "${state[i]}" == failed ]] && m="$CROSS"
+        sfx="$(ui_dur "${secs[i]}")"
+        [[ "${rev[i]}" != "$START_REV" ]] && sfx="$sfx · ${rev[i]}"
+        w=$(room $((3 + NAME_W + 2 + 2 + ${#sfx})) 56)
+        paint " $m $cfg  $(ui_nums "$(ui_pad "$(ui_clip "${fin[i]}" "$w")" "$w")")  $DIM$sfx$OFF" ;;
       *)
-        # `queued` and `skipped` both land here and those are two different things news.
-        # `--fail-fast` sets `skipped` on everything after the failure, and a frame
-        # spelling that `queued` says work is still coming when the run has stopped —
-        # the closing frame is the one a reader keeps, and it would be the lie.  The
-        # summary below already distinguishes them; this makes the frame agree with it.
-        local w="queued"; [[ "${state[i]}" == skipped ]] && w="never started"
+        # `queued` and `skipped` are two different states: `--fail-fast` sets `skipped`
+        # on everything after the failure, and the closing frame is the one a reader keeps.
+        w="queued"; [[ "${state[i]}" == skipped ]] && w="never started"
         [[ "${state[i]}" == stopped ]] && w="stopped"
-        if (( alt )); then
-          paint "$(printf '  %s·%s %s%-*s%s %s%s%s' \
-            "$DIM" "$OFF" "$DIM" "$CMD_W" "${rcmd[i]}" "$OFF" "$DIM" "$w" "$OFF")"
-        else
-          paint "$(printf '  %s·%s %-16.16s %s%s%s' "$DIM" "$OFF" "$cfg" "$DIM" "$w" "$OFF")"
-        fi ;;
+        paint " ${DIM}·${OFF} ${DIM}${cfg}  ${w}${OFF}" ;;
     esac
   done
-  paint "$(printf '  %s%d running · %d done · %d queued · %d at a time        %s elapsed%s' \
-    "$DIM" "$run" "$donec" "$q" "$JOBS" "$(hms $((SECONDS - T0)))" "$OFF")"
+  (( npass > 0 )) && paint " $TICK $(ui_clip "$npass passed:$names" "$(room 3 200)")"
+  paint "   $(ui_nums "$run running · $donec done · $q queued · $JOBS at a time" "$U_MUTED")$OFF"
 
-  # A frame shrinks when a running row finishes and loses its bar line, leaving the
-  # screen rows below this one still holding the previous frame's text.  Blank them, then
-  # come back up, so the next frame moves over what is actually there.
+  # A frame shrinks when rows fold, leaving the screen rows below this one still holding
+  # the previous frame's text.  Blank them, then come back up.
   extra=$(( BLOCK - rows ))
   if (( extra > 0 )); then
     for ((i = 0; i < extra; i++)); do printf '\033[K\n'; done
@@ -1195,30 +1072,33 @@ runlog_start
 RUNLOG_REV="$START_REV"
 RUNLOG_DIRTY="$START_DIRTY"
 
-echo "${BOLD}running ${n} of $CONFIG_TOTAL configuration(s), $JOBS at a time${OFF}" \
-     "${DIM}$SELECTOR — $RUN_NS_COUNT of $NS_COUNT namespaces${OFF}"
+# The header: a title rule with the configuration set, the selector and the revision, then
+# the two commands this run stands in for as pasteable reproducers — the `lint` still owed
+# by hand (the matrix does not run it), and the command that runs one configuration
+# again, whose `#` carries the run's log directory, absolute so it pastes from anywhere.
+# The namespace count goes when the rule has no room for it; the gauge row shows it too.
+w="$n of $CONFIG_TOTAL configurations · $SELECTOR · $RUN_NS_COUNT of $NS_COUNT namespaces · $(revision_brief)"
+(( ${#w} > RULE_W - 20 )) && w="$n of $CONFIG_TOTAL configurations · $SELECTOR · $(revision_brief)"
+printf '%s\n' "$(ui_rule "$RULE_W" "test-matrix" "$w")"
 if [[ ${#SAT_OUT[@]} -gt 0 ]]; then
-  echo "${DIM}not run: ${SAT_OUT[*]} — \`full\` runs all $CONFIG_TOTAL${OFF}"
+  echo "   ${DIM}not run: ${SAT_OUT[*]} — \`full\` runs all $CONFIG_TOTAL${OFF}"
 fi
-echo "${DIM}at $(revision_line)${OFF}"
 if (( SHUFFLE )); then
-  echo "${DIM}order: ${CONFIGS[*]}${OFF}"
-  echo "${DIM}seed $SEED  (TEST_MATRIX_SEED=$SEED replays this order, --ordered runs longest first)${OFF}"
+  echo "   ${DIM}order: ${CONFIGS[*]}${OFF}"
+  echo "   ${DIM}seed $SEED  (TEST_MATRIX_SEED=$SEED replays this order, --ordered runs longest first)${OFF}"
 fi
-# The two commands this stands in for, as pasteable reproducers: the `lint` you still owe
-# by hand (the matrix does not run it), and the `test` run itself — its `#` carries the
-# run's log directory, absolute so it pastes from anywhere.  Under a live terminal the
-# test line is repainted as a filling bar by `redraw`; without one it is this static line.
-printf '    %s%-*s  # static analysis (run it by hand)%s\n' "$DIM" "$CMD_W" "lein lint" "$OFF"
-(( LIVE )) || printf '    %s%-*s  # %s%s\n' "$DIM" "$CMD_W" "lein test $SELECTOR" "$ABS_OUT_DIR" "$OFF"
+w=$(( ${#SELECTOR} + 26 ))
+printf '   %s%s%s  %s# static analysis (run it by hand)%s\n' "$BOLD$U_ACC" "$(ui_pad "lein lint" "$w")" "$OFF" "$DIM" "$OFF"
+printf '   %s%s%s  %s# one configuration again; logs in %s%s\n' "$BOLD$U_ACC" \
+  "$(ui_pad "$(row_cmd '<config>')" "$w")" "$OFF" "$DIM" "$ABS_OUT_DIR" "$OFF"
 if [[ "${START_DIRTY:-0}" -gt 0 ]]; then
-  echo "  ${RED}⚠${OFF} ${DIM}src/ or test/ is dirty: every run below compiles that"
+  echo "   ${U_WARN}⚠${OFF} ${DIM}src/ or test/ is dirty: every run below compiles that"
   echo "     uncommitted work, so this matrix answers for no commit${OFF}"
 fi
 # One suite is one core for minutes; a dozen beside somebody else's is a slower
 # everything.  A warning and not a refusal — sharing the box is normal here.
 if pgrep -f 'lein test|vaelii\.bench' >/dev/null 2>&1; then
-  echo "  ${RED}⚠${OFF} ${DIM}a suite or bench JVM is already running in this checkout;" \
+  echo "   ${U_WARN}⚠${OFF} ${DIM}a suite or bench JVM is already running in this checkout;" \
        "expect both to be slower${OFF}"
 fi
 echo
@@ -1245,10 +1125,16 @@ while (( done_n < n )); do
       JOBS=$live
     fi
   fi
+  # A pass that may launch takes `mem-admit` (scripts/lib/slots.sh) and re-reads the slot
+  # rule under it.  While another run holds it, this pass launches nothing.
+  launching=0
+  if (( running < JOBS && next < n )) && ! (( FAIL_FAST && ${#FAILED[@]} > 0 )); then
+    memory_admit_try lein test-matrix "$SELECTOR" && launching=1
+  fi
   # ...or the slot rule again, with this matrix's own JVMs left out: a raise launches more
   # on this pass, a lower launches nothing new until fewer are running
   if (( AUTO_JOBS && next < n )) \
-     && (( done_n != slots_done || SECONDS - slots_at >= ${MATRIX_SLOTS_EVERY:-30} )); then
+     && (( launching || done_n != slots_done || SECONDS - slots_at >= ${MATRIX_SLOTS_EVERY:-30} )); then
     own=()
     for ((i = 0; i < next; i++)); do
       [[ "${state[i]}" == running ]] && own+=("${pgid[i]}")
@@ -1262,13 +1148,15 @@ while (( done_n < n )); do
     slots_done=$done_n; slots_at=$SECONDS
   fi
 
-  while (( running < JOBS && next < n )); do
+  launched=()
+  while (( launching && running < JOBS && next < n )); do
     if (( FAIL_FAST && ${#FAILED[@]} > 0 )); then break; fi
-    launch "$next"; next=$((next + 1)); running=$((running + 1))
+    launch "$next"; launched+=("${pid[next]}"); next=$((next + 1)); running=$((running + 1))
   done
+  (( launching )) && memory_admit_settle ${launched[@]+"${launched[@]}"}
 
   # nothing running and nothing launchable: --fail-fast stopped the queue
-  if (( running == 0 && next < n )); then
+  if (( running == 0 && next < n && FAIL_FAST && ${#FAILED[@]} > 0 )); then
     for ((i = next; i < n; i++)); do state[i]=skipped; done
     break
   fi
@@ -1322,19 +1210,15 @@ while (( done_n < n )); do
     done
     (( running > shown )) && line="$line · …"
     printf '  %s⋯ %s  %d done · %d running · %d queued   %s%s\n' \
-      "$DIM" "$(hms $((SECONDS - T0)))" "$done_n" "$running" "$((n - next))" "$line" "$OFF"
+      "$DIM" "$(ui_dur $((SECONDS - T0)))" "$done_n" "$running" "$((n - next))" "$line" "$OFF"
     last_beat=$SECONDS
   fi
 
-  # The poll delay, but interruptibly.  A bare `sleep 2` is an EXTERNAL foreground
-  # command, and `set -m` gives it its own process group and hands it the terminal
-  # — so a ^C goes to the sleep's group, not to this shell, and the INT/TERM trap
-  # never runs.  Nearly all of this loop's wall time is that sleep, so nearly every
-  # ^C lands in it and the whole interrupt is lost: the runs keep going, orphaned.
-  # Background the sleep and `wait` on it instead — `wait` is a builtin, so this
-  # shell stays in the foreground group and a trapped signal returns from it at
-  # once, running `on_interrupt`.  Same reason `test-backends.sh` waits on its
-  # backgrounded suite.  `2>/dev/null` swallows the job-done notice `set -m` prints.
+  # The poll delay, but interruptibly.  Bash runs a trap only once the foreground
+  # command returns, and nearly all of this loop's wall time is the sleep.  The sleep
+  # runs in the background and the shell waits on it: `wait` is a builtin that a
+  # trapped signal returns from at once, running `on_interrupt`.  `2>/dev/null`
+  # swallows a job-done notice.
   if (( done_n < n )); then
     if (( LIVE )); then sleep 1 & else sleep 2 & fi   # a beat a second under the
     wait "$!" 2>/dev/null                             # dashboard, so the bars visibly move
@@ -1374,7 +1258,8 @@ mkdir -p "$(dirname "$MATRIX_TIMINGS")" 2>/dev/null || true
 } | awk -F'\t' '$1 != "" && $2 != "" { s[$1] = $2 } END { for (k in s) printf "%s\t%s\n", k, s[k] }' \
   | sort > "$MATRIX_TIMINGS.$$.new" && mv "$MATRIX_TIMINGS.$$.new" "$MATRIX_TIMINGS"
 
-echo
+# A closing rule with the wall time sets the report off from the dashboard above it.
+echo; printf '%s\n' "$(ui_rule "$RULE_W" "" "$(ui_dur "$ELAPSED")")"
 # ---- failures by test --------------------------------------------------------
 # The question a red matrix asks second, after "whose commit is this": is it the SUITE's
 # answer, or a difference between configurations?  Naming the failing namespace per run
@@ -1482,7 +1367,7 @@ for ((i = 0; i < n; i++)); do
   esac
 done
 if (( YIELDED )); then
-  echo "${BOLD}yielded to a queued request${OFF} ${DIM}in $(hms $ELAPSED) ($OUT_DIR/)${OFF}"
+  echo "${BOLD}yielded to a queued request${OFF} ${DIM}in $(ui_dur $ELAPSED) ($OUT_DIR/)${OFF}"
   echo "  passed: ${passed_list# }"
   (( stopped > 0 )) && echo "  ${DIM}stopped:${stopped_list}${OFF}"
   (( skipped > 0 )) && echo "  ${DIM}$skipped never started${OFF}"
@@ -1495,13 +1380,13 @@ elif [[ ${#FAILED[@]} -eq 0 && $skipped -eq 0 && $stopped -eq 0 ]]; then
   # that gets quoted into a commit message
   if [[ ${#SAT_OUT[@]} -gt 0 ]]; then
     echo "${GREEN}${BOLD}all $n of $CONFIG_TOTAL configurations green${OFF}" \
-         "${DIM}in $(hms $ELAPSED) — not run: ${SAT_OUT[*]} ($OUT_DIR/)${OFF}"
+         "${DIM}in $(ui_dur $ELAPSED) — not run: ${SAT_OUT[*]} ($OUT_DIR/)${OFF}"
   else
-    echo "${GREEN}${BOLD}all $n configurations green${OFF} ${DIM}in $(hms $ELAPSED) ($OUT_DIR/)${OFF}"
+    echo "${GREEN}${BOLD}all $n configurations green${OFF} ${DIM}in $(ui_dur $ELAPSED) ($OUT_DIR/)${OFF}"
   fi
 else
   echo "${RED}${BOLD}${#FAILED[@]} of $n failed:${OFF} ${FAILED[*]}" \
-       "${DIM}in $(hms $ELAPSED)${OFF}"
+       "${DIM}in $(ui_dur $ELAPSED)${OFF}"
   (( stopped > 0 )) && echo "  ${DIM}stopped, a request queued behind this run:${stopped_list}${OFF}"
   (( skipped > 0 )) && echo "  ${DIM}$skipped never started${OFF}"
   # one path each while that is a short list, the directory once when it is not: a
@@ -1654,13 +1539,29 @@ runlog_record matrix "$matrix_variant" "$matrix_state" "$matrix_summary" "$OUT_D
 # before it releases the lock, so no request slips in between, and drops the queue
 # rather than re-running the same failures over it.  The dropped requests are in
 # `queue-dropped` in this run's directory; `--covered` shows each requester the red.
-if (( ${#FAILED[@]} > 0 || deltas_bad > 0 )); then
+moved=0
+[[ "$START_REV" != "$END_REV" ]] && moved=1
+(( ${START_DIRTY:-0} == 0 && ${END_DIRTY:-0} > 0 )) && moved=1
+requeue=0
+(( YIELDED && deltas_bad == 0 )) && requeue=1
+if (( (${#FAILED[@]} > 0 || deltas_bad > 0) && moved )); then
+  : >|"$OUT_DIR/tree-moved"
+  if (( OWED )); then
+    requeue=1
+    echo "${BOLD}red under a moving tree:${OFF} no cooldown; this request is queued again" \
+         "${DIM}and runs at the primary's HEAD, and \`--covered\` passes over these failures${OFF}"
+  else
+    echo "${BOLD}red under a moving tree:${OFF} no cooldown, and \`--covered\` passes over these" \
+         "failures ${DIM}— re-run at a revision that holds still: lein test-matrix ${CONFIGS[*]}${OFF}"
+  fi
+elif (( ${#FAILED[@]} > 0 || deltas_bad > 0 )); then
   matrix_red_mark "$ABS_OUT_DIR"
 elif [[ "$matrix_state" == passed ]]; then
   matrix_red_clear
 fi
-# A yield queues this run's own baseline before the release, so the next matrix runs it.
-if (( YIELDED && deltas_bad == 0 )); then
+# A yield, or an `--owed` run red under a moving tree, queues this run's own baseline
+# before the release, so the next matrix runs it.
+if (( requeue )); then
   matrix_queue_add "$QUEUE_BASE" "$SELECTOR" "$(paste -sd, - <"$OUT_DIR/requested-by")"
 fi
 matrix_lock_release
@@ -1675,6 +1576,7 @@ elif [[ -n "$next_req" ]]; then
   qlog="testbench/matrix-queue-$(date '+%Y%m%d-%H%M%S').log"
   mkdir -p "$primary/testbench"
   keepawake=(); command -v caffeinate >/dev/null 2>&1 && keepawake=(caffeinate -i)
+  set -m   # its own process group, outside this run's
   ( cd "$primary" && unset TEST_MATRIX_OUT ALLOW_WORKTREE_RUN \
       && MATRIX_REQUESTED_BY="$q_who" exec nohup ${keepawake[@]+"${keepawake[@]}"} \
            bash scripts/test-matrix.sh --no-tty --owed="$q_base" "$q_sel" ) \
@@ -1685,6 +1587,6 @@ elif [[ -n "$next_req" ]]; then
 fi
 
 [[ "$matrix_state" == passed ]] && exit 0
-(( YIELDED && deltas_bad == 0 )) && exit 75
+(( requeue )) && exit 75
 exit 1
 }

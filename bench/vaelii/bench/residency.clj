@@ -16,8 +16,8 @@
   either figure, so the number means the same on any machine.
 
   RAM is jol retained heap of the index store — structural, so contention-immune.  A
-  mapped section reads as ~0 here **because it is not on the heap at all**: a
-  `MappedByteBuffer` is an address and a length, and its pages live in the OS page cache.
+  mapped section reads as ~0 here **because it is not on the heap at all**: a direct
+  buffer is an address and a length, and its pages live in the OS page cache.
   That is the measurement, not a gap in it; the bytes are reported separately from the
   files they came from.
 

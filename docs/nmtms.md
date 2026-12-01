@@ -74,7 +74,7 @@ they read as grounds, and the forced-monotonic set closes each of the three ways
 |---|---|
 | losing a nogood | `decide/verdict` never makes a forced-monotonic member the loser: the weakest member is chosen among the members that are not forced-monotonic, and a nogood with no defeasible member outside the set is `:hard` |
 | a denial | a stored denial `(not S)` of a forced-monotonic literal `S` is the loser of their negation nogood at either strength (`decide/verdict`), so `S` stays believed; where no `S` is believed, the denial is believed like any other premise |
-| its support | a firing concluding a forced-monotonic literal from a rule whose antecedents are not all forced-monotonic supports nothing (the `:void` forced set below, and the read walk at a reader that misses a declaration) |
+| its support | a firing concluding a forced-monotonic literal from a rule whose antecedents are not all forced-monotonic, or through a matched literal that is not, supports nothing (the `:void` forced set below, and the read walk at a reader that misses a declaration) |
 
 An `except` does not take a forced-monotonic literal OUT. An `except` in force hides its target from
 the context it is stated in and from every context below that one, a forced-monotonic literal
@@ -96,12 +96,19 @@ no firing's class ([reference.md](reference.md#decisions) 1 and 9).
 literals as grounds that never lose, or taking one of its literals OUT adds belief elsewhere. Each family names those literals under `:grounds` in
 `decide/registry`, and `decide/held-members` names the members no family reads, each with
 its reason. The membership family names none: its grounds, a type `genl` edge and a
-separation, are defeasible (below). `decide/baseline-forced` is the union of the two, held on every KB whether or
+separation, are defeasible (below). A literal adds belief elsewhere by going OUT when it
+hides a sentex or blocks a firing at the readers that believe it, as `except`,
+`exceptWhen` and the equality relations do. The argument-type holds
+([argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)) read
+an argument declaration other than `arg` and a `type_relation_predicate` membership
+through belief, so one of those going OUT can release a held fact or rule. The clause
+covers neither, so both stay defeasible. `decide/baseline-forced` is the union of the
+`:grounds` and `held-members`, held on every KB whether or
 not it loads the upper layer:
 
 | member | forced-monotonic because |
 |---|---|
-| `arity`, the nine exact-arity classes, `variable_arity` and its two specializations, `arityMin` | grounds of the arity family |
+| `arity`, the fifteen exact-arity classes, the six variable-arity classes, `arityMin` | grounds of the arity family |
 | `irreflexive`, `anti_symmetric` | grounds of the self and converse family |
 | `functional`, `functionalInArg`, `anti_transitive`, `asymmetric`, `negates` | grounds of the tuple-mark family |
 | `genl` between two predicates of arity 2 or more: arguments spelled as predicates, or minted constants whose length bindings give two or more places ([naming.md](naming.md)) | grounds of the arity, self and converse, and tuple-mark families, which read the stored predicate edges |
@@ -112,7 +119,7 @@ not it loads the upper layer:
 | `injective_predicate`, `surjective_predicate`, `bijective_predicate` | premises of `core.txt`'s rules concluding `functional`, `functionalInArg`, `injective_predicate` and `surjective_predicate` (decision 17) |
 | `functionCorrespondingPredicate`, `result` | premises of `core.txt`'s rule concluding `(arg P n T)` from a function's `result`, since `arg` is forced-monotonic |
 | `functionCorrespondingBinaryPredicate` | the premise of `core.txt`'s rule concluding `(functionCorrespondingPredicate F P 2)`, which is forced-monotonic |
-| `fixed_arity`, `fixed_arity_predicate`, `fixed_arity_function`, `bounded_arity`, `unbounded_arity`, `at_least_binary`, `at_least_ternary`, `at_least_quaternary`, `at_least_quinary`, `arityMax`, `admitsArgnum` | the arity policies, read beside the arity bindings, so a policy goes OUT only by retraction as a length does |
+| `fixed_arity`, `fixed_arity_predicate`, `fixed_arity_function`, `bounded_arity`, `at_least_binary`, `at_least_ternary`, `at_least_quaternary`, `at_least_quinary`, `arityMax`, `admitsArgnum` | the arity policies, read beside the arity bindings, so a policy goes OUT only by retraction as a length does |
 | `relation`, `predicate`, `function`, `truth_valued_relation`, `logical_constant`, `logical_connective`, `quantifier`, `symbol`, `context`, `unrepresented_term` and its value kinds (`boolean`, `character`, `keyword`, `number`, `integer` and its four sign classes, `string`) | the term kinds: a clash between two of them is a conflict and never a defeat, so a `:default` `(predicate X)` beside a `:default` `(string X)` is reported in `conflicts` with both believed |
 | `greaterThan`, `lessThan` | the numeric comparators: each holds of numbers only, and `core.txt`'s rules concluding `at_least_binary` through `at_least_quinary` read `greaterThan` beside `arity` and `arityMin` |
 | `quantityGreaterThan`, `quantityGreaterThanOrEqual`, `quantityLessThan`, `quantityLessThanOrEqual`, `sameQuantity` | the quantity comparators, computed from the unit table as the numeric comparators are from the numbers |
@@ -187,7 +194,7 @@ defeats the denial at the readers that see it (`chain/declared-placements`). A
 firing valid in the network because some declaration makes its antecedents forced-monotonic
 is invalid at a reader that sees none of them, and a firing concluding a literal
 forced-monotonic only by a declaration is invalid at a reader that sees the declaration unless its
-rule is a forced-monotonic rule there (`:void?`, `exc/forced-void`, which reads the records
+rule is a `decide/forced-rule?` there (`:void?`, `exc/forced-void`, which reads the records
 of a handle with a firing and of no premise); `why-not` answers
 `:forced-conclusion` at such a reader, and `core/violations` reads an entry for a firing
 void at some reader. Where either can hide a handle at a reader, the walk takes no `:monotonic`
@@ -196,8 +203,8 @@ defeats naming it, only for a declared predicate that a rule reads or concludes,
 (`lein perf`'s `membership-clash-beside-denied-cxuniverse-declarations`). A rule that only
 reads a declared predicate makes no read owe the walk when its own context's ancestor set holds a
 declaration of the predicate that is IN and that no stored `except` or `defeat` names: every
-reader of the rule sees that declaration (`exc/forced-reads?`). The upper ontology's
-classifier rules (`typeOrthogonal`, `partitionedByType`) are of that kind.
+reader of the rule sees that declaration (`exc/forced-reads?`). `core.txt`'s rules reading
+`(inverse ?p ?q)` are of that kind.
 
 **A verdict is placed at the readers whose forced-monotonic set gives it.** `chain/place-justified!`
 places the verdict the baseline forced-monotonic set gives, which rests on no declaration. A declaration,
@@ -244,21 +251,36 @@ one of these, and the equation rewrites the denied instance as it rewrites every
 
 **A rule concludes a forced-monotonic literal from forced-monotonic antecedents only.** A
 firing is convicted when its conclusion is a denial of a forced-monotonic literal, or a
-forced-monotonic literal and its rule is not a `checks/forced-rule?` at the firing. A
+forced-monotonic literal and its rule is not a `decide/forced-rule?` at the firing. A
 forced rule has every antecedent a forced-monotonic literal, no `unknown`, no
 `set/defaultRule`, and no believed `exceptWhen`. An antecedent is read as stored and as
 the ground instance the firing's bindings make of it (`decide/forced-instance?`), so an
 antecedent `(genl ?p ?g)` is forced at a firing that binds two predicates and not at one
-that binds two types. A firing's conclusion rests on the instances it matched, so a
-forced antecedent instance is what the stored antecedent's forcing stands for at every
-firing. A convicted firing is stored and held void,
+that binds two types. Each stored literal the firing matched must be forced-monotonic too,
+read as stored (`decide/unforced-matches`). A `(K P)` matched as `(unbounded_arity P)`
+through `(genl K unbounded_arity_predicate)` is read at `K`, so a membership in a type
+outside the set releases no length through `core.txt`'s intersection rule
+(`arity_inert_test`). A `genl` edge, and the permuting mark the matcher read a literal
+through, support the match and are not read. The edge's strength is not read either: a
+firing matched through a `:default` type edge stands, and a denial that defeats the edge
+withdraws its conclusion in every arrival order (`meta_test`). A convicted firing is stored and held void,
 and `core/violations` reads a `:forced-conclusion` entry for it, whose `:not-forced-monotonic` names the
-rule's antecedent predicates that are not forced-monotonic at the firing (`checks/unforced-antecedents`). The entry is
+rule's antecedent predicates and the matched literals' predicates that are not
+forced-monotonic at the firing (`decide/unforced-antecedents`). A retraction that takes
+the conclusion's other support leaves the conclusion stored and OUT while the void firing
+rests on IN handles alone (`jtms/held-void?`), as a write that never had the other support
+stores it (`meta_test`). The entry is
 not filed: `checks/forced-conclusion-entries` reads it at each call off the `:void` forced set
 and off the firings of the rules concluding a declared predicate in a context that a
-context seeing the declaration sees, so it stands exactly while the firing is stored and
-void at some reader, and names the conclusion's stored spelling. The chainer
-logs a convicted firing once at `:warn`, as its justification is added. `why-not` on the conclusion
+context seeing the declaration sees, so it stands while the firing is stored and void at
+some reader, and names the conclusion's stored spelling. A void firing has no entry when its
+rule concludes the same sentex through a valid firing the check does not convict, whose
+handles the conclusion's context believes. The twin may be one of the declared firings, and
+a firing whose antecedent an `except` hides at that context is no twin (`meta_test`). A
+rule reading `(binary_predicate P)` through a stored binding and through
+`(instance_relation_predicate P)` is one such rule, and `starter_test` holds the starter's
+ledger empty. The chainer
+logs a convicted firing once at `:debug`, as its justification is added. `why-not` on the conclusion
 answers `:forced-conclusion` with the rule and the same predicates. A forced-monotonic rule's firings confer the class its
 antecedents give. `core.txt`'s `injective_predicate`, `surjective_predicate` and `bijective_predicate` rules are of this
 kind. A `genl` consequent with variable arguments is forced-monotonic only where a firing
@@ -272,8 +294,11 @@ for a `P` outside the baseline rewrites the forced memberships over what `P` rea
 the relabel each moved membership runs is the network's recompute
 (`checks/force-reach!`, called from the declaration's special-table arms when `P` joins or
 leaves the union or the baseline set). A move of the baseline set reaches everything
-that mentions `P`; a declaration elsewhere reaches the rules reading or concluding `P` and
-their firings, and no denial. The settle then places again the nogoods over the facts of
+that mentions `P`; a declaration elsewhere reaches the rules reading or concluding `P`, their
+firings, and no denial. A `P` leaving the union also reaches the firings citing a literal of
+`P`, read off its literals. A `P` joining the union releases no firing outside the `:void`
+set, so the join reads the `:void` firings citing a literal of `P` and no literal of `P`
+(`checks/released-moves`). The settle then places again the nogoods over the facts of
 `P` stated where a context at or below the declaration sees (`chain/declaration-reach`: the
 contexts stating `P` that one of them sees, so a CxUniverse declaration reaches the stored
 facts of `P` and not the contexts), and
@@ -289,12 +314,6 @@ swept while it was held void is placed again. There is no ratchet: a KB that ret
 declaration believes what a KB that never held it believes. The recompute costs the reach
 of `P`. Belief moving a declaration (a derived declaration going OUT) moves the property
 and runs no switch.
-
-`organism.txt` declares `(forced_monotonic_predicate folk_species)`. Taking a species membership
-OUT removes the separations `(disjoint_metatype folk_species)` induces between that species
-and every other, which adds belief elsewhere. Because `folk_species` is forced-monotonic, a
-denial of `(folk_species S)` loses to a believed `(folk_species S)` at either strength, and a rule concluding a forced-monotonic literal
-from `(folk_species ?s)` alone is a forced-monotonic rule.
 
 `core.txt` declares `(forced_monotonic_predicate inverse)`. Its rules type each argument
 of one partner of an `(inverse P Q)` by the swapped argument of the other, reading
@@ -613,7 +632,8 @@ A label is a least fixpoint, recomputed region-locally rather than accumulated:
   all.
 - the **sweep** (`sweep!`, and `retract!`'s tail) is region-local in the same way: the
   justifications to tear down are read off the dead nodes' own `:supports` /
-  `:consequences`, never found by scanning the justification map. `exceptWhen` makes
+  `:consequences`, never found by scanning the justification map. The sweep keeps a conclusion
+  a void firing resting on IN handles still concludes (`jtms/held-void?`). `exceptWhen` makes
   sweeping routine rather than a retraction-only path — a blocked justification leaves
   its conclusion OUT and the sweep collects it on ordinary fact arrival — so
   a sweep that scanned the whole graph would make a run of them quadratic.
@@ -1519,6 +1539,16 @@ believes both memberships, and `contradictions` reports nothing, in every arriva
 whatever number of passes the settle runs
 (`reference_test/a-second-settle-pass-leaves-the-release-lattice-reading-unchanged`).
 
+**A member read through an except-reading copy keeps its class at the reader.** When a
+reader's except hides the equality that respells a fact, the copy of the fact
+(`special/migrate-sentex`) reads its `label-only` antecedents at their labels
+(`exc/belief-only-antecedent`). The nogood's verdict weighs that class: `classes-in-region`
+takes the `region-in` call's belief-only map and reads every justification by the same
+`region-valid-fn`, so the class it assigns agrees with the belief the settle computed. A
+copy read as `:default` against a member it ties or loses to no longer turns the nogood
+into a dilemma that keeps the member its `defeat` names
+(`placed_nogood_test/an-except-reading-copy-keeps-its-class-at-the-reader-that-hides-the-equality`).
+
 **A read applies the placed defeats through `exc/hidden-fn`**, the predicate every
 belief-filtered read with a concrete context asks for the `except`s
 ([contexts.md](contexts.md)). The predicate reads a handle as hidden from reader K in
@@ -1547,14 +1577,19 @@ network and the stored `except`s and no `defeat` (`tax/*network-belief*`,
 `exc/except-entries`), so a placed defeat moves no firing.
 
 The recursion that shape invites does not close. Every ancestor-set read inside the walk
-goes through `tax/context-up-global`: `except-hidden-fn`, `visible-exception-index` and
-the walk's reader state each name it, and the walk's fixpoint is `jtms/region-in`, which
-reads justifications and no taxonomy. The one taxonomy read inside the walk is the
-second-route question. A read nested in it answers its own second routes into the memo of
-the read that opened the search (`exc/*routes*`), so a route question met again on one path
-reads as not reaching, and the recursion ends. So a filtered `genlCx` walk asks a question the
-**unfiltered** genlCx closure answers, for the same reason exception evaluation reads that
-closure ([taxonomy.md](taxonomy.md), "Reads are scoped by the asking context").
+goes through `exc/read-up`: `except-hidden-fn`, `visible-exception-index` and the walk's
+reader state each name it, and `read-up` answers `tax/context-up` while `exc/two-stage?`
+and `tax/context-up-global` outside it. A hidden read dispatches per handle
+(`exc/staged`): a `genlCx` supporter is answered from a build under `tax/*edge-stage*`,
+whose ancestor set is the unscoped one. The diagnostic reads of one handle (`defeats-of`,
+`defeats-hiding` and `verdict-reader`) take the same split (`exc/staged-read`). The walk's
+fixpoint is `jtms/region-in`, which reads justifications and no taxonomy. The one taxonomy
+read inside the walk is the second-route question. A read nested in it answers its own
+second routes into the memo of the read that opened the search (`exc/*routes*`), so a
+route question met again on one path reads as not reaching, and the recursion ends. So a
+filtered `genlCx` walk asks a question the **unfiltered** genlCx closure answers, for the
+same reason exception evaluation reads that closure ([taxonomy.md](taxonomy.md), "Reads
+are scoped by the asking context").
 
 `relation-filter-active?` stays the presence check in front of all of it: a KB that stores no
 `except` and no `defeat` never asks the predicate at all, and one whose stored targets
@@ -1580,7 +1615,7 @@ membership defeat rests on that ground.
 of the denial and the `except`.
 
 A `siblingDisjointException` exempts its pair from the separation marks only at the
-readers that see it ([taxonomy.md](taxonomy.md)): written below a vantage, it takes the
+readers that believe it ([taxonomy.md](taxonomy.md)): written below a vantage, it takes the
 vantage's membership defeat out of force there and below (`membership/exempt-at?`).
 
 #### Vantages that disagree
@@ -1654,8 +1689,13 @@ never believes what no context believes.
   [indexing.md](indexing.md#9-the-taxonomys-supporter-families); otherwise the targets'
   forward consequence closure, or a probe of the entries' functors per handle of each
   supporter's support with no target set read, whichever side is smaller), read again
-  after either set of entries moves. The `genlCx` filter reads the `except`s alone: a `genlCx`
-  supporter rests only on forced-monotonic sentences, which no defeat targets. While no
+  after either set of entries moves. The `genlCx` filter reads the `except`s alone, because
+  only `except`s hole a reader's edge visibility without moving a label, and because a
+  stated `genlCx` edge is a `decide/held-members` baseline forced-monotonic member no
+  defeat targets. The defeat a denial places against a materialized edge's route fact
+  ([context-nat.md](context-nat.md)) reads at the reader's unscoped ancestor set
+  (`exc/staged`, `exc/withdrawn-fn`): it takes the edge's justification belief away, not
+  the reader's edge visibility. While no
   more `except`s are stored than `genlCx` supporters, it walks forward from their targets;
   otherwise it probes the `except`s naming a handle of each supporter's support and reads
   no target set (`exc/genlCx-excepted?`). The walk
@@ -1816,7 +1856,7 @@ one. The mechanism has three parts, and a family adds one row to each:
 
 **The arity family.** The family places no nogood for a tuple. A binding is a forced-monotonic
 sentence read as storage: `(arity P n)`, an exact-arity class membership, a
-`variable_arity` membership or `(arityMin P m)`, read off the index family
+variable-arity class membership or `(arityMin P m)`, read off the index family
 `:arity-binding` ([indexing.md](indexing.md#the-arity-bindings)) by predicate, in every
 context. A stored tuple whose length breaks its functor's length
 (`arity/relation-length`, read the same at every context,
@@ -1910,8 +1950,7 @@ separation and the `genl` edges it climbs are grounds. The candidate is read ove
 unscoped taxonomy (`tax/pair-separated?`, held in the closure cache under the `genl`
 generation and the separation inputs), and the placement holds the separation to the
 denial's soundness rule: each edge it climbs reaches at `:monotonic` from the placement,
-a disjoint metatype's membership is supported at `:monotonic`, and a
-`siblingDisjointException` the placement sees exempts the pair
+and a disjoint metatype's membership is supported at `:monotonic`
 (`chain/route-placements`, [taxonomy.md](taxonomy.md#disjointness)). A cover nogood whose
 member set a `supertype` or a `disjoint` nogood holds is that one nogood, with the
 cover's routes beside the edge's or the separation's. A cover route is left out when one
@@ -2045,8 +2084,10 @@ the routes of a `disjoint` are enumerated over the stored `genl` edges
 An `(orthogonal a b)` states that the two types are not disjoint and that neither is a
 `genl` of the other. It exempts nothing ([taxonomy.md](taxonomy.md#disjointness)). The
 same family places a clash of the declaration wherever a reader reads a `genl` edge between
-the two, the two are one type, or a separation of the two or of two supertypes that no
-`siblingDisjointException` the reader sees exempts. A stored
+the two, the two are one type, or a separation of the two or of two supertypes. The
+placement reads no `siblingDisjointException`. A reader reads no conviction of a separation
+that an exception it believes and sees exempts, and a `genl` edge or one type named twice is
+exempt nowhere (`related/exempt-at?`). A stored
 `(siblingDisjointException a b)` states the orthogonal it entails through
 `(genl siblingDisjointException orthogonal)`, and is the declaration of that clash. The
 verdict is read by strength (`related/convictions`):
@@ -2093,12 +2134,10 @@ moves an argument's ancestor set (`tax/moves-since`) or moves its functor under 
 or above an argument (`related/reread-separated!`). A declaration is read again when the
 settle relabels it or a statement its placements rest on, since a class move moves the
 member sets.
-A `siblingDisjointException` stored or removed places again the contradicted ones with an
-argument at or below its own pair, since it moves which of their routes are exempted. Each
-nogood is placed once per conviction. A conviction's grounds are the `genl` edges of a path
-relating its pair, or the declarations and climbs of a separation of its pair that no exception its placement
-reads exempts, with the predicate `genl` edge for an exception. A reader whose ancestor
-set states an exception exempting every separation of a nogood's convictions does not
+Each nogood is placed once per conviction. A conviction's grounds are the `genl` edges of
+a path relating its pair, or the declarations and climbs of a separation of its pair, with
+the predicate `genl` edge for an exception. A reader that believes
+an exception exempting every separation of a nogood's convictions does not
 believe an inherited placement of it (`related/exempt-at?`), as for a membership nogood
 ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)).
 `reference_test/a-disjoint-over-related-types-is-a-clash-of-the-declaration-and-the-edge-in-every-order`
@@ -2583,11 +2622,11 @@ subsumptions would be (`chain/placements-over`, the placement a subsumed firing 
 a premise except hiding a member or ground removes the placement at and below its
 context, and a `defeat` is not read), justified by the members, the supporters, the `genl` edges of
 one path and the `genlCx` edges the placement sees them over. Each route places independently, so retracting one
-separation leaves the placements another gives. A placement that reads a
-`siblingDisjointException` exempting a mark route's separated pair is left out, and a
-defeat of two memberships is not in force at a reader whose ancestor set states an
-exception that removes the separation
-there (`membership/exempt-at?`). Neither family's inherited `contradicts` or `defeat` is
+separation leaves the placements another gives. The placement reads no
+`siblingDisjointException`, so a nogood is placed whether or not an exception exempts its
+pair. The reader decides: a defeat of two memberships is not in force at a reader that
+believes an exception that removes the separation there (`exc/exempting-at?`,
+`membership/exempt-at?`). Neither family's inherited `contradicts` or `defeat` is
 believed at such a reader through that nogood: the read walk reads the nogood's
 justifications as invalid there (`exc/exempt-justifications`, `decide/exempt-at?`). A
 family re-places a nogood whose index rows moved

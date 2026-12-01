@@ -246,14 +246,19 @@
              (p/kv-member? base k m))
     (p/kv-add-to-set overlay (removed-key k) m)))
 
+(defn- key-handle
+  "The handle a `[:tax-installs h]` or `[:exception-keys h]` key is spelled with, or nil."
+  [k]
+  (when (and (vector? k) (contains? #{:tax-installs :exception-keys} (nth k 0 nil)))
+    (let [h (nth k 1 nil)] (when (integer? h) h))))
+
 (defn- note-handles!
   "Hand `note` each handle a set write at `k` names: member `m` of a handle set
-  (`kv/handle-key?`), and the handle a `[:tax-installs h]` key is spelled with.  An
-  `overlay` cleared by `reindex` holds a copy of every base posting, and names none."
+  (`kv/handle-key?`), and the handle `k` is spelled with (`key-handle`).  An `overlay`
+  cleared by `reindex` holds a copy of every base posting, and names none."
   [overlay note k m]
   (when-let [f @note]
-    (when-let [h (cond (and (integer? m) (kv/handle-key? k)) m
-                       (and (vector? k) (= :tax-installs (nth k 0 nil)) (integer? (nth k 1 nil))) (nth k 1))]
+    (when-let [h (if (and (integer? m) (kv/handle-key? k)) m (key-handle k))]
       (when-not (cleared? overlay) (f h)))))
 
 (defn set-note!
@@ -421,15 +426,14 @@
 
 (defn own-handles
   "Every handle the raw own layer `overlay` of a fork's index half names: each member of a
-  handle set (`kv/handle-key?`) it holds or records a removal from, and the handle of each
-  `[:tax-installs h]` key."
+  handle set (`kv/handle-key?`) it holds or records a removal from, and the handle each
+  key is spelled with (`key-handle`)."
   [overlay]
   (into #{}
         (mapcat (fn [[k v]]
                   (let [k (if (and (vector? k) (= ::removed (first k))) (second k) k)]
                     (concat (when (and (set? v) (kv/handle-key? k)) (filter integer? v))
-                            (when (and (vector? k) (= :tax-installs (first k)) (integer? (second k)))
-                              [(second k)])))))
+                            (some-> (key-handle k) vector)))))
         (p/kv-entries overlay)))
 
 (defn own-deltas

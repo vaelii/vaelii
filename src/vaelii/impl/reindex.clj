@@ -1,30 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.reindex
-  "Rebuild the index store wholesale from the record store.
-
-  Everything the index holds — the trie, the secondary roots, the rule index, the
-  exception re-check index, the inverted term index — is *derived* from the
-  stored sentexes, and the mint family from the stored justifications, so the repair
-  for a damaged or stale index is mechanical: clear it and re-derive every entry.  Three situations need it:
-
-  * a crash between the record write and the index pipeline (`assert` spans both
-    stores; each side is a single pipeline, but the boundary between them remains)
-    — the orphaned record is unfindable, and re-asserting its sentence
-    would mint a *second* handle for the same canonical form;
-  * an index whose key shapes are not this build's (`kv/index-layout-version`): a
-    lookup finds no key and answers nothing, which is fail-safe and undiagnosable, so
-    a persistent KB needs this rebuild;
-  * any suspicion that counts and extents have drifted: a rebuild is cheaper
-    than an audit.
-
-  Run `core/recover` afterwards: it rebuilds the TMS and taxonomy from the
-  stores, and parts of that rebuild (`rebuild-taxonomy` reads the predicate extents)
-  read the very index this restores.
-
-  Named bare, like `recover`: the `!` convention marks destruction of stored
-  *knowledge*, and this destroys only derived state and recreates it from the
-  records, which stay untouched."
+  "Rebuilds the index store wholesale from the record store: every family from the stored
+  sentexes, and the mint family from the stored justifications.  `core/reindex` runs
+  `recover` after it, since the TMS and taxonomy rebuild reads the index (docs/storage.md,
+  \"A derived index over durable records\"; docs/indexing.md §7 for a layout change)."
   (:require [vaelii.impl.capabilities :as cap]
             [vaelii.impl.except :as exc]
             [vaelii.impl.kb :as kb]
@@ -37,13 +17,11 @@
             [vaelii.impl.taxonomy :as tax]))
 
 (defn index-one!
-  "Index one stored sentex `sx` at handle `h` into `index`: its positional / term / root
-  entry (`index-sentex`), plus, when `sx` is a rule, the rule-predicate entry
-  `special/index-rule-sentex` posts.  The re-check index is posted once every record is
-  in (`special/post-taxonomy-supporters!`), since a rule's keys read the taxonomy.  This
-  is the per-sentex core `reindex` folds over every live handle, and the core the
-  importer's inline bulk load calls with the record already in hand.  Returns true iff
-  `sx` is a rule (the caller's rule tally)."
+  "Index one stored sentex `sx` at handle `h` into `index`: its `index-sentex` entries,
+  plus, when `sx` is a rule, its rule index entries (`rules/index-rule`).  The re-check
+  index is posted once every record is in (`special/post-taxonomy-supporters!`), since a
+  rule's keys read the taxonomy.  `reindex` and the importer's inline bulk load call it.
+  Returns true iff `sx` is a rule (the caller's rule tally)."
   [index sx h]
   (p/index-sentex index sx h)
   (let [rule? (rules/rule? sx)]
@@ -57,11 +35,13 @@
 
 (defn unindex-one!
   "Take stored sentex `sx` at handle `h` out of `index`: the mirror of `index-one!` for a
-  record or a rule, plus its mint family entry and the taxonomy supporters it posted.
-  Reads no belief, so a KB whose network is not built can take a record out
-  (`vaelii.impl.record-edit`).  An `exceptWhen` meta-sentex is not handled: its departure
-  re-posts the predicates its rule's other exceptions still watch."
-  [index sx h]
+  record or a rule, plus its mint family entry and the taxonomy supporters it posted.  A
+  rule leaves the re-check index through `special/retire-rule-recheck-keys!`, which reads
+  `records` and the taxonomy `tx` (or a delay of one).  Reads no belief, so a KB whose
+  network is not built can take a record out (`vaelii.impl.record-edit`).  An `exceptWhen`
+  meta-sentex is not handled: its departure re-posts the predicates its rule's other
+  exceptions still watch."
+  [index records tx sx h]
   (p/unindex-sentex! index sx h)
   (when (rules/rule? sx)
     (rules/unindex-rule! index h
@@ -69,9 +49,7 @@
                          (rules/consequent-index-pred sx)
                          (rules/consequent-heads sx)
                          (:context sx))
-    (when-let [ks (seq (concat (when (rules/rechecked? sx) (rules/recheck-predicates sx))
-                               (rules/nonempty-recheck-predicates sx)))]
-      (rules/unindex-exception! index h ks)))
+    (special/retire-rule-recheck-keys! index records tx h))
   (special/unpost-mint! index (sx/sentence-of sx) (:context sx) h)
   (tax/retire-stored-supporter! index h)
   nil)
@@ -122,11 +100,8 @@
                        (index-one! index sx h) (update :rules inc)))
                  acc))
              {:sentexes 0 :rules 0}
-             ;; A walk that fetches every live record, so a store that can warm many at one cost
-             ;; is told a chunk ahead (`protocols/Prefetching`).  Unconditional, unlike the query path's
-             ;; hint: this walk consumes every handle it is given, so a hint here can save round
-             ;; trips and cannot waste one.  Nil for every store that does not prefetch, which is
-             ;; every store the engine ships, and then this is `(p/sentex-ids records)`.
+             ;; hinted a chunk ahead, unconditionally (docs/storage.md, "The recovery walks
+             ;; hint unconditionally")
              (cap/hinting (cap/prefetcher records) cap/recovery-hint-chunk (p/sentex-ids records))))]
       (exc/note-rewritten kb)
       (special/post-taxonomy-supporters! kb)

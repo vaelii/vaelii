@@ -752,5 +752,5 @@
               (str t " at " ctx)))))))
 
 (deftest the-shipped-prover-census-matches-the-docs
-  (is (= 37 (count provers/default-provers))
-      "docs/inference.md (\"Thirty-seven in all\") and docs/anytime.md's tier counts state this number"))
+  (is (= 41 (count provers/default-provers))
+      "docs/inference.md (\"Forty-one in all\") and docs/anytime.md's tier counts state this number"))

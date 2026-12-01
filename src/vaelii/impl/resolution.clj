@@ -1958,11 +1958,12 @@
     (into #{} (map first) (concat one (named [sx/except-functor] (into #{} (mapcat second) one))))))
 
 (defn spelling-readers
-  "The readers whose spellings of a fact stated in `context` can differ, given the
-  supporters `handles` of its predicate's marks: `context` and the contexts where it meets
-  the contexts that state a hiding `defeat` or `except` (`hider-contexts`,
-  `tax/meet-closure`), kept where they see `context`.  A reader below `context` sees one
-  of these sets of hiders, so it reads as one of them does."
+  "The readers of `context` whose belief of a supporter in `handles` can differ: `context`
+  and the contexts where it meets the contexts that state a hiding `defeat` or `except`
+  (`hider-contexts`, `tax/meet-closure`), kept where they see `context`.  A reader below
+  `context` sees one of these sets of hiders, so it reads `handles` as one of them does.
+  `handles` are a predicate's marks for a fact's spellings, and the
+  `siblingDisjointException`s over a pair for `clashes/exposure-probes`."
   [kb context handles]
   (let [tax (reasoning/taxonomy kb)]
     (filterv #(tax/sees? tax % context)
@@ -3097,13 +3098,144 @@
         (without-unbelieved-spellings kb view-context sentence)
         (without-unread-mentions kb view-context sentence probes))))
 
+(def ^:dynamic *time-filter*
+  "When true, `matches-visible` keeps a stored positive fact only where the time its
+  context covers overlaps the reader's time.  The filter is a read: it changes no JTMS
+  label, stores nothing and places no defeat.  Bound false while the filter reads the two
+  times through the prover registry, so a read of a `cxTimeOf` fact does not re-enter the
+  filter.  docs/time.md, \"Reading a fact through its context's time\"."
+  true)
+
+(defn- context-times
+  "The times the context `c` covers as the reader `reader` sees them, as ground terms in
+  content order: the `cxTimeOf` answer the prover registry gives (`ContextPartsProver`
+  reads the stated facts and a slice's `natFormula` map).  Empty when `c` states no time,
+  which hides no fact.  The read binds `*time-filter*` false so a `cxTimeOf` fact is not
+  filtered by the time it names."
+  [kb c reader]
+  (binding [*time-filter* false]
+    (->> (wiring/solve-goal kb (list 'cxTimeOf c '?t) reader)
+         (keep #(get % '?t))
+         (filter sx/ground-term?)
+         distinct
+         (nm/sort-by-content-key identity)
+         vec)))
+
+(defn- empty-time?
+  "Does the time term `t`, a `TimeIntersectionFn` application, denote no time: are two
+  of its arguments, nested applications flattened, `datetime/disjoint?`?  A slice at a
+  time its context does not cover has this time, and no fact is visible at it."
+  [t]
+  (and (seq? t) (= 'TimeIntersectionFn (first t))
+       (let [flat (fn f [t] (if (and (seq? t) (= 'TimeIntersectionFn (first t)))
+                              (mapcat f (rest t))
+                              [t]))
+             as   (vec (flat t))]
+         (boolean (some (fn [i] (some #(datetime/disjoint? (as i) %) (subvec as (inc i))))
+                        (range (count as)))))))
+
+(defn- times-overlap?
+  "Do the time terms `a` and `b` share time?  An empty meet shares no time.  `Forever`
+  shares time with every time.  Two other times share time unless the calendar places
+  them apart (`datetime/disjoint?`), which is the empty meet: `subintervalOf` either way
+  is a meet that is not empty.  A pair the calendar cannot place (a named time) shares
+  time, so an undecided pair hides no fact.  docs/time.md, \"Reading a fact through its
+  context's time\"."
+  [a b]
+  (cond
+    (or (empty-time? a) (empty-time? b)) false
+    (= 'Forever a) true
+    (= 'Forever b) true
+    :else (not (datetime/disjoint? a b))))
+
+(defn time-filter-active?
+  "Does the time filter apply to a read of `kb`: is `*time-filter*` true and does the KB
+  store a `cxTimeOf` fact naming a time other than `Forever`?  `Forever` overlaps every
+  time, so a KB whose stored `cxTimeOf` facts all name it hides no fact, and the filter
+  skips every read of it.  One O(1) count read, and a second when the KB stores a
+  `cxTimeOf`."
+  [kb]
+  (and *time-filter*
+       (let [ix    (:index kb)
+             total (long (reads/stored-count-with-functor ix 'cxTimeOf))]
+         (and (pos? total)
+              (> total (long (reads/stored-count-with-arg-in ix 'cxTimeOf 2 'Forever
+                                                             p/every-context)))))))
+
+(defn fact-time-visible?
+  "Is the stored fact in context `fact-ctx` visible at the reader `reader` under the time
+  filter: do the times the two contexts cover overlap, as `reader` reads them?  `true`
+  when the filter is inactive or either time is unknown, for the same reason
+  `time-visible-fn` keeps such a fact.  The forward join matches at a wildcard context
+  and cannot use `time-visible-fn`, so `place-conseq` asks this of each placement."
+  [kb reader fact-ctx]
+  (or (not (time-filter-active? kb))
+      (let [rt (context-times kb reader reader)
+            ft (context-times kb fact-ctx reader)]
+        (or (empty? rt)
+            (some #{'Forever} rt)
+            (empty? ft)
+            (some (fn [f] (some #(times-overlap? f %) rt)) ft)))))
+
+(defn with-reader-times
+  "`kb` carrying `times`, the times the read context `c` covers, as a read hint the time
+  filter reads once per read.  A read names an unwritten time slice by the `cx/` constant
+  the slice reifies to.  That constant holds no `natFormula` map, so the filter cannot
+  read its time from the store, and the caller that resolved the context still holds the
+  term."
+  [kb c times]
+  (vary-meta kb assoc ::reader-times (assoc (::reader-times (meta kb)) c times)))
+
+(defn- reader-times-of
+  "The times the read context `c` covers, from the hint `with-reader-times` attached to
+  `kb`, or nil when the hint names another context or `kb` carries none."
+  [kb c]
+  (when-some [hints (::reader-times (meta kb))]
+    (get hints c)))
+
+(defn- time-visible-fn
+  "A `[handle bindings stored] -> boolean` that keeps a stored positive fact only where
+  its context's time overlaps the reader's time (`times-overlap?`).  Nil when the filter
+  cannot apply: the filter is bound off, the read is belief-blind, the reader is a
+  variable or nil, or the read carries no reader-time hint (`with-reader-times`).  A read
+  entry point resolves its context and attaches the hint; an internal read, such as a
+  write's checks, carries none and pays nothing.  A hint naming another context, as a
+  joint read's vantage does, falls back to reading that context's time.  Each fact
+  context's time is read once per call, and a `Forever` reader reads none."
+  [kb view-context]
+  (when (and *time-filter*
+             (not (belief-blind?))
+             (some? view-context)
+             (not (sx/variable? view-context))
+             (some? (::reader-times (meta kb))))
+    (let [reader-times (if-some [hint (reader-times-of kb view-context)]
+                         (delay hint)
+                         (delay (context-times kb view-context view-context)))
+          fact-times   (volatile! {})]
+      (fn [[_ _ stored]]
+        (if-not (sx/positive-fact? stored)
+          true
+          (let [reader-times' @reader-times]
+            (boolean
+             (or (empty? reader-times')
+                 (some #{'Forever} reader-times')
+                 (let [fact-context (:context stored)
+                       fact-times'  (if-some [ts (get @fact-times fact-context)]
+                                      ts
+                                      (let [ts (context-times kb fact-context view-context)]
+                                        (vswap! fact-times assoc fact-context ts)
+                                        ts))]
+                   (or (empty? fact-times')
+                       (some (fn [ft] (some #(times-overlap? ft %) reader-times')) fact-times')))))))))))
+
 (defn- visible-matches
-  "The retrieval both of `matches-visible`'s arities perform: the chosen path over
-  `sentence`, its `mention-probes` and its `fan-mention-probes`, then the visibility
-  filters, then an open functor's super-predicates (`with-open-functor-supers`), then the
-  matches of the spelling that reads each copied value in place of its constant
-  (`copied-values`).  One definition, so a cached and an uncached read cannot come to
-  answer differently."
+  "The retrieval both of `matches-visible`'s arities perform.  It runs the chosen path
+  over `sentence`, its `mention-probes` and its `fan-mention-probes`.  It then applies
+  the visibility filters and an open functor's super-predicates
+  (`with-open-functor-supers`).  It then applies the time filter (`time-visible-fn`).  It
+  then adds the matches of the spelling that reads each copied value in place of its
+  constant (`copied-values`).  One definition, so a cached and an uncached read cannot
+  come to answer differently."
   [kb sentence view-context]
   (let [retrieve #(if *hierarchical-retrieval*
                     (matches-hierarchical kb % view-context)
@@ -3121,11 +3253,13 @@
                retrieve)
         extra (into [] (distinct) (concat (mention-probes kb sentence)
                                           (fan-mention-probes kb sentence view-context)))
-        own   (->> (if (seq extra)
-                     (nm/distinct-by (fn [[h b]] [h b]) (mapcat read (cons sentence extra)))
-                     (read sentence))
-                   (without-hidden-matches kb view-context sentence extra)
-                   (with-open-functor-supers kb sentence view-context))]
+        time-visible? (time-visible-fn kb view-context)
+        own   (let [ms (->> (if (seq extra)
+                              (nm/distinct-by (fn [[h b]] [h b]) (mapcat read (cons sentence extra)))
+                              (read sentence))
+                            (without-hidden-matches kb view-context sentence extra)
+                            (with-open-functor-supers kb sentence view-context))]
+                (if time-visible? (filter time-visible? ms) ms))]
     (let [copy-events (when *correspondence-read* (volatile! []))
           kv (if-let [outer *correspondence-read*]
                (binding [*correspondence-read* (fn [event]
@@ -3152,10 +3286,10 @@
   any context; a concrete one sees a fact iff the fact's context is in its genlCx
   up-closure.  A positive literal is answered by `matches-hierarchical` unless
   `*hierarchical-retrieval*` is false.  A sentex an `except` hides from `view-context` is
-  filtered out.  Answers are cached per KB by the alpha-renamed literal and the change
-  clock (`vaelii.impl.literal-cache`), keyed also on every var that selects a path.
-  `cached?` false neither consults nor fills the cache.  A negation in a store holding no
-  negative fact answers empty off one count read.  docs/inference.md, Resolution reads."
+  filtered out, and so is a stored positive fact whose context's time does not overlap
+  the reader's time (`time-visible-fn`).  `cached?` false neither consults nor fills the
+  literal cache.  A negation in a store holding no negative fact answers empty off one
+  count read.  docs/inference.md, Resolution reads."
   ([kb sentence view-context] (matches-visible kb sentence view-context true))
   ([kb sentence view-context cached?]
    (let [sentence (probe-spelling kb sentence)]
@@ -3175,7 +3309,8 @@
           (lc/lookup (:clock kb) (reasoning/matches kb)
                      [canonical view-context
                       *hierarchical-retrieval* *arg-root-retrieval* *structural-index*
-                      *belief-blind* exc/*unscoped-own* tax/*search* tax/*network-belief*]
+                      *belief-blind* *time-filter* exc/*unscoped-own* tax/*search*
+                      tax/*network-belief*]
                      #(visible-matches kb canonical view-context))))))))
 
 (defn corresponding-values
@@ -3236,17 +3371,21 @@
 (defn- separation-denial-witnesses
   "`separation-denials`' witnesses, lazily and in the order the memberships and routes
   are read.  The routes are read off the closure cache (`tax/separation-routes-held`), and
-  a pair no declaration separates is skipped on the held test (`tax/pair-separated?`)."
-  [kb t x context]
+  a pair no declaration separates is skipped on the held test (`tax/pair-separated?`).
+  `exempt?` is `tax/monotonic-route-witness`'s, or nil for the exceptions `context` reads."
+  [kb t x context exempt?]
   (let [tax (reasoning/taxonomy kb)]
     (when (and (symbol? t) (tax/separable? tax t))
-      (let [cls (holding-class kb)
-            ctx (when-not (sx/variable? context) context)]
+      (let [cls     (holding-class kb)
+            ctx     (when-not (sx/variable? context) context)
+            witness (if exempt?
+                      #(tax/monotonic-route-witness tax % ctx cls exempt?)
+                      #(tax/monotonic-route-witness tax % ctx cls))]
         (for [m     (memberships-for kb x context)
               :let  [s (nm/functor (:sentence m))]
               :when (and (not= s t) (symbol? s) (tax/pair-separated? tax s t))
               r     (tax/separation-routes-held tax s t)
-              :let  [wit (tax/monotonic-route-witness tax r ctx cls)]
+              :let  [wit (witness r)]
               :when wit]
           {:membership (:id m) :sentence (:sentence m) :context (:context m) :route wit})))))
 
@@ -3262,15 +3401,17 @@
   (nm/sort-by-content-key
    #(nm/print-key [(:sentence %) (:context %) (:keys (:route %)) (:pair (:route %))])
    compare
-   (separation-denial-witnesses kb t x context)))
+   (separation-denial-witnesses kb t x context nil)))
 
 (defn separation-denied?
   "Does a reader at `context` read `(not (t x))` off a separation: is
   `separation-denials` non-empty?  Reads the witnesses lazily and stops at the first,
   for a caller that asks whether the denial holds and names no member
-  (`provers/DisjointnessNegationProver`)."
-  [kb t x context]
-  (some? (first (separation-denial-witnesses kb t x context))))
+  (`provers/DisjointnessNegationProver`).  `exempt?` replaces the exceptions `context`
+  reads (`tax/monotonic-route-witness`); `(constantly false)` reads none."
+  ([kb t x context] (separation-denied? kb t x context nil))
+  ([kb t x context exempt?]
+   (some? (first (separation-denial-witnesses kb t x context exempt?)))))
 
 (defn constraining-predicates
   "The predicates whose argument declarations of kind `kind` bind a `pred` tuple: `pred`

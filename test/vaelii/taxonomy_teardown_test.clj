@@ -1,19 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.taxonomy-teardown-test
-  "Retraction of the *cached* taxonomy metadata.
-
-  Every cache is **reference-counted** and **belief-tracked** now: `genl` /
-  `genlCx` / equality keep a per-claim `:support` map, and `disjoint`,
-  `disjoint_metatype` + members, the predicate properties, and `inverse` share the
-  `:cache-support` count.  An entry survives losing one of several supporters and
-  follows defeat.  Belief-tracking is covered in `taxonomy_belief_test`; this file
-  covers the *retract* half — the teardown wired through `special/disintegrate-sentex!`.
-
-  The retract half is where a cache and the sentexes stating it can drift apart:
-  nothing in the neutral fixture notices a leaked taxonomy entry, because it compares
-  sentex and justification counts only.  A stale `disjoint` pair permanently rejects a
-  legitimate assert; a stale property silently keeps a prover running."
+  "Retracting a taxonomy declaration tears its cache entry down through
+  `special/disintegrate-sentex!`, and an entry survives losing one of several
+  supporters.  The neutral fixture compares sentex and justification counts only, so it
+  misses a leaked taxonomy entry.  Belief is `taxonomy_belief_test`'s."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -66,9 +57,6 @@
         (is (not (v/ask? kb (list childOf Bob Tom) 'CxUniverse)))))))
 
 (tu/deftest-kb retracting-a-disjoint-metatype-releases-every-pair-it-separated
-  ;; A metatype separates its members by being *consulted*, not by materializing a
-  ;; clique of `(disjoint a b)` sentexes.  So retraction reaches all of it at once:
-  ;; there is no independent premise left behind to outlive the declaration.
   (tu/with-terms [animal_species dog cat fish]
     (v/assert kb (list animal_species dog) 'CxUniverse)
     (v/assert kb (list animal_species cat) 'CxUniverse)
@@ -82,9 +70,6 @@
         (is (not (v/disjoint? kb dog fish)))))))
 
 (tu/deftest-kb retracting-one-member-releases-only-that-members-pairs
-  ;; The finer-grained half, which a materialized clique could not express at all:
-  ;; a member leaving the metatype stops being disjoint from the rest, while the
-  ;; remaining members stay disjoint from each other.
   (tu/with-terms [animal_species dog cat fish]
     (v/assert kb (list 'disjoint_metatype animal_species) 'CxUniverse)
     (v/assert kb (list animal_species dog) 'CxUniverse)
@@ -100,8 +85,6 @@
         (is (v/disjoint? kb dog fish))))))
 
 (tu/deftest-kb a-metatype-separates-members-without-storing-a-clique
-  ;; Asserting the clique would mean n(n-1)/2 stored `(disjoint a b)` sentexes for n
-  ;; members.  The only sentexes are the ones the author wrote.
   (tu/with-terms [animal_species dog cat fish bird]
     (v/assert kb (list 'disjoint_metatype animal_species) 'CxUniverse)
     (let [before (count (tu/sentex-ids kb))]
@@ -116,12 +99,7 @@
       (testing "no (disjoint ..) sentex was invented"
         (is (empty? (v/sentexes-matching kb (list 'disjoint '?a '?b) '?ctx)))))))
 
-;; ---- two supporters, one retraction: every cache refcounts --------------
-;;
-;; A declaration asserted twice (two contexts = two sentexes) must survive losing one
-;; supporter.  `genl` keeps a per-claim `:support` map; the flat caches share the
-;; `:cache-support` count — both hold the edge/pair while a sentex still asserts it.
-;; These two tests check that genl and `disjoint` agree, rather than assume it.
+;; ---- two supporters, one retraction ------------------------------------
 
 (tu/deftest-kb genl-survives-losing-one-of-two-supporting-sentexes
   (tu/with-terms [dog animal CxAlpha]
@@ -135,11 +113,6 @@
             "genl is belief-tracked: one supporter going does not drop the edge")))))
 
 (tu/deftest-kb a-doubly-asserted-disjoint-pair-tracks-its-supporters
-  ;; The same shape as the genl test above, for the cache that refcounts through the
-  ;; shared `:cache-support` map.  Retracting one of two supporting sentexes must not
-  ;; release a pair the other still asserts — otherwise a legitimate `(dog Felix)`
-  ;; starts being accepted while `(disjoint dog cat)` is still believed in another
-  ;; context.
   (tu/with-terms [dog cat Felix CxAlpha]
     (v/assert kb (list 'genlCx CxAlpha 'CxUniverse) 'CxUniverse)
     (let [h1 (v/assert kb (list 'disjoint dog cat) 'CxUniverse)

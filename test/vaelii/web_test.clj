@@ -1140,6 +1140,59 @@
       (is (re-find #"<g class=\"g-edge g-rel g-rel-disjoint\"><(?:line|polyline) marker-end=\"url\(#g-arrow-disjoint\)\"" svg))
       (is (re-find #"class=\"g-edge-label\"[^>]*>disjoint<" svg) "the label stays"))))
 
+(deftest a-term-s-disjoint-neighbours-share-a-flank
+  (let [svg     (svg-of (:body (GET "/term" "q=construct")))
+        xs      (node-xs svg)
+        [cl cr] (xs "construct")
+        left?   (fn [t] (let [[l r] (xs t)] (and l r (< r cl))))
+        right?  (fn [t] (let [[l _] (xs t)] (and l (> l cr))))]
+    (is (some? svg) "construct has subsumption structure, so it gets a picture")
+    (testing "#298: every disjoint neighbour is on the right, whichever argument its sentence was stored in"
+      (is (right? "organism"))
+      (is (right? "organization"))
+      (is (right? "computational_system")))
+    (testing "the left flank holds only the argument edges"
+      (is (left? "hasSeat"))
+      (is (left? "founderOf")))))
+
+(deftest flank-items-sides-a-symmetric-neighbour-by-its-relation-not-its-stored-direction
+  (let [env   (web/render-env tu/*kb* {})
+        nbr   (fn ([term preds out?] {:term term :preds preds :out? out? :in? (not out?)})
+                ([term preds out? in?] {:term term :preds preds :out? out? :in? in?}))
+        sides (fn [ns] (into {} (map (juxt (comp :term :edge) :side))
+                             (:items (#'web/flank-items env ns #{}))))]
+    (testing "a disjoint neighbour is on the right whichever argument it was stored in"
+      (is (= 1 (get (sides [(nbr 'TmpDisjOut ['disjoint] true)]) 'TmpDisjOut)))
+      (is (= 1 (get (sides [(nbr 'TmpDisjIn ['disjoint] false)]) 'TmpDisjIn))))
+    (testing "every shipped symmetric predicate sides its neighbour as disjoint does"
+      (doseq [p '[orthogonal negates siblingOf]]
+        (is (= 1 (get (sides [(nbr 'TmpSymIn [p] false)]) 'TmpSymIn)) (str p))))
+    (testing "and reversing the storage order changes no side"
+      (let [ns [(nbr 'TmpDisjOut ['disjoint] true)
+                (nbr 'TmpDisjIn ['disjoint] false)
+                (nbr 'TmpOut ['hasSeat] true)
+                (nbr 'TmpIn ['founderOf] false)
+                (nbr 'TmpBoth ['founderOf] true true)]]
+        (is (= (sides ns) (sides (vec (reverse ns)))))))
+    (testing "the direction rule stays for every neighbour without a symmetric predicate"
+      (is (= 1 (get (sides [(nbr 'TmpOut ['hasSeat] true)]) 'TmpOut)))
+      (is (= -1 (get (sides [(nbr 'TmpIn ['founderOf] false)]) 'TmpIn))))
+    (testing "a neighbour reached both ways goes on the right"
+      (is (= 1 (get (sides [(nbr 'TmpBoth ['founderOf] true true)]) 'TmpBoth))))
+    (testing "a neighbour reached by a symmetric and a directional predicate follows the symmetric group"
+      (is (= 1 (get (sides [(nbr 'TmpMixed ['disjoint 'founderOf] false)]) 'TmpMixed))))))
+
+(tu/deftest-kb a-flank-side-follows-the-symmetry-the-kb-states
+  (tu/with-terms [tiesTo Bob]
+    (let [side #(get (into {} (map (juxt (comp :term :edge) :side))
+                           (:items (#'web/flank-items (web/render-env kb {})
+                                                      [{:term Bob :preds [tiesTo] :out? false :in? true}]
+                                                      #{})))
+                     Bob)]
+      (is (= -1 (side)) "a predicate nothing states symmetric sides by direction")
+      (v/assert kb (list 'symmetric tiesTo) 'CxUniverse)
+      (is (= 1 (side)) "and goes right once the KB states it symmetric"))))
+
 (deftest the-edge-stroke-colours-are-defined-in-both-modes
   (let [css    (slurp (io/resource web/stylesheet-resource))
         blocks (re-seq #"(?s):root(?:\[data-theme=\"light\"\]|:not\(\[data-theme\]\))?\s*\{[^}]*\}" css)
@@ -1173,6 +1226,16 @@
       (is (contains? (drawn-terms svg) (str TmpB)) "the inner ring")
       (is (contains? (drawn-terms svg) (str TmpC)) "and the second hop, off TmpB")
       (is (re-find #"two hops out" body)))))
+
+(deftest two-edge-labels-out-of-one-centre-do-not-overlap
+  (let [scenes (atom [])]
+    (with-redefs [svg/scene (fn [scene] (swap! scenes conj scene) nil)]
+      (GET "/term" "q=comment"))
+    (let [scene  (first @scenes)
+          labels (set (map :label (:edges scene)))]
+      (is (some? scene) "comment has relations and no taxonomy, so the radial graph draws")
+      (is (every? labels ["predAllQuotedSpecified" "termsRelated"]) "both relations are drawn")
+      (is (= [] (svg/faults scene)) "no label box meets another"))))
 
 (tu/deftest-kb a-term-with-nothing-to-draw-gets-no-frame
   (tu/with-terms [lonely_type Lonely CxQuiet]
@@ -3708,6 +3771,20 @@
         (is (= 1 (count (re-seq #"class=\"g-edge g-proof g-blocked\"" svg))))
         (is (re-find #">blocked</text>" svg))
         (is (re-find #"<title>via [^<]* · blocked: a guard defeat" svg))))))
+
+(tu/deftest-kb a-proof-keeps-its-blocked-labels-apart
+  (tu/with-terms [bird bat fish penguin seal whale flies Opus CxFly]
+    (let [rule (fn [p] (list 'set/defaultRule
+                             (list 'set/forwardRule (list 'implies (list p '?x) (list flies '?x)))))]
+      (doseq [[p g] [[bird penguin] [bat seal] [fish whale]]]
+        (v/assert kb (rule p) CxFly)
+        (v/assert kb (list 'exceptWhen (list g '?x) (rule p)) CxFly)
+        (v/assert kb (list p Opus) CxFly)
+        (v/assert kb (list g Opus) CxFly))
+      (let [h     (v/handle-of kb (list flies Opus) CxFly)
+            scene (first (scenes-of (str "/why/" h) nil))]
+        (is (= 3 (count (filter #(= "blocked" (:label %)) (:edges scene)))))
+        (is (= [] (svg/faults scene)))))))
 
 (tu/deftest-kb what-the-kb-does-not-believe-is-drawn-out
   (tu/with-terms [bird bat flies Opus CxFly]

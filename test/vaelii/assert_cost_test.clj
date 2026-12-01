@@ -142,7 +142,7 @@
 (defn- plain
   "A binary fact of fresh individuals: no declaration, no membership, no rule.  The floor,
   and the workload the shipped `interArg` regression is clearest on, because a KB with
-  nothing to check should be paying for nothing."
+  nothing to check pays only the existence presence check (named at `budgets`)."
   []
   (let [kb (fresh)]
     (fn [] (dotimes [i n]
@@ -462,14 +462,15 @@
 ;; failure prints the delta per family, so updating an expected count is reading the report.
 ;;
 ;; **Seven `:trie-counts` reads per assert, and more where a read is belief-filtered at a
-;; context, are the `except` and `defeat` presence checks.**  `exc/placed-reads?` reads the trie's
-;; `[defeat]` and `[except]` counts at three points of an assert, and
+;; context, are the `except` and `defeat` presence checks.**  `exc/placed-reads?` reads the
+;; trie's `[defeat]` and `[except]` counts at three points of an assert, and
 ;; `settle/post-defeat-moves!` the `[defeat]` count once.  Each scoped taxonomy read asks
 ;; `exc/supporter-entries`, which reads the children of `[defeat m sentexHandle]` and
 ;; `[except m sentexHandle]`, and each `exc/hidden-fn` over a non-empty answer reads four
-;; counts: `declared` pays those per assert on top of the seven.
-;; `functional-in-arg-arity-2`'s determinant read matches nothing, so
-;; `exc/without-excepted` asks no `hidden-fn` for it.
+;; counts: `declared` pays those per assert.  `functional-in-arg-arity-2`'s determinant read
+;; matches nothing, so `exc/without-excepted` asks no `hidden-fn` for it.  A positive literal
+;; outside CxUniverse adds two, the existence presence check (`checks/existence-checked?`)
+;; the defeat and the slice inference each read, and no workload stores an existence mark.
 ;;
 ;; **Six `:predicate-extent` reads per assert, and four or more per retraction, are the
 ;; preservation check.**  The chainer's re-join, the re-check trigger and the settle's
@@ -506,12 +507,10 @@
 ;; smaller side.  A slot holding no predicate of the closure reads no node.  That trades per-spec `:argument-root` reads for `:argument-
 ;; slot` ones and keeps a deep hierarchy's closure walk at O(term); these workloads are
 ;; deliberately shallow, so the closure is nothing to collapse and what lands here is the
-;; small constant the trade costs — carried as data, per the "a legitimate optimization
-;; fails this test" rule above.  `matches_hierarchical_test` holds the set the three lead
+;; small constant the trade costs.  `matches_hierarchical_test` holds the set the three lead
 ;; sides must agree on and `lead_side_cost_test` holds the shape (`:auto` flat in the
-;; hierarchy width, the scoped lead not) — the win this constant buys, so an updated count
-;; here cannot hide its regression.  The eternal check (`special/eternal-witnesses`) reads one
-;; `:argument-slot` per stored literal, asserted or concluded.
+;; hierarchy width, the scoped lead not).  The eternal check (`special/eternal-witnesses`)
+;; reads one `:argument-slot` per stored literal, asserted or concluded.
 ;;
 ;; **One `:opposed` read per settle is the negation placement's presence check**: the count of the
 ;; bodies stored in both polarities (`reads/stores-opposed?`, `chain/place-nogoods!`).  The
@@ -568,12 +567,13 @@
   ;; refreshes every length (`arity/drain!`'s first call), and `special/recheck-on-lengths`
   ;; asks the term index once per quoting function whether a quoted form is stored
   ;; (`provers/quoted-anywhere?`).  None is, so no rule is read.  A workload whose build
-  ;; writes took the first settle before the thunk ran.
+  ;; writes took the first settle before the thunk ran.  Each assert adds one `:predicate-extent` read.
   [{:name    :plain
     :build   plain
     :sentexes 100
-    :reads   {:arity-binding 3 :argument-slot 100 :exception-index 100 :opposed 100 :predicate-extent 1004
-              :rule-index 100 :term-index 2 :trie-counts 602 :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 3 :argument-slot 100 :exception-index 100 :opposed 100
+              :predicate-extent 1104 :rule-index 100 :term-index 2 :trie-counts 1002 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 202 :slots 300}}
 
    ;; **One membership read per assert above `plain`**: a unary fact's argument is read
@@ -593,9 +593,9 @@
    {:name    :membership
     :build   membership
     :sentexes 100
-    :reads   {:arity-binding 3 :argument-root 100 :argument-slot 200 :exception-index 100
-              :opposed 100 :predicate-extent 1000 :rule-index 100 :tax-support 100 :trie-counts 600
-              :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 3 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
+              :predicate-extent 1100 :rule-index 100 :tax-support 100 :trie-counts 1000 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 400 :terms 300 :roots 1000 :term-names 100 :slots 300}}
 
    ;; **The same reading at depth 8, and the pair is the point.**  Whatever this costs
@@ -604,9 +604,9 @@
    {:name    :deep-membership
     :build   deep-membership
     :sentexes 100
-    :reads   {:arity-binding 11 :argument-root 100 :argument-slot 200 :exception-index 100
-              :opposed 100 :predicate-extent 1000 :rule-index 100 :tax-support 100 :trie-counts 600
-              :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 11 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
+              :predicate-extent 1100 :rule-index 100 :tax-support 100 :trie-counts 1000 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 400 :terms 300 :roots 1000 :term-names 100 :slots 300}}
 
    ;; **Four `:term-index` reads per assert above `:membership`, and nothing else.**  The
@@ -618,9 +618,9 @@
    {:name    :relation-membership
     :build   relation-membership
     :sentexes 100
-    :reads   {:arity-binding 3 :argument-root 100 :argument-slot 200 :exception-index 100
-              :opposed 100 :predicate-extent 1000 :rule-index 100 :tax-support 100 :term-index 400
-              :trie-counts 600 :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 3 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
+              :predicate-extent 1100 :rule-index 100 :tax-support 100 :term-index 400 :trie-counts 1000
+              :trie-lookup 100 :mint 100}
     :writes  {:levels 400 :terms 300 :roots 1000 :term-names 100 :slots 300}}
 
    ;; **The workload the entailment moves most.**  Every predicate is declared, so the shipped
@@ -644,9 +644,8 @@
    {:name    :declared
     :build   declared
     :sentexes 100
-    :reads   {:arity-binding 3 :argument-root 100 :argument-slot 200 :exception-index 100
-              :opposed 100 :predicate-extent 1800 :rule-index 100 :trie-counts 2100
-              :trie-lookup 300 :mint 100}
+    :reads   {:arity-binding 3 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
+              :predicate-extent 1900 :rule-index 100 :trie-counts 2500 :trie-lookup 300 :mint 100}
     :writes  {:levels 500 :terms 300 :roots 1600 :term-names 0 :slots 300}}
 
    ;; **One `:rule-index` read per assert, and no rule posting.**  An arriving negation
@@ -662,7 +661,7 @@
    {:name    :negative
     :build   negative
     :sentexes 100
-    :reads   {:arity-binding 1 :argument-slot 100 :exception-index 200 :opposed 100 :predicate-extent 1003
+    :reads   {:arity-binding 1 :argument-slot 100 :exception-index 200 :opposed 100 :predicate-extent 1103
               :rule-index 100 :tax-support 100 :term-index 2 :trie-counts 602 :trie-lookup 100 :mint 100}
     :writes  {:levels 400 :terms 400 :roots 1000 :term-names 103 :slots 101}}
 
@@ -679,9 +678,8 @@
    {:name    :functional-in-arg-arity-2
     :build   functional-in-arg-arity-2
     :sentexes 100
-    :reads   {:arity-binding 2 :argument-root 100 :argument-slot 100 :exception-index 100
-              :opposed 100 :predicate-extent 1500 :rule-index 100 :trie-counts 1700
-              :trie-lookup 200 :mint 100}
+    :reads   {:arity-binding 2 :argument-root 100 :argument-slot 100 :exception-index 100 :opposed 100
+              :predicate-extent 1600 :rule-index 100 :trie-counts 2100 :trie-lookup 200 :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 200 :slots 300}}
 
    ;; `:trie-lookup` 100: a tuple reads its converse only under an `anti_symmetric` or `asymmetric`
@@ -690,8 +688,9 @@
    {:name    :compound
     :build   compound
     :sentexes 100
-    :reads   {:arity-binding 3 :argument-slot 100 :exception-index 100 :opposed 100 :predicate-extent 1304
-              :rule-index 100 :term-index 2 :trie-counts 602 :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 3 :argument-slot 100 :exception-index 100 :opposed 100
+              :predicate-extent 1404 :rule-index 100 :term-index 2 :trie-counts 1002 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 800 :terms 600 :roots 1900 :term-names 104 :slots 500}}
 
    ;; 200 indexed sentexes for 100 asserts — the rule concludes one apiece
@@ -710,8 +709,8 @@
    {:name    :rule-fired
     :build   rule-fired
     :sentexes 200
-    :reads   {:arity-binding 4 :argument-slot 200 :exception-index 300 :opposed 100 :predicate-extent 1500
-              :rule-index 300 :trie-counts 900 :trie-lookup 200 :mint 100}
+    :reads   {:arity-binding 4 :argument-slot 200 :exception-index 300 :opposed 100
+              :predicate-extent 1600 :rule-index 300 :trie-counts 1700 :trie-lookup 200 :mint 100}
     :writes  {:levels 1000 :terms 800 :roots 2600 :term-names 200 :slots 600}}
 
    ;; **The vocabulary write, and the first budget here that is not about a fact.**  What it
@@ -727,8 +726,9 @@
    {:name    :taxonomy-edge
     :build   taxonomy-edge
     :sentexes 100
-    :reads   {:arity-binding 100 :argument-slot 100 :exception-index 300 :opposed 100 :predicate-extent 1300
-              :rule-index 500 :term-index 200 :trie-counts 900 :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 100 :argument-slot 100 :exception-index 300 :opposed 100
+              :predicate-extent 1400 :rule-index 500 :term-index 200 :trie-counts 1300 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 101 :slots 201}}
 
    ;; **No read per relative**: an arity arriving reads the lengths stored above its
@@ -752,9 +752,9 @@
    {:name    :arity-declaration
     :build   arity-declaration
     :sentexes 100
-    :reads   {:arity-binding 400 :argument-root 100 :argument-slot 200 :exception-index 100
-              :opposed 100 :predicate-extent 1100 :rule-index 100 :term-index 200
-              :trie-counts 900 :trie-lookup 100 :mint 200}
+    :reads   {:arity-binding 400 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
+              :predicate-extent 1200 :rule-index 100 :term-index 200 :trie-counts 1300 :trie-lookup 100
+              :mint 200}
     :writes  {:levels 500 :terms 300 :roots 1300 :term-names 1 :slots 400}}
 
    ;; **Two workloads, one budget, and the equality is the claim.**  A `genl` edge on a KB
@@ -778,24 +778,24 @@
     :build   preserved-edges-4
     :sentexes 100
     :reads   {:arity-binding 100 :argument-root 2 :argument-slot 700 :exception-index 300 :opposed 100
-              :predicate-extent 3800 :rule-index 800 :term-index 200 :trie-counts 900
-              :trie-lookup 100 :mint 100}
+              :predicate-extent 3900 :rule-index 800 :term-index 200 :trie-counts 1300 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 200 :slots 300}}
 
    {:name    :preserved-edges-32
     :build   preserved-edges-32
     :sentexes 100
     :reads   {:arity-binding 100 :argument-root 2 :argument-slot 700 :exception-index 300 :opposed 100
-              :predicate-extent 3800 :rule-index 800 :term-index 200 :trie-counts 900
-              :trie-lookup 100 :mint 100}
+              :predicate-extent 3900 :rule-index 800 :term-index 200 :trie-counts 1300 :trie-lookup 100
+              :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 200 :slots 300}}
 
    {:name    :separated-membership
     :build   separated-membership
     :sentexes 100
-    :reads   {:arity-binding 2 :argument-root 2100 :argument-slot 400 :exception-index 100
-              :opposed 100 :predicate-extent 5300 :rule-index 300 :tax-support 200
-              :term-index 200 :trie-counts 4900 :trie-lookup 100 :mint 100}
+    :reads   {:arity-binding 2 :argument-root 2100 :argument-slot 400 :exception-index 100 :opposed 100
+              :predicate-extent 5400 :rule-index 300 :tax-support 200 :term-index 200 :trie-counts 5300
+              :trie-lookup 100 :mint 100}
     :writes  {:levels 400 :terms 300 :roots 1000 :term-names 100 :slots 300}}])
 
 ;; The retraction half. `:unindexed` is the retraction budgets' `:sentexes`, checked first
@@ -808,8 +808,7 @@
     :build   plain-teardown
     :sentexes 0
     :unindexed 100
-    :reads   {:exception-index 100 :opposed 100 :predicate-extent 1000
-              :trie-counts 600 :mint 100}
+    :reads   {:exception-index 100 :opposed 100 :predicate-extent 1000 :trie-counts 700 :mint 100}
     :writes  {}
     :retracts {:levels 500 :terms 400 :roots 1102 :term-names 202 :slots 201 :dead 302}}
 
@@ -818,8 +817,7 @@
     :build   rule-derived-teardown
     :sentexes 0
     :unindexed 200
-    :reads   {:exception-index 200 :opposed 100 :predicate-extent 1200
-              :trie-counts 600 :mint 100}
+    :reads   {:exception-index 200 :opposed 100 :predicate-extent 1200 :trie-counts 800 :mint 100}
     :writes  {}
     :retracts {:levels 1000 :terms 800 :roots 2204 :term-names 200 :slots 402 :dead 602}}
 
@@ -834,8 +832,7 @@
     :build   nat-bystander-teardown
     :sentexes 0
     :unindexed 100
-    :reads   {:exception-index 100 :opposed 100 :predicate-extent 1000
-              :trie-counts 200 :mint 100}
+    :reads   {:exception-index 100 :opposed 100 :predicate-extent 1000 :trie-counts 300 :mint 100}
     :writes  {}
     :retracts {:levels 500 :terms 400 :roots 1003 :term-names 102 :slots 102 :dead 301}}
 
@@ -845,15 +842,14 @@
    ;; stays 200. The reads are the region's, 19 predicate-extent and 3 term-index per
    ;; retraction, and the population does not enter them. The orphan question settles on the
    ;; `natFormula` clause, since a collected constant has its map and nothing else left, so it
-   ;; reads neither the expression nor the declarations (`nat/minted-for`, held behind a delay).
-   ;; Asking them unconditionally costs three predicate-extent reads and one trie-lookup per
-   ;; retraction, on the path every teardown of a NAT-bearing KB takes.
+   ;; reads no justification (`nat/nat-bookkeeping-of?` reads one only for a `(T k)` or
+   ;; `(genl k T)` row).
    {:name    :nat-orphan-teardown
     :build   nat-orphan-teardown
     :sentexes 0
     :unindexed 200
-    :reads   {:exception-index 200 :opposed 200 :predicate-extent 1900
-              :term-index 300 :trie-counts 400 :mint 200}
+    :reads   {:exception-index 200 :opposed 200 :predicate-extent 1900 :term-index 300 :trie-counts 600
+              :mint 200}
     :writes  {}
     :retracts {:levels 1200 :terms 1000 :roots 2504 :term-names 303 :slots 402 :dead 802}}
 
@@ -867,8 +863,7 @@
     :build   merge-bystander-teardown
     :sentexes 0
     :unindexed 100
-    :reads   {:exception-index 100 :opposed 100 :predicate-extent 1000
-              :trie-counts 600 :mint 100}
+    :reads   {:exception-index 100 :opposed 100 :predicate-extent 1000 :trie-counts 700 :mint 100}
     :writes  {}
     :retracts {:levels 500 :terms 400 :roots 1003 :term-names 102 :slots 102 :dead 301}}])
 

@@ -55,3 +55,41 @@
       (is (tu/stored-in-clash? kb (list birthYearOf tom 1990) 'CxNaturalWorld)))
     (testing "re-asserting the same value is fine"
       (is (v/assert kb (list birthYearOf tom 1980) 'CxNaturalWorld)))))
+
+(tu/deftest-kb an-inverse-on-a-sub-predicate-answers-the-super-predicate-goal
+  ;; `(descendantOf Cy Ann)` lies in the partner's closure and is stored nowhere, so
+  ;; `InverseProver` answers `(relativeOf Ann Cy)` only by asking the sub-predicate's partner
+  (doseq [edge-first? [true false]]
+    (tu/with-terms [relativeOf ancestorOf descendantOf Ann Bob Cy]
+      (let [edge #(v/assert kb (list 'genl ancestorOf relativeOf) 'CxNaturalWorld)
+            h    (when edge-first? (edge))]
+        (v/assert kb (list 'inverse ancestorOf descendantOf) 'CxNaturalWorld)
+        (v/assert kb (list 'transitive descendantOf) 'CxNaturalWorld)
+        (v/assert kb (list descendantOf Bob Ann) 'CxNaturalWorld)
+        (v/assert kb (list descendantOf Cy Bob) 'CxNaturalWorld)
+        (let [h (or h (edge))]
+          (is (v/ask? kb (list relativeOf Ann Bob) 'CxNaturalWorld) (str "stored " edge-first?))
+          (is (v/ask? kb (list relativeOf Ann Cy) 'CxNaturalWorld) (str "closure " edge-first?))
+          (testing "retracting the edge withdraws the answer"
+            (v/retract! kb h)
+            (is (not (v/ask? kb (list relativeOf Ann Bob) 'CxNaturalWorld)))
+            (is (not (v/ask? kb (list relativeOf Ann Cy) 'CxNaturalWorld)))))))))
+
+(tu/deftest-kb a-transitive-walk-crosses-a-hop-recorded-in-a-sub-predicate-partner-spelling
+  ;; CxIsland has no `genlCx` edge and holds only partner tuples, so a `?ctx` read finds its
+  ;; walk only through the sub-predicate's partner (`provers/ingredient-contexts`)
+  (doseq [island? [false true]]
+    (tu/with-terms [parentOf fatherOf childOfFather Ann Bob Cy CxIsland]
+      (let [c    (if island? CxIsland 'CxNaturalWorld)
+            goal (list parentOf Ann Cy)]
+        (v/assert kb (list 'transitive parentOf) c)
+        (v/assert kb (list 'genl fatherOf parentOf) c)
+        (let [h (v/assert kb (list 'inverse fatherOf childOfFather) c)]
+          (v/assert kb (if island? (list childOfFather Bob Ann) (list parentOf Ann Bob)) c)
+          (v/assert kb (list childOfFather Cy Bob) c)
+          (is (v/ask? kb goal c) (str c))
+          (is (contains? (set (map #(get % '?ctx) (v/ask kb goal '?ctx))) c) (str c))
+          (testing "retracting the declaration breaks the chain"
+            (v/retract! kb h)
+            (is (not (v/ask? kb goal c)))
+            (is (empty? (v/ask kb goal '?ctx)))))))))

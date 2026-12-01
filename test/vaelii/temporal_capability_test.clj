@@ -18,13 +18,16 @@
   `CxChange` middle theory for the event calculus, and `CxRealWorld` for the real world,
   whose present is a time slice.  Nothing here declares a temporal predicate of its own.  `time.txt` also
   declares `CxTimeFn` and the monad vocabulary issue #181 asks for: `genlMonad`,
-  `time_slice_context`, `monad_context`, `CxTimeOfFn`/`cxTimeOf`, `CxMonadOfFn`/`cxMonadOf`
+  `time_slice_context`, `CxTimeOfFn`/`cxTimeOf`, `CxMonadOfFn`/`cxMonadOf`
   and `TimeIntersectionFn`.  The tests
   written before it did still restate the `CxTimeFn` declarations (`declare-cxtimefn!`),
   which changes nothing the KB already believes."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.checks :as checks]
+            [vaelii.impl.nat :as nat]
             [vaelii.impl.nat-read :as nat-read]
+            [vaelii.impl.resolution :as res]
             [vaelii.test-util :as tu]))
 
 ;; A fresh KB per test, with the upper layer, the CxChange event calculus and CxRealWorld
@@ -243,6 +246,19 @@
           (is (= :unknown (verdict kb (list p) y2001)))
           (is (not (v/ask? kb (list 'not (list p)) y2001))))))))
 
+(tu/deftest-kb a-slice-at-a-time-its-context-does-not-cover-is-refused
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Ann CxB2000]
+    (v/assert kb (list 'context CxB2000) U)
+    (v/assert kb (list 'cxTimeOf CxB2000 '(YearFn 2000)) U M)
+    (testing "a slice at 1800 of a context covering 2000 is an empty meet"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"share no time"
+                            (v/assert kb (list 'human Ann)
+                                      (list 'CxTimeFn CxB2000 '(YearFn 1800))))))
+    (testing "a slice at a time the context covers is accepted"
+      (is (integer? (v/assert kb (list 'human Ann)
+                              (list 'CxTimeFn CxB2000 '(MonthFn 2000 6))))))))
+
 ;; A fact of an `eternal_predicate` stated in a year slice is copied into the context the
 ;; slice slices (docs/contexts.md), so a sibling year sees it. Contrast
 ;; a-fact-in-a-year-slice-holds-in-its-months-and-is-unknown-the-next-year above, whose
@@ -304,6 +320,1151 @@
         (is (not (v/ask? kb (list 'person Bob) y1800)))
         (is (= :unknown (verdict kb (list 'person Bob) y1800)))
         (is (not (v/ask? kb (list 'not (list 'person Bob)) y1800)))))))
+
+(tu/deftest-kb a-rigid-non-eternal-type-disjoint-from-sempiternal-is-existence-bounded
+  (testing "person is time-invariant, not eternal, and separated from sempiternal"
+    (is (true? (v/ask? kb '(time_invariant_relation person) U)))
+    (is (not (v/ask? kb '(eternal_predicate person) U)))
+    (is (true? (v/disjoint? kb 'person 'sempiternal))))
+  (testing "its members bound a tuple at position 1, and human inherits the classification"
+    (is (= #{1} (checks/existence-bounded-positions kb 'person U)))
+    (is (= #{1} (checks/existence-bounded-positions kb 'human U))))
+  (testing "a time-varying relation's bound is the state's extent, not an argument's existence"
+    (is (true? (v/ask? kb '(time_varying_relation alive) U)))
+    (is (= #{} (checks/existence-bounded-positions kb 'alive U)))
+    (is (= #{} (checks/existence-bounded-positions kb 'marriedTo U)))))
+
+(tu/deftest-kb a-binary-relation-states-the-positions-whose-argument-bounds-its-tuples
+  (tu/with-terms [birthPlaceOf adjacentTo]
+    (v/assert kb (list 'binary_predicate birthPlaceOf) U M)
+    (v/assert kb (list 'existenceBoundedInArg birthPlaceOf 1) U M)
+    (v/assert kb (list 'symmetric adjacentTo) U M)
+    (v/assert kb (list 'existenceBoundedInArg adjacentTo 1) U M)
+    (v/assert kb (list 'existenceBoundedInArg adjacentTo 2) U M)
+    (testing "a binary relation bounds its tuples at the one position it declares"
+      (is (= #{1} (checks/existence-bounded-positions kb birthPlaceOf U))))
+    (testing "a symmetric relation declares both positions, since either argument bounds the tuple"
+      (is (= #{1 2} (checks/existence-bounded-positions kb adjacentTo U))))))
+
+(tu/deftest-kb a-start-and-end-date-state-a-things-existence-and-a-birth-answers-a-start
+  (tu/with-terms [Ann LifeOfAnn]
+    (v/assert kb (list 'human Ann) U M)
+    (v/assert kb (list 'birthDate Ann '(MonthFn 1902 1)) U M)
+    (v/assert kb (list 'endDate Ann '(DayFn 1980 5 1)) U M)
+    (v/assert kb (list 'time_interval LifeOfAnn) U M)
+    (v/assert kb (list 'timeOf Ann LifeOfAnn) U M)
+    (testing "a birth answers a startDate goal through the genl edge"
+      (is (true? (v/ask? kb (list 'startDate Ann '(MonthFn 1902 1)) U))))
+    (testing "the end date and the qualitative time are believed"
+      (is (true? (v/ask? kb (list 'endDate Ann '(DayFn 1980 5 1)) U)))
+      (is (true? (v/ask? kb (list 'timeOf Ann LifeOfAnn) U))))))
+
+(tu/deftest-kb the-existence-bound-is-the-same-in-every-arrival-order
+  (doseq [order (tu/permutations [:unary :invariant :separation])]
+    (tu/with-terms [p]
+      (doseq [k order]
+        (v/assert kb (case k
+                       :unary      (list 'unary_predicate p)
+                       :invariant  (list 'time_invariant_relation p)
+                       :separation (list 'disjoint p 'sempiternal))
+                  U M))
+      (is (= #{1} (checks/existence-bounded-positions kb p U)))))
+  (tu/with-terms [q]
+    (v/assert kb (list 'time_invariant_relation q) U M)
+    (v/assert kb (list 'disjoint q 'sempiternal) U M)
+    (is (= #{} (checks/existence-bounded-positions kb q U))))
+  (tu/with-terms [r]
+    (v/assert kb (list 'unary_predicate r) U M)
+    (v/assert kb (list 'disjoint r 'sempiternal) U M)
+    (is (= #{} (checks/existence-bounded-positions kb r U))))
+  (tu/with-terms [s]
+    (v/assert kb (list 'unary_predicate s) U M)
+    (v/assert kb (list 'time_invariant_relation s) U M)
+    (is (= #{} (checks/existence-bounded-positions kb s U))))
+  (tu/with-terms [t]
+    (v/assert kb (list 'unary_predicate t) U M)
+    (v/assert kb (list 'time_invariant_relation t) U M)
+    (v/assert kb (list 'disjoint t 'sempiternal) U M)
+    (v/assert kb (list 'eternal_predicate t) U M)
+    (is (= #{} (checks/existence-bounded-positions kb t U))))
+  (tu/with-terms [w]
+    (v/assert kb (list 'unary_predicate w) U M)
+    (v/assert kb (list 'time_invariant_relation w) U M)
+    (v/assert kb (list 'disjoint w 'sempiternal) U M)
+    (is (= #{1} (checks/existence-bounded-positions kb w U)))
+    (v/retract! kb (v/handle-of kb (list 'disjoint w 'sempiternal) U))
+    (is (= #{} (checks/existence-bounded-positions kb w U)))))
+
+(defn- result-membership-verdicts
+  "The verdicts of `(type k)` read in the 1890 and 1903 slices of CxUniverse, the monad
+  the value's declaration holds in."
+  [kb type k]
+  {:1890 (verdict kb (list type k) (slice 'CxUniverse '(DatetimeFn "1890")))
+   :1903 (verdict kb (list type k) (slice 'CxUniverse '(DatetimeFn "1903")))})
+
+(tu/deftest-kb a-time-invariant-result-type-is-unknown-before-its-value-exists
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E        (list FirstbornChildFn Albert)
+          k        (nat/constant-for nat-read/nat-namespace E)
+          all      [:decl :bound :app]
+          premise  {:decl  #(v/assert kb (list 'result FirstbornChildFn 'human) U M)
+                    :bound #(v/assert kb (list 'startDate E '(MonthFn 1902 1)) U M)
+                    :app   #(v/assert kb (list 'person E) U M)}
+          asserted (atom [])
+          clear!   (fn []
+                     (doseq [h (reverse @asserted)] (try (v/retract! kb h) (catch Throwable _)))
+                     (reset! asserted [])
+                     (when-let [h (v/handle-of kb (list 'natFormula k E) U)]
+                       (try (v/retract! kb h) (catch Throwable _))))
+          order!   (fn [ks]
+                     (clear!)
+                     (reset! asserted (mapv (fn [kk] ((premise kk))) ks))
+                     @asserted)
+          read     (fn [] (result-membership-verdicts kb 'human k))]
+      (testing "every arrival order of the declaration, the bound and the application agrees"
+        (is (= #{{:1890 :unknown :1903 :true}}
+               (into #{}
+                     (for [order (tu/permutations all)]
+                       (let [a (do (order! order) (read))] (clear!) a))))))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [kk all]
+          (let [others    (vec (remove #{kk} all))
+                without   (do (order! others) (let [a (read)] (clear!) a))
+                retracted (let [hs (order! all)
+                                h  (nth hs (.indexOf all kk))
+                                a  (do (v/retract! kb h) (read))]
+                            (clear!) a)]
+            (is (= without retracted) (str kk " retracted"))))))))
+
+(tu/deftest-kb a-result-declaration-stated-in-a-slice-types-its-value-only-there
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E       (list FirstbornChildFn Albert)
+          k       (nat/constant-for nat-read/nat-namespace E)
+          y2000   (slice '(DatetimeFn "2000"))
+          jun2000 (slice '(DatetimeFn "2000-06"))
+          y2001   (slice '(DatetimeFn "2001"))]
+      (v/assert kb (list 'result FirstbornChildFn 'human) y2000 M)
+      (v/assert kb (list 'person E) y2000 M)
+      (testing "the declaring slice and its descendant month see the membership"
+        (is (true? (v/ask? kb (list 'human k) y2000)))
+        (is (true? (v/ask? kb (list 'human k) jun2000))))
+      (testing "a sibling year and CxUniverse do not"
+        (is (not (v/ask? kb (list 'human k) y2001)))
+        (is (= :unknown (verdict kb (list 'human k) y2001)))
+        (is (not (v/ask? kb (list 'human k) U)))))))
+
+(tu/deftest-kb a-result-membership-follows-a-changed-context-time
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E       (list FirstbornChildFn Albert)
+          k       (nat/constant-for nat-read/nat-namespace E)
+          y2000   (slice 'CxStory '(DatetimeFn "2000-06"))
+          y2001   (slice 'CxStory '(DatetimeFn "2001-06"))]
+      (v/assert kb (list 'result FirstbornChildFn 'human) 'CxStory M)
+      (v/assert kb (list 'cxTimeOf 'CxStory '(YearFn 2000)) U M)
+      (v/assert kb (list 'person E) 'CxStory M)
+      (testing "the membership holds in the year the declaration's context states"
+        (is (true? (v/ask? kb (list 'human k) y2000)))
+        (is (not (v/ask? kb (list 'human k) y2001))))
+      (v/retract! kb (v/handle-of kb (list 'cxTimeOf 'CxStory '(YearFn 2000)) U))
+      (v/assert kb (list 'cxTimeOf 'CxStory '(YearFn 2001)) U M)
+      (testing "and moves when the context's time changes"
+        (is (not (v/ask? kb (list 'human k) y2000)))
+        (is (true? (v/ask? kb (list 'human k) y2001)))))))
+
+(tu/deftest-kb a-fact-in-a-context-with-a-stated-forever-time-is-out
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)]
+        (if (= order :time-first) (do (time-fact) (fact)) (do (fact) (time-fact)))
+        (testing (str order)
+          (is (not (v/ask? kb (list 'human Ann) CxStory)))
+          (is (= :unknown (verdict kb (list 'human Ann) CxStory)))
+          (is (not (v/ask? kb (list 'not (list 'human Ann)) CxStory))))))))
+
+(tu/deftest-kb a-monotonic-fact-in-a-context-with-a-stated-forever-time-stands
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory M)]
+        (if (= order :time-first) (do (time-fact) (fact)) (do (fact) (time-fact)))
+        (let [h (v/handle-of kb (list 'human Ann) CxStory)]
+          (testing (str order)
+            (is (= :true (verdict kb (list 'human Ann) CxStory)))
+            (is (not-any? #(contains? (:nogood %) h) (concat (v/conflicts kb) (v/contradictions kb))))))))))
+
+(tu/deftest-kb a-bounded-context-time-overlapping-the-values-existence-leaves-the-fact-in
+  (doseq [order [:time-first :fact-first :bounds-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory '(YearFn 1950)) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)
+            bounds    #(do (v/assert kb (list 'startDate Ann '(MonthFn 1902 1)) U M)
+                           (v/assert kb (list 'endDate Ann '(DayFn 1980 5 1)) U M))]
+        (case order
+          :time-first   (do (bounds) (time-fact) (fact))
+          :fact-first   (do (bounds) (fact) (time-fact))
+          :bounds-first (do (fact) (time-fact) (bounds)))
+        (testing (str order)
+          (is (true? (v/ask? kb (list 'human Ann) CxStory)))
+          (is (= :true (verdict kb (list 'human Ann) CxStory))))))))
+
+(tu/deftest-kb a-bounded-context-time-missing-the-values-existence-makes-the-fact-out
+  (doseq [order [:time-first :fact-first :bounds-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)
+            bounds    #(do (v/assert kb (list 'startDate Ann '(MonthFn 1902 1)) U M)
+                           (v/assert kb (list 'endDate Ann '(DayFn 1980 5 1)) U M))]
+        (case order
+          :time-first   (do (bounds) (time-fact) (fact))
+          :fact-first   (do (bounds) (fact) (time-fact))
+          :bounds-first (do (fact) (time-fact) (bounds)))
+        (testing (str order)
+          (is (not (v/ask? kb (list 'human Ann) CxStory)))
+          (is (= :unknown (verdict kb (list 'human Ann) CxStory))))))))
+
+(tu/deftest-kb a-context-time-that-extends-beyond-the-values-existence-makes-the-fact-out
+  (doseq [order [:time-first :fact-first :bounds-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory
+                                          '(IntervalAfterFn (StartFn (YearFn 1700)))) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)
+            bounds    #(v/assert kb (list 'startDate Ann '(YearFn 1990)) U M)]
+        (case order
+          :time-first   (do (bounds) (time-fact) (fact))
+          :fact-first   (do (bounds) (fact) (time-fact))
+          :bounds-first (do (fact) (time-fact) (bounds)))
+        (testing (str order)
+          (is (not (v/ask? kb (list 'human Ann) CxStory)))
+          (is (= :unknown (verdict kb (list 'human Ann) CxStory))))))))
+
+(tu/deftest-kb retracting-the-context-time-returns-the-fact-to-the-belief-a-kb-without-it-gives
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'startDate Ann '(MonthFn 1902 1)) U M)
+      (v/assert kb (list 'endDate Ann '(DayFn 1980 5 1)) U M)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)]
+        (if (= order :time-first) (do (time-fact) (fact)) (do (fact) (time-fact)))
+        (is (not (v/ask? kb (list 'human Ann) CxStory)))
+        (v/retract! kb (v/handle-of kb (list 'cxTimeOf CxStory 'Forever) U))
+        (testing (str order " after the time is retracted")
+          (is (true? (v/ask? kb (list 'human Ann) CxStory)))
+          (is (= :true (verdict kb (list 'human Ann) CxStory))))))))
+
+(tu/deftest-kb a-firing-that-used-a-defeated-fact-is-withdrawn
+  (tu/with-terms [Ann CxStory mortal]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'set/forwardRule (list 'implies (list 'human '?x) (list mortal '?x))) U M)
+    (v/assert kb (list 'human Ann) CxStory)
+    (testing "the fact holds and the rule fires while no time is stated"
+      (is (true? (v/ask? kb (list 'human Ann) CxStory)))
+      (is (true? (v/ask? kb (list mortal Ann) CxStory))))
+    (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+    (testing "the defeat withdraws the fact and the conclusion the firing drew from it"
+      (is (not (v/ask? kb (list 'human Ann) CxStory)))
+      (is (not (v/ask? kb (list mortal Ann) CxStory)))
+      (is (= :unknown (verdict kb (list mortal Ann) CxStory))))))
+
+(def ^:private gap-moment
+  "A moment in the gap `two-piece-existence!` leaves: after the first piece's end and
+  before the second's start."
+  '(InstantFn 2000 1 2 12 0 0))
+
+(defn- two-piece-existence!
+  "State the intermittent time `exists` with two separated pieces, `p1` and `p2`, and
+  answer the handles.  Each piece is a `time_interval` bounded by calendar moments, and the
+  gap between them is the half-open day from `p1`'s end to `p2`'s start."
+  [kb p1 p2 exists]
+  (mapv #(v/assert kb % U M)
+        [(list 'time_interval p1) (list 'time_interval p2)
+         (list 'intermittent_time exists)
+         (list 'partOf p1 exists) (list 'partOf p2 exists)
+         (list 'startOf p1 '(InstantFn 2000 1 1 0 0 0))
+         (list 'endOf p1 '(InstantFn 2000 1 2 0 0 0))
+         (list 'startOf p2 '(InstantFn 2000 1 3 0 0 0))
+         (list 'endOf p2 '(InstantFn 2000 1 4 0 0 0))]))
+
+(tu/deftest-kb an-intermittent-context-time-places-one-membership-per-unbroken-piece
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 Exists]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (two-piece-existence! kb P1 P2 Exists)
+    (v/assert kb (list 'cxTimeOf CxStory Exists) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+    (let [E    (list FirstbornChildFn Albert)
+          k    (nat/constant-for nat-read/nat-namespace E)
+          read (fn [] {:p1 (verdict kb (list 'human k) (slice CxStory P1))
+                       :p2 (verdict kb (list 'human k) (slice CxStory P2))
+                       :gap (verdict kb (list 'human k) (slice CxStory gap-moment))})]
+      (v/assert kb (list 'person E) CxStory M)
+      (testing "the membership is placed in each piece and not in the gap"
+        (is (= {:p1 :true :p2 :true :gap :unknown} (read))))
+      (testing "one membership is stored per piece"
+        (is (= 2 (count (distinct (map :context
+                                       (v/sentexes-matching kb (list 'human k) '?ctx)))))))
+      (testing "a bounded existence keeps each piece's membership and the gap unknown"
+        (v/assert kb (list 'startDate E '(MonthFn 2000 1)) U M)
+        (v/assert kb (list 'endDate E '(MonthFn 2000 12)) U M)
+        (is (= {:p1 :true :p2 :true :gap :unknown} (read)))))))
+
+(tu/deftest-kb an-intermittent-existence-places-one-membership-per-unbroken-piece
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn P1 P2 Exists]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E      (list FirstbornChildFn Albert)
+          k      (nat/constant-for nat-read/nat-namespace E)
+          read   (fn [] {:p1 (verdict kb (list 'human k) (slice U P1))
+                         :p2 (verdict kb (list 'human k) (slice U P2))
+                         :gap (verdict kb (list 'human k) (slice U gap-moment))})
+          exists #(v/assert kb (list 'timeOf E Exists) U M)]
+      (testing "the application arriving before the existence still places a membership in each piece"
+        (v/assert kb (list 'person E) U M)
+        (v/assert kb (list 'result FirstbornChildFn 'human) U M)
+        (two-piece-existence! kb P1 P2 Exists)
+        (exists)
+        (is (= {:p1 :true :p2 :true :gap :unknown} (read)))
+        (is (= 2 (count (distinct (map :context
+                                       (v/sentexes-matching kb (list 'human k) '?ctx)))))))
+      (testing "retracting the timeOf leaves the monad placement the KB without it gives"
+        (v/retract! kb (v/handle-of kb (list 'timeOf E Exists) U))
+        (is (= {:p1 :true :p2 :true :gap :true} (read))))
+      (testing "retracting a piece's partOf leaves one membership"
+        (exists)
+        (v/retract! kb (v/handle-of kb (list 'partOf P2 Exists) U))
+        (is (= {:p1 :true :p2 :unknown :gap :unknown} (read)))))))
+
+(tu/deftest-kb ^:slow an-intermittent-existence-places-the-same-memberships-in-every-arrival-order
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn P1 P2 Exists]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E        (list FirstbornChildFn Albert)
+          k        (nat/constant-for nat-read/nat-namespace E)
+          all      [:decl :app :timeOf :pieces]
+          premise  {:decl   #(v/assert kb (list 'result FirstbornChildFn 'human) U M)
+                    :app    #(v/assert kb (list 'person E) U M)
+                    :timeOf #(v/assert kb (list 'timeOf E Exists) U M)
+                    :pieces #(two-piece-existence! kb P1 P2 Exists)}
+          asserted (atom [])
+          clear!   (fn []
+                     (doseq [h (reverse (flatten @asserted))]
+                       (when (integer? h) (try (v/retract! kb h) (catch Throwable _))))
+                     (reset! asserted [])
+                     (when-let [h (v/handle-of kb (list 'natFormula k E) U)]
+                       (try (v/retract! kb h) (catch Throwable _))))
+          order!   (fn [ks]
+                     (clear!)
+                     (reset! asserted (mapv (fn [kk] ((premise kk))) ks))
+                     @asserted)
+          read     (fn [] {:p1 (verdict kb (list 'human k) (slice U P1))
+                           :p2 (verdict kb (list 'human k) (slice U P2))
+                           :gap (verdict kb (list 'human k) (slice U gap-moment))})]
+      (testing "every arrival order of the declaration, the application, the time and the pieces agrees"
+        (is (= #{{:p1 :true :p2 :true :gap :unknown}}
+               (into #{}
+                     (for [order (tu/permutations all)]
+                       (let [a (do (order! order) (read))] (clear!) a))))))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [kk all]
+          (let [others    (vec (remove #{kk} all))
+                without   (do (order! others) (let [a (read)] (clear!) a))
+                retracted (let [hs (order! all)
+                                _  (doseq [h (flatten [(nth hs (.indexOf all kk))])]
+                                     (when (integer? h) (v/retract! kb h)))
+                                a  (read)]
+                            (clear!) a)]
+            (is (= without retracted) (str kk " retracted"))))))))
+
+(defn- every-order-and-retraction
+  "Assert the thunks of `premises`, each answering the handle or handles it stored, in
+  every arrival order, and retract each premise in turn from the KB holding all of them.
+  Answers `{:orders #{read …} :retracted {key [never retracted]}}`: the distinct `(read)`
+  answers over the orders, and per premise the answer of the KB that never stated it
+  beside the answer after its retraction.  Each run starts from a KB holding none of them
+  and no map of `k`'s expression `E`."
+  [kb premises k E read]
+  (let [ks       (vec (keys premises))
+        asserted (atom [])
+        clear!   (fn []
+                   (doseq [h (reverse (flatten @asserted))]
+                     (when (integer? h) (try (v/retract! kb h) (catch Throwable _))))
+                   (reset! asserted [])
+                   (when-let [h (v/handle-of kb (list 'natFormula k E) U)]
+                     (try (v/retract! kb h) (catch Throwable _))))
+        state!   (fn [order] (clear!) (reset! asserted (mapv #((premises %)) order)))
+        answer   (fn [order] (state! order) (let [a (read)] (clear!) a))]
+    {:orders    (into #{} (map answer) (tu/permutations ks))
+     :retracted (into {} (for [kk ks]
+                           [kk [(answer (filterv #(not= kk %) ks))
+                                (let [hs (state! ks)]
+                                  (doseq [h (flatten [(nth hs (.indexOf ^java.util.List ks kk))])]
+                                    (when (integer? h) (v/retract! kb h)))
+                                  (let [a (read)] (clear!) a))]]))}))
+
+(defn- stored-contexts
+  "The contexts holding a believed `(type k)`."
+  [kb type k]
+  (set (map :context (v/sentexes-matching kb (list type k) '?ctx))))
+
+(tu/deftest-kb a-result-membership-is-placed-the-same-whichever-context-writes-the-application-first
+  (tu/with-terms [Albert FirstbornChildFn CxA CxB]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(v/assert kb (list 'result FirstbornChildFn 'human) CxA M)
+               :use-a #(v/assert kb (list 'person E) CxA M)
+               :use-b #(v/assert kb (list 'person E) CxB M)}
+           k E #(hash-map :a (verdict kb (list 'human k) CxA)
+                          :b (verdict kb (list 'human k) CxB)
+                          :stored (stored-contexts kb 'human k)))]
+      (testing "every arrival order places the membership in the declaring context alone"
+        (is (= #{{:a :true :b :unknown :stored #{CxA}}} orders)))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb each-declaring-context-places-its-own-result-membership
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:universe #(v/assert kb (list 'result FirstbornChildFn 'human) U M)
+               :story    #(v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+               :app      #(v/assert kb (list 'person E) CxStory M)}
+           k E #(hash-map :1990 (verdict kb (list 'human k) (slice U '(DatetimeFn "1990")))
+                          :story (verdict kb (list 'human k) (slice CxStory '(DatetimeFn "2000-06")))
+                          :stored (count (stored-contexts kb 'human k))))]
+      (testing "CxUniverse's declaration holds in every year and CxStory's in its own"
+        (is (= #{{:1990 :true :story :true :stored 2}} orders)))
+      (testing "retracting a declaration leaves the other's placement"
+        (is (= {:1990 :unknown :story :true :stored 1} (second (:universe retracted))))
+        (is (= {:1990 :true :story :true :stored 1} (second (:story retracted)))))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-mention-in-a-slice-places-the-membership-the-mint-could-not-place
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 P3 ExistsA ExistsB]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (v/assert kb (list 'context CxStory) U M)
+    (two-piece-existence! kb P1 P2 ExistsA)
+    (stated! kb (list 'time_interval P3)
+             (list 'intermittent_time ExistsB)
+             (list 'partOf P1 ExistsB)
+             (list 'partOf P3 ExistsB)
+             (list 'startOf P3 '(InstantFn 2000 2 1 0 0 0))
+             (list 'endOf P3 '(InstantFn 2000 2 2 0 0 0)))
+    (v/assert kb (list 'cxTimeOf CxStory ExistsA) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+    (let [E        (list FirstbornChildFn Albert)
+          k        (nat/constant-for nat-read/nat-namespace E)
+          asserted (atom [])
+          a!       (fn [s c] (swap! asserted conj (v/assert kb s c M)))
+          clear!   (fn []
+                     (doseq [h (reverse @asserted)] (try (v/retract! kb h) (catch Throwable _)))
+                     (reset! asserted [])
+                     (when-let [h (v/handle-of kb (list 'natFormula k E) U)]
+                       (try (v/retract! kb h) (catch Throwable _))))
+          read     (fn [] {:p1     (verdict kb (list 'human k) (slice CxStory P1))
+                           :p2     (verdict kb (list 'human k) (slice CxStory P2))
+                           :p3     (verdict kb (list 'human k) (slice CxStory P3))
+                           :stored (set (map :context
+                                             (v/sentexes-matching kb (list 'human k) '?ctx)))})]
+      (testing "both orders place one membership, at the meet of the two intermittent times"
+        (let [time-first (do (a! (list 'timeOf E ExistsB) U)
+                             (a! (list 'person E) CxStory)
+                             (let [r (read)] (clear!) r))
+              fact-first (do (a! (list 'person E) CxStory)
+                             (a! (list 'timeOf E ExistsB) U)
+                             (let [r (read)] (clear!) r))]
+          (is (= {:p1 :true :p2 :unknown :p3 :unknown} (dissoc time-first :stored)))
+          (is (= 1 (count (:stored time-first))))
+          (is (= time-first fact-first))))
+      (testing "retracting the declaration removes the membership"
+        (a! (list 'timeOf E ExistsB) U)
+        (a! (list 'person E) CxStory)
+        (v/retract! kb (v/handle-of kb (list 'result FirstbornChildFn 'human) CxStory))
+        (is (= :unknown (:p1 (read))))
+        (clear!)
+        (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M))
+      (testing "retracting the mention leaves the membership the timeOf still holds"
+        (a! (list 'timeOf E ExistsB) U)
+        (a! (list 'person E) CxStory)
+        (v/retract! kb (v/handle-of kb (list 'person E) CxStory))
+        (is (= :true (:p1 (read))))
+        (clear!)))))
+
+(tu/deftest-kb a-value-existing-outside-the-context-time-has-no-membership-there
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl #(v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+               :app  #(v/assert kb (list 'person E) CxStory M)
+               :time #(v/assert kb (list 'timeOf E '(YearFn 2001)) U M)}
+           k E #(hash-map :2000 (verdict kb (list 'human k) (slice CxStory '(DatetimeFn "2000-06")))
+                          :2001 (verdict kb (list 'human k) (slice CxStory '(DatetimeFn "2001-06")))
+                          :stored (count (stored-contexts kb 'human k))))]
+      (testing "the time is stored in every order and places no membership"
+        (is (= #{{:2000 :unknown :2001 :unknown :stored 0}} orders)))
+      (testing "retracting the time places the membership the KB without it holds"
+        (is (= {:2000 :true :2001 :unknown :stored 1} (second (:time retracted)))))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-value-existing-in-a-named-time-disjoint-from-the-context-time-mints-no-slice
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 Never]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (two-piece-existence! kb P1 P2 Never)
+    (v/assert kb (list 'cxTimeOf CxStory P1) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)]
+      (v/assert kb (list 'person E) CxStory M)
+      (v/assert kb (list 'timeOf E P2) U M)
+      (testing "the point order shows the two times disjoint, so no membership is placed"
+        (is (= #{} (stored-contexts kb 'human k)))
+        (is (= :unknown (verdict kb (list 'human k) (slice CxStory P1)))))
+      (testing "and no slice at their intersection is minted"
+        (is (nil? (nat/existing-context kb (list 'CxTimeFn CxStory (list 'TimeIntersectionFn P1 P2)))))))))
+
+(tu/deftest-kb a-birth-date-bounds-the-result-membership-in-every-arrival-order
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(v/assert kb (list 'result FirstbornChildFn 'human) U M)
+               :birth #(v/assert kb (list 'birthDate E '(MonthFn 1902 1)) U M)
+               :app   #(v/assert kb (list 'person E) U M)}
+           k E #(result-membership-verdicts kb 'human k))]
+      (testing "every arrival order of the declaration, the birth and the application agrees"
+        (is (= #{{:1890 :unknown :1903 :true}} orders)))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-stated-bound-of-a-piece-re-places-the-result-membership
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 Exists]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (doseq [s [(list 'time_interval P1) (list 'time_interval P2) (list 'intermittent_time Exists)
+               (list 'partOf P1 Exists) (list 'partOf P2 Exists)]]
+      (v/assert kb s U M))
+    (v/assert kb (list 'cxTimeOf CxStory Exists) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:bounds #(mapv (fn [s] (v/assert kb s U M))
+                              [(list 'startOf P1 '(InstantFn 2000 1 1 0 0 0))
+                               (list 'endOf P1 '(InstantFn 2000 1 2 0 0 0))
+                               (list 'startOf P2 '(InstantFn 2000 1 3 0 0 0))
+                               (list 'endOf P2 '(InstantFn 2000 1 4 0 0 0))])
+               :start  #(v/assert kb (list 'startDate E '(MonthFn 2000 1)) U M)
+               :app    #(v/assert kb (list 'person E) CxStory M)}
+           k E #(hash-map :p1 (verdict kb (list 'human k) (slice CxStory P1))
+                          :p2 (verdict kb (list 'human k) (slice CxStory P2))
+                          :gap (verdict kb (list 'human k) (slice CxStory gap-moment))))]
+      (testing "the pieces' bounds arriving after the application still place one membership per piece"
+        (is (= #{{:p1 :true :p2 :true :gap :unknown}} orders)))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-genlcx-edge-re-places-the-result-membership
+  (tu/with-terms [Albert FirstbornChildFn CxA CxParent]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(v/assert kb (list 'result FirstbornChildFn 'human) CxA M)
+               :start #(v/assert kb (list 'startDate E '(MonthFn 1902 1)) CxParent M)
+               :app   #(v/assert kb (list 'person E) CxA M)
+               :edge  #(v/assert kb (list 'genlCx CxA CxParent) U M)}
+           k E #(hash-map :1890 (verdict kb (list 'human k) (slice CxA '(DatetimeFn "1890")))
+                          :1903 (verdict kb (list 'human k) (slice CxA '(DatetimeFn "1903")))))]
+      (testing "the bound the edge makes visible to the declaring context places the membership in every order"
+        (is (= #{{:1890 :unknown :1903 :true}} orders)))
+      (testing "retracting the edge leaves the unbounded placement"
+        (is (= {:1890 :true :1903 :true} (second (:edge retracted)))))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb the-placement-and-the-existence-check-read-a-bound-from-the-context-they-hold-in
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert Ann FirstbornChildFn CxBio CxOther]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)]
+      (v/assert kb (list 'result FirstbornChildFn 'human) CxBio M)
+      (doseq [x [E Ann]]
+        (v/assert kb (list 'startDate x '(MonthFn 1902 1)) CxBio M)
+        (v/assert kb (list 'endDate x '(YearFn 1950)) CxOther M))
+      (v/assert kb (list 'person E) CxBio M)
+      (v/assert kb (list 'human Ann) (slice CxBio '(DatetimeFn "1890")))
+      (v/assert kb (list 'human Ann) (slice CxBio '(DatetimeFn "1960")))
+      (testing "a bound the declaring context sees bounds the membership, and one it does not see does not"
+        (is (= :unknown (verdict kb (list 'human k) (slice CxBio '(DatetimeFn "1890")))))
+        (is (= :true (verdict kb (list 'human k) (slice CxBio '(DatetimeFn "1960"))))))
+      (testing "the existence check reads the same bounds from the fact's context"
+        (is (= :unknown (verdict kb (list 'human Ann) (slice CxBio '(DatetimeFn "1890")))))
+        (is (= :true (verdict kb (list 'human Ann) (slice CxBio '(DatetimeFn "1960")))))))))
+
+(tu/deftest-kb a-fact-in-a-bounded-context-is-read-only-where-the-readers-time-overlaps
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'startDate Ann '(YearFn 1900)) U M)
+      (let [time (fn [] (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M))
+            fact (fn [] (v/assert kb (list 'human Ann) CxStory M))]
+        (if (= order :time-first) (do (time) (fact)) (do (fact) (time)))
+        (let [h (v/handle-of kb (list 'human Ann) CxStory)]
+          (testing (str order)
+            (is (= :true (verdict kb (list 'human Ann) CxStory)))
+            (is (= :true (verdict kb (list 'human Ann) (slice CxStory '(YearFn 2000)))))
+            (is (= :true (verdict kb (list 'human Ann) (slice CxStory '(MonthFn 2000 6)))))
+            (is (= :unknown (verdict kb (list 'human Ann) (slice CxStory '(YearFn 1950)))))
+            (is (= :unknown (verdict kb (list 'human Ann) (slice CxStory '(YearFn 2001)))))
+            (is (not (v/ask? kb (list 'human Ann) (slice CxStory '(YearFn 2001))))))
+          (testing (str order " keeps the fact's label and justifications")
+            (is (true? (v/believed? kb h)))
+            (is (some? (v/why kb h)))))))))
+
+(tu/deftest-kb a-forever-reader-sees-a-fact-in-a-bounded-context
+  (tu/with-terms [Ann CxStory CxSub]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'genlCx CxSub CxStory) U M)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (v/assert kb (list 'startDate Ann '(YearFn 1900)) U M)
+    (v/assert kb (list 'human Ann) CxStory M)
+    (testing "a reader whose time is Forever sees the fact"
+      (is (= :true (verdict kb (list 'human Ann) (slice CxStory 'Forever))))
+      (is (= :true (verdict kb (list 'human Ann) CxSub))))
+    (testing "and a reader below it with a disjoint time does not"
+      (is (= :unknown (verdict kb (list 'human Ann) (slice CxSub '(YearFn 2001))))))))
+
+(tu/deftest-kb a-fact-in-a-monad-is-unaffected-by-the-time-filter
+  (tu/with-terms [Ann Bob CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'startDate Ann '(YearFn 1900)) U M)
+    (v/assert kb (list 'startDate Bob '(YearFn 1900)) U M)
+    (v/assert kb (list 'human Ann) U M)
+    (v/assert kb (list 'human Bob) CxStory M)
+    (testing "a fact in CxUniverse and a fact in a monad with no stated time are visible at every slice"
+      (doseq [c [(slice CxStory '(YearFn 1950)) (slice CxStory '(YearFn 2001))]]
+        (is (= :true (verdict kb (list 'human Ann) c)))
+        (is (= :true (verdict kb (list 'human Bob) c)))))))
+
+(tu/deftest-kb a-stated-time-of-forever-leaves-the-time-filter-off
+  (tu/with-terms [CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (is (false? (res/time-filter-active? kb)) "the loaded CxRealWorld states only Forever")
+    (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+    (is (false? (res/time-filter-active? kb)) "Forever overlaps every time")
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (is (true? (res/time-filter-active? kb)) "a stated time other than Forever")))
+
+(tu/deftest-kb retracting-a-context-time-restores-the-answer-a-kb-without-it-gives
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'startDate Ann '(YearFn 1900)) U M)
+      (let [time (fn [] (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M))
+            fact (fn [] (v/assert kb (list 'human Ann) CxStory M))]
+        (if (= order :time-first) (do (time) (fact)) (do (fact) (time)))
+        (is (= :unknown (verdict kb (list 'human Ann) (slice CxStory '(YearFn 2001)))))
+        (v/retract! kb (v/handle-of kb (list 'cxTimeOf CxStory '(YearFn 2000)) U))
+        (testing (str order " after the time is retracted")
+          (is (= :true (verdict kb (list 'human Ann) (slice CxStory '(YearFn 2001))))))))))
+
+(tu/deftest-kb a-firing-that-used-a-fact-hidden-by-time-is-withdrawn
+  (tu/with-terms [Ann CxStory mortal doomed]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'set/forwardRule (list 'implies (list 'human '?x) (list mortal '?x))) U M)
+    (v/assert kb (list 'set/backwardRule (list 'implies (list 'human '?x) (list doomed '?x))) U M)
+    (v/assert kb (list 'startDate Ann '(YearFn 1900)) U M)
+    (v/assert kb (list 'human Ann) CxStory M)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (testing "the fact and the conclusion the forward firing drew from it hold in the context's year"
+      (is (= :true (verdict kb (list 'human Ann) (slice CxStory '(YearFn 2000)))))
+      (is (= :true (verdict kb (list mortal Ann) (slice CxStory '(YearFn 2000))))))
+    (testing "neither is visible at a reader whose time does not overlap"
+      (is (= :unknown (verdict kb (list 'human Ann) (slice CxStory '(YearFn 2001)))))
+      (is (= :unknown (verdict kb (list mortal Ann) (slice CxStory '(YearFn 2001))))))
+    (testing "the backward chain finds no answer at a reader whose time does not overlap"
+      (is (seq (v/prove kb (list doomed Ann) (slice CxStory '(YearFn 2000)))))
+      (is (empty? (v/prove kb (list doomed Ann) (slice CxStory '(YearFn 2001))))))))
+
+(tu/deftest-kb a-forward-rule-does-not-fire-on-a-fact-its-context-cannot-see-through-time
+  (tu/with-terms [CxNarrow CxWide Ann flagged]
+    (v/assert kb (list 'context CxWide) U)
+    (v/assert kb (list 'context CxNarrow) U)
+    (v/assert kb (list 'genlCx CxNarrow CxWide) U M)
+    (v/assert kb (list 'cxTimeOf CxWide '(YearFn 2000)) U M)
+    (v/assert kb (list 'cxTimeOf CxNarrow '(YearFn 1800)) U M)
+    (v/assert kb (list 'set/forwardRule (list 'implies (list 'human '?x) (list flagged '?x)))
+              CxNarrow M)
+    (v/assert kb (list 'human Ann) CxWide M)
+    (testing "the rule's context cannot read the fact through its time"
+      (is (= :unknown (verdict kb (list 'human Ann) CxNarrow))))
+    (testing "so the forward rule draws no conclusion there"
+      (is (= :unknown (verdict kb (list flagged Ann) CxNarrow)))
+      (is (not (v/ask? kb (list flagged Ann) CxNarrow))))))
+
+(tu/deftest-kb a-timeOf-that-leaves-no-overlap-does-not-throw
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 P3 P4 ExistsA ExistsB]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (two-piece-existence! kb P1 P2 ExistsA)
+    (v/assert kb (list 'intermittent_time ExistsB) U M)
+    (doseq [p [P3 P4]]
+      (v/assert kb (list 'time_interval p) U M)
+      (v/assert kb (list 'partOf p ExistsB) U M))
+    (v/assert kb (list 'startOf P3 '(InstantFn 2000 2 1 0 0 0)) U M)
+    (v/assert kb (list 'endOf P3 '(InstantFn 2000 2 2 0 0 0)) U M)
+    (v/assert kb (list 'startOf P4 '(InstantFn 2000 4 1 0 0 0)) U M)
+    (v/assert kb (list 'endOf P4 '(InstantFn 2000 4 2 0 0 0)) U M)
+    (v/assert kb (list 'cxTimeOf CxStory ExistsA) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)]
+      (v/assert kb (list 'person E) CxStory M)
+      (is (= 2 (count (v/sentexes-matching kb (list 'human k) '?ctx))))
+      (testing "a disjoint existence is stored and the membership is placed nowhere"
+        (v/assert kb (list 'timeOf E ExistsB) U M)
+        (is (true? (v/ask? kb (list 'timeOf k ExistsB) U)))
+        (is (empty? (v/sentexes-matching kb (list 'human k) '?ctx)))
+        (is (= :unknown (verdict kb (list 'human k) (slice CxStory P1))))))))
+
+(tu/deftest-kb a-write-that-would-place-an-empty-meet-keeps-the-piece-that-still-holds
+  (declare-cxtimefn! kb)
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 P3 ExistsA ExistsB]
+      (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+      (two-piece-existence! kb P1 P2 ExistsA)
+      (v/assert kb (list 'intermittent_time ExistsB) U M)
+      (v/assert kb (list 'time_interval P3) U M)
+      (v/assert kb (list 'partOf P1 ExistsB) U M)
+      (v/assert kb (list 'partOf P3 ExistsB) U M)
+      (v/assert kb (list 'startOf P3 '(InstantFn 2000 2 1 0 0 0)) U M)
+      (v/assert kb (list 'endOf P3 '(InstantFn 2000 2 2 0 0 0)) U M)
+      (v/assert kb (list 'cxTimeOf CxStory ExistsA) U M)
+      (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
+      (let [E    (list FirstbornChildFn Albert)
+            k    (nat/constant-for nat-read/nat-namespace E)
+            read (fn [] {:p1 (verdict kb (list 'human k) (slice CxStory P1))
+                         :p2 (verdict kb (list 'human k) (slice CxStory P2))
+                         :p3 (verdict kb (list 'human k) (slice CxStory P3))})
+            fact #(v/assert kb (list 'person E) CxStory M)
+            time #(v/assert kb (list 'timeOf E ExistsB) CxStory M)]
+        (if (= order :time-first) (do (time) (fact)) (do (fact) (time)))
+        (testing (str order)
+          (is (= {:p1 :true :p2 :unknown :p3 :unknown} (read)))
+          (is (true? (v/ask? kb (list 'timeOf k ExistsB) CxStory))))))))
+
+(tu/deftest-kb a-result-declaration-in-two-timed-contexts-places-the-same-in-every-order
+  (doseq [order [:story-first :other-first]]
+    (tu/with-terms [Albert FirstbornChildFn CxStory CxOther]
+      (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'context CxOther) U)
+      (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+      (v/assert kb (list 'cxTimeOf CxOther '(MonthFn 2000 6)) U M)
+      (doseq [c (if (= order :story-first) [CxStory CxOther] [CxOther CxStory])]
+        (v/assert kb (list 'result FirstbornChildFn 'human) c M))
+      (v/assert kb (list 'person (list FirstbornChildFn Albert)) U M)
+      (let [k (nat/constant-for nat-read/nat-namespace (list FirstbornChildFn Albert))]
+        (testing (str order)
+          (is (true? (v/ask? kb (list 'human k) (slice CxStory '(YearFn 2000)))))
+          (is (true? (v/ask? kb (list 'human k) (slice CxOther '(MonthFn 2000 6)))))
+          (is (= 2 (count (v/sentexes-matching kb (list 'human k) '?ctx)))))))))
+
+(defn- named-year-2000!
+  "Make `t` a named time interval covering the year 2000, its bounds stated as instants."
+  [kb t]
+  (v/assert kb (list 'time_interval t) U M)
+  (v/assert kb (list 'startOf t '(InstantFn 2000 1 1 0 0 0)) U M)
+  (v/assert kb (list 'endOf t '(InstantFn 2001 1 1 0 0 0)) U M))
+
+(tu/deftest-kb a-bounded-context-time-defeats-a-fact-for-every-orderable-time-shape
+  (doseq [shape [:named :meet :after :intermittent]]
+    (tu/with-terms [Ann CxStory CtxTime P1 P2 Exists]
+      (v/assert kb (list 'context CxStory) U)
+      (case shape
+        :named        (do (named-year-2000! kb CtxTime)
+                          (v/assert kb (list 'cxTimeOf CxStory CtxTime) U M))
+        :meet         (v/assert kb (list 'cxTimeOf CxStory
+                                         (list 'TimeIntersectionFn '(YearFn 2000) '(MonthFn 2000 6)))
+                                U M)
+        :after        (v/assert kb (list 'cxTimeOf CxStory
+                                         (list 'IntervalAfterFn '(InstantFn 2000 1 1 0 0 0)))
+                                U M)
+        :intermittent (do (two-piece-existence! kb P1 P2 Exists)
+                          (v/assert kb (list 'cxTimeOf CxStory Exists) U M)))
+      (v/assert kb (list 'human Ann) CxStory)
+      (v/assert kb (list 'startDate Ann '(YearFn 1902)) U M)
+      (v/assert kb (list 'endDate Ann '(YearFn 1903)) U M)
+      (testing (str shape)
+        (is (not (v/ask? kb (list 'human Ann) CxStory)))
+        (is (= :unknown (verdict kb (list 'human Ann) CxStory))))))
+  (tu/with-terms [Ann CxStory CtxTime]
+    (v/assert kb (list 'context CxStory) U)
+    (named-year-2000! kb CtxTime)
+    (v/assert kb (list 'cxTimeOf CxStory CtxTime) U M)
+    (v/assert kb (list 'human Ann) CxStory)
+    (v/assert kb (list 'startDate Ann '(YearFn 1999)) U M)
+    (v/assert kb (list 'endDate Ann '(YearFn 2001)) U M)
+    (testing "a named existence that overlaps the named context time leaves the fact in"
+      (is (= :true (verdict kb (list 'human Ann) CxStory))))))
+
+(tu/deftest-kb a-named-existence-interval-defeats-a-fact-in-a-timed-context
+  (tu/with-terms [Ann CxStory LifeOfAnn]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (v/assert kb (list 'time_interval LifeOfAnn) U M)
+    (v/assert kb (list 'startOf LifeOfAnn '(InstantFn 1902 1 1 0 0 0)) U M)
+    (v/assert kb (list 'endOf LifeOfAnn '(InstantFn 1903 1 1 0 0 0)) U M)
+    (v/assert kb (list 'human Ann) CxStory)
+    (v/assert kb (list 'timeOf Ann LifeOfAnn) U M)
+    (testing "the named existence, read through its stated bounds, misses the context time"
+      (is (= :unknown (verdict kb (list 'human Ann) CxStory))))))
+
+(tu/deftest-kb the-existence-defeat-rests-on-the-sempiternal-separation
+  (tu/with-terms [p Ann CxStory]
+    (v/assert kb (list 'unary_predicate p) U M)
+    (v/assert kb (list 'time_invariant_relation p) U M)
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (v/assert kb (list 'startDate Ann '(YearFn 1902)) U M)
+    (v/assert kb (list 'endDate Ann '(YearFn 1903)) U M)
+    (let [sep (v/assert kb (list 'disjoint p 'sempiternal) U M)
+          v   (checks/existence-violation kb (list p Ann) CxStory)]
+      (testing "the violation the defeat rests on names the separation from sempiternal"
+        (is (some? v))
+        (is (contains? (set (:because v)) sep))))))
+
+(tu/deftest-kb the-existence-violation-names-the-offending-time
+  (tu/with-terms [p Ann CxStory]
+    (v/assert kb (list 'unary_predicate p) U M)
+    (v/assert kb (list 'time_invariant_relation p) U M)
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 1955)) U M)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (v/assert kb (list 'startDate Ann '(YearFn 1950)) U M)
+    (v/assert kb (list 'endDate Ann '(YearFn 1960)) U M)
+    (v/assert kb (list 'disjoint p 'sempiternal) U M)
+    (let [v (checks/existence-violation kb (list p Ann) CxStory)]
+      (is (some? v))
+      (is (= '(YearFn 2000) (:time v)) "the offending time, not the content-first one"))))
+
+(tu/deftest-kb a-context-holding-a-non-eternal-fact-with-no-stated-time-is-a-time-slice
+  (tu/with-terms [Ann CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'human Ann) CxStory)
+    (testing "the context is inferred a non_eternal_time_slice_context, and so a time_slice_context"
+      (is (true? (v/ask? kb (list 'non_eternal_time_slice_context CxStory) U)))
+      (is (true? (v/ask? kb (list 'time_slice_context CxStory) U))))
+    (testing "cxTimeOf answers no time, since the context covers an unknown bounded time"
+      (is (empty? (v/ask kb (list 'cxTimeOf CxStory '?t) U)))
+      (is (not (v/ask? kb (list 'cxTimeOf CxStory 'Forever) U))))))
+
+(tu/deftest-kb a-stated-forever-clashes-with-the-inferred-time-slice
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)]
+        (if (= order :time-first) (do (time-fact) (fact)) (do (fact) (time-fact)))
+        (testing (str order)
+          (is (not (v/ask? kb (list 'time_slice_context CxStory) U)))
+          (is (not (v/ask? kb (list 'human Ann) CxStory)))))))
+  (tu/with-terms [CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+    (testing "a direct assertion of the classification under a stated Forever is refused"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"clashes"
+                            (v/assert kb (list 'time_slice_context CxStory) U))))))
+
+(tu/deftest-kb a-stated-bounded-time-replaces-the-inferred-time-slice
+  (doseq [order [:time-first :fact-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+            fact      #(v/assert kb (list 'human Ann) CxStory)]
+        (if (= order :time-first) (do (time-fact) (fact)) (do (fact) (time-fact)))
+        (testing (str order)
+          (is (true? (v/ask? kb (list 'non_eternal_time_slice_context CxStory) U)))
+          (is (true? (v/ask? kb (list 'time_slice_context CxStory) U)))
+          (is (= [{'?t '(YearFn 2000)}] (v/ask kb (list 'cxTimeOf CxStory '?t) U)))
+          (is (true? (v/ask? kb (list 'human Ann) CxStory))))))))
+
+(tu/deftest-kb retracting-the-fact-withdraws-the-inferred-time-slice
+  (tu/with-terms [Ann CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (let [h (v/assert kb (list 'human Ann) CxStory)]
+      (is (true? (v/ask? kb (list 'time_slice_context CxStory) U)))
+      (v/retract! kb h)
+      (is (not (v/ask? kb (list 'time_slice_context CxStory) U))))))
+
+(tu/deftest-kb retracting-a-stated-time-restores-the-inferred-time-slice
+  (tu/with-terms [Ann CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'human Ann) CxStory)
+    (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+    (is (not (v/ask? kb (list 'time_slice_context CxStory) U)))
+    (v/retract! kb (v/handle-of kb (list 'cxTimeOf CxStory 'Forever) U))
+    (testing "the fact and the inferred classification are believed again"
+      (is (true? (v/ask? kb (list 'human Ann) CxStory)))
+      (is (true? (v/ask? kb (list 'time_slice_context CxStory) U))))))
+
+(tu/deftest-kb a-bounded-time-is-non-eternal-and-a-forever-time-is-not
+  (tu/with-terms [CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (testing "a constant context with a stated bounded time is a non-eternal slice"
+      (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+      (is (true? (v/ask? kb (list 'non_eternal_time_slice_context CxStory) U)))
+      (is (true? (v/ask? kb (list 'time_slice_context CxStory) U)))))
+  (tu/with-terms [CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (testing "a constant context stating Forever is neither a time slice nor non-eternal"
+      (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+      (is (not (v/ask? kb (list 'time_slice_context CxStory) U)))
+      (is (not (v/ask? kb (list 'non_eternal_time_slice_context CxStory) U))))))
+
+(tu/deftest-kb a-time-varying-fact-in-a-forever-context-is-defeated-in-every-arrival-order
+  (testing "assert stores the fact and defeats it, whichever order the fact and Forever arrive"
+    (doseq [order [:time-first :fact-first]]
+      (tu/with-terms [p Ann CxStory]
+        (v/assert kb (list 'context CxStory) U)
+        (v/assert kb (list 'unary_predicate p) U M)
+        (v/assert kb (list 'time_varying_relation p) U M)
+        (let [time-fact #(v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+              fact      #(v/assert kb (list p Ann) CxStory)]
+          (if (= order :time-first) (do (time-fact) (fact)) (do (fact) (time-fact)))
+          (testing (str order)
+            (is (not (v/ask? kb (list p Ann) CxStory))))))))
+  (testing "try-assert refuses the fact into a context that already states Forever"
+    (tu/with-terms [p Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'unary_predicate p) U M)
+      (v/assert kb (list 'time_varying_relation p) U M)
+      (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (v/try-assert kb (list p Ann) CxStory))))))
+
+(tu/deftest-kb a-derived-time-varying-fact-in-a-forever-context-is-defeated
+  (tu/with-terms [p q Ann CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'unary_predicate p) U M)
+    (v/assert kb (list 'time_varying_relation p) U M)
+    (v/assert kb (list 'unary_predicate q) U M)
+    (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+    (v/assert kb (list 'q Ann) CxStory)
+    (v/assert-rule kb (list (list 'q '?x)) (list 'p '?x) CxStory)
+    (testing "the derived time-varying fact is defeated at the Forever context"
+      (is (not (v/ask? kb (list p Ann) CxStory))))))
+
+(tu/deftest-kb a-time-varying-result-is-not-placed-in-a-forever-context
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn q]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (v/assert kb (list 'unary_predicate q) U M)
+    (v/assert kb (list 'time_varying_relation q) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)]
+      (testing "a result declaration in a Forever context places no membership of a time-varying type"
+        (v/assert kb (list 'result FirstbornChildFn q) U M)
+        (v/assert kb (list 'startDate E '(MonthFn 1902 1)) U M)
+        (is (not (v/ask? kb (list q k) U))))
+      (testing "a result declaration in a bounded context places the membership there"
+        (let [y2000 (slice '(DatetimeFn "2000"))]
+          (v/assert kb (list 'result FirstbornChildFn q) y2000 M)
+          (is (true? (v/ask? kb (list q k) y2000))))))))
+
+(tu/deftest-kb the-inferred-time-slice-holds-in-every-arrival-order
+  (doseq [order (tu/permutations [:unary :invariant :separation :fact])]
+    (tu/with-terms [p Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (doseq [k order]
+        (case k
+          :unary      (v/assert kb (list 'unary_predicate p) U M)
+          :invariant  (v/assert kb (list 'time_invariant_relation p) U M)
+          :separation (v/assert kb (list 'disjoint p 'sempiternal) U M)
+          :fact       (v/assert kb (list p Ann) CxStory)))
+      (is (true? (v/ask? kb (list 'time_slice_context CxStory) U))
+          (str order)))))
+
+(tu/deftest-kb retracting-any-premise-of-the-inferred-time-slice-gives-the-answer-without-it
+  (doseq [k [:unary :invariant :separation :fact]]
+    (tu/with-terms [p Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [premises {:unary      #(v/assert kb (list 'unary_predicate p) U M)
+                      :invariant  #(v/assert kb (list 'time_invariant_relation p) U M)
+                      :separation #(v/assert kb (list 'disjoint p 'sempiternal) U M)
+                      :fact       #(v/assert kb (list p Ann) CxStory)}
+            handles  (atom {})
+            answer   #(v/ask? kb (list 'time_slice_context CxStory) U)
+            build!   (fn [ks] (reset! handles (into {} (map (fn [kk] [kk ((premises kk))])) ks)))
+            clear!   (fn [] (doseq [[_ h] @handles] (v/retract! kb h)) (reset! handles {}))]
+        (build! (remove #{k} (keys premises)))
+        (let [without (answer)]
+          (clear!)
+          (build! (keys premises))
+          (let [present   (answer)
+                _         (v/retract! kb (get @handles k))
+                _         (swap! handles dissoc k)
+                retracted (answer)]
+            (clear!)
+            (testing (str k)
+              (is (= without retracted))
+              (is (not= present without))))))))
+  (testing "a stated Forever is the counter-premise: retracting it restores the inference"
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'human Ann) CxStory)
+      (let [without (v/ask? kb (list 'time_slice_context CxStory) U)
+            h       (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+            present (v/ask? kb (list 'time_slice_context CxStory) U)]
+        (v/retract! kb h)
+        (let [retracted (v/ask? kb (list 'time_slice_context CxStory) U)]
+          (is (= without retracted))
+          (is (not= present without)))))))
+
+(tu/deftest-kb a-fact-not-believed-in-its-context-infers-no-time-slice
+  (doseq [order [:fact-first :denial-first]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [fact   #(v/assert kb (list 'human Ann) CxStory)
+            denial #(v/assert kb (list 'not (list 'human Ann)) CxStory M)
+            nh     (if (= order :fact-first) (do (fact) (denial)) (let [n (denial)] (fact) n))]
+        (testing (str order " a monotonic denial defeats the fact, so no slice is inferred")
+          (is (= :false (verdict kb (list 'human Ann) CxStory)))
+          (is (not (v/ask? kb (list 'time_slice_context CxStory) U))))
+        (v/retract! kb nh)
+        (testing (str order " retracting the denial gives the answer of a KB that never stated it")
+          (is (true? (v/ask? kb (list 'time_slice_context CxStory) U)))))))
+  (tu/with-terms [Ann CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'human Ann) CxStory)
+    (let [e (v/assert kb (list 'except (list 'ist CxStory (list 'human Ann))) CxStory)]
+      (testing "an except stated in the fact's context hides it there, so no slice is inferred"
+        (is (not (v/ask? kb (list 'time_slice_context CxStory) U))))
+      (v/retract! kb e)
+      (testing "retracting the except gives the answer of a KB that never stated it"
+        (is (true? (v/ask? kb (list 'time_slice_context CxStory) U)))))))
+
+(tu/deftest-kb an-existence-bound-seen-through-a-genlcx-edge-defeats-in-every-arrival-order
+  (doseq [order (tu/permutations [:edge :bound :time :fact])]
+    (tu/with-terms [Ann CxStory CxBio]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'context CxBio) U)
+      (let [premises {:edge  #(v/assert kb (list 'genlCx CxStory CxBio) U)
+                      :bound #(v/assert kb (list 'startDate Ann '(YearFn 1950)) CxBio M)
+                      :time  #(v/assert kb (list 'cxTimeOf CxStory '(YearFn 1900)) U M)
+                      :fact  #(v/assert kb (list 'human Ann) CxStory)}
+            hs       (into {} (map (fn [k] [k ((premises k))])) order)]
+        (is (= :unknown (verdict kb (list 'human Ann) CxStory)) (str order))
+        (v/retract! kb (:edge hs))
+        (is (= :true (verdict kb (list 'human Ann) CxStory))
+            (str order " the edge retracted answers as a KB without it")))))
+  (doseq [order [:edge-first :edge-last]]
+    (tu/with-terms [p Ann CxStory CxTheory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'context CxTheory) U)
+      (let [edge #(v/assert kb (list 'genlCx CxStory CxTheory) U)
+            _    (when (= order :edge-first) (edge))
+            _    (doseq [s [(list 'unary_predicate p) (list 'time_invariant_relation p)
+                            (list 'disjoint p 'sempiternal)]]
+                   (v/assert kb s CxTheory M))
+            _    (v/assert kb (list p Ann) CxStory)
+            eh   (if (= order :edge-last) (edge) (v/handle-of kb (list 'genlCx CxStory CxTheory) U))]
+        (testing (str order " a classification seen through the edge infers the slice")
+          (is (true? (v/ask? kb (list 'time_slice_context CxStory) U))))
+        (v/retract! kb eh)
+        (testing (str order " the edge retracted answers as a KB without it")
+          (is (not (v/ask? kb (list 'time_slice_context CxStory) U))))))))
+
+(tu/deftest-kb a-bound-stated-by-a-spec-of-startdate-defeats-in-every-arrival-order
+  (doseq [order (tu/permutations [:edge :bound :time :fact])]
+    (tu/with-terms [Ann CxStory bornIn]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'arity bornIn 2) U M)
+      (let [premises {:edge  #(v/assert kb (list 'genl bornIn 'startDate) U M)
+                      :bound #(v/assert kb (list bornIn Ann '(YearFn 1950)) U M)
+                      :time  #(v/assert kb (list 'cxTimeOf CxStory '(YearFn 1900)) U M)
+                      :fact  #(v/assert kb (list 'human Ann) CxStory)}
+            hs       (into {} (map (fn [k] [k ((premises k))])) order)]
+        (is (= :unknown (verdict kb (list 'human Ann) CxStory)) (str order))
+        (v/retract! kb (:edge hs))
+        (is (= :true (verdict kb (list 'human Ann) CxStory))
+            (str order " the edge retracted answers as a KB without it"))))))
+
+(tu/deftest-kb retracting-any-premise-of-an-existence-defeat-gives-the-answer-without-it
+  (doseq [k [:unary :invariant :separation :bound :time :fact]]
+    (tu/with-terms [p Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (let [premises {:unary      #(v/assert kb (list 'unary_predicate p) U M)
+                      :invariant  #(v/assert kb (list 'time_invariant_relation p) U M)
+                      :separation #(v/assert kb (list 'disjoint p 'sempiternal) U M)
+                      :bound      #(v/assert kb (list 'startDate Ann '(YearFn 1950)) U M)
+                      :time       #(v/assert kb (list 'cxTimeOf CxStory '(YearFn 1900)) U M)
+                      :fact       #(v/assert kb (list p Ann) CxStory)}
+            handles  (atom {})
+            answer   #(verdict kb (list p Ann) CxStory)
+            build!   (fn [ks] (reset! handles (into {} (map (fn [kk] [kk ((premises kk))])) ks)))
+            clear!   (fn [] (doseq [[_ h] @handles] (v/retract! kb h)) (reset! handles {}))]
+        (build! (remove #{k} (keys premises)))
+        (let [without (answer)]
+          (clear!)
+          (build! (keys premises))
+          (let [present   (answer)
+                _         (v/retract! kb (get @handles k))
+                _         (swap! handles dissoc k)
+                retracted (answer)]
+            (clear!)
+            (testing (str k)
+              (is (= :unknown present))
+              (is (= without retracted)))))))))
+
+(tu/deftest-kb an-existence-defeat-and-a-placed-nogood-over-one-fact-withdraw-independently
+  (doseq [first-out [:time :denial]]
+    (tu/with-terms [Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'startDate Ann '(YearFn 1950)) U M)
+      (let [hs {:time   (v/assert kb (list 'cxTimeOf CxStory '(YearFn 1900)) U M)
+                :fact   (v/assert kb (list 'human Ann) CxStory)
+                :denial (v/assert kb (list 'not (list 'human Ann)) CxStory M)}
+            other ({:time :denial :denial :time} first-out)]
+        (v/retract! kb (hs first-out))
+        (testing (str first-out " retracted: the other defeat still removes the fact")
+          (is (not (v/ask? kb (list 'human Ann) CxStory))))
+        (v/retract! kb (hs other))
+        (testing (str "both retracted: the fact is believed")
+          (is (= :true (verdict kb (list 'human Ann) CxStory))))))))
 
 (tu/deftest-kb a-fact-in-a-named-year-slice-holds-in-a-named-month-and-is-unknown-the-named-next-year
   ;; The reified twin of a-fact-in-a-year-slice-holds-in-its-months-and-is-unknown-the-next-year.
@@ -853,8 +2014,7 @@
 ;; product: one sees another when its monad is genlMonad-below the other's and its time is
 ;; inside the other's. `CxMonadOfFn` and `CxTimeOfFn` take a context apart. Each test below
 ;; is the monad-side twin of a time-side test, named in its comment.  A `CxTimeFn` application
-;; is a `time_slice_context` whose first argument is any context, and a `monad_context` is a
-;; context that is not a slice.
+;; is a `time_slice_context` whose first argument is any context.
 
 (tu/deftest-kb the-monad-vocabulary-is-declared-in-the-shipped-kb
   ;; Twin of cxtimefn-is-declared-in-the-shipped-kb.  Issue #181 asks for each of these.
@@ -863,11 +2023,9 @@
   (testing "time_slice_context, CxTimeFn's result type, is a context"
     (is (true? (v/ask? kb '(genl time_slice_context context) U)))
     (is (true? (v/ask? kb '(result CxTimeFn time_slice_context) U))))
-  (testing "CxTimeFn's first argument is any context, and not only a monad_context"
+  (testing "CxTimeFn's first argument is any context"
     (is (true? (v/ask? kb '(arg CxTimeFn 1 context) U)))
-    (is (true? (v/ask? kb '(genl monad_context context) U)))
-    (is (true? (v/ask? kb '(not (arg CxTimeFn 1 monad_context)) U)))
-    (is (not (v/ask? kb '(arg CxTimeFn 1 monad_context) U))))
+    (is (not (v/ask? kb '(genl monad_context context) U)) "monad_context is retired"))
   (testing "CxTimeOfFn and cxTimeOf, a context's temporal part, which is a time"
     (is (true? (v/ask? kb '(functionCorrespondingPredicate CxTimeOfFn cxTimeOf 2) U)))
     (is (true? (v/ask? kb '(result CxTimeOfFn time) U))))
@@ -1216,8 +2374,8 @@
         (is (some #{{'?x M}} (v/ask kb (list 'subtimeOf '?x I) U)))
         (is (some #{{'?y I}} (v/ask kb (list 'subtimeOf M '?y) U)))))))
 
-(tu/deftest-kb cxtimeof-and-cxmonadof-take-a-slice-apart-and-cxtimefn-puts-it-back
-  ;; The round trip: (CxTimeFn (CxMonadOfFn S) (CxTimeOfFn S)) names S itself.
+(tu/deftest-kb cxtimeof-and-cxmonadof-take-a-slice-apart
+  ;; cxTimeOf answers the slice's time and cxMonadOf its monad; the slice is rebuilt from cxMonadOf and the map time.
   (declare-cxtimefn! kb)
   (tu/with-terms [p CxStory]
     (monads! kb CxStory)
@@ -1225,61 +2383,164 @@
       (testing "cxTimeOf answers the slice's time and cxMonadOf its monad"
         (is (= [{'?t '(YearFn 2000)}] (v/ask kb (list 'cxTimeOf k '?t) U)))
         (is (= [{'?m CxStory}] (v/ask kb (list 'cxMonadOf k '?m) U))))
-      (testing "and the slice rebuilt from its two parts is the same context"
-        (is (true? (v/ask? kb (list p) (list 'CxTimeFn (list 'CxMonadOfFn k) (list 'CxTimeOfFn k)))))))))
+      (testing "and the slice rebuilt from its monad and its time is the same context"
+        (is (true? (v/ask? kb (list p) (list 'CxTimeFn (list 'CxMonadOfFn k) '(YearFn 2000)))))))))
 
-(tu/deftest-kb a-monad-context-is-its-own-monad-and-its-time-is-unbounded
-  ;; Issue #181: a monadic context's temporal part is unbounded, so every time is inside
-  ;; it, and its monadic part is itself.
-  ;; (genlCx CxStory CxWell) makes CxStory a context under the entailing reading only.
+(tu/deftest-kb a-context-that-states-no-time-is-its-own-monad-and-its-time-is-unknown
+  ;; A context with no CxTimeFn map and no stated time is its own monad.  Its time is
+  ;; unknown, not Forever.
   (tu/with-entailing
     (tu/with-terms [CxStory]
       (monads! kb CxStory)
-      (testing "a context under CxWell with no temporal part is a monad_context"
-        (is (true? (v/ask? kb (list 'monad_context CxStory) U))))
       (testing "its monad is itself"
         (is (= [{'?m CxStory}] (v/ask kb (list 'cxMonadOf CxStory '?m) U))))
-      (testing "and the year 1 and the year 9000 are both inside its time"
-        (is (true? (v/ask? kb (list 'subintervalOf '(YearFn 1) (list 'CxTimeOfFn CxStory)) U)))
-        (is (true? (v/ask? kb (list 'subintervalOf '(YearFn 9000) (list 'CxTimeOfFn CxStory)) U)))))))
+      (testing "its time is unknown"
+        (is (empty? (v/ask kb (list 'cxTimeOf CxStory '?t) U)))
+        (is (not (v/ask? kb (list 'cxTimeOf CxStory 'Forever) U))))
+      (testing "and Forever contains the year 1 and the year 9000"
+        (is (true? (v/ask? kb (list 'subintervalOf '(YearFn 1) 'Forever) U)))
+        (is (true? (v/ask? kb (list 'subintervalOf '(YearFn 9000) 'Forever) U)))))))
 
-(tu/deftest-kb a-monad-context-is-its-own-monad-and-its-time-contains-named-intervals
-  ;; The reified twin of a-monad-context-is-its-own-monad-and-its-time-is-unbounded: the
-  ;; years 1 and 9000 become two named intervals, the first stated before the second.
+(tu/deftest-kb a-context-that-states-no-time-is-its-own-monad-and-forever-contains-named-intervals
+  ;; The reified twin of a-context-that-states-no-time-is-its-own-monad-and-its-time-is-unknown:
+  ;; the years 1 and 9000 become two named intervals, the first stated before the second.
   (tu/with-entailing
     (tu/with-terms [CxStory Early Late]
       (monads! kb CxStory)
       (times! kb [Early Late] [] ['before Early Late])
-      (testing "a context under CxWell with no temporal part is a monad_context"
-        (is (true? (v/ask? kb (list 'monad_context CxStory) U))))
       (testing "its monad is itself"
         (is (= [{'?m CxStory}] (v/ask kb (list 'cxMonadOf CxStory '?m) U))))
-      (testing "and both named intervals are inside its time"
-        (is (true? (v/ask? kb (list 'subintervalOf Early (list 'CxTimeOfFn CxStory)) U)))
-        (is (true? (v/ask? kb (list 'subintervalOf Late (list 'CxTimeOfFn CxStory)) U)))))))
+      (testing "its time is unknown, and Forever contains both named intervals"
+        (is (empty? (v/ask kb (list 'cxTimeOf CxStory '?t) U)))
+        (is (true? (v/ask? kb (list 'subintervalOf Early 'Forever) U)))
+        (is (true? (v/ask? kb (list 'subintervalOf Late 'Forever) U)))))))
 
-(tu/deftest-kb a-monad-context-is-its-own-monad-and-its-time-includes-every-instant
-  ;; The point twin of a-monad-context-is-its-own-monad-and-its-time-is-unbounded: the
-  ;; first moment of the year 1 and a moment of the year 9000 in place of the two years.
+(tu/deftest-kb a-context-that-states-no-time-is-its-own-monad-and-forever-includes-every-instant
+  ;; The point twin of a-context-that-states-no-time-is-its-own-monad-and-its-time-is-unknown:
+  ;; the first moment of the year 1 and a moment of the year 9000 in place of the two years.
   (tu/with-entailing
     (tu/with-terms [CxStory]
       (monads! kb CxStory)
-      (testing "a context under CxWell with no temporal part is a monad_context"
-        (is (true? (v/ask? kb (list 'monad_context CxStory) U))))
       (testing "its monad is itself"
         (is (= [{'?m CxStory}] (v/ask kb (list 'cxMonadOf CxStory '?m) U))))
-      (testing "and a moment of the year 1 and one of the year 9000 are both inside its time"
-        (is (true? (v/ask? kb (list 'includesInstant (list 'CxTimeOfFn CxStory) '(InstantFn 1 1 1 0 0 0)) U)))
-        (is (true? (v/ask? kb (list 'includesInstant (list 'CxTimeOfFn CxStory) '(InstantFn 9000 6 1 12 0 0)) U)))))))
+      (testing "its time is unknown, and Forever includes every instant"
+        (is (empty? (v/ask kb (list 'cxTimeOf CxStory '?t) U)))
+        (is (true? (v/ask? kb (list 'includesInstant 'Forever '(InstantFn 1 1 1 0 0 0)) U)))
+        (is (true? (v/ask? kb (list 'includesInstant 'Forever '(InstantFn 9000 6 1 12 0 0)) U)))))))
 
-(tu/deftest-kb a-monad-context-is-a-context-that-is-not-a-slice
+(tu/deftest-kb a-slice-is-not-its-own-monad
   (declare-cxtimefn! kb)
-  (tu/with-terms [p CxStory Fred]
+  (tu/with-terms [p CxStory]
     (v/assert kb (list 'context CxStory) U)
     (let [s (cx-of kb (v/assert kb (list p) (slice CxStory '(YearFn 2000))))]
-      (is (true? (v/ask? kb (list 'monad_context CxStory) U)))
-      (is (not (v/ask? kb (list 'monad_context s) U)) "a slice")
-      (is (not (v/ask? kb (list 'monad_context Fred) U)) "an individual nothing makes a context"))))
+      (is (= [{'?m CxStory}] (v/ask kb (list 'cxMonadOf CxStory '?m) U))
+          "a context that is not a slice")
+      (is (= [{'?m CxStory}] (v/ask kb (list 'cxMonadOf s '?m) U)) "a slice")
+      (is (not (v/ask? kb (list 'monad_context s) U)) "monad_context is retired"))))
+
+(tu/deftest-kb a-time-slice-is-temporal-and-a-context-is-neither
+  (testing "timeOf is functional at position 2 through the TimeOfFn correspondence"
+    (is (true? (v/ask? kb '(functionCorrespondingBinaryPredicate TimeOfFn timeOf) U)))
+    (is (true? (v/ask? kb '(functionalInArg timeOf 2) U))))
+  (testing "a time slice is temporal"
+    (is (true? (v/ask? kb '(genl time_slice_context temporal) U)))
+    (is (true? (v/ask? kb '(disjoint temporal atemporal) U))))
+  (testing "context itself is neither temporal nor atemporal"
+    (is (not (v/ask? kb '(genl context temporal) U)))
+    (is (not (v/ask? kb '(genl context atemporal) U))))
+  (testing "monad_context is retired"
+    (is (not (v/ask? kb '(genl monad_context context) U)))))
+
+(tu/deftest-kb a-constant-context-states-its-cxtimeof-and-a-bounded-time-makes-it-a-slice
+  (tu/with-terms [CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+    (testing "cxTimeOf answers the stated time"
+      (is (true? (v/ask? kb (list 'cxTimeOf CxStory '(YearFn 2000)) U)))
+      (is (= [{'?t '(YearFn 2000)}] (v/ask kb (list 'cxTimeOf CxStory '?t) U))))
+    (testing "a stated non-Forever time makes the context a time_slice_context"
+      (is (true? (v/ask? kb (list 'time_slice_context CxStory) U))))
+    (testing "retracting the stated time returns the context to an unknown time"
+      (v/retract! kb (v/handle-of kb (list 'cxTimeOf CxStory '(YearFn 2000)) U))
+      (is (not (v/ask? kb (list 'time_slice_context CxStory) U)))
+      (is (empty? (v/ask kb (list 'cxTimeOf CxStory '?t) U))))))
+
+(tu/deftest-kb a-context-with-a-stated-forever-cxtimeof-is-not-a-time-slice
+  (tu/with-terms [CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'cxTimeOf CxStory 'Forever) U M)
+    (is (not (v/ask? kb (list 'time_slice_context CxStory) U))
+        "Forever is no bounded time")
+    (is (= [{'?t 'Forever}] (v/ask kb (list 'cxTimeOf CxStory '?t) U)))))
+
+(tu/deftest-kb a-named-context-with-a-stated-bounded-time-is-a-time-slice
+  (doseq [order [:time-first :context-first]]
+    (tu/with-terms [CxStory LifeOfStory]
+      (v/assert kb (list 'time_interval LifeOfStory) U M)
+      (doseq [time ['(YearFn 2000) LifeOfStory]]
+        (let [context-fact #(v/assert kb (list 'context CxStory) U)
+              time-fact    #(v/assert kb (list 'cxTimeOf CxStory time) U M)]
+          (if (= order :time-first)
+            (do (time-fact) (context-fact))
+            (do (context-fact) (time-fact)))
+          (testing (str order " " time)
+            (is (true? (v/ask? kb (list 'time_slice_context CxStory) U)))
+            (testing "retracting the time withdraws the classification"
+              (v/retract! kb (v/handle-of kb (list 'cxTimeOf CxStory time) U))
+              (is (not (v/ask? kb (list 'time_slice_context CxStory) U)))
+              (is (empty? (v/ask kb (list 'cxTimeOf CxStory '?t) U))))))))))
+
+(tu/deftest-kb a-named-context-time-merges-with-a-written-cxtimeofn-in-every-arrival-order
+  ;; The correspondence merge carries a plain symbol, so a named time reaches the written application's constant in either order.
+  (doseq [order [:application-first :value-first]]
+    (tu/with-terms [parentOf Ann CxStory LifeOfStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'time_interval LifeOfStory) U M)
+      (let [application #(v/assert kb (list parentOf Ann (list 'CxTimeOfFn CxStory)) U)
+            value       #(v/assert kb (list 'cxTimeOf CxStory LifeOfStory) U M)]
+        (if (= order :application-first)
+          (do (application) (value))
+          (do (value) (application)))
+        (testing (str order)
+          (testing "the use answers by the application and by the value"
+            (is (true? (v/ask? kb (list parentOf Ann (list 'CxTimeOfFn CxStory)) U)))
+            (is (true? (v/ask? kb (list parentOf Ann LifeOfStory) U))))
+          (testing "cxTimeOf answers the stated time"
+            (is (= [{'?t LifeOfStory}] (v/ask kb (list 'cxTimeOf CxStory '?t) U)))))))))
+
+(tu/deftest-kb a-calendar-context-time-keeps-the-minted-constant-in-every-arrival-order
+  ;; The merge carries plain symbols only (`chain/value-entries`, `res/values-of`), so a calendar time stays structural and the application keeps its minted constant.
+  (doseq [order [:application-first :value-first]]
+    (tu/with-terms [parentOf Ann CxStory]
+      (v/assert kb (list 'context CxStory) U)
+      (v/assert kb (list 'time_interval '(YearFn 2000)) U M)
+      (let [h (if (= order :application-first)
+                (let [h (v/assert kb (list parentOf Ann (list 'CxTimeOfFn CxStory)) U)]
+                  (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+                  h)
+                (do (v/assert kb (list 'cxTimeOf CxStory '(YearFn 2000)) U M)
+                    (v/assert kb (list parentOf Ann (list 'CxTimeOfFn CxStory)) U)))]
+        (testing (str order)
+          (testing "the write keeps the application's minted constant"
+            (is (nat-read/reified-object-symbol? (nth (:sentence (v/sentex kb h)) 2)))
+            (is (not= (list parentOf Ann '(YearFn 2000)) (:sentence (v/sentex kb h)))))
+          (testing "a query by the application answers and a query by the value does not"
+            (is (true? (v/ask? kb (list parentOf Ann (list 'CxTimeOfFn CxStory)) U)))
+            (is (not (v/ask? kb (list parentOf Ann '(YearFn 2000)) U))))
+          (testing "cxTimeOf answers the calendar time"
+            (is (= [{'?t '(YearFn 2000)}] (v/ask kb (list 'cxTimeOf CxStory '?t) U)))))))))
+
+(tu/deftest-kb a-cxtimefn-slice-answers-its-map-time-and-a-differing-stated-cxtimeof-beside-it
+  (declare-cxtimefn! kb)
+  (tu/with-terms [p CxStory]
+    (monads! kb CxStory)
+    (let [k (cx-of kb (v/assert kb (list p) (slice CxStory '(YearFn 2000))))]
+      (testing "a slice with no stated time answers the time in its natFormula map"
+        (is (= [{'?t '(YearFn 2000)}] (v/ask kb (list 'cxTimeOf k '?t) U))))
+      (testing "a stated time that differs is answered beside the map time"
+        (v/assert kb (list 'cxTimeOf k '(YearFn 2001)) U M)
+        (is (= #{{'?t '(YearFn 2000)} {'?t '(YearFn 2001)}}
+               (set (v/ask kb (list 'cxTimeOf k '?t) U))))))))
 
 (tu/deftest-kb forever-contains-every-time-interval-and-includes-every-time-point
   (tu/with-terms [Early Noon]
@@ -1299,8 +2560,12 @@
     (monads! kb CxStory)
     (testing "control: a write into a slice along a monad context is stored"
       (is (= :answered (refusal-type #(v/assert kb (list p) (slice CxStory '(YearFn 2000)))))))
-    (testing "a slice is not a monad context"
-      (is (not (v/ask? kb (list 'monad_context (cx-of kb (v/assert kb (list r) (slice CxStory '(YearFn 2001))))) U))))
+    (testing "a slice's monad is the context it slices"
+      (is (= [{'?m CxStory}]
+             (v/ask kb (list 'cxMonadOf
+                             (cx-of kb (v/assert kb (list r) (slice CxStory '(YearFn 2001))))
+                             '?m)
+                    U))))
     (testing "a write into a slice of a slice spelled with CxTimeFn twice lands in the slice at the intersection"
       (is (= (cx-of kb (v/assert kb (list q) (slice (slice CxStory '(YearFn 2000)) '(MonthFn 2000 1))))
              (cx-of kb (v/assert kb (list q) (slice CxStory '(TimeIntersectionFn (YearFn 2000)
@@ -1366,17 +2631,14 @@
         (is (true? (v/ask? kb (list p) ss)))))))
 
 (tu/deftest-kb a-slice-of-a-slice-along-the-monad-axis-is-the-slice-of-a-sub-monad-at-its-time
-  ;; The monad-dimension twin of a-slice-of-a-slice-is-the-slice-of-its-monad-at-the-narrower-time.
-  ;; The original keeps S's monad and narrows its time; this keeps S's time and narrows
-  ;; its monad: (CxTimeFn CxSubStory (CxTimeOfFn S)), for S the slice (CxStory, 2000) and
-  ;; CxSubStory genlMonad-below CxStory, is the slice (CxSubStory, 2000), and it sees what
-  ;; S holds.
+  ;; The monad-dimension twin of a-slice-of-a-slice-is-the-slice-of-its-monad-at-the-narrower-time:
+  ;; (CxTimeFn CxSubStory (YearFn 2000)) is the slice (CxSubStory, 2000), for S the slice (CxStory, 2000) and CxSubStory genlMonad-below CxStory.
   (declare-cxtimefn! kb)
   (tu/with-terms [p q CxStory CxSubStory]
     (monads! kb CxStory CxSubStory)
     (v/assert kb (list 'genlCx CxSubStory CxStory) U)
-    (let [s  (cx-of kb (v/assert kb (list p) (slice CxStory '(YearFn 2000))))
-          ss (list 'CxTimeFn CxSubStory (list 'CxTimeOfFn s))]
+    (v/assert kb (list p) (slice CxStory '(YearFn 2000)))
+    (let [ss (list 'CxTimeFn CxSubStory '(YearFn 2000))]
       (testing "a write into the sub-monad's slice at S's time lands in (CxSubStory, 2000)"
         (is (= (cx-of kb (v/assert kb (list q) ss))
                (cx-of kb (v/assert kb (list q) (slice CxSubStory '(YearFn 2000)))))))
@@ -1504,11 +2766,11 @@
       (testing "the slice of the year slice at the moment covers the moment"
         (is (= [{'?t Noon}] (v/query kb (list 'cxTimeOf ss '?t) U slice-query)))))))
 
-(tu/deftest-kb a-written-cxtimeoffn-of-a-meet-slice-reads-the-same-in-either-order-of-the-inclusion
-  ;; A write reads K's stated natFormula map, and the rewrite restates what it stored.
+(tu/deftest-kb a-meet-slices-cxtimeof-reads-the-intersection-in-either-order-of-the-inclusion
+  ;; The meet slice's map time is the intersection; the inclusion restates it to the moment, and retracting the inclusion restores it, in either order.
   (declare-cxtimefn! kb)
   (doseq [first? [true false]]
-    (tu/with-terms [p q CxStory Y2000 Noon X locatedAt]
+    (tu/with-terms [p q CxStory Y2000 Noon]
       (monads! kb CxStory)
       (v/assert kb (list 'context CxStory) U)
       (times! kb [Y2000] [Noon])
@@ -1516,13 +2778,12 @@
             ih    (when first? (incl!))
             s     (cx-of kb (v/assert kb (list p) (slice CxStory Y2000)))
             ss    (cx-of kb (v/assert kb (list q) (slice s Noon)))
-            h     (v/assert kb (list locatedAt X (list 'CxTimeOfFn ss)) U)
             ih    (or ih (incl!))
             meet  (list 'TimeIntersectionFn Noon Y2000)
-            read  #(set (map (fn [b] (get b '?t)) (v/query kb (list locatedAt X '?t) U)))
-            held  [(:sentence (v/sentex kb h)) (read)]]
+            read  #(set (map (fn [b] (get b '?t)) (v/query kb (list 'cxTimeOf ss '?t) U slice-query)))
+            held  (read)]
         (v/retract! kb ih)
-        (is (= [[(list locatedAt X meet) #{Noon}] #{meet}] [held (read)])
+        (is (= [#{Noon} #{meet}] [held (read)])
             (str "inclusion " (if first? "first" "last")))))))
 
 (defn- meet-and-moment-reading
@@ -1974,6 +3235,17 @@
       (testing "and not a fact true in the present"
         (is (not (v/ask? kb (list q) y2000)))
         (is (= :unknown (verdict kb (list q) y2000)))))))
+
+(tu/deftest-kb the-real-world-covers-all-time-and-its-existence-bounded-facts-go-in-a-slice
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Ann]
+    (v/assert kb (list 'human Ann) 'CxRealWorld)
+    (v/assert kb (list 'human Ann) (present! kb))
+    (is (= :unknown (verdict kb (list 'human Ann) 'CxRealWorld)))
+    (is (= :true (verdict kb (list 'human Ann) present)))
+    (testing "CxRealWorld states Forever, so the fact infers no slice"
+      (is (= [{'?t 'Forever}] (v/ask kb '(cxTimeOf CxRealWorld ?t) 'CxRealWorld)))
+      (is (not (v/ask? kb '(time_slice_context CxRealWorld) U))))))
 
 (tu/deftest-kb an-eternal-fact-is-visible-from-the-present-and-from-every-slice
   ;; The eternal case from every vantage, not one year: a fact stated unsliced in
@@ -3506,3 +4778,4 @@
                                           (StartFn (DatetimeFn "2000-01-15T13:00:00.123457"))) U)))
     (is (= :false (verdict kb '(instantEqual (StartFn (DatetimeFn "2000-01-15T13:00:00.123456"))
                                              (StartFn (DatetimeFn "2000-01-15T13:00:00.123457"))) U)))))
+

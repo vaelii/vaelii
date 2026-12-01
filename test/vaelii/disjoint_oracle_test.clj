@@ -11,18 +11,17 @@
   answer that silently stops existing, and an empty result set reads exactly like a
   correct negative.
 
-  The oracle here is the enumeration the prover no longer runs: every type the
-  taxonomy holds, filtered by `tax/disjoint?`.  Written as a scan on purpose.  An
-  oracle that walked the declarations would be the implementation restated in the
-  test — it would inherit whatever the implementation cannot reach, and agree with it
-  for the wrong reason.  `disjoint?` is the predicate on both sides, because the claim
-  under test is about *what is fed to it*, not about what it decides.
+  The oracle is a scan the prover does not run: every type the taxonomy holds,
+  filtered by `tax/disjoint?`.  An oracle that walked the declarations would inherit
+  whatever the implementation cannot reach.  `disjoint?` is the predicate on both sides,
+  because the claim under test is about *what is fed to it*, not about what it decides.
 
   The corpus is a large vocabulary with a handful of separations, since that is the
-  ratio the enumeration is about: six independent hierarchies of forty types apiece,
-  three declared pairs between them and one metatype.  Two of the pairs overlap, so
-  some candidate is convicted twice and the deduplication is under test rather than
-  assumed.  Random within a fixed seed, so a failure reproduces.
+  ratio the enumeration is about.  It holds six independent hierarchies of forty types
+  apiece, three declared pairs between them, one metatype, one `sibling_disjoint` parent
+  with a `siblingDisjointException` under it, and one `partition`.  Two of the pairs
+  overlap, so some candidate is convicted twice and the deduplication is under test.  A
+  fixed seed makes a failure reproduce.
 
   Four shapes are checked beside the answer set, each a way for a declaration-driven
   enumeration to be wrong that a random corpus does not produce on its own:
@@ -94,26 +93,32 @@
 ;; ---- the answer set -----------------------------------------------------
 
 (tu/deftest-kb an-open-disjointness-goal-answers-what-a-vocabulary-scan-answers
-  (tu/with-terms [CxOracle kind]
+  (tu/with-terms [CxOracle kind whole part_a part_b sub_b]
     (v/assert kb (list 'genlCx CxOracle 'CxUniverse) 'CxUniverse)
     (let [rng    (java.util.Random. 20260804)
           blocks (build-forest! kb CxOracle rng)
           root   (fn [i] (get-in blocks [i 0]))
           node   (fn [i j] (get-in blocks [i j]))]
-      ;; four separations over 240 types: three declared pairs, one metatype.  The
-      ;; second overlaps the first — one type separated from a partner *and* from one
-      ;; of that partner's own subtypes, so two declarations convict one candidate
+      ;; three declared pairs, one metatype, one sibling-disjoint parent with an
+      ;; exception under it, and one partition.  The second pair overlaps the first: one
+      ;; type separated from a partner *and* from one of that partner's own subtypes, so
+      ;; two declarations convict one candidate
       (v/assert kb (list 'disjoint (root 0) (root 1)) CxOracle)
       (v/assert kb (list 'disjoint (root 0) (node 1 5)) CxOracle)
       (v/assert kb (list 'disjoint (node 2 7) (root 3)) CxOracle)
       (v/assert kb (list kind (root 4)) CxOracle)
       (v/assert kb (list kind (root 5)) CxOracle)
       (v/assert kb (list 'disjoint_metatype kind) CxOracle)
+      (v/assert kb (list 'sibling_disjoint (root 3)) CxOracle)
+      (v/assert kb (list 'siblingDisjointException (node 3 1) (node 3 2)) CxOracle)
+      (v/assert kb (list 'partition whole part_a part_b) CxOracle)
+      (v/assert kb (list 'genl sub_b part_b) CxOracle)
 
       (testing "every type's answer is the scan's, with either argument bound"
         (doseq [t (concat (map root (range trees))
                           [(node 0 13) (node 1 39) (node 2 7) (node 2 9)
-                           (node 3 21) (node 4 5) (node 5 31)])]
+                           (node 3 1) (node 3 2) (node 3 21) (node 4 5) (node 5 31)
+                           whole part_a sub_b])]
           (let [want (scan kb t CxOracle)]
             (is (= want (answers kb (list 'disjoint t '?t) '?t CxOracle))
                 (str "first argument bound: " t))
@@ -124,7 +129,11 @@
         (is (= per-tree (count (scan kb (root 0) CxOracle)))
             "a declaration convicts a whole subtree, or the comparison is vacuous")
         (is (empty? (scan kb (node 2 9) CxOracle))
-            "and a type under no declaration is convicted by nothing"))
+            "and a type under no declaration is convicted by nothing")
+        (is (some (set (blocks 3)) (scan kb (node 3 21) CxOracle))
+            "the sibling arm convicts a type of its own tree")
+        (is (= #{part_b sub_b} (scan kb part_a CxOracle))
+            "and the partition arm a part and the subtree below it"))
 
       (testing "both arguments open: the same pairs, and no others"
         (is (= (scan-pairs kb CxOracle)
@@ -222,13 +231,9 @@
       (is (empty? (pairs-of kb (list 'disjoint '?a '?b) CxMeta))))))
 
 (tu/deftest-kb a-membership-defeated-before-the-metatype-is-declared-revives-with-it
-  ;; The retroactive sweep records **supporters**, so it must read what is *stored*.
-  ;; Reading belief instead would skip a membership that is defeated at the moment the
-  ;; declaration lands — and then that handle is in no `:cache-handle-keys` entry, so
-  ;; clearing the defeat could never revive it: `moved-cache-keys` has no key to find.
-  ;; Belief would depend on whether the defeat or the declaration arrived first, and
-  ;; permanently.  Assert in this order — defeat, then declare — since it is the order
-  ;; a belief-filtered sweep cannot answer.
+  ;; Declaring the metatype records every stored `(M T)` as a supporter, a defeated one
+  ;; included (docs/taxonomy.md, "Disjointness").  The membership is defeated before the
+  ;; declaration lands, the order a sweep reading belief would miss.
   (tu/with-terms [species dog cat CxMeta]
     (v/assert kb (list 'genlCx CxMeta 'CxUniverse) 'CxUniverse)
     (v/assert kb (list species dog) CxMeta)
@@ -243,8 +248,7 @@
         (v/retract! kb beaten)
         (is (v/ask? kb (list species dog) CxMeta) "the membership is believed again")
         (is (v/ask? kb (list 'disjoint dog cat) CxMeta)
-            (str "so the metatype separates its members — a belief-filtered sweep would "
-                 "have dropped this supporter for good"))))))
+            "so the metatype separates its members")))))
 
 (tu/deftest-kb a-type-below-both-sides-of-a-separation-is-disjoint-from-itself
   ;; `(disjoint ?x ?x)` — one variable in both places, so one binding rather than two.

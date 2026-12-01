@@ -10,7 +10,6 @@
             [vaelii.impl.capabilities :as cap]
             [vaelii.impl.chain :as chain]
             [vaelii.impl.checks :as checks]
-            [vaelii.impl.inherit :as inherit]
             [vaelii.impl.integrate :as integrate]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.kb :as kb]
@@ -145,7 +144,7 @@
   "The marks about a predicate under which `assert` stores a fact other than as written: a
   permuting mark sorts its arguments (`res/kb-sentex`), and a forced decontextualization
   moves it to the root context (`assert-entry/storage-context`)."
-  (conj inherit/permuting-marks 'forced_decontextualized_predicate))
+  (conj sx/permuting-marks 'forced_decontextualized_predicate))
 
 (defn- add-refusal
   "The `:record-edit-unsupported` refusal of the `:add` entry `s` in `ctx`, `why` ending
@@ -259,7 +258,7 @@
           [:marked h])
 
       :else
-      (let [_   (when h (reindex/unindex-one! idx (assoc built :id h) h))
+      (let [_   (when h (reindex/unindex-one! idx records (reasoning/taxonomy kb) (assoc built :id h) h))
             h   (p/next-id records)
             new (assoc built :id h :strength :default)]
         (reindex/index-one! idx new h)
@@ -346,7 +345,8 @@
           ;; crash names it again although its record already holds the direction
           seeds    (-> (into (sorted-set) keep)
                        (into (comp (map :consequence) (remove delete) (filter integer?)) (vals dead))
-                       (into (comp (filter (fn [[_ e]] (contains? e :forward))) (map key)) engines))]
+                       (into (comp (filter (fn [[_ e]] (contains? e :forward))) (map key)) engines))
+          tx       (delay (special/stored-taxonomy kb))]
       (when (or (seq removals) (seq engines) (some #(= 'genl (nm/functor (first %))) adds))
         (argpass/owe-all! kb))
       ;; Written in this order so that a crash at any point leaves a store the same batch
@@ -366,7 +366,7 @@
           (p/index-sentex index new h))
         (run! #(p/unmark-premise! records %) keep)
         (doseq [hs (partition-all cap/recovery-hint-chunk (sort delete))]
-          (run! #(reindex/unindex-one! index (stored %) %) hs)
+          (run! #(reindex/unindex-one! index records tx (stored %) %) hs)
           (cap/delete-sentexes records hs))
         (run! #(cap/delete-justifications records %)
               (partition-all cap/recovery-hint-chunk (sort (remove left (keys dead)))))

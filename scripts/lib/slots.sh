@@ -26,8 +26,12 @@
 #     hand out, less MEMORY_RESERVE_GIB, at `test_jvm_kib` each.  Each running vaelii JVM is
 #     charged the part of that charge it does not hold yet, because its heap grows over a
 #     run.  A box that also serves a large model has spare cores but not spare memory.
-#     When the JVMs need more memory than the box has, macOS's jetsam ends processes with
-#     KILL, the largest first.
+#     A model server grows with its requests' context, so the script that starts one
+#     writes a memory claim (`memory_claims_kib`), and the term charges the part of the
+#     claim the server does not hold yet.  When the JVMs need more memory than the box
+#     has, macOS's jetsam ends processes with KILL, the largest first.  A suite and a
+#     matrix read the term under `mem-admit` (below), so two starting together do not
+#     both count the same free memory.
 #
 # `test-matrix.sh` runs `slots` configurations at once.  `test-parallel.sh` bounds its
 # shards further (`suite_shards`): at most SUITE_MAX_SHARDS, and at least a third of base
@@ -81,19 +85,29 @@ test_jvm_kib() {
   printf '%s\n' $(( kib + 1048576 ))
 }
 
-# available_kib prints the memory the OS can hand out now, in KiB: MemAvailable on Linux;
-# on macOS the free, file-backed and purgeable pages.  Inactive pages are left out: an idle
-# GPU process's wired pages become inactive, and the OS compresses them rather than hand
-# them out, so counting them shows an idle model server's memory as free.  It prints
-# nothing where neither reads.
+# available_kib prints the memory the OS can hand out now, in KiB: MemAvailable on Linux,
+# and on macOS what `vm_stat_available_kib` reads off `vm_stat`.  It prints nothing where
+# neither reads.
 available_kib() {
   if [[ -r /proc/meminfo ]]; then
     awk '/^MemAvailable:/ { print $2; exit }' /proc/meminfo
   elif command -v vm_stat >/dev/null; then
-    vm_stat | awk '/page size of/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) size = $i }
-                   /^(Pages free|File-backed pages|Pages purgeable):/ { gsub(/\./, "", $NF); pages += $NF }
-                   END { if (size) printf "%d\n", pages * size / 1024 }'
+    vm_stat | vm_stat_available_kib
   fi
+}
+
+# vm_stat_available_kib reads `vm_stat` on stdin and prints, in KiB, the free, file-backed
+# and purgeable pages less the pages the compressor occupies, floored at 0.  Inactive pages
+# are left out: an idle GPU process's wired pages become inactive, and the OS compresses
+# them rather than hand them out.  The compressor's pages are memory running processes
+# hold, and a model server whose weights the OS compressed answers no request until it
+# reads them back.  On 2026-11-29 the compressor occupied 117 GiB beside 121 GiB of free,
+# file-backed and purgeable pages, and the model server on the box stopped answering.
+vm_stat_available_kib() {
+  awk '/page size of/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) size = $i }
+       /^(Pages free|File-backed pages|Pages purgeable):/ { gsub(/\./, "", $NF); pages += $NF }
+       /^Pages occupied by compressor:/ { gsub(/\./, "", $NF); pages -= $NF }
+       END { if (size) { kib = pages * size / 1024; printf "%d\n", (kib < 0 ? 0 : kib) } }'
 }
 
 # memory_slots <resident KiB, one line per running vaelii JVM> prints how many more test
@@ -106,9 +120,40 @@ memory_slots() {
   for rss in $1; do
     (( rss < per )) && owed=$((owed + per - rss))
   done
-  n=$(( (avail - MEMORY_RESERVE_GIB * 1048576 - owed) / per ))
+  n=$(( (avail - MEMORY_RESERVE_GIB * 1048576 - owed - $(memory_claims_kib)) / per ))
   (( n < 0 )) && n=0
   printf '%s\n' "$n"
+}
+
+# memory_claims_kib prints, in KiB, the memory the claimants in `memory-claims/` under
+# `box_state_dir` may still take.  A claim is a file holding `<pid> <GiB>`: that process
+# may grow to <GiB>.  Each claim whose pid is alive is charged its GiB less the pid's
+# `footprint_kib`, floored at 0, and a claim whose pid is gone is charged nothing.
+memory_claims_kib() {
+  local dir f pid gib fp total=0
+  dir=$(box_state_dir) || { echo 0; return 0; }
+  for f in "$dir"/memory-claims/*; do
+    [[ -f "$f" ]] || continue
+    read -r pid gib <"$f" || continue
+    [[ "$pid" =~ ^[0-9]+$ && "$gib" =~ ^[0-9]+$ ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    fp=$(footprint_kib "$pid")
+    (( fp < gib * 1048576 )) && total=$((total + gib * 1048576 - fp))
+  done
+  echo "$total"
+}
+
+# footprint_kib <pid> prints the memory <pid> holds in KiB, its compressed and swapped pages
+# included: top's MEM on macOS, VmRSS + VmSwap on Linux.
+footprint_kib() {
+  if [[ -r /proc/$1/status ]]; then
+    awk '/^(VmRSS|VmSwap):/ { k += $2 } END { print k + 0 }' "/proc/$1/status"
+  else
+    top -l 1 -pid "$1" -stats mem 2>/dev/null | awk '
+      END { n = $1 + 0; u = substr($1, match($1, /[BKMGT]/), 1)
+            m = (u == "B") ? 1 / 1024 : (u == "M") ? 1024 : (u == "G") ? 1048576 : (u == "T") ? 1073741824 : 1
+            printf "%d\n", n * m }'
+  fi
 }
 
 # slot_base prints the base of the rule above.
@@ -478,14 +523,54 @@ lock_duration() {
   if (( $1 >= 60 )); then printf '%dm%02ds\n' $(($1 / 60)) $(($1 % 60)); else printf '%ds\n' "$1"; fi
 }
 
-# lock_describe <line> prints a lock line as `pid <pid> at <revision>, <requester>, held
-# <age>: <command>`.
-lock_describe() {
-  local pid rev epoch who cmd
-  read -r pid rev epoch who cmd <<<"$1"
-  [[ "$epoch" =~ ^[0-9]+$ ]] || epoch=$(date '+%s')
-  printf 'pid %s at %s, %s, held %s: %s\n' "$pid" "$rev" "$who" \
-    "$(lock_duration $(( $(date '+%s') - epoch )))" "$cmd"
+# lock_pad <text> <cells> [r] pads <text> to <cells> characters on the right, or on the
+# left when the third argument is `r`, for a numeric column.
+lock_pad() {
+  local s="$1" n="$2" pad
+  (( ${#s} >= n )) && { printf '%s' "$s"; return; }
+  pad=$(printf '%*s' $(( n - ${#s} )) "")
+  if [[ "${3:-}" == r ]]; then printf '%s%s' "$pad" "$s"; else printf '%s%s' "$s" "$pad"; fi
+}
+
+# lock_rows reads lock lines and prints them as an aligned block, one row each: the age it
+# has been held, its pid, revision, requester and command.  A session id is cut to eight
+# characters.  The age takes the warning colour, the pid, revision and requester the muted
+# one, the command the ink; the caller's ui.sh names them, and an unset colour is empty.
+lock_rows() {
+  local line pid rev epoch who cmd kind id a w row
+  local lrows=() wa=0 wp=0 wr=0 ww=0
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    read -r pid rev epoch who cmd <<<"$line"
+    [[ "$epoch" =~ ^[0-9]+$ ]] || epoch=$(date '+%s')
+    a=$(lock_duration $(( $(date '+%s') - epoch )))
+    kind=${who%%:*}; id=${who#*:}
+    (( ${#id} > 8 )) && id=${id:0:8}
+    w="$kind:$id"
+    lrows+=("$a"$'\t'"$pid"$'\t'"$rev"$'\t'"$w"$'\t'"$cmd")
+    (( ${#a} > wa )) && wa=${#a}; (( ${#pid} > wp )) && wp=${#pid}
+    (( ${#rev} > wr )) && wr=${#rev}; (( ${#w} > ww )) && ww=${#w}
+  done
+  (( ${#lrows[@]} == 0 )) && return 0
+  for row in "${lrows[@]}"; do
+    IFS=$'\t' read -r a pid rev w cmd <<<"$row"
+    printf '  %s%s%s %s%s%s %s%s%s %s%s%s  %s\n' \
+      "${U_WARN:-}"  "$(lock_pad "$a" "$wa" r)"   "${U_OFF:-}" \
+      "${U_MUTED:-}" "$(lock_pad "$pid" "$wp" r)" "${U_OFF:-}" \
+      "${U_MUTED:-}" "$(lock_pad "$rev" "$wr")" "${U_OFF:-}" \
+      "${U_INK:-}"   "$(lock_pad "$w" "$ww")"   "${U_OFF:-}" "$cmd"
+  done
+}
+
+# slot_pause <seconds> sleeps so a trapped INT or TERM runs at once.  Job control is off
+# for the sleep, because a background job under the caller's `set -m` calls setpgid, which
+# the session sandbox refuses and bash reports as `child setpgid …: Operation not permitted`
+# on every wait.
+slot_pause() {
+  local had=0
+  [[ $- == *m* ]] && { had=1; set +m; }
+  sleep "$1" & wait $! 2>/dev/null
+  (( had )) && set -m
 }
 
 # lock_take <dir fn> <name> <slots> <command regex> <no-wait variable> <noun> <command…>
@@ -516,18 +601,18 @@ lock_take() {
     held=$(for f in "${files[@]}"; do lock_holder "$f" "$re"; done)
     if [[ -n "$held" ]]; then
       if [[ -n "${!nowait:-}" ]]; then
-        printf '%s:\n' "$state" >&2
-        while IFS= read -r f; do printf '  %s\n' "$(lock_describe "$f")" >&2; done <<<"$held"
+        printf '  %s%s%s\n' "${U_WARN:-}" "$state" "${U_OFF:-}" >&2
+        printf '%s\n' "$held" | lock_rows >&2
         printf '  %s is set, so this exits 75; unset it to wait (scripts/lib/slots.sh).\n' "$nowait" >&2
         return 75
       fi
       if (( waited % 60 == 0 )); then
-        printf 'waiting (%s so far): %s:\n' "$(lock_duration "$waited")" "$state" >&2
-        while IFS= read -r f; do printf '  %s\n' "$(lock_describe "$f")" >&2; done <<<"$held"
+        printf '  %swaiting%s — %s · %s so far\n' \
+          "${U_WARN:-}" "${U_OFF:-}" "$state" "$(lock_duration "$waited")" >&2
+        printf '%s\n' "$held" | lock_rows >&2
       fi
     fi
-    # backgrounded and waited on, so a trapped INT or TERM runs at once
-    sleep 5 & wait $! 2>/dev/null   # 2>/dev/null: the job-done notice under set -m
+    slot_pause 5
     waited=$((waited + 5))
   done
 }
@@ -575,4 +660,80 @@ gate_slot_take() {
 gate_slot_release() {
   lock_release "${GATE_SLOT:-}"
   GATE_SLOT=''
+}
+
+# ---- one memory read at a time ------------------------------------------------------------
+#
+# The memory term charges the vaelii JVMs running when it reads.  Two suites that read it
+# before either one's JVMs start each count the same free memory: on 2026-11-29 two
+# `lein gate` runs started 2 s apart and ran 62 test JVMs between them.  So
+# `lein test-parallel`, and `lein test-matrix` before each batch of launches, holds
+# `mem-admit` in `box_state_dir` from its read of the term until a JVM runs below each
+# process it started, or MEMORY_SETTLE_MAX seconds pass, and the next read charges those
+# JVMs.
+#
+#   mem-admit  `<pid> <revision> <epoch> <requester> <command…> (in <checkout>)` of the holder
+
+# The longest a run holds `mem-admit` while its JVMs start, in seconds.  Read from the
+# environment so a caller whose `lein` starts no JVM (`matrix_queue_test`'s stand-in) waits
+# a short hold instead of the full one for a JVM that never appears.
+MEMORY_SETTLE_MAX="${MEMORY_SETTLE_MAX:-180}"
+
+# A holder of `mem-admit` that runs neither script is stale.
+MEMORY_ADMIT_HOLDERS='test-parallel\.sh|test-matrix\.sh'
+
+# memory_admit_take <command…> takes `mem-admit` for this shell, waiting while another run
+# holds it, or returns 75 under GATE_NO_WAIT=1.
+memory_admit_take() {
+  lock_take box_state_dir mem-admit 1 "$MEMORY_ADMIT_HOLDERS" GATE_NO_WAIT 'memory admission lock' "$@" || return $?
+  MEM_ADMIT=$LOCK_FILE
+}
+
+# memory_admit_try <command…> takes `mem-admit` for this shell when no live run holds it,
+# and returns 1 at once when one does.  The matrix's scheduler calls it once a pass, so
+# a wait does not stop it reaping the configurations that end.
+memory_admit_try() {
+  local f top
+  MEM_ADMIT=''
+  # no state directory takes no lock, as `lock_take` does
+  f=$(box_state_dir) || return 0
+  f="$f/mem-admit"
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+  lock_holder "$f" "$MEMORY_ADMIT_HOLDERS" >/dev/null
+  lock_create "$f" "$$ $(git rev-parse --short HEAD 2>/dev/null) $(date '+%s') $(matrix_requester) $* (in ${top/#"$HOME"/\~})" \
+    || return 1
+  MEM_ADMIT=$f
+}
+
+memory_admit_release() {
+  lock_release "${MEM_ADMIT:-}"
+  MEM_ADMIT=''
+}
+
+# vaelii_jvms_below <pid…> prints how many vaelii JVMs run below any of the pids, leaving
+# out the leiningen launchers as `running_vaelii_jvms` does.  The executable must be `java`,
+# so the awk reading the table does not count itself.
+vaelii_jvms_below() {
+  ps -A -o pid=,ppid=,command= | awk -v roots="$*" '
+    BEGIN { split(roots, r, " "); for (i in r) root[r[i]] = 1 }
+    { up[$1] = $2
+      if ($3 ~ /(^|\/)java$/ && $0 ~ /vaelii/ && $0 !~ /leiningen\.core\.main/) jvm[$1] = 1 }
+    END { n = 0
+          for (p in jvm) { q = up[p]; while (q > 1 && !(q in root)) q = up[q]; if (q in root) n++ }
+          print n }'
+}
+
+# memory_admit_settle <pid…> releases `mem-admit` once the vaelii JVMs below the given pids
+# number at least those pids still alive, or after MEMORY_SETTLE_MAX seconds.
+memory_admit_settle() {
+  local waited=0 live p
+  while (( waited < MEMORY_SETTLE_MAX )); do
+    live=0
+    for p in "$@"; do kill -0 "$p" 2>/dev/null && live=$((live + 1)); done
+    (( live == 0 )) && break
+    (( $(vaelii_jvms_below "$@") >= live )) && break
+    slot_pause 2
+    waited=$((waited + 2))
+  done
+  memory_admit_release
 }

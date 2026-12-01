@@ -1,52 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.sentex
-  "The sentex — Vaelii's unit of knowledge: a sentence paired with the context it
-  holds in (sentence + context = sentex).
-
-  A *sentence* is a logical form written as a Clojure s-expression, e.g.
-  (parentOf Tom Bob).  Ground (all constants) or a *pattern* with variables like ?x.
-  A *context* names the situation / assumption frame it is asserted within.
-
-  The structural connectives `not`, `implies`, and `and` are **canonicalized into
-  the record** rather than left as data: a negation is at most one `(not S)` at the
-  head of the sentence (double negation eliminated), read back by `negative?`, and a
-  rule carries a decomposed `antecedent` (vector of patterns) and `consequent`.  So the
-  connectives never reach the inverted **term index** (their heads are stripped, even
-  nested inside a rule — see `content-forms`), and the positional **trie key** drops
-  the `implies` / `and` rule frame; a negative literal keeps its `not` there, so a rule
-  concluding `(flies ?x)` and one concluding `(not (flies ?x))` get distinct keys.
-
-  Beyond the connectives, a sentence is put into a **canonical form** so that
-  logically identical knowledge is stored once:
-
-    * **canonical variables** — a rule's variables are renamed `?var0`, `?var1`, …
-      by first occurrence in canonical order, and `:varmap` maps them back to what
-      the author wrote (`{?var0 ?x}`), so display can restore the original names.
-    * **canonical literal order** — a rule's antecedents are sorted by a
-      *structural* order (polarity, arity, ground arity, variable degree, shape),
-      falling back to a lexical comparison of constants only as the last resort.
-      Variables compare by their canonical *index*, never by name.
-    * **symmetric arguments sorted** — `(siblingOf Bob Ann)` and `(siblingOf Ann Bob)`
-      canonicalize to one sentex when `siblingOf` is declared symmetric.
-    * **comparison siblings folded** — `greaterThan` is stored as `lessThan` with
-      its arguments reversed, so only the `<` direction is ever stored.
-    * **comparison chains collapsed** — `lessThan` is variable-arity, and chained
-      comparisons in a rule merge: `(lessThan ?a ?b)` + `(lessThan ?b ?c)` becomes
-      the single literal `(lessThan ?a ?b ?c)`.  `different` gets **neither** fold:
-      it is not transitive, so a merged chain would claim more than was asserted.
-
-  An `exceptWhen` exception does not touch the rule record: it is stored separately as
-  a meta-sentex naming the rule by handle (see the `RuleSentex` field notes below).
-
-  A literal's `:sentence` holds its canonical, readable form for display and matching.  A
-  rule holds no sentence: its `antecedent` and `consequent` are the one representation it
-  keeps, and `sentence-of` builds the `implies` form from them.
-
-  A sentex is one of two records — `LiteralSentex` (a literal: a signed predicate
-  application — a fact or its negation, a metadata declaration, a query pattern) or
-  `RuleSentex` (an implication) — so a literal sentex does not carry the rule-only slots
-  (there are 100M+ of them), and each still round-trips through nippy with its type intact."
+  "The sentex constructor (`sentex`), which canonicalizes the structural connectives into a
+  `LiteralSentex` or `RuleSentex` record and the sentence into canonical form, the symbol
+  pool, and the reads of the canonical form: the trie key and the term index's terms.  See
+  docs/canonicalization.md, docs/storage.md and docs/indexing.md."
   (:refer-clojure :exclude [name])
   (:require [clojure.string :as str]
             [vaelii.impl.caches :as caches]
@@ -54,42 +12,15 @@
   (:import [java.util.concurrent ConcurrentHashMap]))
 
 (def ^:dynamic *symbol-pool-limit*
-  "The most entries the pool holds across its two generations; each generation holds at
-  most half.  The root starts at 1M, above the shipped ontology plus the whole of OpenCyc
-  (~188k constants), and `size-symbol-pool` raises it when a store with a larger token
-  dictionary opens.  Past the limit the generations rotate: a name mentioned since the
-  previous rotation stays pooled, and a name not mentioned for two rotations leaves.
-  Dynamic so a test exercises the rotation by binding a small limit, which an open does
-  not move."
+  "The most entries the symbol pool holds across its two generations; each generation holds
+  at most half (docs/storage.md, \"Symbol interning\").  Dynamic so a test binds a small
+  limit, which `size-symbol-pool` leaves alone."
   1000000)
 
 (defonce ^{:private true
-           :doc "Interns the symbols sentences are built from, so the same predicate, individual,
-  type, context, or variable name is a single shared object across every sentex that
-  mentions it — the sharing a `parentOf` repeated through 100M+ facts buys, which
-  dwarfs the pool's own footprint.  An atom over `[current previous]`, two
-  `ConcurrentHashMap`s, because readers may intern beside the single writer.
-
-  What bounds it is **not** the vocabulary.  A KB that only names things holds one entry
-  per distinct name and is ontology-sized, but three writers mint a *fresh* symbol per
-  fact: NAT reification (`nat/constant-for`, one content-named `nat/a…` per reified
-  non-atomic term), head-existential skolemization (`skolem/skolemize-conclusion`, one witness per
-  existential per firing frontier) and abduction (one scratch context each).  A disk store
-  can also name more than the default limit outright: its token dictionaries intern every
-  token they hold when the store opens, and a large store holds millions, so the open
-  raises the limit first (`size-symbol-pool`).  Nothing hands an entry back on its own:
-  the pool is static, process-wide and shared by every KB in it, so `retract!`, the store
-  clears, `core/clear!`, a KB close and a catalog switch all leave it exactly as large as
-  it was.
-
-  So it holds two generations.  A lookup reads `current`, then `previous`, and a name found
-  in `previous` is put into `current`.  When `current` reaches half of `*symbol-pool-limit*`
-  it becomes `previous`, and the old `previous` is dropped.  A name read at least once per
-  generation therefore keeps one shared object for as long as it is read, while the pool
-  never holds more than the limit.  A rotation changes no answer, only a footprint:
-  interning changes identity and never equality, so a dropped symbol stays alive in the
-  records holding it, compares and hashes exactly as before, and is re-pooled on its next
-  mention."}
+           :doc "The symbol pool: an atom over `[current previous]`, two `ConcurrentHashMap`s
+  from a symbol to its one shared instance, which a reader may intern into beside the single
+  writer (docs/storage.md, \"Symbol interning\")."}
   symbol-pool-generations
   (atom [(ConcurrentHashMap.) (ConcurrentHashMap.)]))
 
@@ -126,13 +57,9 @@
 (defn intern-sym
   "The pooled instance of symbol `s` (or `s` unchanged when it is not a symbol).
   Interning changes identity, never equality, so a pooled `?var0` still matches a
-  fresh one as a binding key.
-
-  A hit in `current` pays one `.get`.  A miss reads `previous`, rotates when `current` is
-  full, and puts the symbol into `current`, as `previous`'s instance when `previous` held
-  one.  A thread racing a rotation can put into the map that has just become `previous`;
-  the entry stays findable there, so the race costs at most a missed sharing and never a
-  wrong symbol."
+  fresh one as a binding key.  A thread racing a rotation can put into the map that has
+  just become `previous`; the entry stays findable there, so the race costs at most a
+  missed sharing and never a wrong symbol."
   [s]
   (if (symbol? s)
     (let [gens @symbol-pool-generations]
@@ -144,11 +71,7 @@
             (or (.putIfAbsent ^ConcurrentHashMap (nth gens 0) s s) s))))
     s))
 
-;; No `:clear`, and the pool is the one cache here where that is a decision rather than
-;; an omission: dropping it changes no answer (interning moves identity, never equality)
-;; but throws away the sharing every symbol minted before it was paying for, and buys no
-;; measurement in return — nothing counts a pool hit.  The rotation at the limit is a
-;; footprint ceiling, not an instrument.
+;; No `:clear` (docs/caches.md): dropping the pool changes no answer and loses the sharing.
 (caches/register-cache
  {:cache    :symbol-pool
   :label    "Symbol pool"
@@ -166,13 +89,9 @@
   :read     (fn [_] {:entries (pool-size)})})
 
 (defn canon
-  "Canonicalize a sentence to a single sequential representation (PersistentList,
-  recursively), interning every symbol through `symbol-pool-generations` on the way.  Substitution
-  and reads produce lazy seqs / vectors that are `=` but freeze to *different* nippy
-  bytes; canonicalizing before anything reaches a key or value keeps trie keys and
-  dedup stable, and the interning collapses the repeated vocabulary to shared objects
-  — the trie key reuses them for free, since it passes constant symbols through
-  unchanged."
+  "Canonicalize a sentence to one sequential representation (PersistentList, recursively),
+  interning every symbol (`intern-sym`).  A lazy seq, a vector and a list are `=` but freeze
+  to different nippy bytes, so anything that reaches a key or a value goes through here."
   [x]
   (cond
     (symbol? x)     (intern-sym x)
@@ -180,17 +99,12 @@
     :else           x))
 
 (defn intern-deep
-  "`x` with every symbol replaced by its pooled instance, **preserving shape** — a list
-  stays a list and a vector a vector.  `canon` is the other half of the same pair and
-  flattens both to a list, which is right for a sentence and wrong for anything already
-  canonical that is being rebuilt from bytes: a rule's `:antecedent` is a vector and a
-  `[::subterm k]` marker must stay one.
-
-  So this is what every path *back into memory* uses — the record frames
+  "`x` with every symbol replaced by its pooled instance, preserving shape: a list stays a
+  list, a vector a vector and a map a map, where `canon` flattens to lists.  A rule's
+  `:antecedent` is a vector and a `[::subterm k]` marker must stay one, so the paths that
+  rebuild a canonical structure from bytes call this: the record frames
   (`vaelii.impl.disk.codec`) and the index snapshot's token dictionary
-  (`vaelii.impl.disk.index-snapshot`).  Without it a thawed structure holds a private
-  copy of every name it mentions, which on a store whose whole point is that the
-  vocabulary is written once is the one cost that must not be paid per record."
+  (`vaelii.impl.disk.index-snapshot`)."
   [x]
   (cond
     (symbol? x)     (intern-sym x)
@@ -228,13 +142,9 @@
   (filter variable? (tree-seq sequential? seq form)))
 
 (defn some-symbol?
-  "Does any symbol anywhere in `form` satisfy `pred`?  Short-circuits on the first.
-
-  A direct walk rather than `some` over `tree-seq`, for the reason `chain`'s
-  `free-consequent-vars` is one: this runs per stored sentex on paths that ask it of
-  every match in an answer set, the form is usually `(pred a b)`, and the lazy seq
-  `tree-seq` builds costs several times the three `cond` arms it describes.  Nothing is
-  allocated on the overwhelmingly common false answer."
+  "Does any symbol anywhere in `form` satisfy `pred`?  Short-circuits on the first, and
+  allocates nothing on a false answer (docs/defenses.md, \"A shape check walks the sentence
+  directly\")."
   [pred form]
   (letfn [(walk [x]
             (cond (sequential? x) (reduce (fn [_ y] (if (walk y) (reduced true) false)) false x)
@@ -252,14 +162,6 @@
                   (and (symbol? x) (pred x))   (conj (or acc #{}) x)
                   :else                        acc))]
     (walk nil form)))
-
-;; The same two walks over *compounds* rather than symbols.  What asks for them is a
-;; check about a shape a sentence may hold anywhere — a `do/` imperative, an `ist`
-;; redirection, a quantifier, a non-finite measure — which has to descend arguments as
-;; well as frames, and so touches every node of every sentence asserted to find a form
-;; almost none of them contain.  Written directly for `some-symbol?`'s reason: the lazy
-;; seq a `tree-seq` builds costs several times the predicate it carries, and the sentence
-;; that holds nothing pays the whole of it.
 
 (defn some-form
   "The first sub-form of `form` satisfying `pred` — `form` itself included, depth-first
@@ -285,12 +187,7 @@
     (walk [] form)))
 
 ;; ---- virtual rule wrappers (canonicalized into the record) ---------------
-;; `(set/forwardRule (implies …))` is not data about a rule — it *is* how the rule's
-;; direction is written.  Like not / implies / and, the wrapper canonicalizes into
-;; the record (`:engines`, `:defeasible`, `:effect`) and never reaches the stored
-;; sentence, so a rule carries its own direction rather than it living in a side index.
-;; (`exceptWhen` is the exception: it is split off at the assert layer and stored as a
-;; separate meta-sentex, not folded into the record — see `exceptWhen-meta`.)
+;; docs/canonicalization.md, "Rule wrappers become fields".
 
 (def rule-direction-wrappers
   '{set/forwardRule :forward, set/backwardRule :backward, set/inertRule :inert,
@@ -336,10 +233,6 @@
   {solve-rule-wrapper :solve, one-justification-rule-wrapper :one-justification})
 
 ;; ---- the record's two wrapper fields ------------------------------------
-;; The wrappers state two things, and a rule record holds them as two fields
-;; (`vaelii.impl.types.sentex`): `:engines`, which engines run the rule, and `:effect`,
-;; what its head is.  Only a `:derive` rule has a choice of engines; a choice or
-;; constraint head runs in a solve and nowhere else.
 
 (def ^:private engine-sets
   "Every `:engines` value, each as one shared instance: a rule record holds one of these
@@ -441,10 +334,7 @@
   'exceptWhen)
 
 (def strength-wrapper
-  "`(set/monotonic S)` — `S` asserted **known-true**.  In the `set/` namespace with the
-  rule wrappers above and for their reason: it states how the sentence is *asserted*
-  rather than anything the sentence says, and never reaches the store as a functor.
-
+  "`(set/monotonic S)` — `S` asserted **known-true**; the wrapper never reaches the store.
   Read in two positions.  Around a **whole sentence** it is `{:strength :monotonic}`,
   read by the text KB format and by `assert`, `check` and `try-assert` alike
   (`peel-strength`).  Around an `exceptWhen`'s *query* it states the **exception's** own
@@ -517,12 +407,8 @@
 
 (defn- strength-wrapped
   "`[wrapped]` when `form` is a `(set/monotonic X)`, `::malformed` when it is one written
-  with the wrong number of arguments, nil when it is not one at all.
-
-  Three answers rather than two, because the middle one has to be refused rather than
-  passed through: a bare `(set/monotonic)` handed on would reach the naming checks as a
-  literal whose functor is a namespace-qualified symbol, and be refused there for the
-  wrong reason.  A vector, so a legitimately falsy wrapped form is still a hit."
+  with the wrong number of arguments, which is refused here rather than at the naming
+  checks, nil when it is not one at all.  A vector, so a falsy wrapped form is a hit."
   [form]
   (when (and (sequential? form) (seq form) (= strength-wrapper (first form)))
     (if (= 2 (count form)) [(second form)] ::malformed)))
@@ -559,11 +445,8 @@
   `exceptWhen` query on its wrapper chain, whether one was there, and the `:shape`
   problem the chain is refused with: a malformed query wrapper, or a
   `nested-wrapper-problem` anywhere else on the chain or inside the sentence it ends at.
-
-  One walk answering three questions, because `check` wants the problem and `assert`
-  wants the peeled form, and a second traversal is a second reading of the chain to keep
-  in step.  Two `exceptWhen`s written together conjoin into **one** meta-sentex, so a
-  wrapper on either query says the whole exception is known-true."
+  Two `exceptWhen`s written together conjoin into one meta-sentex, so a wrapper on either
+  query says the whole exception is known-true."
   [form]
   (if (and (sequential? form) (seq form))
     (let [h (first form)]
@@ -740,17 +623,8 @@
                    " variable, as in (?pred . ?args)")}))
 
 ;; ---- sentex handles: a stored sentex as a term --------------------------
-;; A handle is `(sentexHandle <id>)` — the term form of a stored sentex's integer
-;; handle, so a *meta-sentex* (`exceptWhen`, `except`) can name another sentex as an
-;; argument.  The id is a plain integer, so the term index drops it but keeps the whole
-;; compound: a meta-sentex is findable by the handle it names (`find-sentexes` on the
-;; handle) and never by the id alone.  That key is the one direct read on the firing
-;; path (`provers/rule-exceptions`), and it is a *nested* subterm of the meta, so
-;; `*min-indexed-depth*` keeps it at its default — the floor drops a literal's own key,
-;; not the terms inside one.  Order-independence holds because the engine's
-;; invariant is over *beliefs*, not raw handle ids (order_independence_test) — two
-;; assertion orders give a rule different ids but the same beliefs, and a meta-sentex
-;; naming it follows suit.  Handle lookup is `handle-id` → `p/get-sentex`.
+;; `(sentexHandle <id>)` names a stored sentex in a meta-sentex's argument; the term index
+;; keys the whole compound (docs/indexing.md, "Which compounds are keys").
 
 (def sentex-handle-functor 'sentexHandle)
 
@@ -785,21 +659,13 @@
   (when (sentex-handle? form) (long (second form))))
 
 (defn names-a-handle?
-  "Does `sentence` name a stored sentex by handle?  A `(sentexHandle N)` term anywhere
-  inside is a handle by shape.  An `(except N)` carries a bare integer, a handle by
-  position, indistinguishable from the `86400` in `(conversionFactor Day Second 86400)`;
-  so it is recognised by its functor instead."
+  "Does `sentence` name a stored sentex by handle: a `(sentexHandle N)` term anywhere
+  inside?"
   [sentence]
-  (boolean (or (and (sequential? sentence) (= except-functor (first sentence)))
-               (some sentex-handle? (tree-seq sequential? seq sentence)))))
+  (boolean (some sentex-handle? (tree-seq sequential? seq sentence))))
 
 ;; ---- exceptWhen as a meta-sentex ----------------------------------------
-;; An exceptWhen exception is stored as `(exceptWhen <query> (sentexHandle <rule-id>))`
-;; — a meta-sentex naming the rule it qualifies.  The query is a single literal (bare)
-;; or a conjunction (an `(and …)` wrap), in the rule's *canonical* variables, so a
-;; firing's bindings substitute straight in.  It is an ordinary belief-following fact,
-;; so retracting or defeating it lifts the exception; the whole `(sentexHandle H)` is a
-;; ground compound, so the term index makes the rule's exceptions findable by handle.
+;; docs/exceptions.md.
 
 (defn exceptWhen-meta
   "The exceptWhen meta-sentence for `conjuncts` (a seq of literals, all of which must
@@ -839,11 +705,8 @@
 (def do-namespace
   "The namespace marking an **imperative** — a form given to `assert` that instructs
   the engine to do something rather than stating that something is true.
-  `(do/labeling Ctx)` is the first (docs/labeling.md).
-
-  It parallels `set/`, which sets a field on the rule it wraps, and `ist`, which is
-  likewise given to `assert` and likewise never stored.  Nothing in the `do/`
-  namespace is ever a sentex: there is no fact to store, only an action to take."
+  `(do/labeling Ctx)` is the first (docs/labeling.md).  Nothing in the namespace is ever
+  stored."
   "do")
 
 (defn do-form?
@@ -890,8 +753,12 @@
   '{arg1 1 arg2 2 arg3 3 arg4 4 arg5 5})
 
 (def variable-arity-classes
-  "The memberships that release a relation from one exact length."
-  '#{variable_arity variable_arity_predicate variable_arity_function})
+  "The memberships that release a relation from one exact length: `variable_arity` and its
+  predicate and function specializations, and `unbounded_arity` and its two, which core.txt
+  places below them.  A membership in any of the six binds the relation's length
+  (`arity-binding`)."
+  '#{variable_arity variable_arity_predicate variable_arity_function
+     unbounded_arity unbounded_arity_predicate unbounded_arity_function})
 
 (defn fact-shape
   "`[f n]` for a record `sx` holding a positive fact of `n` arguments with a plain symbol
@@ -910,8 +777,9 @@
 (defn arity-binding
   "`[P kind value]` for the sentence `s` of a stored fact that binds a relation's length,
   else nil: `(arity P n)` and an exact-arity class membership bind `:exact n`, a
-  `variable_arity` membership `:var nil`, and `(arityMin P m)` `:min m`.  The index posts
-  each under its binding family (`vaelii.impl.kv`), which `arity/relation-length` reads."
+  variable-arity class membership (`variable-arity-classes`) `:var nil`, and
+  `(arityMin P m)` `:min m`.  The index posts each under its binding family
+  (`vaelii.impl.kv`), which `arity/relation-length` reads."
   [s]
   (when (seq? s)
     (let [[f p v] s
@@ -977,12 +845,7 @@
   (nth form 2))
 
 ;; ---- disjunction: the connective that never reaches the record ----------
-;; `or` is the one structural connective with **no** slot of its own.  A rule whose
-;; antecedent disjoins is polycanonicalized into one rule per alternative
-;; (`rules/expand-antecedent`), exactly as a conjunctive consequent is split into one
-;; rule per conjunct — so by the time anything is canonicalized, indexed or stored, the
-;; `or` is gone and each alternative is an ordinary rule.  Nothing downstream of the
-;; assert entry point has to know the connective exists.  See docs/canonicalization.md.
+;; docs/canonicalization.md, "Polycanonicalization".
 
 (defn disjunction?
   "Is `form` a disjunction `(or <alternative> ...)`?  Arity is *not* checked here — an
@@ -997,12 +860,9 @@
   (vec (rest form)))
 
 (defn rule-sentence
-  "Build the rule form from antecedent patterns + a consequent pattern — a single
-  antecedent needs no `and`.  This is the spelling the constructor *stores* (it
-  rebuilds the sentence from the canonical antecedents below), so it is the one
-  builder: `rules/rule-sentence` delegates here, so a rule reaches the constructor
-  in exactly one surface spelling rather than two that only canonicalization
-  converges."
+  "Build the rule form from antecedent patterns and a consequent pattern; a single
+  antecedent needs no `and`.  The one builder: the constructor stores this spelling, and
+  `rules/rule-sentence` delegates here."
   [antes conseq]
   (list rule-functor
         (if (= 1 (count antes)) (first antes) (apply list and-functor antes))
@@ -1086,37 +946,22 @@
 
 (def deferred-predicates
   "Predicates that *consume* bindings rather than produce them: evaluable tests and
-  computations.  Antecedent order is operational for these, so canonical ordering keeps them
-  last, in the author's relative order.
-
-  - `different` is a ground-only test over the equality closure (`vaelii.impl.provers`) and
-    is never stored.  It is absent from `comparison-siblings` and `chained-comparisons`
-    because it is not transitive: `A≠B` and `B≠C` say nothing about `A` and `C`
-    (docs/equality.md).
-  - `unknown` consumes the bindings its argument's `free-vars` need.  `thereExists` is absent:
-    a standalone one is desugared to its body (`desugar-there-exists`, docs/naf.md).
-  - The quantity comparisons (`sameQuantity`, `quantityLessThan`, `quantityGreaterThan`,
-    `quantityLessThanOrEqual`, `quantityGreaterThanOrEqual`) are computed by `QuantityProver`
-    from two ground measures.  They fold onto no arithmetic sibling: `sameQuantity` is
-    symmetric, and a measure chain crosses units.
-  - The aggregates need their group variable bound first (docs/aggregate.md).
-  - `matchesPattern` and the value kinds (`integer`, `string`, `number`, `boolean`,
-    `keyword`, `character`) are computed by `EvaluableProver` from ground arguments.  A value
-    kind of a constant or a compound is read from the store (`provers/term-value-kind-goal?`)."
+  computations, which canonical ordering holds back after the generators in the author's
+  relative order (docs/canonicalization.md, \"Canonical literal order\", lists them).
+  `thereExists` is absent: a standalone one is desugared to its body
+  (`desugar-there-exists`).  `different` and the quantity comparisons fold onto no sibling
+  (docs/defenses.md, docs/quantity.md)."
   (-> '#{evaluate lessThan greaterThan different unknown matchesPattern
          integer string number boolean keyword character
          sameQuantity quantityLessThan quantityGreaterThan
-         quantityLessThanOrEqual quantityGreaterThanOrEqual}
+         quantityLessThanOrEqual quantityGreaterThanOrEqual measuresAgree}
       (into (keys aggregate-functors))
       (into (keys structure-relations))
       (into (keys structure-predicates))))
 
 (defn deferred-literal?
-  "Is this literal one of the deferred (evaluable) ones?  Public because the storage
-  canonicalization here and the query planner (`vaelii.impl.plan`) must hold back
-  exactly the same set — if the two ever disagreed, a planner could hoist an
-  `evaluate` above the literal binding its arguments, which yields no solutions
-  rather than an error."
+  "Is this literal one of the deferred (evaluable) ones?  The canonical order here and the
+  query planner (`vaelii.impl.plan`) hold back this one set."
   [l]
   (and (sequential? l) (seq l) (contains? deferred-predicates (first l))))
 
@@ -1154,6 +999,25 @@
   `conjuncts` of `S`.  The `unknown` spelling of `exception-query-conjuncts`."
   [unk]
   (conjuncts (second unk)))
+
+(def stored-sentence-functor 'stored)
+
+(defn stored-sentence?
+  "Is `form` a `(stored S)` literal, which only a stored sentex satisfies?  See docs/inference.md."
+  [form]
+  (and (sequential? form) (= stored-sentence-functor (first form)) (= 2 (count form))))
+
+(def monotonic-read-functor 'monotonic)
+
+(defn monotonic-read?
+  "Is `form` a `(monotonic S)` literal, which only a route held at `:monotonic` satisfies?  See docs/inference.md."
+  [form]
+  (and (sequential? form) (= monotonic-read-functor (first form)) (= 2 (count form))))
+
+(defn read-literal
+  "The literal a `(stored S)` or `(monotonic S)` form matches, `S`; any other form as itself."
+  [form]
+  (if (or (stored-sentence? form) (monotonic-read? form)) (second form) form))
 
 (def forall-functor 'forall)
 
@@ -1225,18 +1089,16 @@
     :else                (into #{} (mapcat free-vars) form)))
 
 ;; ---- what a deferred literal reads, and what it writes -------------------
-;; A deferred literal is *computed*, so unlike a matched one it has a direction: some
-;; of its arguments are inputs it needs bound and the rest are outputs it fills in.
-;; Three consumers need that split and must not each guess at it — the closure check
-;; below (which refuses a literal nothing can bind), the forward chainer's post-join
-;; phase (`rules/post-join-literals`), and the join's own guard.
+;; The input/output split the closure check, `rules/post-join-literals` and the join's
+;; guard read.
 
 (def ^:private deferred-output-arity
   "How many *leading* arguments of a deferred literal the computation writes rather
-  than reads.  `(evaluate ?sum (+ 1 2))` fills in its first argument from the rest, and
-  an aggregate fills in its `?n`; every other deferred predicate is a pure test, so it
-  reads all of them.  A structure relation writes its leading outputs, and a corresponding
-  predicate writes the structure it builds from the elements."
+  than reads.  `(evaluate ?sum (+ 1 2))` fills in its first argument from the rest, and an
+  aggregate fills in its `?n`; every other deferred predicate is a pure test, so it reads
+  all of them.  A structure relation
+  writes its leading outputs, and a corresponding predicate writes the structure it builds
+  from the elements."
   (-> '{evaluate 1}
       (into (map (fn [f] [f 1])) (keys aggregate-functors))
       (into structure-relations)
@@ -1625,23 +1487,15 @@
   (or (first (remove zero? (map cmp-term xs ys))) 0))
 
 (defn- cmp-render
-  "Compare two fully rendered candidates `[antecedents consequent _varmap]`.
-  The **whole** rule decides, not just its antecedents: two orderings of a tie group
-  can produce the identical numbered antecedent vector and still differ in what the
-  consequent says about those numbers, and picking between them by arrival order is
-  exactly the leak canonicalization exists to close.  A disconnected self-join is the
-  two-literal case — `(implies (and (p ?a ?b) (p ?c ?d)) (q ?a ?c))` renders
-  `(q ?var0 ?var2)` one way round and `(q ?var2 ?var0)` the other, and they are the
-  same rule."
+  "Compare two fully rendered candidates `[antecedents consequent _varmap]`: the
+  antecedents, then the consequent (docs/canonicalization.md, \"Canonical literal
+  order\")."
   [[l1 c1] [l2 c2]]
   (let [a (cmp-literals l1 l2)]
     (if-not (zero? a) a (cmp-term c1 c2))))
 
 (defn sort-conjuncts
-  "Put a conjunction of literals into canonical order and drop duplicates, using the
-  same structural comparator the rule canonicalizer uses.  An exceptWhen exception's
-  conjuncts are independent ground checks, so their written order (and a repeat) is not
-  their identity — sorting makes two spellings of one exception the same meta-sentex."
+  "Put a conjunction of literals into canonical order (`cmp-term`) and drop duplicates."
   [literals]
   (vec (distinct (sort cmp-term literals))))
 
@@ -1734,14 +1588,9 @@
                 (symmetric? (first form)))))
 
 (defn- sort-symmetric-args
-  "Sort the arguments of a **fully ground** binary literal whose predicate is declared
-  symmetric, so (siblingOf Bob Ann) and (siblingOf Ann Bob) store as one sentex.
-
-  Only ground literals are reordered.  A literal holding a variable is a *pattern* —
-  a query, or a rule antecedent about to be matched — and variables sort last, so
-  sorting one would move its ground argument into slot 1 and make it miss the stored
-  fact.  Order-insensitive *lookup* is handled at match time instead
-  (`res/raw-match` tries both argument orders for a symmetric predicate)."
+  "Sort the arguments of a ground binary literal whose predicate is declared symmetric, so
+  (siblingOf Bob Ann) and (siblingOf Ann Bob) store as one sentex.  A literal holding a
+  variable keeps its order (docs/canonicalization.md, \"Symmetric arguments sorted\")."
   [form symmetric?]
   (if (and (symmetric-literal? form symmetric?)
            (every? sortable-term? (rest form)))
@@ -1754,38 +1603,39 @@
   [form]
   (let [[p x y] form] (list p y x)))
 
+(def permuting-marks
+  "The marks under which the matcher reads a stored fact in more than one argument order:
+  the functors whose arms install `tax/props :symmetric` and the `:commuting` table, which
+  are what `res/matches-hierarchical` permutes a literal by (`commuting-arrangements`).
+  A late one moves what a rule's antecedent reaches over facts already stored, so
+  `inherit/moved-predicates` and `chain/permuting-rejoin-rules` both key on it."
+  '[symmetric commutative commutativeInArgs commutativeInArgAndRest])
+
+(def ^:private permuting-mark-set (set permuting-marks))
+
+(defn permuting-mark?
+  "Is `f` one of `permuting-marks`?  A set lookup: every placement asks it of its
+  conclusion's functor (`special/deduce-lifts`)."
+  [f]
+  (contains? permuting-mark-set f))
+
 ;; ---- commuting argument groups -------------------------------------------
-;;
-;; `symmetric` above commutes the two arguments of a binary predicate.  The three
-;; commutativity marks generalize that to a declared set of positions at any arity, and
-;; reduce to one runtime descriptor the functions below read:
-;;
-;;   [:rest f]        every position from f to the literal's own arity — the runtime form
-;;                    of `(commutativeInArgAndRest P f)`, and of `(commutative P)`, whose
-;;                    own arm installs `[:rest 1]` (`special/arms`)
-;;   [:args [p …]]    exactly the named positions — `(commutativeInArgs P p1 p2 …)`
-;;
-;; Positions are 1-based over the arguments, so position 1 is `(second form)`.  The
-;; descriptors come from the KB (`taxonomy/commuting-groups`); everything here is pure,
-;; so a KB-free construction permutes nothing.
+;; docs/canonicalization.md, "Commuting arguments sorted".
 
 (defn- group-positions
   "The positions one group descriptor names at runtime arity `arity`, as a sorted vector.
-  A `:rest` group is open-ended, so the literal's own arity is what closes it — which is
-  how two runtime arities of a variable-arity predicate stay two claims rather than one:
-  each gets its own position set, and a permutation never moves an argument across them."
+  A descriptor (`taxonomy/commuting-groups`) is `[:rest f]`, every position from `f` to
+  `arity`, or `[:args [p …]]`, exactly the named positions; positions are 1-based over the
+  arguments.  `(commutativeInArgAndRest P f)` installs `[:rest f]`, `(commutative P)`
+  `[:rest 1]` and `(commutativeInArgs P p …)` `[:args [p …]]`."
   [[kind v] arity]
   (case kind
     :rest (vec (range (max 1 (long v)) (inc arity)))
     :args (vec (sort (distinct (filter #(<= 1 (long %) arity) v))))))
 
 (defn commuting-components
-  "The components `groups` licences at runtime arity `arity`: sorted position vectors,
-  themselves in sorted order, each holding at least two positions.  Overlapping groups merge
-  into connected components, since `(commutativeInArgs P 1 2)` beside `(commutativeInArgs P 2
-  3)` makes 1 and 3 interchange and applying the two separately would depend on order.  A
-  component of one position is dropped, so a mark whose positions fall outside the literal's
-  arity leaves the literal alone."
+  "The components `groups` licences at runtime arity `arity`: sorted position vectors, in
+  sorted order, overlapping groups merged and a component of one position dropped."
   [groups arity]
   (when (and (seq groups) (pos? arity))
     (let [sets (into [] (comp (map #(group-positions % arity))
@@ -1803,15 +1653,11 @@
               (recur more (conj miss (reduce into x hit))))))))))
 
 (defn- sort-commuting-args
-  "Put the arguments of a **fully ground** literal into canonical order within each commuting
-  component, so every permitted permutation of a fact stores as one sentex.  Positions outside
-  a component keep their slot.  `groups-of` is `(fn [functor arity] -> groups)`; a predicate
-  declaring nothing answers nil and the literal is returned untouched.
-
-  The declaration read comes before the groundness walk, since this runs on every literal
-  `assert` canonicalizes (as in `sort-symmetric-args`).  Ground literals only: a pattern's
-  variables sort last, and `res/raw-match` fans a pattern over its arrangements instead.
-  Repeats keep their multiplicity."
+  "Put the arguments of a ground literal into canonical order within each commuting
+  component; positions outside a component keep their slot, and repeats keep their
+  multiplicity.  `groups-of` is `(fn [functor arity] -> groups)`; a predicate declaring
+  nothing answers nil and the literal is returned untouched.  The declaration read comes
+  before the groundness walk, since this runs on every literal `assert` canonicalizes."
   [form groups-of]
   (if-not (and (sequential? form) (symbol? (first form)) (next form))
     form
@@ -1869,14 +1715,10 @@
           (ordered-slot-choices n (count vars)))))
 
 (defn arrangements-over
-  "`commuting-arrangements` against components already in hand — the form a caller takes
-  when it knows the components from somewhere other than the literal's own functor.
-
-  Forward chaining is that caller: a datum arrives and the rule antecedent it is matched
-  against may name a **super-predicate** of the datum's functor, while what licences the
-  permutation is the datum's own declaration (`chain/symmetric-mirror` states the same
-  rule for the binary case).  So the components come off the fact and the arrangements
-  are built over the antecedent."
+  "`commuting-arrangements` against components already in hand.  Forward chaining reads the
+  components off an arriving fact and builds the arrangements over an antecedent that may
+  name a super-predicate of the fact's functor (`chain/symmetric-mirror` is the binary
+  case)."
   [form comps]
   (if-not (and (sequential? form) (symbol? (first form)) (next form)
                comps
@@ -1904,15 +1746,9 @@
 
 (defn commuting-arrangements
   "Every rearrangement of `form` a lookup has to probe for, given the components `groups-of`
-  licences at this literal's arity.  `form` is first; a literal that commutes nothing yields
-  only itself.
-
-  Pruned to the arrangements a stored fact can have: storage sorts a ground literal within
-  each component (`sort-commuting-args`), unification is positional, and a sorted sequence
-  read at a subset of its slots is sorted.  This relies on stored facts being canonical under
-  the declaration, which `integrate/commute-existing` maintains.  With `v` variables among a
-  component of `g` positions the probes number `g!/(g-v)!` and not `g!`.  Where the fan is
-  factorial the answer set is too (`res/raw-match`).  Distinct by form, so `(P ?a ?a)` is one
+  licences at this literal's arity, pruned to the arrangements a stored fact can hold
+  (docs/canonicalization.md, \"Commuting arguments sorted\").  `form` is first; a literal
+  that commutes nothing yields only itself.  Distinct by form, so `(P ?a ?a)` is one
   probe."
   [form groups-of]
   (if-not (and (sequential? form) (symbol? (first form)) (next form))
@@ -1960,10 +1796,8 @@
 
 (defn- elim-double-not
   "Eliminate double negation from a literal: an even count of leading `not`s becomes the
-  bare body, an odd count one `not`.  The fact entry point does this through `peel-not`; the
-  rule entry point must too, or `(not (not (foo ?x)))` normalizes unchanged, keys under
-  `[:not not]` (`rules/antecedent-key`), and — since a stored fact canonicalizes that
-  key away to `(foo ?x)` — nothing ever triggers the rule, which is then silently inert."
+  bare body, an odd count one `not`.  A rule antecedent `(not (not (foo ?x)))` would
+  otherwise key under `[:not not]` (`rules/antecedent-key`), which no stored fact reaches."
   [form]
   (let [[polarity body] (peel-not form)]
     (if (= polarity :negative) (list 'not body) body)))
@@ -2361,16 +2195,10 @@
 (defn- literal-var-sets [g] (map #(into #{} (form-vars %)) g))
 
 (defn- pruneable-groups
-  "For each tie group, whether `prune-by-tail` may bound it.  Both conditions are needed for
-  the tail projection to be exact and independent of author order:
-
-  - joinless: no variable occurs in two of the group's literals, so every ordering renders
-    the same antecedent block;
-  - tail-isolated: none of the group's variables occurs in another antecedent, so the
-    consequent, a never-reordered form, is the whole tiebreak.
-
-  A group that fails either stays on the exact `extend-minimally` search.  `outside` is the
-  variables of every form outside the groups but the projected tail."
+  "For each tie group, whether `prune-by-tail` may bound it: the group is joinless (no
+  variable occurs in two of its literals) and tail-isolated (none of its variables occurs in
+  another antecedent).  A group that is not stays on the `extend-minimally` search.
+  `outside` is the variables of every form outside the groups but the projected tail."
   [groups outside]
   (let [gvars (mapv #(into #{} (mapcat form-vars) %) groups)
         else  (fn [i] (reduce into outside
@@ -2386,15 +2214,9 @@
   (`pruneable-groups`).  Every ordering of such a group renders the same antecedents, so
   `cmp-render` decides on `proj-forms`, the consequent.  Project it under each survivor's
   partial numbering (an unnumbered variable is a sentinel that sorts last), keep the survivors
-  whose projection is minimal, and collapse any left interchangeable on the projected
-  variables.
-
-  This keeps O(k²) states instead of k!, and it is exact: numbering is monotonic across
-  rounds, so a survivor whose projection is larger at the first differing position is larger
-  in the final rendering and cannot be the whole-rule minimum.  `keep-min` ranks survivors by
-  the tail, grouped by `[:origin :order]`, since survivors from different origins differ on an
-  earlier group's antecedents.  The dedup merges only survivors interchangeable on `relevant`,
-  every variable that recurs downstream (`prune-survivors`), never on the tail alone."
+  whose projection is minimal per `[:origin :order]`, and collapse survivors interchangeable
+  on `relevant` (`prune-survivors`).  Exact, at O(k²) states (docs/canonicalization.md,
+  \"Canonical literal order\")."
   [states proj-forms relevant]
   (let [keep-min (fn [grp]
                    (let [projed (mapv (fn [s] [(mapv #(project-form (:m (:st s)) %) proj-forms) s])
@@ -2428,13 +2250,9 @@
   lexicographically minimal, numbered on from `st0`: the candidates the whole-rule tie-break
   chooses between.  `later` is the variables of the forms numbered after the groups; they
   decide which survivors still differ.  `number` numbers one literal, `(fn [st form
-  later-delay])`, returning every minimal `[numbered st']` (`naf-numberings`).
-
-  Prefix minimization is exact: a prefix's numbering depends only on that prefix and
-  `cmp-literals` is lexicographic.  A distinguishable tie group collapses to one survivor at
-  the first shared variable, so k literals cost O(k²) numberings.  A joinless, tail-isolated
-  group (`pruneable-groups`, `outside`) is bounded by `prune-by-tail` over the consequent
-  `proj-forms`."
+  later-delay])`, returning every minimal `[numbered st']` (`naf-numberings`).  A joinless,
+  tail-isolated group (`pruneable-groups`, `outside`) is bounded by `prune-by-tail` over the
+  consequent `proj-forms`."
   [st0 groups later outside proj-forms number]
   ;; `after` / `eligible` are only consulted when a group ties or a NAF literal is
   ;; numbered, so they are computed on demand
@@ -2448,10 +2266,7 @@
          (reduce (fn [[states i] g]
                    (let [relevant  (nth @after i)
                          eligible? (nth @eligible i)
-                         ;; tag each incoming survivor with an origin, so `keep-min` breaks
-                         ;; the group's tie by the consequent only *within* one origin (the
-                         ;; survivors it is antecedent-equal to), never across the distinct
-                         ;; antecedents earlier groups already committed to
+                         ;; an origin per incoming survivor: `keep-min` breaks ties within one
                          init  (if eligible? (map-indexed #(assoc %2 :origin %1) states) states)
                          prune (if eligible? #(prune-by-tail % proj-forms relevant) identity)
                          ss (loop [ss (mapv #(assoc % :left (vec g)) init), k (count g)]
@@ -2471,10 +2286,9 @@
   `later` (a delay) names.  An `unknown` or `thereExists` form's conjunction is ordered
   by `minimal-orders` from `st`, so conjuncts `sort-naf-conjuncts` left tied are broken
   by the rule's canonical numbering as the antecedents are; any other form takes
-  `number-form`.  A `thereExists` binder is a set: its variables are reserved the next
-  block of numbers and take them by first occurrence in the body, and the binder is
-  rendered in number order, a lone variable bare.  The conjuncts `held?` names are not
-  reordered: they follow the rest of their conjunction in the order `form` holds them."
+  `number-form`, and a `thereExists` binder its reserved block (docs/canonicalization.md, \"A
+  NAF conjunction's conjuncts sorted\").  The conjuncts `held?` names follow the rest of
+  their conjunction in the order `form` holds them."
   ([st form later] (naf-numberings st form later (constantly false)))
   ([st form later held?]
    (cond
@@ -2533,12 +2347,8 @@
 
 (defn- framed-pred
   "The predicate a literal is *about*, descending the `not` and `ist` frames: `r` for
-  `(r ?x)`, `(not (r ?x))` and `(ist ?c (r ?x))` alike.  This is the identity the
-  recursive-literal hold-back keys on — a rule concluding `(not (anc ?x ?z))` recurses
-  through an `anc` antecedent exactly as its positive twin does, and the frame is not
-  the predicate.  Reading the frame itself as the predicate would classify every
-  `not`-headed antecedent as recursive under a `not`-headed consequent, holding all of
-  them in author order and losing the canonical sort."
+  `(r ?x)`, `(not (r ?x))` and `(ist ?c (r ?x))` alike.  The recursive-literal hold-back keys
+  on it, so under a `not`-headed consequent only the antecedents on its predicate are held."
   [form]
   (loop [f form]
     (cond
@@ -2548,18 +2358,10 @@
       :else nil)))
 
 (defn- canonicalize-rule
-  "Canonical antecedent order + canonical variables for a rule.  Returns
-  [antecedents consequent varmap].
-
-  Only the generator literals are reordered.  Two kinds are held back in the author's relative
-  order: deferred (evaluable) literals, and the recursive literal of a recursive rule, whose
-  reordering could make it left-recursive (`vaelii.impl.resolution`).  Generators are sorted
-  with the variable-blind comparator; ties (a same-predicate self-join) are resolved by
-  searching the orderings of the tie group (`minimal-orders`, exact, no cutoff) and keeping
-  the one whose canonically numbered form is smallest on the whole rule (`cmp-render`:
-  antecedents, then consequent).  A held-back `unknown` literal's conjunctions are ordered by
-  the same search (`naf-numberings`).  An `exceptWhen` is a separate meta-sentex aligned to
-  this rule's `varmap` at assert (`vaelii.core`)."
+  "Canonical antecedent order and canonical variables for a rule, as `[antecedents
+  consequent varmap]` (docs/canonicalization.md, \"Canonical literal order\").  The
+  generators are sorted and their ties searched (`minimal-orders`); deferred literals and
+  the recursive literal (`framed-pred`) are held back in the author's order."
   [antes conseq marks]
   (let [norm       #(normalize-literal % marks)
         all        (collapse-comparison-chains (mapv norm antes))
@@ -2589,11 +2391,7 @@
             nil (mapcat render candidates))))
 
 ;; ---- definitional collection relations -----------------------------------
-;; `defnNecessary` / `defnSufficient` / `defnIff` tie a collection's membership to a
-;; defining condition on the member, expanded into ordinary forward rules at assert
-;; (docs/defns.md).  A `defn*` fact is stored like any other — so it retracts and
-;; belief-follows — and carries the member variable `?x` inside its condition argument,
-;; which is why it is exempted from the ground check the way a schematic equation is.
+;; docs/defns.md.
 
 (def defn-member-var
   "The distinguished variable a `defn*` sentence names the member by.  `(defnNecessary
@@ -2672,8 +2470,7 @@
 
 (defn- constructed-sentex
   "The ordinary sentex construction: peel the direction / default / assumption / (surface)
-  exceptWhen wrappers, then canonicalize a rule or a fact.  Split out of `sentex` so the
-  exceptWhen meta-sentex short-circuit there reads cleanly."
+  exceptWhen wrappers, then canonicalize a rule or a fact."
   [sentence context marks]
   (let [[dir def? _exc assum con inner0] (peel-rule-wrapper sentence)
         ctx              (intern-sym context)
@@ -2686,29 +2483,17 @@
             conseq-raw (rule-consequent body)
             ;; a head existential `(exists ?y C)` stores as its inner `C` (docs/skolem.md)
             conseq0   (if (head-exists? conseq-raw) (head-exists-body conseq-raw) conseq-raw)]
-        ;; A surface `exceptWhen` wrapper (`_exc`) is stripped and dropped here: the
-        ;; exception is not part of the rule and cannot be represented on the record.  The
-        ;; assert layer splits it off first and stores it as a meta-sentex (`vaelii.core`),
-        ;; so a pure construction of a wrapped rule stores the bare rule alone.
-        ;; `check-naf-closed` reads the surface antecedents, after the `forall` desugar.
+        ;; a surface `exceptWhen` (`_exc`) is dropped: the assert layer splits it off first
+        ;; (`rules/split-exceptWhen`).  `check-naf-closed` reads the surface antecedents.
         (check-naf-closed antes0 conseq0 nil)
         (let [antes1 (desugar-there-exists antes0)      ; standalone thereExists -> body
               [antes conseq varmap]
               (canonicalize-rule antes1 conseq0 marks)
-              ;; A bare implies is backward by default.  Forward chaining materializes a
-              ;; conclusion per match, which is intractable on a large KB, so it is opt-in
-              ;; (`set/forwardRule`).  A generator is the one exception: it generates a rule by
-              ;; firing forward and no backward goal asks for a rule, so a bare generator
-              ;; stays forward.  `set/forwardRule` runs a rule forward *and* backward, so
-              ;; wrapping a rule never removes a backward use it had — which is what lets a
-              ;; rule move to forward by adding the wrapper alone.
               [engines effect]
               (rule-slots dir assum con (modifiers sentence)
                           (implies? (peek (peel-rule-wrapper conseq0))))]
-          ;; A rule record holds its antecedent and consequent and no sign, so a negated
-          ;; rule has no representation.  `connective-problems` refuses one at `assert`;
-          ;; this refuses it on the paths that construct without asserting (import, a
-          ;; canonical-form read).
+          ;; a rule record holds no sign.  `connective-problems` refuses a negated rule at
+          ;; `assert`; this refuses it where a path constructs without asserting
           (when (= polarity :negative)
             (throw (ex-info (str "a rule cannot be negated: " (pr-str sentence)
                                  " — a rule record holds no sign; negate its consequent"
@@ -2722,15 +2507,10 @@
 
 (defn sentex
   "Construct a sentex, a `LiteralSentex` or a `RuleSentex`, canonicalizing the structural
-  connectives into the record and the sentence into canonical form (see the namespace
-  docstring).  Context defaults to 'default; id defaults to nil until the record store assigns
-  a handle.
-
-  `opts` may carry the canonicalization reads (`normalize-literal`): `:symmetric?`,
-  `:groups-of`, `:opaque?`, `:mention-at?`, `(fn [functor position])`, and the term marks
-  `:associative?`, `:idempotent?`, `:meet-order` and `:distinct-from`.  The sorts apply to
-  the literal and every compound below it, the term marks to the compounds below it
-  (`canonical-term`).  Without them no predicate commutes anything."
+  connectives into the record and the sentence into canonical form
+  (docs/canonicalization.md).  Context defaults to 'default; id is nil until the record
+  store assigns a handle.  `opts` carries the canonicalization reads `normalize-literal`
+  names; without them no predicate commutes anything."
   ([sentence] (sentex sentence 'default))
   ([sentence context] (sentex sentence context nil))
   ([sentence context {:keys [symmetric? groups-of opaque? mention-at? associative? idempotent?
@@ -2740,12 +2520,8 @@
                              associative?  (constantly false) idempotent? (constantly false)
                              meet-order    (constantly nil)   distinct-from (constantly nil)}
                       :as   _opts}]
-   ;; A `(exceptWhen <query> (sentexHandle H))` meta-sentex is stored **verbatim** as a
-   ;; Literal — `peel-rule-wrapper` would otherwise strip the exceptWhen and drop the
-   ;; query, since it cannot tell the stored meta form from the surface wrapper.  This is
-   ;; the one point that can: the wrapper's second argument is a rule, the meta's is a
-   ;; handle.  Its query holds the rule's canonical variables, so it is a non-ground
-   ;; Literal — exempt from the ground-fact check by the assert layer.
+   ;; the stored `(exceptWhen Q (sentexHandle H))` is kept verbatim: `peel-rule-wrapper`
+   ;; cannot tell it from the surface wrapper, whose second argument is a rule
    (if (exceptWhen-meta? sentence)
      (sentex-types/->LiteralSentex (canon sentence) (intern-sym context) nil nil)
      (constructed-sentex sentence context
@@ -2771,14 +2547,9 @@
     (when (= :positive polarity) body)))
 
 (defn underlying-body
-  "The body a sentence's `not` wrappers enclose, **whatever its polarity** — `S` for
-  both `S` and `(not S)`.
-
-  Its neighbour above answers the *constraint* question, where a genuinely negative
-  sentence has no body to constrain and nil is the right answer.  This answers the
-  *content* question: `(not (penguin X))` is content about `penguin`, so a trigger
-  keyed on a predicate has to see it arrive and leave, and a re-check that only ever
-  saw the positive polarity would miss every withdrawal a negation causes."
+  "The body a sentence's `not` wrappers enclose, whatever its polarity: `S` for both `S`
+  and `(not S)`.  A trigger keyed on a predicate reads it, since `(not (penguin X))` is
+  content about `penguin`."
   [sentence]
   (second (peel-not (canon sentence))))
 
@@ -2797,7 +2568,8 @@
 
 (def ^:private negated-query-heads
   "The query operators a condition may not negate (`connective-problems`)."
-  #{unknown-functor there-exists-functor forall-functor})
+  #{unknown-functor there-exists-functor forall-functor stored-sentence-functor
+    monotonic-read-functor})
 
 (defn connective-problems
   "Structural problems with `sentence`'s connective frames, as strings (empty if OK), read by
@@ -2812,8 +2584,8 @@
     (docs/generators.md), checked at each level in the ordinary rule roles;
   - a negated rule: `not` over an `implies`, bare or wrapped;
   - a top-level `and`, or a top-level `or`, or a `not` over one (docs/canonicalization.md);
-  - a `not` over `unknown`, `thereExists` or `forall` in an antecedent or an exception, at any
-    depth (docs/naf.md);
+  - a `not` over `unknown`, `thereExists`, `forall`, `stored` or `monotonic` in an
+    antecedent or an exception, at any depth (docs/naf.md).  A `stored` in a consequent or over a non-literal is refused.  So is a `monotonic` over anything but a `genl` literal.
   - a combination of `set/*` wrappers the record cannot hold (`wrapper-stack-problems`)."
   [sentence]
   (letfn
@@ -2913,17 +2685,8 @@
             (cond
               (not= 3 n)
               [(str "implies takes antecedents and one consequent, got arity " (dec n))]
-              ;; A rule **in consequent position** is a generator's head: the rule its
-              ;; firing generates (docs/generators.md).  Its own parts are checked in
-              ;; the ordinary rule roles, so every arm below — `ist`, a head
-              ;; existential, a negated antecedent — holds of the generated rule exactly
-              ;; as it holds of a written one, at whatever depth it sits.
-              ;;
-              ;; The recursion is the whole of the nesting rule: a generated rule that
-              ;; generates a rule is read here exactly as the one above it was, and the
-              ;; scoping rule composes to match — a variable belongs to the outermost
-              ;; level whose antecedents mention it (`rules/nesting`), which is the
-              ;; level whose firing grounds it.
+              ;; a rule in consequent position is a generator's head (docs/generators.md):
+              ;; its parts are checked in the ordinary rule roles, at any depth
               (contains? #{:sentence :consequent} role)
               (into (vec (mapcat #(walk :antecedent %) (rule-antecedents form)))
                     (walk :consequent (rule-consequent form)))
@@ -2934,12 +2697,26 @@
               (walk role (head-exists-body form))
               [(str "exists marks a rule consequent; it cannot stand in "
                     (clojure.core/name role) " position")])
-            ;; A NAF body is a query standing in its literal's own position, so it is
-            ;; checked in that role — an `(unknown (ist …))` is refused exactly as the
-            ;; bare literal is, and for the sharper reason (`ist-rule-problem`).  Only
-            ;; where `unknown` means anything: it is an antecedent/exception construct,
-            ;; and a top-level one is not a sentence this check is owed an opinion on.
+            ;; a NAF body is checked in its literal's role, so `(unknown (ist …))` is
+            ;; refused as the bare literal is; a top-level `unknown` is not judged here
             (and (unknown? form) (not= :sentence role)) (walk role (second form))
+            (and (stored-sentence? form) (not= :sentence role))
+            (let [s (second form)]
+              (cond
+                (= :consequent role)
+                ["stored reads the store; it cannot stand in consequent position"]
+                (or (not (sequential? s)) (unknown? s) (there-exists? s) (forall? s)
+                    (aggregate? s) (stored-sentence? s) (conjunction? s))
+                ["stored takes one literal"]
+                :else (walk role s)))
+            (and (monotonic-read? form) (not= :sentence role))
+            (let [s (second form)]
+              (cond
+                (= :consequent role)
+                ["monotonic reads the genl closure; it cannot stand in consequent position"]
+                (not (and (seq? s) (= 'genl (first s)) (= 3 (count s))))
+                ["monotonic takes one genl literal, (monotonic (genl x y))"]
+                :else (walk role s)))
             (there-exists? form) (walk role (nth form 2))
             (aggregate? form)    (walk role (aggregate-body form))
             :else []))))]
@@ -2977,10 +2754,8 @@
 
 (defn authored-sentence
   "A stored sentex's sentence with the author's variable names restored through its own
-  `:varmap`; a fact carries no varmap and its sentence comes back unchanged.  The one
-  spelling of the display form: `vaelii.core/readable-sentence` delegates here, and
-  `chain`'s refusal report, `inference`'s proof tree, `io.text`'s writer, `quality`'s
-  rule lines and `violations`' dropped-rule entry call it."
+  `:varmap`; a fact carries no varmap and its sentence comes back unchanged.
+  `vaelii.core/readable-sentence` delegates here."
   [sx]
   (if-let [vm (:varmap sx)]
     (originalize (sentence-of sx) vm)
@@ -3005,16 +2780,10 @@
 
 (defn- alpha-rename
   "Rename variables to positional key names (?0, ?1, … by first occurrence) so forms
-  differing only in variable names produce the same key.  A rule's stored sentence is
-  already canonically numbered, so this is idempotent for rules; it still matters for
-  a non-rule pattern (a query), whose variables keep the caller's names.  Preserves
-  the dotted-rest marker `.` and every non-variable symbol; each anonymous `_` gets a
-  fresh, unshared name.  Used only to build the index key — never the stored sentence
-  or match bindings, so binding propagation is unaffected.
-
-  A vector stays a vector, and renaming a *pair* of forms (a rule's sentence and its
-  exception) numbers them jointly — the exception's variables are the sentence's, so
-  renaming them apart would let two different exceptions key alike."
+  differing only in variable names produce the same key.  Preserves the dotted-rest marker
+  `.` and every non-variable symbol; each anonymous `_` gets a fresh, unshared name, and a
+  vector stays a vector.  Builds the index key only, never the stored sentence or match
+  bindings."
   [form]
   (let [n (atom 0)
         m (atom {})
@@ -3029,32 +2798,8 @@
       (rn form))))
 
 ;; ---- structural linearization -------------------------------------------
-;; A nested compound argument is linearized into the trie path in **preorder**, so
-;; each deep position is its own trie level: a pattern like
-;; `(mass ?o (QuantityFn ?n Kilogram))` matches a stored `(QuantityFn 5 Kilogram)`
-;; because `QuantityFn` and `Kilogram` are matchable and selective.  As one opaque
-;; token a compound would match only by whole-value equality, and such a query would
-;; miss.  See docs/indexing.md.
-;;
-;; The skip problem: once a compound spans several levels, a query variable that
-;; binds a *whole* subterm — `(p ?y b)` where `?y = (F (G a))` — must advance past a
-;; stored subterm of unknown length.  Each compound is preceded by an **arity marker**
-;; carrying its element count, so `index/lookup` skips exactly that many top-level
-;; children (recursing for nested arity), with no balanced close-marker.  What the
-;; marker buys is that *how many* to skip is read rather than scanned for; the skip
-;; itself still fans over the node's children, which is the frontier cost the secondary
-;; roots exist to keep a query off.
-;;
-;; The marker is a 2-vector `[::subterm k]`.  Nippy keeps keywords, ints, symbols and
-;; strings as distinct types (see the storage note), and after linearization no trie
-;; token is ever a vector — arguments are symbols/numbers/strings or (nested) lists,
-;; and the connective frame is peeled — so a vector token is unambiguously a marker.
-;; A `:false` / `:rule` key keeps its literals whole (a list token, never a vector),
-;; and `lookup` treats such a list as a single opaque form, so those keys are
-;; unchanged: only positive-fact keys linearize.
-
-;; The tag and the three marker functions are `vaelii.impl.types.sentex`, which the
-;; columnar trie calls.
+;; docs/indexing.md, "Structural subterms".  The tag and the three marker functions are
+;; `vaelii.impl.types.sentex`, which the columnar trie calls.
 (def subterm-mark  "An arity marker for a `k`-element subterm." sentex-types/subterm-mark)
 (def subterm-mark? "Is `x` an arity marker?" sentex-types/subterm-mark?)
 (def subterm-arity "The element count an arity marker carries." sentex-types/subterm-arity)
@@ -3082,26 +2827,12 @@
 ;; ---- indexing key -------------------------------------------------------
 
 (defn- key-tokens
-  "The trie tokens for a sentex, with the `implies` / `and` rule frame canonicalized out and
-  variables α-renamed.  A rule is keyed `[:rule <antecedents> <consequent> <choice>
-  <constraint>]` (a negative literal inside keeps its `not`); a negative fact `[:false
-  <body>]`; a positive fact is its body linearized, the functor then each argument in
-  preorder, so a nested compound is a run of trie levels.
-
-  The two trailing slots spell the rule's `:effect` (`true` in the first for a choice rule,
-  `:hard` / `:soft` in the second for a constraint rule) and are present, as nil, on every
-  rule, so every rule keys at one depth and a wildcard context slot cannot descend into child
-  tokens.  An `exceptWhen` is a separate meta-sentex and is not keyed here.
-
-  Rules and `:false` bodies keep their literals whole.  A negative key therefore matches only
-  exactly, and `res/candidate-handles` routes an open negative to the secondary roots, which
-  span both polarities."
+  "The trie tokens for a sentex, α-renamed: a rule `[:rule <antecedents> <consequent>
+  <choice> <constraint>]`, a negative fact `[:false <body>]`, and a positive fact its body
+  linearized (`key-stream`) (docs/indexing.md, \"The count-aware trie\")."
   [{:keys [sentence antecedent effect] :as sx}]
   (if (some? antecedent)
-    ;; the rule's whole form, renamed as one, so the antecedents and the consequent
-    ;; share one numbering — the key the layout on disk holds.  The two trailing slots
-    ;; are the `:effect`'s spelling in that layout: `true` in the first for a choice, the
-    ;; constraint class in the second, nil and nil for a `:derive` rule
+    ;; renamed as one form, so the antecedents and the consequent share one numbering
     (let [a (alpha-rename (sentence-of sx))]
       [:rule (vec (rule-antecedents a)) (rule-consequent a)
        (when (= :choose effect) true) (effect-constraint effect)])
@@ -3180,12 +2911,7 @@
 (defn content-forms
   "The connective-free literals a sentex is indexed and searchable by: a rule's
   antecedents and consequent, or a fact's positive body — each with its structural
-  connective heads stripped, so `not` / `implies` / `and` never reach the term index.
-
-  An exceptWhen exception is a *separate* meta-sentex, findable by the rule handle it
-  names (its `(sentexHandle H)` is a ground compound the term index keeps); a rule's
-  own content never mentions it.  The exception re-check index (`[:exception-index <predicate>]`)
-  is what answers \"which rules watch this predicate\"."
+  connective heads stripped, so `not` / `implies` / `and` never reach the term index."
   [sentex]
   (mapcat literals
           (if (some? (:antecedent sentex))
@@ -3206,36 +2932,21 @@
     :else           false))
 
 ;; ---- which compounds earn a key: a floor and a ceiling ------------------
-;; Both bound the same thing — which compounds are *stored* as keys — and neither touches
-;; an atom: a symbol is keyed wherever it sits, at every depth, under every setting.  So
-;; neither bound makes anything unfindable.  What a compound outside them costs is a read
-;; rather than a key: `kb/find-sentexes` narrows on the atoms it contains and verifies the
-;; candidates against their records (`probe-atoms` / `mentions?`, below).
+;; docs/indexing.md, "Which compounds are keys".
 
 (def ^:dynamic *min-indexed-depth*
   "How deep inside a content literal a ground **compound** must sit to earn its own
-  inverted-index key: `0` is the literal itself, `1` a subterm of it.
-
-  The default 1 drops each literal's own whole-compound key, which mints one key holding one
-  handle per record and makes the token dictionary fact-scaled: 12,054 of 12,565 distinct
-  tokens in a 12,070-record corpus, 1,724 of 2,077 in the shipped starter.  The keys kept at
-  depth 1 are the nesting a probe is for: `(sentexHandle H)` inside an `exceptWhen` meta and
-  the sentence inside an `(ist Ctx S)`.  `2` and up also drop that wrapped sentence.  `0` keys
-  every compound.
-
-  It is read at write time.  Moving it over a populated store leaves written keys, which are
-  stale and not wrong, and `reindex` applies a new setting."
+  inverted-index key: `0` is the literal itself, `1` a subterm of it, and `2` and up also
+  drop the sentence an `(ist Ctx S)` wraps.  Read at write time: moving it over a populated
+  store leaves the written keys, and `reindex` applies a new setting."
   1)
 
 (def ^:const max-indexed-compound
-  "Largest ground *compound* subterm (node count) the inverted term index gives its own
-  key — the ceiling `*min-indexed-depth*` is the floor of.  Indexing a huge one stores a
-  key holding the entire subtree (O(size) bytes, a full WAL frame on disk), so a deep
-  ground term would cost O(depth²) index bytes and a wide one a key per level.  Above the
-  bound the whole-compound key is dropped and every *symbol* it contains is still indexed
-  individually (atoms are never capped), so the term stays findable — `find-sentexes`
-  pays a read for it instead.  Scoped to `[:term-index]`: `indexable-term?` (which also
-  drives the `[:argument-root]` argument roots) is untouched."
+  "Largest ground compound subterm (node count) the inverted term index gives its own key,
+  the ceiling `*min-indexed-depth*` is the floor of.  Indexing a compound stores a key
+  holding the whole subtree, so a deep ground term would cost O(depth²) index bytes.
+  Scoped to `[:term-index]`: `indexable-term?`, which also drives the `[:argument-root]`
+  roots, is untouched."
   64)
 
 (defn- oversized-compound?

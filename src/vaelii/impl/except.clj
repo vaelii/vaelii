@@ -60,6 +60,18 @@
            (binding [tax/*edge-stage* true] (when-let [f @edge] (f h)))
            (when-let [f @rest] (f h))))))))
 
+(defn- staged-read
+  "`(build)`, for a diagnostic read of one `handle`: while `two-stage?`, a build under
+  `tax/*edge-stage*` when `handle` installs a `genlCx` edge, else a build over
+  `read-up`'s set; else `(build)` alone.  The `staged` split without the boolean coercion,
+  for a build that returns records."
+  [kb handle build]
+  (if-not (two-stage? kb)
+    (build)
+    (if (tax/context-supporter? (reasoning/taxonomy kb) handle)
+      (binding [tax/*edge-stage* true] (build))
+      (build))))
+
 (defn visible-exception-index
   "The excepts stated in a context of `view-context`'s ancestor set, as `{target-handle ->
   #{except-handle ...}}`, or nil when none is stated there or `view-context` is a
@@ -837,20 +849,44 @@
   [kb sups]
   (boolean (seq (genlCx-excepts kb sups))))
 
+(defn- cascade-contexts
+  "The contexts stating an `except` that names a handle of `hs`, or names one of those
+  excepts, transitively: the contexts whose excepts the meta-except cascade over `hs`
+  reads (`exception-states`)."
+  [idx hs]
+  (loop [todo (vec hs), seen (set hs), ctxs #{}]
+    (if-let [h (peek todo)]
+      (let [named (reads/as-stored-naming-by-context idx sx/except-functor h)
+            ehs   (into [] (comp (mapcat second) (remove seen)) named)]
+        (recur (into (pop todo) ehs) (into seen ehs) (into ctxs (map first) named)))
+      ctxs)))
+
+(defn- reader-meets
+  "`ctxs` closed under the maximal common descendants of their pairs, over the `genlCx`
+  edges `handle`'s except read takes (`staged`): the scoped ones (`tax/meet-closure`) while
+  `two-stage?` and `handle` installs no `genlCx` edge, else the unscoped ones
+  (`tax/meet-closure-global`).  A `genlCx` supporter's read runs inside the scoped `genlCx`
+  walk, which a scoped read would enter again."
+  [kb handle ctxs]
+  (let [tax (reasoning/taxonomy kb)]
+    (if (and (two-stage? kb) (not (tax/context-supporter? tax handle)))
+      (tax/meet-closure tax ctxs)
+      (tax/meet-closure-global tax ctxs))))
+
 (defn closure-excepted-anywhere?
   "Is `handle` hidden from at least one context by the excepts alone
-  (`except-closure-hidden-fn`)?  Reads the excepts naming a handle of its support and the
-  contexts stating them, so it costs the support and not the standing excepts on other
-  targets."
+  (`except-closure-hidden-fn`)?  It asks the contexts stating an except of the cascade over
+  the support (`cascade-contexts`), closed under the maximal common descendants of their
+  pairs (`reader-meets`).  Every reader sees the excepts one of those contexts sees, so
+  excepts stated in two sibling contexts are read together below both.  It costs the
+  support and not the standing excepts on other targets."
   [kb handle]
   (let [idx (:index kb)]
     (boolean
      (when (and (reads/stores-any? idx sx/except-functor) (named-in-support? kb handle))
-       (let [tms (reasoning/tms kb)
-             ctxs (into #{} (comp (mapcat #(reads/as-stored-naming-by-context idx sx/except-functor %))
-                                  (map first))
-                        (support tms handle (constantly false)))]
-         (some #(when-let [hidden? (except-closure-hidden-fn kb %)] (hidden? handle)) ctxs))))))
+       (let [ctxs (cascade-contexts idx (support (reasoning/tms kb) handle (constantly false)))]
+         (some #(when-let [hidden? (except-closure-hidden-fn kb %)] (hidden? handle))
+               (reader-meets kb handle ctxs)))))))
 
 (defn defeated-anywhere?
   "Can a placed defeat remove `handle` from some context's belief: a stored `defeat` names
@@ -919,8 +955,8 @@
   declaration beside, or a rule's consequent functor is a variable.  A declaration IN in
   the network that no stored `except` or `defeat` names is seen by every reader whose
   ancestor set holds its context, so a rule whose own context's ancestor set holds one is
-  read alike at every reader of it.  The rule's ancestor set is the unscoped one, as the
-  reader's is in `build-reader-state`.  Read over every context and held for one stretch of
+  read alike at every reader of it.  The rule's ancestor set is the unscoped one; the
+  reader's is `read-up`'s, scoped while `two-stage?`.  Read over every context and held for one stretch of
   the change clock: it is the whole-KB presence check of `walk-reads?`, and each reader
   scopes it (`forced-state`)."
   [kb]
@@ -1463,12 +1499,11 @@
 
 (defn- forced-void
   "The ids of the justifications of `x` the reader reads void.  Each is a rule firing valid
-  in the network whose conclusion `x` is a forced-monotonic literal at the reader.  Its rule
-  is no forced-monotonic rule there: an antecedent the reader does not read forced-monotonic
-  at the firing (`decide/forced-instance?`), an `unknown`, a `set/defaultRule`, or a
-  believed `exceptWhen`.  The network reads the antecedents over every reader and the
-  conclusion on the baseline set (`checks/network-void?`), so the reader can see less, or
-  more, than the network does."
+  in the network whose conclusion `x` is a forced-monotonic literal at the reader.  The
+  firing is no `decide/forced-rule?` under the reader's reading, or its rule has an
+  `exceptWhen` the reader believes.  The network reads the antecedents over every reader and
+  the conclusion on the baseline set (`checks/network-void?`), so the reader can see less,
+  or more, than the network does."
   [{:keys [kb tms recs forced] :as st} x]
   (let [on? (:on? forced)
         js  (into [] (comp (keep #(jtms/justification tms %))
@@ -1479,13 +1514,10 @@
       (into #{}
             (comp (filter (fn [j]
                             (when-let [r (p/get-sentex recs (:informant j))]
-                              (when-let [antes (seq (:antecedent r))]
-                                (or (:defeasible r)
-                                    (some sx/unknown? antes)
-                                    (and (some #(not (decide/forced-literal? kb % on?)) antes)
-                                         (let [b (:bindings (p/get-justification recs (:id j)))]
-                                           (some #(not (decide/forced-instance? kb % on? b)) antes)))
-                                    (excepted-rule? st (:informant j)))))))
+                              (when (seq (:antecedent r))
+                                (let [b (delay (:bindings (p/get-justification recs (:id j))))]
+                                  (or (not (decide/forced-rule? kb r on? b (:antecedents j)))
+                                      (excepted-rule? st (:informant j))))))))
                   (map :id))
             js))))
 
@@ -1510,7 +1542,7 @@
        (decide/verdict #(or (jtms/defeat-class tms %) :default) forced? (member-sentence st) members)
        (let [in (jtms/region-in tms region region #{} ex belief-only-antecedent #{})]
          (when (every? #(contains? in %) members)
-           (let [classes (jtms/classes-in-region tms region in)]
+           (let [classes (jtms/classes-in-region tms region in belief-only-antecedent)]
              (decide/verdict #(get classes % :default) forced? (member-sentence st) members))))))))
 
 ;; `in-force?` reads whether the reader believes the defeat itself
@@ -1673,12 +1705,13 @@
 
 (defn guard-owners
   "The ids of the justifications among `js` the `guard` justification `g` belongs to: of
-  those whose rule and antecedents `g`'s antecedents hold and whose bindings `g` carries
-  (read off `recs`; a `g` with no bindings matches on its antecedents alone), each that
-  no other one of the same rule holds a proper superset of the antecedents of.  An edge
-  reading's justification has no rule handle, and is held on its antecedents alone.  A
-  guard justification rests on its firing's antecedents, so a second firing of the rule
-  with equal bindings over a subset of them is not taken for its owner."
+  those whose rule and antecedents `g`'s antecedents hold, whose subsumptions `g` carries
+  (`chain/justify-placed!`) and whose bindings `g` carries (read off `recs`; a `g` with no
+  bindings matches any), each that no other one of the same rule holds a proper superset
+  of the antecedents of.  An edge reading's justification has no rule handle, and is held
+  on its antecedents alone.  A guard justification rests on its firing's antecedents, so a
+  second firing of the rule with equal bindings over a subset of them is not taken for its
+  owner."
   [recs g js]
   (let [ga   (set (:antecedents g))
         gb   (:bindings (p/get-justification recs (:id g)))
@@ -1686,6 +1719,7 @@
         held (into [] (comp (filter #(every? ga (cond-> (:antecedents %)
                                                   (not= edge-reading-informant (:informant %))
                                                   (conj (:informant %)))))
+                            (filter #(= (:subsumptions g) (:subsumptions %)))
                             (filter #(or (empty? gb)
                                          (= gb (:bindings (p/get-justification recs (:id %))))))
                             (filter #(if owner-key
@@ -1708,14 +1742,12 @@
 (defn- pair-exempted?
   "Does the reader read no separation of a pair the guard justification `g` records
   (`:separated`): a `siblingDisjointException` it believes and sees removes each
-  (docs/inherit.md)."
+  (`tax/believed-exemption`, docs/inherit.md)."
   [{:keys [kb up] :as st} g]
   (when-let [pairs (seq (get-in g [:reading :separated]))]
     (let [tax (reasoning/taxonomy kb)]
       (when (tax/sib-exceptions? tax)
-        (let [unseen? (unseen-fn st)
-              spared? (fn [x y] (some (fn [[h c]] (and (contains? up c) (not (unseen? h))))
-                                      (tax/sib-exception-supporters tax x y)))
+        (let [spared? (tax/believed-exemption tax up (unseen-fn st))
               apart?  (fn [a b] ((tax/disjointness-test tax a up spared?) b))]
           (not-any? (fn [[a b]] (or (apart? a b) (apart? b a))) pairs))))))
 
@@ -1905,19 +1937,24 @@
 
   `:unwithdrawn?` is true exactly when `h` is IN, no defeat or conflict in force at `ctx`
   names it (`defeats-of`), and it is a premise or a justification of it reads `:supports`.
-  One walk (`support-read`) reads both answers.  The answers of one reader share a reader
-  state per context, so a defeat cycle is broken alike whichever handle is asked first."
+  One walk (`support-read`) at `h`'s stage (`staged-read`) reads both.  One reader's answers
+  share a reader state per context and stage, so a defeat cycle breaks alike in any order."
   [kb]
   (let [tms (reasoning/tms kb)
         sts (volatile! {})
-        at  (fn [ctx] (if-let [e (find @sts ctx)]
-                        (val e)
-                        (let [st (reader-state kb ctx)] (vswap! sts assoc ctx st) st)))]
+        at  (fn [ctx]
+              (let [k [ctx tax/*edge-stage*]]
+                (if-let [e (find @sts k)]
+                  (val e)
+                  (let [st (reader-state kb ctx)] (vswap! sts assoc k st) st))))]
     (fn [h ctx]
-      (let [st (at ctx)
-            r  (if st (support-read st h false #{} nil) {:in ::all})]
-        {:unwithdrawn? (boolean (and (jtms/in? tms h) (or (= ::all (:in r)) (contains? (:in r) h))))
-         :verdicts  (verdicts-of tms (:records kb) r h)}))))
+      (staged-read kb h
+                   (fn []
+                     (let [st (at ctx)
+                           r  (if st (support-read st h false #{} nil) {:in ::all})]
+                       {:unwithdrawn? (boolean (and (jtms/in? tms h)
+                                                    (or (= ::all (:in r)) (contains? (:in r) h))))
+                        :verdicts     (verdicts-of tms (:records kb) r h)}))))))
 
 (defn justification-verdicts
   "`{jid reason}`: the verdict `ctx` reads on each justification of `h`
@@ -1945,22 +1982,29 @@
 (defn defeats-hiding
   "The defeats in force at `ctx` whose targets lie in `handle`'s support, and the placed
   conflicts `ctx` decides against a handle there (`conflicts-naming`), in content order:
-  what `defeat-hidden-fn` forced OUT to read `handle` as not believed there."
+  what `defeat-hidden-fn` forced OUT to read `handle` as not believed there.  The ancestor
+  set follows `handle`'s stage (`staged-read`), as `withdrawn-fn` reads it."
   [kb handle ctx]
-  (when-let [{:keys [tms recs up idx] :as st} (reader-state kb ctx)]
-    (by-content recs (into [] (comp (mapcat #(concat (filter (fn [d] (in-force? st d %))
-                                                             (reads/as-stored-naming idx sx/defeat-functor % up))
-                                                     (conflicts-naming st %)))
-                                    (distinct))
-                           (support tms handle (constantly false))))))
+  (staged-read kb handle
+               (fn []
+                 (when-let [{:keys [tms recs up idx] :as st} (reader-state kb ctx)]
+                   (by-content recs (into [] (comp (mapcat #(concat (filter (fn [d] (in-force? st d %))
+                                                                            (reads/as-stored-naming idx sx/defeat-functor % up))
+                                                                    (conflicts-naming st %)))
+                                                   (distinct))
+                                          (support tms handle (constantly false))))))))
 
 (defn defeats-of
   "The defeats naming `handle` that are in force at `ctx`, and the placed conflicts `ctx`
-  decides against it (`conflicts-naming`), in content order."
+  decides against it (`conflicts-naming`), in content order.  The ancestor set follows the
+  handle's stage (`staged-read`), so the forest names the defeats the belief read counted."
   [kb handle ctx]
-  (when-let [{:keys [recs up idx] :as st} (reader-state kb ctx)]
-    (by-content recs (into (filterv #(in-force? st % handle) (reads/as-stored-naming idx sx/defeat-functor handle up))
-                           (conflicts-naming st handle)))))
+  (staged-read kb handle
+               (fn []
+                 (when-let [{:keys [recs up idx] :as st} (reader-state kb ctx)]
+                   (by-content recs (into (filterv #(in-force? st % handle)
+                                                   (reads/as-stored-naming idx sx/defeat-functor handle up))
+                                          (conflicts-naming st handle)))))))
 
 (defn- forced-at
   "`forced-state` at `ctx` outside a read walk: over `read-up`'s ancestor set, as
@@ -2066,21 +2110,24 @@
   withdraw `handle`, IN in the network: `defeat-hidden-fn` with no except forced OUT in
   `handle`'s support, though a defeat's force still reads them.  Nil when the walk reads
   nothing (`walk-reads?`).  This is not belief (`belief-hidden-fn`): it is the reading of
-  the settle's passes and the computed `genlCx` edges, which no except write moves."
+  the settle's passes and the computed `genlCx` edges, which no except write moves.  A
+  `genlCx` supporter handle reads its defeats over the unscoped ancestor set, as the
+  belief read does; every other one over the scoped set (`staged`)."
   [kb view-context]
   (when (walk-reads? kb)
-    (defeat-hidden-fn kb view-context false)))
+    (staged kb #(defeat-hidden-fn kb view-context false))))
 
 (defn own-withdrawn-fn
   "`withdrawn-fn` of each handle at the context it is stored in, or nil when the walk
-  reads nothing (`walk-reads?`)."
+  reads nothing (`walk-reads?`).  The `staged` split of `withdrawn-fn` holds per asked
+  handle."
   [kb]
   (when (walk-reads? kb)
     (let [recs (:records kb)]
       (fn [handle]
         (boolean
          (when-let [c (:context (p/get-sentex recs handle))]
-           (when-let [hid (defeat-hidden-fn kb c false)]
+           (when-let [hid (staged kb #(defeat-hidden-fn kb c false))]
              (hid handle))))))))
 
 (defn unwithdrawn-own?

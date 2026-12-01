@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# scripts/lib/suite-marks.sh — the per-namespace progress marks, shared by the two
-# scripts that run the whole suite more than once.
+# scripts/lib/suite-marks.sh — the per-namespace progress of a `lein test` run, shared
+# by the scripts that run the suite once per configuration and by test-selector.sh.
 #
-# `test-backends.sh` varies STORAGE and `test-sweeps.sh` varies the ENGINE
-# implementation the suite runs against, but a run is a run: both boot a JVM,
-# load every test namespace, and then take twenty minutes saying nothing unless
-# somebody makes them.  This file is the making-them, and it lives here so the
-# two scripts share one answer rather than two that drift.
+# `test-backends.sh` varies STORAGE, `test-sweeps.sh` the ENGINE implementation and
+# `test-shuffle.sh` both, in a random order, and `test-selector.sh` runs one selector
+# `lein gate` skips.  Each run boots a JVM, loads every test namespace, and then runs
+# for up to twenty minutes; this file prints its progress as it goes.
 #
 # What is NOT here: each script's run loop, its interrupt handling and its
 # summary.  Those touch variables only the caller has — a disk directory to
@@ -42,37 +41,35 @@ if [[ -n "${SUITE_TTY:-}" ]]; then
   if [[ "$SUITE_TTY" == 0 ]]; then IS_TTY=0; else IS_TTY=1; fi
 elif [[ -t 1 ]]; then IS_TTY=1; else IS_TTY=0; fi
 
-# Colour only when someone is watching; a redirected run stays greppable.
-if (( IS_TTY )); then
-  GREEN=$'\033[32m'; RED=$'\033[31m'; DIM=$'\033[2m'; BOLD=$'\033[1m'; OFF=$'\033[0m'
-else
-  GREEN=""; RED=""; DIM=""; BOLD=""; OFF=""
-fi
+# Colour only when someone is watching; a redirected run stays greppable.  The colours
+# are scripts/lib/ui.sh's palette roles, so VAELII_COLOR, VAELII_THEME and VAELII_PALETTE
+# apply here as they do to `lein lint`, `lein gate` and `lein perf`.
+# shellcheck source=scripts/lib/ui.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
+if ui_color_wanted "$IS_TTY"; then ui_init 1; else ui_init 0; fi
+GREEN="$U_OK"; RED="$U_ERR"; DIM="$U_MUTED"; BOLD="$U_BOLD"; OFF="$U_OFF"
 TICK="${GREEN}✔${OFF}"
 CROSS="${RED}✘${OFF}"
 
-hms() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
-
 # MARKS or LINES: the same progress, rendered for whoever is reading it.
 #
-# A terminal gets the mark rows below, because a row of ticks is readable while it
-# is being *watched* and three lines a backend beats 165.  Everything else — a
-# redirect, a pipe, a `nohup … | tail -f`, CI, a scripted shell — gets one line per
-# namespace, because a mark row written to a file is the worst of both: a partial
-# row is one unterminated line whose count arrives sixty namespaces later, and no
-# part of it says which namespace was slow or which one was running when the run
-# died.  `SUITE_PROGRESS=marks|lines` forces either.
+# A terminal gets `marks`: one row per run, repainted in place (`ns_live`).  Everything
+# else — a redirect, a pipe, a `nohup … | tail -f`, CI, a scripted shell, a `TERM=dumb`
+# terminal, which has no cursor motion — gets one line
+# per namespace, because cursor motion in a file is noise and a line per namespace names
+# which one was slow or running when the run died.  `SUITE_PROGRESS=marks|lines` forces
+# either.
 case "$(printf '%s' "${SUITE_PROGRESS:-auto}" | tr '[:upper:]' '[:lower:]')" in
   marks)   PROGRESS=marks ;;
   lines)   PROGRESS=lines ;;
-  auto|"") if (( IS_TTY )); then PROGRESS=marks; else PROGRESS=lines; fi ;;
+  auto|"") if (( IS_TTY )) && [[ "${TERM:-}" != dumb ]]; then PROGRESS=marks; else PROGRESS=lines; fi ;;
   *) echo "SUITE_PROGRESS must be marks, lines or auto (got $SUITE_PROGRESS)" >&2; exit 2 ;;
 esac
 
 # What a run pipes its output into.  The caller sets `RUN_START=$SECONDS` first, so
 # a line can carry the run's own clock rather than the script's.
 ns_progress() {
-  if [[ "$PROGRESS" == marks ]]; then ns_marks; else ns_lines; fi
+  if [[ "$PROGRESS" == marks ]]; then ns_live; else ns_lines; fi
 }
 
 # what `lein test` compiles before it can run the first namespace — the number the
@@ -100,15 +97,16 @@ selected_ns_count() {
     case "$sel" in
       :slow)    (( slow  > 0 )) && count=$((count + 1)) ;;
       :default) (( plain > 0 )) && count=$((count + 1)) ;;
-      *)        count=$((count + 1)) ;;
+      :all)     count=$((count + 1)) ;;
+      # any other mark selector (`:red`, `:fuzz`, `:multi-jvm`): a test form or the ns form
+      # carries the mark
+      *) grep -qE "^\(ns +\^${sel}|${TEST_FORM}\^${sel}" "$f" && count=$((count + 1)) ;;
     esac
   done < <(find test -name '*_test.clj')
   echo "$count"
 }
 
-# How wide a row of marks is: as many groups of ten as the terminal has room
-# for, keeping the right-hand column free for the running count.  Ten to a group
-# because the point of grouping is to be countable at a glance.
+# The terminal's size: the width bounds the live row and the title rules.
 #
 # THE SIZE IS ASKED OF `/dev/tty` FIRST, and that is not belt-and-braces.  `tput` reads
 # the size from its own stdout, and every script sourcing this file can be reached
@@ -134,54 +132,56 @@ read -r ROWS COLS <<<"$(term_size)"
 # The height matters to one caller — `test-matrix.sh` will not paint a frame taller than
 # the terminal, because a frame that scrolls cannot be repainted in place.
 [[ "$ROWS" =~ ^[0-9]+$ ]] && (( ROWS >= 10 )) || ROWS=24
-ROW_GROUPS=$(( (COLS - 13 + 1) / 11 ))
-(( ROW_GROUPS < 1 )) && ROW_GROUPS=1
-MARKS_PER_ROW=$(( ROW_GROUPS * 10 ))
+RULE_COLS=$COLS; (( RULE_COLS > 110 )) && RULE_COLS=110
 
-# One mark per test namespace, printed while the suite runs — the marks alone,
-# in rows, which is a progress bar whose bricks each mean something.  A name per
-# namespace is 165 lines a run and 1300 a matrix, and reading them is not how
-# anybody uses this; where the ✘ falls in the row is.  Names come back after a
-# failing run, which is when they answer a question.
+# One row per run on a terminal, repainted in place: a bar of the namespaces reached
+# against `$RUN_NS_COUNT`, the run's clock, the namespace running and the namespaces
+# failing so far.  Until the first namespace starts, the row counts the JVM's load of all
+# `$NS_COUNT` test namespaces.  `read -t 1` ticks the clock between lines; the row
+# repaints once a second, and when the namespace or the failing count changes.  The row
+# is erased at the end, where the caller prints the run's summary row.
 #
-# `lein test` prints `lein test <ns>` BEFORE running that namespace and
-# `lein test :only <ns>/<test>` above every failure inside one, so a namespace's
-# verdict is known when the next header (or the closing `Ran N tests`) arrives —
-# one namespace of lag, and nothing waits for the run to end.  The failure lines
-# name their own namespace, so a report that lands late is still attributed to
-# the right one.  `fflush` because the mark is the progress: buffered, it would
-# arrive with the summary it exists to precede.
+# Bash 3.2's `read -t` returns 1 on a timeout and at EOF alike.  A read at EOF returns at
+# once, and a timeout waits a full second, which always moves `$SECONDS`: a failed read
+# within one second is EOF.
 #
-# `$RUN_NS_COUNT` is the caller's, set from `selected_ns_count` above once the
-# selector is parsed — the one value here that is read rather than computed.
-ns_marks() {
-  awk -v tick="$TICK" -v cross="$CROSS" -v total="$RUN_NS_COUNT" -v per="$MARKS_PER_ROW" '
-    BEGIN { width = per + int((per - 1) / 10); digits = length(total) }
-    function blanks(n,   s) { s = ""; while (n-- > 0) s = s " "; return s }
-    function emit(   mark) {
-      if (ns == "") return
-      mark = (ns in bad) ? cross : tick
-      if (col == 0) printf("  ")                  # the row indent
-      else if (col % 10 == 0) printf(" ")         # the group gap
-      printf("%s", mark)
-      col++; count++
-      if (col == per) endrow(); else fflush()
-      ns = ""
-    }
-    # the count sits in a fixed column, so a partial row is padded to the width
-    # a full one would have had rather than left where it happened to stop
-    function endrow(   used) {
-      if (col == 0) return
-      used = col + int((col - 1) / 10)
-      printf("%s  %*d/%d\n", blanks(width - used), digits, count, total)
-      col = 0
-      fflush()
-    }
-    /^lein test :only / { split($4, part, "/"); bad[part[1]] = 1; next }
-    /^lein test [A-Za-z0-9._-]+$/ { emit(); ns = $3; next }
-    /^Ran [0-9]+ tests/ { emit(); endrow() }
-    END { emit(); endrow() }
-  '
+# `lein test` prints `lein test <ns>` before running that namespace and `lein test
+# :only <ns>/<test>` above every failure inside one, and a failure line names its own
+# namespace.  Both callers' `$RUN_NS_COUNT` and `$NS_COUNT` are set before the run.
+ns_live() {
+  local line rest nsb ns="" reached=0 bad=" " nbad=0 t0="${RUN_START:-$SECONDS}" last=-1
+  local text col bw=24 room s0
+  trap 'printf "\r\033[K\033[?25h"; exit 130' INT TERM
+  printf '\033[?25l'
+  while :; do
+    s0=$SECONDS
+    if IFS= read -r -t 1 line; then
+      case "$line" in
+        "lein test :only "*)
+          rest="${line#lein test :only }"; nsb="${rest%%/*}"
+          [[ "$bad" == *" $nsb "* ]] || { bad+="$nsb "; nbad=$((nbad + 1)); last=-1; } ;;
+        "lein test "*)
+          rest="${line#lein test }"
+          [[ "$rest" =~ ^[A-Za-z0-9._-]+$ ]] && { ns="${rest#vaelii.}"; reached=$((reached + 1)); last=-1; } ;;
+      esac
+    else
+      (( SECONDS != s0 )) || break
+    fi
+    (( SECONDS == last )) && continue
+    last=$SECONDS
+    col="$U_ACC"; (( nbad > 0 )) && col="$U_ERR"
+    if (( reached == 0 )); then
+      text="loading $NS_COUNT test namespaces · $(ui_dur $((SECONDS - t0)))"
+    else
+      text="$reached/$RUN_NS_COUNT · $(ui_dur $((SECONDS - t0)))"
+      (( nbad > 0 )) && text+=" · $nbad failing"
+      room=$(( COLS - bw - 10 - ${#text} ))
+      (( room >= 8 )) && text+=" · $(ui_clip "$ns" "$room")"
+    fi
+    printf '\r\033[K  %s%s%s %s  %s' "$U_ACC" "${UI_SPIN[SECONDS % 10]}" "$U_OFF" \
+      "$(ui_bar "$reached" "${RUN_NS_COUNT:-1}" "$bw" "$col")" "$(ui_nums "$text")"
+  done
+  printf '\r\033[K\033[?25h'
 }
 
 # The same progress, one line per namespace — what a log, a pipe or CI gets.
@@ -194,7 +194,7 @@ ns_marks() {
 #
 # Bash rather than awk, for the clock: the awk macOS ships has no `systime`, and a
 # `date` per namespace is a fork per namespace to learn what `$SECONDS` already
-# knows.  The reading rules are `ns_marks`' above, including the one about a
+# knows.  The reading rules are `ns_live`'s above, including the one about a
 # failure report being attributed to the namespace it names.
 ns_lines() {
   local line rest only ns="" bad_ns="" mark count=0 ns_t0=0 now
@@ -210,7 +210,7 @@ ns_lines() {
     if [[ "$bad_ns" == "$ns" ]]; then mark="$CROSS"; else mark="$TICK"; fi
     printf '  %s %*d/%d  %-44s %7s %8s\n' \
       "$mark" "$digits" "$count" "$RUN_NS_COUNT" "$ns" \
-      "$(hms $((now - ns_t0)))" "$(hms $((now - t0)))"
+      "$(ui_dur $((now - ns_t0)))" "$(ui_dur $((now - t0)))"
     ns=""
   }
 
@@ -260,3 +260,44 @@ failing_tests() {
 run_assertions() {
   run_summary "$1" | sed -nE 's/^[0-9]+ tests, ([0-9]+) assertions$/\1/p'
 }
+
+# ---- the runners' report lines ------------------------------------------------
+# `test-backends.sh`, `test-sweeps.sh` and `test-shuffle.sh` print through these, in the
+# palette and layout of `lein test-matrix`.
+
+# suite_title <title> <right> prints the title rule a runner opens with.
+suite_title() { printf '%s\n' "$(ui_rule "$RULE_COLS" "$1" "$2")"; }
+
+# suite_note <text> prints an indented muted line: the logs directory, the command
+# that reproduces a run.
+suite_note() { printf '   %s%s%s\n' "$U_MUTED" "$1" "$U_OFF"; }
+
+# suite_warn <text> prints an indented warning line.
+suite_warn() { printf '   %s⚠ %s%s\n' "$U_WARN" "$1" "$U_OFF"; }
+
+# suite_row <ok?> <name> <log> <seconds> <rev> prints one run's row: its mark, its name,
+# the counts clojure.test closed the log with (or `did not finish`), its time and the
+# revision it ran at.  A red run's failing namespaces follow, one per line.
+suite_row() {
+  local mark="$TICK" base="$U_MUTED" summary counts
+  [[ "$1" == 1 ]] || { mark="$CROSS"; base="$U_ERR"; }
+  summary=$(run_summary "$3"); counts=$(run_counts "$3")
+  printf '  %s %s%-16s%s %s  %s\n' "$mark" "$U_INK" "$2" "$U_OFF" \
+    "$(ui_nums "$(ui_pad "${summary:-did not finish}${counts:+ · $counts}" 54)" "$base")" \
+    "$(ui_nums "$(ui_dur "$4") · $5")"
+  [[ "$1" == 1 ]] && return 0
+  while read -r ns; do
+    [[ -n "$ns" ]] && printf '      %s %s\n' "$CROSS" "$ns"
+  done < <(failing_namespaces "$3")
+}
+
+# suite_verdict <ok?> <text> [<muted tail>] prints the closing rule and the verdict line.
+suite_verdict() {
+  local col="$U_OK" mark="✓"
+  [[ "$1" == 1 ]] || { col="$U_ERR"; mark="✗"; }
+  printf '%s\n' "$(ui_rule "$RULE_COLS" "" "$(revision_brief)")"
+  printf '%s%s %s%s' "$U_BOLD$col" "$mark" "$2" "$U_OFF"
+  [[ -n "${3:-}" ]] && printf '  %s%s%s' "$U_MUTED" "$3" "$U_OFF"
+  printf '\n'
+}
+

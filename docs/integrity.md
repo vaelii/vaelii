@@ -1,28 +1,11 @@
 # Bounded KB integrity
 
-- **Covers:** `kb-integrity` — one read-only checkpoint report for the complete visible
-  `predAllSpecified` / `predSpecifiedAll` and *Exists* declaration population, every
-  visible `typeAllSpecified` classification requirement, the
-  `functionCorrespondingPredicate` pairs whose two sides are of different rigidity kinds,
-  query-only definition clashes over a caller-owned finite set of ground candidate terms,
-  the predicate `genl` edges that widen a declared argument type, the candidate types with
-  no `genl`
-  path to `thing`, the `genl` edges a cover forces on a candidate type that the
-  closure does not hold, the exact-arity class a candidate predicate or function's kind
-  and arity force that it is not an instance of, the candidate terms a sentence uses whose
-  every membership the uses entail, the orthogonal declarations (`orthogonal` and
-  `siblingDisjointException`) over a pair a stated separation divides, the stored rules a
-  declaration the engine implements states, the `genl` nodes with no declared arity, the
-  `genl` edges whose spec admits a length its genl does not, the functions a held rule
-  applies with no single correspondence, the argument declarations
-  that name a position their predicate does not have, the rule pairs whose conclusions
-  would contradict each other if both fired, and for review: three ontology-engineering
-  smells (sibling types with one direct `genl` set, stated edges that derive without
-  themselves, and `disjoint` pairs a known cover exhausts), every declared argument
-  position no declaration types, the sibling type pairs nothing decides, the binary
-  predicates no relation property decides, the edged types that miss the taxonomy's root, the
-  rule clashes an inert rule, a stated exception or an acknowledgment accounts for, and
-  the acknowledged rule-macro suggestions.
+- **Covers:** `kb-integrity` — one read-only checkpoint report: its call and budget, what
+  each finding category means (definition clashes over a caller-owned finite set of
+  ground candidate terms, the *Specified* and `typeAllSpecified` audits, the taxonomy,
+  arity and declaration checks, the rule-macro and rule-clash pairings, and the
+  review-only ontology-engineering censuses), the rigidity kinds the shipped ontology
+  states, and acknowledged findings.
 - **Not here:** repairing findings, enumerating a domain, vocabulary completeness,
   generic constraint auditing, or the represented settled dilemmas returned by
   `contradictions`; how definitions infer membership → [defns.md](defns.md); what a
@@ -76,34 +59,12 @@ or pull begins. The `Prover` protocol does not require a prover to yield one ans
 pull. `:max-results` is different: it is an absolute bound on findings returned,
 including snapshots truncated for work or time.
 
-The definition pass performs one unavoidable open census of visible `defnSufficient`
-declarations because callers intentionally supply terms, not collection names. It then
-validates one collection and one ground candidate at a time. The specified pass likewise
-uses small declaration censuses only to identify its finite worklist, then audits each
-declared predicate independently, and the type-specified pass does the same for each
-`typeAllSpecified` declaration. The rigidity-correspondence pass reads one census of the
-visible `functionCorrespondingPredicate` pairs, then one pair at a time. The widening pass does the same: one census of visible
-`arg` declarations, then one direct `genl` edge at a time. The `thing` pass reads no
-census: it checks one candidate term at a time. The implicit-`genl` pass reads none
-either: one candidate term, then one visible cover over it, at a time. The
-implicit-arity-class pass reads one census of the visible `predicateTypeByArity` and
-`functionTypeByArity` facts, then one candidate term at a time. The undeclared-term pass
-reads no census: one candidate term, then its memberships and its first use, at a time.
-The `orthogonal` pass reads one census of visible orthogonal declarations, then one
-declaration at a time. The rule-macro pass reads one census of the stored rules, then
-one rule at a time. The undeclared-arity pass reads one census of the visible `genl`
-edges, then one node at a time. The genl-arity-mismatch pass reads the same census, then
-one edge at a time. The uncorresponded-function pass reads one census of the
-stored rules, then one rule at a time. The stranded-declaration pass reads one census of the
-argument declarations, then one declaration at a time. The two rule-clash passes read one
-census of the stored rules, then one candidate pair at a time. The taxonomy-island pass
-reads the visible `genl` nodes, then one node's closure at a time. The open-sibling-pair
-pass reads the visible `genl` nodes, then one parent's direct specs at a time, and the
-undecided-relation-property pass one census of arity declarations, then one predicate at
-a time. The three ontology-engineering passes read the taxonomy's types
-once, or one census of stated `genl` and `disjoint` declarations, then one type or one
-declaration at a time. These focused units are where
-cooperative checkpoints and partial-result preservation sit.
+Each pass reads either the caller's candidate terms or one census of the declarations,
+edges or rules it audits, then one unit at a time: one term, declaration, edge, rule or
+pair. Each section's first limit names the pass's census. These focused units are where
+cooperative checkpoints and partial-result preservation sit. The definition pass reads
+one census of visible `defnSufficient` declarations, because callers supply terms, not
+collection names, then validates one collection and one ground candidate at a time.
 
 `:categories`, a set of category keys, runs the passes of those categories alone and
 reads nothing for the others. Without `:categories`, the sweep runs every pass except
@@ -115,9 +76,14 @@ in `:categories` to run its pass, so a review finding never makes a default swee
 categories) can spend the daemon's `:max-work` ceiling before a candidate pass starts; a
 caller names the candidate categories to reach them, or the operator raises or lifts
 the ceiling with `VAELII_INTEGRITY_MAX_WORK` ([operations.md](operations.md#operator)).
-The default sweep over the starter ontology and 85 candidate terms spends about 2.4
-million units, nearly all of them in the definition pass, against the default ceiling
-of 10000.
+
+`:max-results` counts findings across the categories in run order:
+`:definition-inconsistencies`, `:all-specified-violations`, `:type-specified-violations`,
+`:rigidity-correspondence`, `:genl-arg-widening`, `:not-under-thing`, `:implicit-genl`,
+`:implicit-arity-class`, `:undeclared-term`, `:orthogonal-over-separation`,
+`:rule-macro`, `:undeclared-arity`, `:genl-arity-mismatch`, `:uncorresponded-function`,
+`:stranded-declaration` and `:rule-clash`, then the review-only ones in the order listed
+above.
 
 An explicit `nil` options value means the same thing as omitting the options arity,
 in-process and through the generated daemon clients. The daemon still supplies its own
@@ -242,7 +208,7 @@ The pass has these limits:
 The instance question, each member's open read and each remaining bound membership
 question are metered as the specified pass's are; an instance an open read classifies
 takes no membership question of its own. Each declaration with a finding counts once
-against `:max-results`, after the specified category.
+against `:max-results`.
 
 ## What a rigidity-correspondence finding means
 
@@ -273,8 +239,112 @@ The pass reads the ternary declaration; `functionCorrespondingBinaryPredicate` s
 its position-2 instance through a rule. A membership counts when `ask` answers it, so a kind inherited through `genl`
 counts as a stated one does. A pair, a kind or a membership the audit context cannot see
 contributes nothing. The pass reads nothing when `rigidity_kind` has no visible member.
-Each census, membership question and pair spends one work unit, and each finding counts
-against `:max-results` after the type-specified category.
+Each census, membership question and pair spends one work unit.
+
+## The rigidity kinds the shipped ontology states
+
+`core.txt` requires every relation to be classified (`(typeAllSpecified rigidity_kind
+relation)`, above), and the shipped ontology states each relation's kind and marks the
+eternal ones `eternal_predicate`
+([contexts.md](contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)).
+
+`documentation_predicate` is an eternal subclass covering `comment`,
+`implementationNote` and the positive, negative and borderline example predicates,
+including their string-valued `*ExampleComment` siblings. The annotation is eternal;
+its quoted example is not thereby true or eternal, and the existing curation checks
+still evaluate examples in their writing context.
+
+The definition predicates, input/output argument contracts (numbered, covering,
+suffix, quoted and cross-argument forms), arity declarations and functional-slot
+constraints are also eternal. Both forced and ordinary decontextualized predicates
+inherit the eternal classification through `genl`. Interpretation predicates `means`,
+`denotes` and `expresses` are time-agnostic, not invariant or eternal: fixed reference
+and context-dependent indexicals coexist.
+
+The one-way bridge for unary predicates requires both invariant membership and
+`(genl P sempiternal)` before deriving `(eternal_predicate P)`. `sempiternal` is the
+common genl of `atemporal`, `time`, `situation` and `context` (present at every evaluation
+time), so the bridge covers specs of all four. Sempiternal members alone are insufficient: a
+changing selection of numbers need not be eternal. There is no converse deriving
+sempiternal members from eternal classification; fixed facts about temporal intervals
+are valid examples of that distinction.
+
+Fixed mathematical comparisons, unit conversions and measure comparisons, calendar
+mappings, interval/instant relations, whole-extent start/end/duration facts and the
+event-calculus predicates are eternal. These concern named values, complete extents
+or a fixed narrative: `holdsAt(F, noon)` does not assert that F holds at every time,
+and `initially` describes the narrative's outset, not the current state.
+Changing measurements and an implicit "now" remain distinct.
+
+There is no complement type or closed-world completion. A positive eternal mark says
+yes, explicit `(not (eternal_predicate P))` records a decided no, and the absence of both
+leaves the meaning open. Absence of a promotion does not itself authorize a negative assertion.
+
+The taxonomy-law family is time-agnostic and explicitly non-eternal: a subsumption or
+separation can be valid only within a temporal slice while its types retain their
+meanings. Closed-world grants (global and per-argument spellings) and abducibility
+are time-varying inference permissions, explicitly non-eternal. As time-varying predicates they
+fail the bridge's invariant-membership condition. `modal_predicate`, by
+contrast, is eternal: modal projection is part of the marked predicate's meaning,
+not an expiring grant.
+
+Whole-event participation (`actor` and all its binary specializations), causes,
+sub-situations, provenance and biological genealogy describe fixed history and are
+eternal. Unqualified kinship predicates, including `kinOf`, are time-agnostic and
+non-eternal. `GeneticKinFn` qualifies their eternal genetic readings; `ChosenKinFn`
+qualifies their time-varying chosen readings. Qualification does not transfer eternity
+back to the common predicate. These marks do not implement cross-slice projection. The current RCC region relations describe
+fixed extents and are eternal; this does not promote compass relations between moving
+objects or introduce a geographic-territory distinction.
+
+Audit-completeness requirements (`predAllSpecified`, `predSpecifiedAll`,
+`typeAllSpecified`) are time-varying and non-eternal. `siblingDisjointException`,
+`partType` and `abilityType` are time-agnostic and non-eternal, like taxonomy laws.
+Algebraic rule macros are eternal and decontextualized: `reflexive`, `irreflexive`,
+`asymmetric`, `anti_symmetric`, `transitive`, `anti_transitive`, `associative` and
+`idempotent`, like the canonicalization properties `commutative`, `commutativeInArgs`,
+their specializations (including `symmetric` and `equivalence_relation`) and the runtime
+spelling `commutativeInArgAndRest`. A mark stated in any context is lifted into
+`CxUniverse`, so it holds for every reader.
+
+`transitiveInArg` and its inverse are explicitly non-eternal and keep their own
+rigidity marks. Functional constraints remain eternal and
+definitional; temporary uniqueness constraints can use ordinary slice-scoped nogoods.
+The forced-monotonic marks and `target_following_predicate` are eternal engine
+contracts. Equality predicates `sameAs`, `equals` and `different` share one rigidity
+kind and are eternal, as canonical `rewriteOf` is: identity and distinctness do not
+hold at one time and fail at another. `different` stays a unique-name-assumption reading
+of the equality closure the asking context sees; its eternal mark says nothing about
+that reader-local closure. These classifications do
+not implement cross-time propagation or change the engine's identity closure.
+
+The time-slice and monad vocabulary (`cxMonadOf`, `cxTimeOf`, `genlMonad`,
+`time_slice_context`, `subtimeOf`, `timeIntersectionOf`,
+`datetimeRangeOf`, `intervalAfterOf`, `intervalBeforeOf`) is eternal, and `CxTimeFn`,
+being a function rather than a predicate, is time-invariant. The data structures and
+their structural relations, element, cardinality, multiplicity and value lookups
+included, are eternal: they are mathematical, and a context-sensitive normalization of
+their elements is a matter of denotation, not of the structure changing. `timezone`,
+`zonedDatetimeOf` and CxTra's identity-fixed resources (computers, virtual machines,
+software containers, clusters, networks, namespaces, file path references, forge
+repositories, pull requests, communication channels, Discord channels and messages, and
+conceptual works) are time-invariant. The taxonomy computations `maxCommonSpec`,
+`minCommonGenl`, `negates` and `typeLargerThan`, and the kind-level `adultFormOf` and
+`larvalFormOf`, are time-agnostic. A `seat` can stop hosting a construct and go on
+existing, and a person is a `construct` only through a computational realization that is
+not essential to it, so both are time-varying. A change of model or provider alone does
+not show that a person has stopped being a construct.
+
+`(properCounterpart P Q)` makes Q hold of x and y exactly when P does and P of y and x
+does not, so rigidity passes between the two only in the directions that holds for every
+pair: P time-invariant makes Q time-invariant, P eternal makes Q eternal, and Q
+time-agnostic makes P time-agnostic. P time-varying makes Q time-varying through the
+`(genl Q P)` stated beside each pair, which carries time variance down. No other
+direction is universal, because Q leaves out P's mutual and reflexive tuples, so no
+blanket two-way inheritance is stated. `properTangiblePartOf` is therefore time-varying,
+like `tangiblePartOf`. kb-integrity pairs the agnostic transfer with each rule
+concluding a disjoint kind of the same relation; each pair fires together only where the
+facts already contradict the transfers, and core.txt acknowledges the four.
 
 ## What a widening finding means
 
@@ -326,9 +396,7 @@ The pass has these limits:
 - **Visible from the audit context.** An edge or declaration asserted in a context the
   audit context cannot see contributes nothing, as for every other read.
 
-Each declaration row, edge and position comparison spends one work unit, and
-`:max-results` counts these findings after the definition, specified, type-specified and
-rigidity-correspondence categories, in that order.
+Each declaration row, edge and position comparison spends one work unit.
 
 ## What a not-under-thing finding means
 
@@ -376,8 +444,7 @@ The pass has these limits:
 
 Reading the declaration and testing the `genl` path from the audit context each spend one
 work unit, and so does testing the path from each defining context. The defining contexts
-are read only for a type the audit context does not place under `thing`. `:max-results`
-counts these findings last, after the widening category.
+are read only for a type the audit context does not place under `thing`.
 
 ## What an implicit-genl finding means
 
@@ -407,9 +474,7 @@ other part, the declarations that separate the type from it:
 
 `abstract_kind` is separated from `tangible` by the second partition, which holds a
 supertype of each, so every `abstract_kind` is `intangible`. The finding is a
-suggestion: the sweep asserts nothing, and the edge is the author's to state. Every predicate and function the starter ships states its
-exact-arity class, so the shipped starter has no finding, in CxUniverse or in any middle
-context.
+suggestion: the sweep asserts nothing, and the edge is the author's to state.
 
 One finding is reported for each candidate term and cover that force an edge, in print
 order of the term and then of the cover. The separation is `disjoint?`, so an explicit
@@ -436,19 +501,15 @@ The pass has these limits:
   `genl` edges are those the audit context sees.
 
 Reading the term's arity and edges, each cover and each part's disjointness test spend
-one work unit, and `:max-results` counts these findings last, after the `thing` category.
+one work unit.
 
 ## What an implicit-arity-class finding means
 
 `(predicateTypeByArity binary_predicate 2)` says that a predicate of two arguments is a
-`binary_predicate`, and `functionTypeByArity` says the same of functions. Each mapping
-fact generates that classification as a rule, and the rule is `set/inertRule`: believed and
-browsable, run on no write and no query. Run backward, the predicate rule reached
-`(binary ?r)` through the `genl` edge from `binary_predicate` to `binary` while the
-converse proves `(arity ?r 2)` from `(binary ?r)`, and every `(binary ?r)` and `(arity ?p
-?n)` query paid for the cycle ([taxonomy.md](taxonomy.md#arity)). The sweep applies the
-rule instead: it reports the class a predicate's or a function's arity forces that the
-relation is not an instance of, and an author states it:
+`binary_predicate`, and `functionTypeByArity` says the same of functions. The rule each
+mapping fact generates is `set/inertRule` ([taxonomy.md](taxonomy.md#arity)), so the sweep
+applies it instead: it reports the class a predicate's or a function's arity forces that
+the relation is not an instance of, and an author states it:
 
 ```clojure
 ;; (predicateTypeByArity binary_predicate 2)
@@ -465,7 +526,9 @@ relation is not an instance of, and an author states it:
 ```
 
 The finding is a suggestion: the sweep asserts nothing, and `(binary_predicate pairOf)`
-is the author's to state.
+is the author's to state. Every predicate and function the starter ships states its
+exact-arity class, so the shipped starter has no finding, in CxUniverse or in any middle
+context.
 
 One finding is reported for each candidate term and class, in print order of the term,
 then of the kind (predicate before function), then of the class. The length is
@@ -490,8 +553,7 @@ The pass has these limits:
   audit context sees.
 
 Reading the mapping facts, each term's length, its kind and each class it lacks spend one
-work unit each, and `:max-results` counts these findings after the implicit-`genl`
-category.
+work unit each.
 
 ## What an undeclared-term finding means
 
@@ -552,8 +614,7 @@ The pass has these limits:
 
 Each stored unary predicate of a candidate, each membership read, the length read and
 each use read spend one work unit. The use read stops at the first use, so a candidate
-costs the same however many sentences use it. `:max-results` counts these findings after
-the implicit-arity-class category.
+costs the same however many sentences use it.
 
 ## What an orthogonal-over-separation finding means
 
@@ -609,8 +670,7 @@ The pass has these limits:
   are those the audit context sees, so a separation asserted below the audit context is
   not a finding there.
 
-Each orthogonal declaration's row and each pair's separation read spend one work unit, and
-`:max-results` counts these findings last, after the implicit-`genl` category.
+Each orthogonal declaration's row and each pair's separation read spend one work unit.
 
 ## What a rule-macro finding means
 
@@ -702,10 +762,8 @@ would not survive a reload. The suggestion is a function of the rule's sentence,
 record names the rule, and an edit to the rule that changes its shape changes the
 suggestion and brings the finding back. Retracting the record brings the finding back too.
 
-The shipped ontology states `acknowledgedFinding` directly. One `declined_rule_macro` fact in
-`CxBiology` took a starter load from 924 computed goals to 4,956, because the load solved
-`(wff_expression D)` for its one `D` 116 times in each reader context, and from 14.6 to 21.8 s
-of CPU, measured in paired runs on 2026-11-01.
+The shipped ontology states `acknowledgedFinding` directly
+([defenses.md](defenses.md#the-shipped-ontology-states-acknowledgedfinding-not-declined_rule_macro)).
 
 The further conditions are where a declaration reads differently from a rule:
 
@@ -748,8 +806,7 @@ The pass has these limits:
 
 - **Rule census, not candidate terms.** A rule is a fact about the KB rather than about
   an individual, so the caller's candidate set does not bound the pass. The pass reads
-  every rule off the rule index once (80 on the shipped load), then each of the rule's
-  shapes.
+  every rule off the rule index once, then each of the rule's shapes.
 - **Premises only.** A rule a generator generated is a conclusion of the generator, so it
   is not reported, and the generator is.
 - **Rules a chainer runs.** An inert rule, a choice or constraint rule, and a rule with
@@ -758,8 +815,7 @@ The pass has these limits:
   a rule a domain theory states is reported from that theory or below it.
 
 Reading each rule and unifying each shape spend one work unit, and so do the arity, the
-relation and the stated-declaration reads. `:max-results` counts these findings
-after the orthogonal-over-separation category.
+relation and the stated-declaration reads.
 
 ## What an undeclared-arity finding means
 
@@ -785,8 +841,9 @@ membership releases it (`arity/released?`), read the same at every context
 ([taxonomy.md](taxonomy.md#arity)): an engine grammar term's `:shape`, an `(arity P n)`
 declaration, a membership in an exact-arity class (`unary_predicate`, `binary_predicate`,
 `unary_function`, and the others of `sx/exact-arity-classes`), a `:monotonic` membership
-in a type that reaches one through `:monotonic` `genl` edges, or a `variable_arity`,
-`variable_arity_predicate` or `variable_arity_function` membership, each stated of the
+in a type that reaches one through `:monotonic` `genl` edges, or a variable-arity
+membership (`variable_arity`, `variable_arity_predicate`, `variable_arity_function` or
+the three `unbounded_arity` kinds), each stated of the
 node in any context. An arity is part of a predicate's own definition, as an `arg`
 declaration is. So a length the node would read through `genl` from a bound predicate
 above it does not declare the node: `below_kind` above is a finding although
@@ -814,8 +871,7 @@ The pass has these limits:
   context the audit context cannot see contributes nothing, so a type declared only
   below the audit context is a finding there.
 
-Reading each edge and each node's two arity reads spend one work unit, and
-`:max-results` counts these findings after the rule-macro category.
+Reading each edge and each node's two arity reads spend one work unit.
 
 ## What a genl-arity-mismatch finding means
 
@@ -859,8 +915,7 @@ The pass has these limits:
 - **Visible from the audit context.** An edge asserted in a context the audit context
   cannot see is not read; each end's arity is read the same at every context.
 
-Reading each edge and each edge's two arity reads spend one work unit, and `:max-results`
-counts these findings after the undeclared-arity category.
+Reading each edge and each edge's two arity reads spend one work unit.
 
 ## What an uncorresponded-function finding means
 
@@ -892,8 +947,7 @@ The pass has these limits:
   and is not reported.
 - **Visible from the audit context.** A rule the audit context cannot see is not read.
 
-Reading each rule spends one work unit, and `:max-results` counts these findings after
-the genl-arity-mismatch category.
+Reading each rule spends one work unit.
 
 ## What a stranded-declaration finding means
 
@@ -928,17 +982,18 @@ tuple of any length from its declared arity upward, so a position past that leng
 its tuples really do reach.
 
 A stranded declaration constrains nothing, refuses nothing and mints nothing, so there is
-no *newly* for a settle to report and it reads the same an hour later; that is why it is
-a sweep finding and not a `violations` entry ([taxonomy.md](taxonomy.md) has the argument
-against the wrong-length **fact**, which is a ledger entry). The fix is to correct the
+no *newly* for a settle to report and it reads the same an hour later. It is therefore a
+sweep finding and not a `violations` entry, which would also take one of the 1000 entries
+the ledger keeps ([taxonomy.md](taxonomy.md) has the argument against the wrong-length
+**fact**, which is a ledger entry). The fix is to correct the
 position, to declare the arity the author meant, or to mark the predicate `variable_arity`
 where its tuples really do reach that far.
 
 The pass has these limits:
 
 - **Declaration census, not candidate terms.** The pass reads every stored `arg`,
-  `genlArg`, `interArg` and `interArgEqual` declaration once (377 in the bundled
-  ontology), then asks each about its own predicate: a map read where the predicate
+  `genlArg`, `interArg` and `interArgEqual` declaration once, then asks each about its
+  own predicate: a map read where the predicate
   carries a length and one read per super-predicate where it inherits one.
 - **Believed declarations only.** A stored declaration nobody believes constrains nothing
   for a reason that has nothing to do with the position it names.
@@ -946,8 +1001,7 @@ The pass has these limits:
   context cannot see is not read; the length is read as the entry point reads it in the
   declaration's own context.
 
-Each declaration spends one work unit, and `:max-results` counts these findings after the
-uncorresponded-function category.
+Each declaration spends one work unit.
 
 ## What a rule-clash finding means
 
@@ -1047,8 +1101,9 @@ domain the other conclusion does not exclude, and an undeclared one, both stay c
 — two stated types clashing is the clash the pair reports, so at least one side of the
 disjoint pair must be a declared arg type. A consequent's own predicate's declarations
 type the term as the conclusion does: `(arg cat 1 feline)` beside a rule concluding `(cat
-?x)` places `?x` under `feline`, as a stated type, so a rule concluding `(dog ?x)`, with
-`dog` under a `canine` disjoint from `feline`, still pairs with it as a `:disjoint` clash.
+?x)` places `?x` under `feline`, as a stated type. With `cat` under `feline` and `dog` under
+a `canine` disjoint from `feline`, a rule concluding `(dog ?x)` still pairs with it as a
+`:disjoint` clash.
 
 `genl` declares no type on its first position, and a spec of `P` has `P`'s length, so
 `(genl ?r P)` demands `?r` the relation-wide exact-arity class of `(relation-arity kb P)`:
@@ -1104,8 +1159,7 @@ The pass has these limits:
 - **A variable consequent functor is not paired.** Such a rule concludes whatever binds,
   so it would clash with every other rule.
 
-Each rule read and each candidate pair spend one work unit. `:max-results` counts
-`:rule-clash` findings after the stranded-declaration category.
+Each rule read and each candidate pair spend one work unit.
 
 `kb-quality`'s `:clashes` reading is this pairing over every stored rule, without the
 split ([quality.md](quality.md#contradictions-in-waiting)). It has no audit context, so
@@ -1167,8 +1221,7 @@ How each pass decides, and its limits:
 
 All three read from the audit context, so a declaration or edge it cannot see contributes
 nothing, and an edge stated for a narrower reader that cannot see the other path is
-still reported from a context that sees both. Their findings count against `:max-results`
-in the order above, after the rule-clash category.
+still reported from a context that sees both.
 
 ## What a missing-arg finding means
 
@@ -1206,12 +1259,12 @@ gives the reason for each fixed-arity one.
 
 `:missing-arg` is review-only: a sweep without `:categories` skips it, and `:categories`
 names it to run it. The pass reads one census of arity declarations, then each
-predicate's declarations in print order. It counts against `:max-results` after `:disjoint-could-be-partition`.
+predicate's declarations in print order.
 
 ## What an open-sibling-pair finding means
 
-Two direct specs of one parent are siblings, and handbook ch. 11 asks that each pair be
-decided: one is under the other, the two are separated, or the two overlap.
+Two direct specs of one parent are siblings, and each pair is decided: one is under the
+other, the two are separated, or the two overlap.
 `:open-sibling-pair` reports, per parent, the sibling pairs nothing decides:
 
 ```clojure
@@ -1244,18 +1297,16 @@ there: the block lists what the KB was told.
 The pass reads the type nodes the audit context sees, a `kb/relation?` name excluded,
 in print order. Each parent spends one work unit, and each pair one more beside its
 reads. A pair under two shared parents is reported under each. `:open-sibling-pair` is
-review-only and counts against `:max-results` after `:missing-arg`.
-`integrity_test`'s `the-upper-ontology-leaves-these-sibling-pairs-open` holds the upper
-ontology's open pairs per parent.
+review-only.
 
 ## What an undecided-relation-property finding means
 
-Handbook ch. 19 asks that each relation property a binary predicate could carry be
+Each relation property a binary predicate could carry must be
 weighed, and a declined one banked as a stated negation (**bank the decision** in
 [oe-principles.md](oe-principles.md)). `:undecided-relation-property` reports each
 predicate the audit context sees declared arity 2, through an `(arity P 2)` or
-`binary_predicate` or another exact-arity class, that no sentence believed there
-decides:
+`binary_predicate` or another exact-arity class, and not as a `function`, that no
+sentence believed there decides:
 
 ```clojure
 ;; (binary_predicate likes) (binary_predicate partOf) (transitive partOf)
@@ -1275,10 +1326,7 @@ does not ask that every property be weighed.
 
 The pass reads one census of arity declarations, as `:missing-arg` does, then each
 predicate's goals in order up to the first believed answer, one work unit per goal and
-per handle. `:undecided-relation-property` is review-only and counts against
-`:max-results` after `:open-sibling-pair`. `integrity_test`'s
-`the-upper-ontology-leaves-these-relation-properties-undecided` holds the upper
-ontology's undecided predicates.
+per handle. `:undecided-relation-property` is review-only.
 
 ## What a taxonomy-island finding means
 
@@ -1321,13 +1369,8 @@ The pass has these limits:
   the audit context sees, and the arity and `variable_arity` declarations that make a
   name a relation rather than a node are those the audit context sees.
 
-Each node's closure and reach test spend one work unit, and `:max-results` counts these
-findings after `:undecided-relation-property`. `kb-quality`'s `:taxonomy`
+Each node's closure and reach test spend one work unit. `kb-quality`'s `:taxonomy`
 reading counts the same nodes over every context ([quality.md](quality.md#taxonomy-coverage-is-two-numbers)).
-
-`:rule-clash-review`, described under the rule-clash finding above, counts against
-`:max-results` after `:taxonomy-island`, and `:rule-macro-review`, described under the
-rule-macro finding, last.
 
 ## Acknowledged findings
 
@@ -1353,105 +1396,7 @@ engine restriction on revision and does not make acknowledgments visible in unre
 contexts. A tuple stated in a time slice is copied into the context the slice slices
 ([contexts.md](contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)).
 
-`documentation_predicate` is an eternal subclass covering `comment`,
-`implementationNote` and the positive, negative and borderline example predicates,
-including their string-valued `*ExampleComment` siblings. The annotation is eternal;
-its quoted example is not thereby true or eternal, and the existing curation checks
-still evaluate examples in their writing context.
-
-The definition predicates, input/output argument contracts (numbered, covering,
-suffix, quoted and cross-argument forms), arity declarations and functional-slot
-constraints are also eternal. Both forced and ordinary decontextualized predicates
-inherit the eternal classification through `genl`. Interpretation predicates `means`,
-`denotes` and `expresses` are time-agnostic, not invariant or eternal: fixed reference
-and context-dependent indexicals coexist.
-
-The one-way bridge for unary predicates requires both invariant membership and
-`(genl P sempiternal)` before deriving `(eternal_predicate P)`. `sempiternal` is the
-common genl of `atemporal`, `time` and `situation` (present at every evaluation time),
-so the bridge covers specs of all three. Sempiternal members alone are insufficient: a
-changing selection of numbers need not be eternal. There is no converse deriving
-sempiternal members from eternal classification; fixed facts about temporal intervals
-are valid examples of that distinction.
-
-Fixed mathematical comparisons, unit conversions and measure comparisons, calendar
-mappings, interval/instant relations, whole-extent start/end/duration facts and the
-event-calculus predicates are eternal. These concern named values, complete extents
-or a fixed narrative: `holdsAt(F, noon)` does not assert that F holds at every time,
-and `initially` describes the narrative's outset, not the current state.
-Changing measurements and an implicit "now" remain distinct.
-
-There is no complement type or closed-world completion. A positive eternal mark says
-yes, explicit `(not (eternal_predicate P))` records a decided no, and the absence of both
-leaves the meaning open. Absence of a promotion does not itself authorize a negative assertion.
-
-The taxonomy-law family is time-agnostic and explicitly non-eternal: a subsumption or
-separation can be valid only within a temporal slice while its types retain their
-meanings. Closed-world grants (global and per-argument spellings) and abducibility
-are time-varying inference permissions, explicitly non-eternal. This prevents their
-old invariant metatype marks from activating the bridge. `modal_predicate`, by
-contrast, is eternal: modal projection is part of the marked predicate's meaning,
-not an expiring grant.
-
-Whole-event participation (`actor` and all its binary specializations), causes,
-sub-situations, provenance and biological genealogy describe fixed history and are
-eternal. Unqualified kinship predicates, including `kinOf`, are time-agnostic and
-non-eternal. `GeneticKinFn` qualifies their eternal genetic readings; `ChosenKinFn`
-qualifies their time-varying chosen readings. Qualification does not transfer eternity
-back to the common predicate. These marks do not implement cross-slice projection (#272). The current RCC region relations describe
-fixed extents and are eternal; this does not promote compass relations between moving
-objects or introduce a geographic-territory distinction.
-
-Audit-completeness requirements (`predAllSpecified`, `predSpecifiedAll`,
-`typeAllSpecified`) are time-varying and non-eternal. `siblingDisjointException`,
-`partType` and `abilityType` are time-agnostic and non-eternal, like taxonomy laws.
-Algebraic rule macros are eternal and decontextualized: `reflexive`, `irreflexive`,
-`asymmetric`, `anti_symmetric`, `transitive`, `anti_transitive`, `associative` and
-`idempotent`, like the canonicalization properties `commutative`, `commutativeInArgs`,
-their specializations (including `symmetric` and `equivalence_relation`) and the runtime
-spelling `commutativeInArgAndRest`. A mark stated in any context is lifted into
-`CxUniverse`, so it holds for every reader.
-
-`transitiveInArg` and its inverse are explicitly non-eternal and keep their own
-rigidity marks. Functional constraints remain eternal and
-definitional; temporary uniqueness constraints can use ordinary slice-scoped nogoods.
-The forced-monotonic marks and `target_following_predicate` are eternal engine
-contracts. Equality predicates `sameAs`, `equals` and `different` share one rigidity
-kind and are eternal, as canonical `rewriteOf` is: identity and distinctness do not
-hold at one time and fail at another. `different` stays a unique-name-assumption reading
-of the equality closure the asking context sees; its eternal mark says nothing about
-that reader-local closure. These classifications do
-not implement cross-time propagation or change the engine's identity closure.
-
-The time-slice and monad vocabulary (`cxMonadOf`, `cxTimeOf`, `genlMonad`,
-`monad_context`, `time_slice_context`, `subtimeOf`, `timeIntersectionOf`,
-`datetimeRangeOf`, `intervalAfterOf`, `intervalBeforeOf`) is eternal, and `CxTimeFn`,
-being a function rather than a predicate, is time-invariant. The data structures and
-their structural relations, element, cardinality, multiplicity and value lookups
-included, are eternal: they are mathematical, and a context-sensitive normalization of
-their elements is a matter of denotation, not of the structure changing. `timezone`,
-`zonedDatetimeOf` and CxTra's identity-fixed resources (computers, virtual machines,
-software containers, clusters, networks, namespaces, file path references, forge
-repositories, pull requests, communication channels, Discord channels and messages, and
-conceptual works) are time-invariant. The taxonomy computations `maxCommonSpec`,
-`minCommonGenl`, `negates` and `typeLargerThan`, and the kind-level `adultFormOf` and
-`larvalFormOf`, are time-agnostic. A `seat` can stop hosting a construct and go on
-existing, and a person is a `construct` only through a computational realization that is
-not essential to it, so both are time-varying. A change of model or provider alone does
-not show that a person has stopped being a construct.
-
-`(properCounterpart P Q)` makes Q hold of x and y exactly when P does and P of y and x
-does not, so rigidity passes between the two only in the directions that holds for every
-pair: P time-invariant makes Q time-invariant, P eternal makes Q eternal, and Q
-time-agnostic makes P time-agnostic. P time-varying makes Q time-varying through the
-`(genl Q P)` stated beside each pair, which carries time variance down. No other
-direction is universal, because Q leaves out P's mutual and reflexive tuples, so no
-blanket two-way inheritance is stated. `properTangiblePartOf` is therefore time-varying,
-like `tangiblePartOf`. kb-integrity pairs the agnostic transfer with each rule
-concluding a disjoint kind of the same relation; each pair fires together only where the
-facts already contradict the transfers, and core.txt acknowledges the four.
-
-Each rule is quoted on its own. A quoted term is opaque, so no inference or
+In a `:rule-clash` subject each rule is quoted on its own. A quoted term is opaque, so no inference or
 canonicalization reaches inside either one, and what the pair needs inferred — that
 `(RulePairFn R1 R2)` and `(RulePairFn R2 R1)` name the same pair — belongs to
 `RulePairFn`, outside both quotes. `core.txt` states `(commutative RulePairFn)`. The
@@ -1494,9 +1439,7 @@ acknowledge one finding, the first in print order supplies the reason. The sweep
 `declined_rule_macro`, are rules in the KB concluding one. Every other category ignores
 the record.
 
-A derivable stated edge is the note handbook ch. 14 asks for beside an edge a cover also
-installs: the reason names the exception of **state it once** that keeps the edge, as
+A derivable stated edge is the note beside an edge a cover also installs: the reason
+names the exception of **state it once** that keeps the edge, as
 `"implementation: …"` or `"documentation: …"`. The finding stays under
-`:derivable-stated-edge` and carries the reason as `:acknowledged`. `integrity_test`'s
-`the-upper-ontology-states-these-derivable-edges-without-a-note` lists the upper ontology's
-derivable stated edges that carry no record.
+`:derivable-stated-edge` and carries the reason as `:acknowledged`.

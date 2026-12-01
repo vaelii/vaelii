@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check relative markdown links across the repo's docs resolve to real files.
 
-Scans docs/**.md and handbook/*.md plus the contributor scaffolding (README,
+Scans docs/**.md plus the contributor scaffolding (README,
 CONTRIBUTING, CONTRIBUTORS, the CLAs, SECURITY, the PR template). Reports any [text](path) link whose target
 (relative to the linking file) is missing. Skips http(s)/mailto links. Drops ?query
 before resolving. Code-fence contents are skipped so example links don't count.
@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def is_public_doc(path):
     """User-facing doc set the --public-docs check applies to."""
     rel = os.path.relpath(path, ROOT)
-    return rel in SCAFFOLDING or rel.startswith(("docs" + os.sep, "handbook" + os.sep))
+    return rel in SCAFFOLDING or rel.startswith("docs" + os.sep)
 
 
 LINK = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
@@ -112,7 +112,7 @@ def md_files():
         p = os.path.join(ROOT, rel)
         if os.path.exists(p):
             yield p
-    for top in ("docs", "handbook"):
+    for top in ("docs",):
         for dirpath, _, names in os.walk(os.path.join(ROOT, top)):
             for n in names:
                 if n.endswith(".md"):
@@ -130,6 +130,7 @@ def source_files():
 public_docs = "--public-docs" in sys.argv[1:]
 
 missing, escaping, dead_anchors = [], [], []
+links = 0
 for path in md_files():
     with open(path) as fh:
         lines = fh.readlines()
@@ -146,6 +147,7 @@ for path in md_files():
             target = m.group(1).strip()
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
+            links += 1
             # The fragment is CHECKED, not dropped. A heading rename leaves the file
             # resolving and the link landing at the top of it — a link that half
             # works, which is the kind a reader blames themselves for.
@@ -168,13 +170,14 @@ for path in md_files():
                     f"{rel}:{i} -> {target}#{frag}  (no such heading in {target})")
 
 # Source-file docstring/comment references to docs — ROOT-relative, must exist.
-src_missing = []
+src_missing, refs = [], 0
 for path in source_files():
     rel = os.path.relpath(path, ROOT)
     with open(path) as fh:
         for i, line in enumerate(fh, 1):
             for m in SRC_DOC_REF.finditer(line):
                 ref = m.group(0)
+                refs += 1
                 if not os.path.exists(os.path.join(ROOT, ref)):
                     src_missing.append(f"{rel}:{i} -> {ref}")
 
@@ -208,4 +211,4 @@ if public_docs:
 
 if fail:
     sys.exit(1)
-print("All local markdown links and source doc references resolve.")
+print(f"All {links} local markdown links and {refs} source doc references resolve.")

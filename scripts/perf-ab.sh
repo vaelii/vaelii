@@ -25,6 +25,11 @@
 # reps run on several machines with distinct K are judged as one run:
 # .github/workflows/perf.yml runs one rep per runner that way.
 #
+# On a terminal the run prints a title rule, a row per finished rep, and a live row for
+# the JVM running: its rep, side and probe, and the run's clock.  Off a terminal it prints
+# the log header and a `perf-progress` line per rep to stderr.  The table and the verdict line
+# read the same either way, coloured on a terminal.
+#
 # A probe REGRESSED when its median paired ratio exceeds the threshold (default 1.25)
 # and every pair but at most one reads above 1.  Exit: 0 clean, 1 on a regression,
 # 2 on a bad argument, 3 when a JVM stopped before printing its rows.
@@ -38,6 +43,21 @@ cd "$ROOT" || exit 1
 . "$ROOT/scripts/lib/runlog.sh"
 # shellcheck source=scripts/lib/slots.sh
 . "$ROOT/scripts/lib/slots.sh"
+# shellcheck source=scripts/lib/ui.sh
+. "$ROOT/scripts/lib/ui.sh"
+
+# `--tty` / `--no-tty` come from the `lein perf-ab` alias: lein-shell pipes this script's
+# stdout, so `-t 1` cannot say whether a terminal is watching (scripts/perf.sh).
+IS_TTY=0; [[ -t 1 ]] && IS_TTY=1
+ARGS=()
+for a in "$@"; do
+  case "$a" in --tty) IS_TTY=1 ;; --no-tty) IS_TTY=0 ;; *) ARGS+=("$a") ;; esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+color=0; ui_color_wanted "$IS_TTY" && color=1
+ui_init "$color"
+LIVE=0; (( IS_TTY && color )) && LIVE=1
+COLS=$(ui_cols); (( COLS > 110 )) && COLS=110
 
 usage() {
   echo "usage: lein perf-ab <base-rev> [--reps N] [--first-rep K] [--threshold X] [--only a,b | --owed]" >&2
@@ -74,6 +94,24 @@ print(f"{len(bad)} of {len(by)} probes REGRESSED: {bad}" if bad
 PY
 }
 
+# show <judge output> prints the table and verdict, coloured on a terminal: a REGRESSED
+# row in the error colour, a faster one in the pass colour, the verdict bold.
+show() {
+  local line
+  if (( ! color )); then printf '%s\n' "$1"; return; fi
+  while IFS= read -r line; do
+    case "$line" in
+      probe*)                  printf '   %s%s%s\n' "$U_MUTED" "$line" "$U_OFF" ;;
+      *"probes REGRESSED"*)    printf '%s✗ %s%s\n' "$U_BOLD$U_ERR" "$line" "$U_OFF" ;;
+      *"within"*"of the base") printf '%s✓ %s%s\n' "$U_BOLD$U_OK" "$line" "$U_OFF" ;;
+      *REGRESSED)              printf '   %s%s%s\n' "$U_ERR" "$line" "$U_OFF" ;;
+      *faster)                 printf '   %s%s%s\n' "$U_OK" "$line" "$U_OFF" ;;
+      "")                      printf '\n' ;;
+      *)                       printf '   %s\n' "$(ui_nums "$line")" ;;
+    esac
+  done <<<"$1"
+}
+
 if [[ "${1:-}" == --judge ]]; then
   shift; THRESHOLD=1.25
   if [[ "${1:-}" == --threshold ]]; then
@@ -82,7 +120,7 @@ if [[ "${1:-}" == --judge ]]; then
   [[ $# -ge 1 ]] || usage
   for f in "$@"; do [[ -s "$f" ]] || { echo "perf-ab --judge: no rows in $f" >&2; exit 2; }; done
   out=$(judge "$THRESHOLD" "$@") || exit 2
-  printf '%s\n' "$out"
+  show "$out"
   [[ "$out" != *REGRESSED* ]] || exit 1
   exit 0
 fi
@@ -131,14 +169,56 @@ runlog_start
 { revision_header "perf-ab against $BASE"
   echo "# base $(git log -1 --format='%h %s' "$BASE")"
   echo "# $REPS rep(s), threshold ${THRESHOLD}x"; } >"$LOG"
-cat "$LOG"
+if (( LIVE )); then
+  printf '%s\n' "$(ui_rule "$COLS" perf-ab "$REPS rep(s) · ${THRESHOLD}x · $(revision_brief)")"
+  printf '   %sbase %s%s\n' "$U_MUTED" "$(git log -1 --format='%h %s' "$BASE")" "$U_OFF"
+  printf '   %slog %s%s\n' "$U_MUTED" "$LOG" "$U_OFF"
+  # The trap replaces perf_lock_take's, so it releases the perf lock itself.
+  trap '[[ -z "${frame_pid:-}" ]] || kill "$frame_pid" 2>/dev/null; printf "\033[?25h"; rm -f "${SIDE_OUT:-}"; perf_lock_release' EXIT
+else
+  cat "$LOG"
+  trap 'rm -f "${SIDE_OUT:-}"; perf_lock_release' EXIT
+fi
+
+# The probes in the order `vaelii.bench.ab` runs them, for the live row alone: the head's
+# ab.clj runs on both sides, and a list read wrong misnames the row's probe and nothing else.
+PROBES=()
+while IFS= read -r p; do
+  [[ ${#ONLY[@]} -eq 0 || ",${ONLY[1]}," == *",$p,"* ]] && PROBES+=("$p")
+done < <(sed -n "/^(def probes/,/])/p" bench/vaelii/bench/ab.clj | grep -o "#'[A-Za-z0-9-]*" | cut -c3-)
+SIDE_OUT="$AB_ROOT/run-$$.side"
+RUN_T0=$SECONDS; SIDES_DONE=0
+
+# ab_frame <name> <rep index> <side t0> paints the live row: a bar over every probe of
+# every rep, the rep, side and probe running, and the run's clock.  The time left is read
+# at the mean pace of the sides finished.
+# shellcheck disable=SC2329  # runs through ui_follow's "$@"
+ab_frame() {
+  local name="$1" r="$2" t0="$3" got per=${#PROBES[@]} total reached text left
+  got=$(grep -c '^ab-result' "$SIDE_OUT" 2>/dev/null); got=${got:-0}
+  (( per > 0 )) || per=1
+  total=$(( REPS * 2 * per )); reached=$(( SIDES_DONE * per + got ))
+  text="rep $r/$REPS · $name"
+  if ! grep -q '^ab-java' "$SIDE_OUT" 2>/dev/null; then text+=" · starting the JVM"
+  elif (( got < ${#PROBES[@]} )); then text+=" · $((got + 1))/${#PROBES[@]} ${PROBES[got]}"; fi
+  text+=" · $(ui_dur $((SECONDS - RUN_T0)))"
+  if (( SIDES_DONE > 0 )); then
+    left=$(( (t0 - RUN_T0) * (REPS * 2 - SIDES_DONE) / SIDES_DONE - (SECONDS - t0) ))
+    (( left > 0 )) && text+=" · ~$(ui_dur "$left") left"
+  fi
+  ui_paint "  $U_ACC${UI_SPIN[SECONDS % 10]}$U_OFF $(ui_bar "$reached" "$total" 24) $(ui_nums "$text")"
+}
 
 # side <name> <dir>: one JVM, every probe, rows appended to the TSV.  A JVM that exits
 # non-zero stopped at a probe that threw, and the probes after it printed nothing.
 side() {
   local name="$1" dir="$2" out rc
-  out=$(cd "$dir" && lein with-profile +bench run -m vaelii.bench.ab ${ONLY[@]+"${ONLY[@]}"} 2>&1)
+  if (( LIVE )); then ui_follow ab_frame "$name" "$((rep - FIRST + 1))" "$SECONDS" & frame_pid=$!; fi
+  (cd "$dir" && exec lein with-profile +bench run -m vaelii.bench.ab ${ONLY[@]+"${ONLY[@]}"}) >"$SIDE_OUT" 2>&1
   rc=$?
+  if (( LIVE )); then kill "$frame_pid" 2>/dev/null; wait "$frame_pid" 2>/dev/null; frame_pid=""; fi
+  out=$(<"$SIDE_OUT")
+  SIDES_DONE=$((SIDES_DONE + 1))
   printf '%s\n' "$out" | sed "s/^/[$name] /" >>"$LOG"
   printf '%s\n' "$out" | awk -v s="$name" -v r="$rep" '$1=="ab-result"{print r"\t"s"\t"$2"\t"$3}' >>"$TSV"
   if [[ $rc -ne 0 ]] || ! grep -q '^ab-result' <<<"$out"; then
@@ -150,12 +230,17 @@ side() {
 
 : >"$TSV"
 for rep in $(seq "$FIRST" $((FIRST + REPS - 1))); do
-  echo "perf-progress $((rep - FIRST + 1))/$REPS" >&2
+  (( LIVE )) || echo "perf-progress $((rep - FIRST + 1))/$REPS" >&2
+  rep_t0=$SECONDS
   if (( rep % 2 )); then side base "$BASE_TREE" && side head "$ROOT"
   else                   side head "$ROOT"      && side base "$BASE_TREE"; fi || exit 3
+  (( LIVE )) && printf '  %s %s\n' "${U_OK}✓${U_OFF}" \
+    "$(ui_nums "rep $((rep - FIRST + 1))/$REPS · $(ui_dur $((SECONDS - rep_t0)))")"
 done
 
-judge "$THRESHOLD" "$TSV" | tee -a "$LOG"
+out=$(judge "$THRESHOLD" "$TSV")
+printf '%s\n' "$out" >>"$LOG"
+show "$out"
 
 ln -sfn "$(basename "$LOG")" "$AB_ROOT/latest" 2>/dev/null || true
 verdict=$(grep -E '^[0-9]+ (probe\(s\) within|of [0-9]+ probes REGRESSED)' "$LOG" | tail -1)

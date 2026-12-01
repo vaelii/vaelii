@@ -162,7 +162,47 @@ justified by the map and its declaration under the informant `result` or `genlRe
 not stored as a premise, so it leaves with the last declaration or with the map. Its
 class is the one the justification confers: a `:default` declaration gives a `:default`
 type (`nat_test/a-materialized-result-type-is-no-premise-and-rests-on-its-declaration`).
-A type a caller stated as well keeps its premise mark beside the justification. The map is asserted with chaining off unless a `resultArg` of `F` is
+A type a caller stated as well keeps its premise mark beside the justification.
+
+A `(T K)` membership is **placed**, not stored in CxUniverse. Each believed `(result F T)`
+places its own membership, wherever it is stored and whichever context wrote the
+application, so the placements are a function of the stored declarations. The mint places
+the membership in `(CxTimeFn monad time)`. The monad is the declaring context's. The time
+is the meet of that context's time (`cxTimeOf`) and the value's existence
+([time.md](time.md#the-time-a-thing-occupies)), both read from the declaring context. The
+existence check reads a fact's bounds from the fact's own context, and the membership's
+slice sees the declaring context, so the two read one set of bounds. A bound stated in a
+context the declaring context does not see moves no membership. A read before the value
+exists therefore answers unknown, and a read after it answers true. A read at the
+declaration's monad answers unknown, because the monad covers `Forever` and the value does
+not exist forever; a read in a slice inside the interval answers true. A copy a lift stores
+places nothing of its own. The eternal lift copies a declaration stated in a slice into
+the context the slice slices
+([contexts.md](contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)),
+and the declaration places its membership in the slice alone. A `(genl K T)` edge stays in
+CxUniverse, because a type edge is not bounded by a value's existence.
+
+The meet is decomposed into its **unbroken pieces** and the mint places one membership in
+each. A `TimeIntersectionFn` gives the pairwise meet of its factors' pieces. An
+`intermittent_time` gives its stated `partOf` pieces, and any other time is one piece. Two
+pieces the calendar or the point order shows disjoint have no meet, so an empty placement
+time places no membership and mints no slice. A read in a piece answers true and a read in
+a gap answers unknown, because no placement names the gap.
+
+`re-place-result-types!` reconciles the stored memberships with the placements the current
+state gives. It stores the new placements before it drops the justifications of the old
+ones, so a store that throws leaves the old memberships. It runs for the constants a write
+or a retraction moves. A declaration moves its function's constants. A context time, or a
+`genlCx` edge from the declaring context or a context above it, moves the constants that
+context declares. A bound, a `birthDate` included, moves its value. A `partOf`, an
+`intermittent_time` or a fact the point order reads a link from (`startOf`, `endOf`, an
+interval relation) moves the constants whose existence or declaring context's time names a
+time it names. It moves those of a time that time is part of, and of a time it starts or
+ends, as well. A link between two points neither of which bounds such a time re-places
+nothing, even where a chain of links through it orders two pieces. A `genlCx` edge or a
+bound a rule concludes re-places nothing when it arrives.
+
+The map is asserted with chaining off unless a `resultArg` of `F` is
 declared ([defenses.md](defenses.md#the-mints-natformula-fact-does-not-chain)). `assert`
 stores synchronously, so a second occurrence of `E` in the same sentence dedups against
 the first; a `(rewriteOf T E)` declaration short-circuits the mint to the real term `T`.
@@ -554,15 +594,22 @@ spellings can otherwise reason with only that one.
   Removing the premise still withdraws its support.
 
 A corresponding predicate marked `not_assertible` ([naf.md](naf.md)) has no stored facts,
-and a prover answers it. An application of its function resolves on a read and on a write
-to the one ground value the prover registry binds at the value position, solved in the
+and a prover answers it. An application of its function resolves to the one ground value
+the prover registry binds at the value position. The prover solves that value in the
 reader's or writer's context (`nat-read/correspondence-value`), and nothing is minted
-while that value exists. `CxMonadOfFn` and `CxTimeOfFn` are the shipped cases
+while it exists. `CxMonadOfFn` is the shipped case
 ([time.md](time.md#a-context-at-a-time-cxtimefn-and-the-monad)). The resolution is order
-independent only where the prover's answer is fixed once the application can be written:
-`ContextPartsProver` reads only the `natFormula` map a mint writes once. A write reads
-the map's stated rows (`nat-read/*stated-maps?*`), and a read reads the believed ones, so
-a merge that restates the map, such as a meet's rewrite
+independent only where the prover's answer is fixed once the application can be written.
+
+`cxTimeOf` is assertible, so a written `(CxTimeOfFn c)` mints the application's own
+constant and a stored `(cxTimeOf c V)` reaches it through the merge when `V` is a plain
+symbol. A calendar time is an `unreifiable_function` application and stays structural;
+`chain/value-entries` requires `(symbol? v)` and `res/values-of` skips a sequential value,
+so the merge does not carry it and the application keeps its constant. That is the
+recorded limit: `(CxTimeOfFn c)` answers by its constant in every arrival order, while
+`(cxTimeOf c ?t)` answers the calendar time the author stated. A write reads the map's
+stated rows (`nat-read/*stated-maps?*`), and a read reads the believed ones, so a merge
+that restates the map, such as a meet's rewrite
 ([canonicalization.md](canonicalization.md#a-meet-a-stated-inclusion-absorbs)), moves
 what a read answers and leaves what a write stores.
 
@@ -598,7 +645,7 @@ The settle chains from what it places, except
 under a `{:chain? false}` write, which places the derivations and chains nothing from them.
 The cost is linear in the uses of the queued
 constant and reads no other constant's uses
-(`perf/default-value-beside-uses`). A copy rests on its fact, so a defeat of the fact
+(`lein perf --only default-value-beside-uses`). A copy rests on its fact, so a defeat of the fact
 takes every copy OUT through ordinary labels
 (`nat_test/a-default-value-defeated-takes-every-copy-out`). A copy's strength is capped by
 its antecedents as a firing's is. A copy of a forced-monotonic sentence over a `:default`
@@ -1069,10 +1116,11 @@ beside the first. A
 the constant *is*, and counting it as a use would make every placeholder immortal.
 
 **Bookkeeping is decided by authorship, not by shape.** `K`'s own sentexes are its
-`natFormula` map plus exactly what `mint-nat!` wrote about it, and `nat/minted-for`
-re-derives that set the way the mint derived it: `(T K)` for each believed `(result F
-T)`, `(genl K T)` for each `(genlResult F T)`, `F` being the function of the expression
-`K` maps to. A correspondence projection, derived from `K`'s map and a declaration
+`natFormula` map plus exactly the rows `mint-nat!` placed for it, in whichever context the
+placement wrote each one to. A placed row is a `(T K)` or `(genl K T)` with a justification
+under `result` or `genlResult` that has a map of `K` among its antecedents
+(`nat/nat-bookkeeping-of?`). A row a caller stated with no such justification is a use. A
+correspondence projection, derived from `K`'s map and a declaration
 (`nat/projected-from?`), is `K`'s own too, and a merge `(rewriteOf V K)`, derived from a value fact and
 a declaration, counts as a use. A record the argument-type entailment
 derives off `K`'s own sentexes alone is `K`'s own as well (`nat/entailed-from?`), and
@@ -1084,9 +1132,9 @@ a record with one justification resting on a use, or a rule's conclusion, is a u
 Everything else naming `K` is somebody's
 assertion whatever its arity — `(prime K)` is a claim about `K` exactly as `(noted Author
 K)` is, and a sweep reading arity alone would retract the claim along with the constant.
-The set is computed behind a **delay**, and the `natFormula` clause is tested first: a
-constant a teardown collects has its map and nothing else left, so the common answer is
-reached without reading the declarations at all. Retracting a `result` declaration after
+The `natFormula` clause is tested first. A justification is read only for a row of the
+shape `(T K)` or `(genl K T)`, so a constant a teardown collects, which has its map and
+nothing else left, reads none. Retracting a `result` declaration after
 the mint takes the materialized `(T K)` with it, and the uses alone then hold `K`
 (`order_independence_test/a-retracted-result-declaration-reads-as-never-declared`).
 
@@ -1238,7 +1286,7 @@ application's written order moves to the sorted one's.
 
 A `(result F T)` or `(genlResult F T)` asserted after constants were minted for `F`
 materializes `(T K)` or `(genl K T)` on each of them, justified as the mint justifies it
-when the declaration comes first (`nat/reconcile-nats!`). A mint's `(natFormula K E)` map, whose
+when the declaration comes first (`nat/re-place-result-types!`). A mint's `(natFormula K E)` map, whose
 `K` is the constant `E` names, gets the same `(T K)` or `(genl K T)` and the same
 justification when it is asserted after the declaration, as a text KB's reload asserts it.
 
@@ -1255,7 +1303,7 @@ justification when it is asserted after the declaration, as a text KB's reload a
   (`maybe-reify-nats`, `mint-nat!`), and the rename / remove / correspondence maintenance — the orphan questions among it
   (`orphan?` per constant, `orphans-named-by` over a region, `orphaned-constants` over
   the KB, `reified-nats-in` for the candidates), `collision-merges`, the merges a
-  collision owes, and `reconcile-nats!`, the declared result. Reads the store,
+  collision owes, and `re-place-result-types!`, the declared result. Reads the store,
   taxonomy and belief directly, and reaches assertion through `wiring/assert-sentence`.
 - `vaelii.impl.resolution` — the correspondence reads (`correspondence-of`,
   `believed-correspondences`, `corresponding-values`), the second spelling a goal naming
@@ -1263,7 +1311,7 @@ justification when it is asserted after the declaration, as a text KB's reload a
   (`respell-applications`, which `kb-sentex` runs).
 - `vaelii.impl.nat-maintenance` — the sequencing the write paths run around that:
   `reconcile-assert` once a sentence is stored (the collision merges, derived and
-  re-chained, `reconcile-nats!`, the correspondence derivations it moves, then the structural `genlCx` edges the fact entails and the merges
+  re-chained, the result types a declaration, a map, a bound or a time moves, the correspondence derivations it moves, then the structural `genlCx` edges the fact entails and the merges
   those edges license) and `collect-orphans!` on the `retract!` and `edit!` sweeps, which
   re-places the derivations the removal moved and loops `remove-orphaned-nats!` to a
   fixpoint. The teardown entry point is an argument, so the

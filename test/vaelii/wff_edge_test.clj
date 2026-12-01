@@ -1,24 +1,11 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.wff-edge-test
-  "The well-formedness checkers that had no tests, and the error *contract*.
-
-  The wff dispatch (the `:wff` column of `vaelii.impl.special`'s table, walked by
-  `special/wff-problems`) routes each special predicate to its checker.  `genl` and
-  `arg` are covered; `genlCx`'s cycle branch, `disjoint_metatype`, the six
-  predicate properties routed through `prop-problems`, and `inverse` are not — so a
-  predicate whose entry loses its `:wff` arm falls through to `[]` and is accepted
-  unchecked, with nothing to notice.
-
-  The second half is about how a refusal is *reported*.  The contract is
-  that every `ex-info` `assert` throws carries a `:type` — `:naming`
-  `:not-well-formed` `:not-ground` `:arg-type` `:disjoint` `:functional` — so a
-  caller can discriminate without guessing from which keys happen to be present.
-  Six of those eight were asserted nowhere: every test used a bare
-  `(thrown? ExceptionInfo ...)`, which passes just as happily when the check
-  regresses into throwing for a *different* reason.  `stratification_test` names
-  that risk in its own docstring; this holds the rest of the error paths to the same
-  bar."
+  "The wff checks of `genlCx`'s cycle branch, `disjoint_metatype`, the predicate marks
+  `wff/prop-problems` serves and `inverse`, and the `:type` every `ex-info` `assert` throws
+  carries (`:naming`, `:not-well-formed`, `:not-ground`, `:arg-type`, `:disjoint`,
+  `:functional`).  A refusal test here reads the `:type`, since a bare `thrown?` passes
+  when the check throws for another reason."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
@@ -36,11 +23,8 @@
         "a context that genlCxs itself")))
 
 (tu/deftest-kb genlCx-rejects-a-cycle-through-another-context
-  ;; Like `genl`, a context cycle is refused at assert: `genlCx-problems` reads the
-  ;; global `genlCx` closure and refuses an edge whose super already sees its sub, so
-  ;; the context hierarchy is a partial order.  The one-way edges below are admitted;
-  ;; the edge that would close the loop is not, and nothing it would have changed does.
-  ;; See the note atop `wff`.
+  ;; `genlCx-problems` refuses an edge whose super already sees its sub in the global
+  ;; closure, so the one-way edges are admitted and the edge closing the loop is not.
   (tu/with-terms [CxAlpha CxBeta]
     (v/assert kb (list 'genlCx CxAlpha 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'genlCx CxBeta CxAlpha) 'CxUniverse)
@@ -168,13 +152,8 @@
             (:type (tu/write-conviction kb (list parentOf Boulder Muffet) 'CxUniverse)))
          "Boulder is a rock, and rock is disjoint from person"))))
 
-;; The values are **numbers**, and that is the point rather than an incidental
-;; choice.  A functional clash between two *symbols* is not an error (docs/equality.md):
-;; two spellings may denote one thing, so the KB derives `(equals V1 V2)` and merges
-;; them instead of weighing the second fact.  A clash the equality closure cannot
-;; express is a nogood, and numbers are exactly that case: the closure is a
-;; partition over symbols, and no merge can make 1980 and 1990 one thing.
-;; `equality_test` owns the other half.
+;; Numbers, because two symbol fillers merge instead (docs/equality.md) and no merge
+;; makes 1980 and 1990 one thing.  `equality_test` owns the merge half.
 (tu/deftest-kb a-functional-clash-is-a-functional-nogood
   (tu/with-terms [birthYearOf Ann]
     (v/assert kb (list 'functional birthYearOf) 'CxNaturalWorld)

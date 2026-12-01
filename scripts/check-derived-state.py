@@ -88,6 +88,7 @@ NOT_DERIVED: dict[tuple[str, str], str] = {
     ("progress.clj", "timer"): "the executor that logs the progress lines no tick does",
     ("disk/files.clj", "dir-fsync-warned"): "a one-time warning flag",
     ("disk/index_snapshot.clj", "image-state"): "the write cadence of the index image",
+    ("disk/index_snapshot.clj", "mmap"): "a delay over the optional JDK 22+ mmap functions",
     ("disk/lock.clj", "held"): "the directory locks this process holds",
     ("disk/record_store.clj", "rewrite-barrier"): "a test hook inside compaction",
     ("feed.clj", "dispatch"): "the renderer `vaelii.core` installs",

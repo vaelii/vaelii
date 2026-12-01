@@ -1,74 +1,14 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.reads
-  "The named entry points onto the index — a read **as stored**, or a read **as believed**.
-
-  The fourth invariant is that a stored sentex is not a believed one (README.md, \"The
-  model in one page\").  Every `IndexStore` posting is storage: it holds a defeated
-  default, a conclusion whose support was withdrawn and a spelling an equality retired,
-  because all three are revivable and the index is not where belief lives.  So a caller
-  reading a posting has a question to answer, and until it is asked in the name of the
-  read nothing distinguishes the caller that answered it from the one that forgot.
-
-  This namespace is where it is asked.  Every raw `vaelii.impl.protocols` index read
-  outside a short list of implementers goes through an entry point here, and the entry point's own
-  name says which answer it gives — `lein lint`'s **E16** is what keeps that true, and
-  its allowlist is the one place the exceptions are written down.
-
-  ## The two entry points, and why they take different arguments
-
-  - **`as-stored-…` takes the index store.**  An as-stored read *is* an index
-    operation, so the entry point's arglist is the protocol method's and nothing else is in
-    scope.  A caller reaching one is saying it wants storage: a candidate set it filters
-    itself, a name set that must over-approximate, a diagnostic that reports what is
-    written.  Each entry point below says what a stored-but-disbelieved answer is *for*.
-  - **`in-…` takes the KB.**  Labels live in the JTMS, so this read is a question
-    about the KB and not about the index, which is the distinction the arglists carry.
-    The filter is `jtms/in?`: it drops a **superseded** spelling and keeps a defeated
-    sentex.  A caller that answers belief at a context filters again through
-    `vaelii.impl.except`.
-
-  An entry point over a named method is a **wrapper and never a rewrite**: one call to
-  the method, the same laziness, the same count-aware path.  An entry point over the
-  `family-*` methods tallies its family's `:reads` here, one per logical read, since the
-  method serves every family and tallies nothing.  An argument read is the slot predicate set
-  and then a node per predicate in it, and tallies `:argument-slot` and `:argument-root`
-  once each, which is what keeps `assert_cost_test` reading the same numbers.
-
-  ## A read over every context is named `…-global`
-
-  A family read takes the reader's ancestor set, and passes `p/every-context` only where it
-  reads past every reader on purpose: a name set scoped later, the taxonomy's supporters, a
-  census.  The entry point that forwards `p/every-context` ends in `-global`, and lint
-  E16 holds the allowlist of its callers (docs/indexing.md, \"The family methods\").
-
-  ## Where there is only one entry point, and why
-
-  - **The cardinalities** (`stored-count-…`) count a posting set's members.  Belief is
-    not in the index, so there is no O(1) believed count and this namespace does not
-    pretend otherwise: a count of IN records is `(count (in-… …))` and is O(n).  The
-    public readers state the same thing (`vaelii.core/count-with-functor`).
-  - **The vocabulary** (`stored-terms-global`, `stored-term-count-global`) is the set
-    of names the term index is keyed by.  A name enters with the first sentex mentioning it and leaves
-    with the last, so it answers *what this KB talks about* — a question defeat does not
-    change.
-  - **The watched-rule set** (`watched-rule?`, `watched-rules`, `watched-rules-on`)
-    answers \"which rules might need re-checking\", never \"does the exception hold\", and
-    stores no truth value at all (`protocols/IndexStore`).  Filtering it by belief would
-    narrow a re-check queue, and a missed re-check is a wrong belief where an extra one
-    is a query nobody needed.
-
-  ## Two belief questions this namespace does not answer
-
-  - **Whether a rule may fire** is `resolution/rule-believed?`, a read of the network
-    label, and not `jtms/in?`: a sentex the TMS holds no node for is *available*, an arm
-    a plain membership test does not have.  So `as-stored-rules-by-antecedent-global` and
-    its consequent twins have no `in-…` sibling here, and a chainer asks
-    `res/rule-believed?` of each handle it means to fire.
-  - **`resolution/*belief-blind*`** is not read here.  It is a named opt-out scoped to
-    the retrieval entry point that resolves `CxEverything`, and no caller of these entry points is on
-    that path — an entry point that consulted it would extend the opt-out to reads nobody granted
-    it to."
+  "This namespace holds the named entry points onto the index.  `as-stored-…` and
+  `stored-count-…` take the index store and read as stored; `in-…` takes the KB and filters
+  by `jtms/in?`, which drops a superseded spelling and keeps a defeated sentex.  A read passing `p/every-context` ends in
+  `-global`.  Every raw `vaelii.impl.protocols` index read outside the implementers goes
+  through an entry point here (lint E16), and an entry point over a `family-*` method
+  tallies its family's `:reads`.  No entry point reads `res/*belief-blind*`, which only the
+  `CxEverything` retrieval entry point grants (docs/contexts.md).  See docs/nmtms.md,
+  \"Belief filtering is a namespace boundary\", and docs/indexing.md, \"The family methods\"."
   (:require [vaelii.impl.jtms :as jtms]
             [vaelii.impl.profile :as prof]
             [vaelii.impl.protocols :as p]
@@ -301,11 +241,7 @@
 
 (defn stored-count-children
   "How many child tokens sit under interior prefix `prefix` — the trie's distinct-value
-  count at a position, answered without building the child set.
-
-  What the planner's cost model divides by, so it must not scale with the KB:
-  `(count (stored-children …))` would, and this does not: `family-child-count` answers
-  the child set's cardinality without building it."
+  count at a position, answered without building the child set (docs/indexing.md §1)."
   [index prefix]
   (prof/record-read :trie-counts)
   (long (p/family-child-count index :trie prefix)))
@@ -893,7 +829,7 @@
   firing path runs.
 
   The set stores no truth value, so there is no second entry point: it answers which rules
-  carry an `exceptWhen` at all, never whether one holds.  Whether the exception *fires* is
+  carry a re-check condition at all (`watched-rules`), never whether one holds.  Whether the exception *fires* is
   `provers/exceptions-block?`, and whether the rule itself may fire is
   `resolution/rule-believed?`."
   [index handle]
@@ -931,6 +867,13 @@
   [index pred handle]
   (prof/record-read :exception-index)
   (p/family-member? index :exception-index [pred] handle))
+
+(defn as-stored-exception-keys
+  "The predicates the re-check index posts rule `handle` under, as a set: every posting
+  since its write, a taxonomy move's among them.  One read."
+  [index handle]
+  (prof/record-read :exception-keys)
+  (p/family-leaf index :exception-keys [handle]))
 
 ;; ---- reads scoped to the contexts a reader sees ---------------------------
 

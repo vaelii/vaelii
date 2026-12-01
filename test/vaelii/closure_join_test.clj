@@ -575,6 +575,113 @@
       (v/retract! kb exc)
       (is (holds? kb (list stray Tom) U) "and the denial is back"))))
 
+(defn- denied-exception-reads
+  "Write the separation `mark` over `qa` and `qb` in CxUniverse, then the steps of `order`.
+  The steps are the `facts` the `arm`'s rule reads, the rule, a `:default` exception over
+  the pair, and its `:monotonic` denial in CxUniverse or, when `below?`, in CxA.  The `arm`
+  is `:disjoint` (`separated-rule`) or `:denial` (`denial-rule`).  With `sub?`, the facts
+  name `qsub`, a `:monotonic` subtype of `qa`, in place of `qa`.  Returns whether
+  CxUniverse and CxA believe the rule's conclusion, read with the denial standing, then
+  again after retracting it."
+  [kb arm mark below? order sub?]
+  (tu/with-terms [pairOf qualifies pet stray kind qa qb qsub Tom CxA]
+    (let [M    {:strength :monotonic}
+          lo   (if sub? qsub qa)
+          exc  (list 'siblingDisjointException qa qb)
+          cx   (if below? CxA U)
+          goal (if (= :disjoint arm) (list qualifies lo qb) (list stray Tom))
+          read #(vector (holds? kb goal U) (holds? kb goal CxA))]
+      (v/assert kb (list 'genlCx CxA U) U M)
+      (doseq [s (cond-> (if (= :sibling mark)
+                          [(list 'sibling_disjoint kind) (list 'genl qa kind) (list 'genl qb kind)]
+                          [(list 'partition kind qa qb)])
+                  sub? (conj (list 'genl qsub qa)))]
+        (v/assert kb s U M))
+      (doseq [step order]
+        (case step
+          :facts     (if (= :disjoint arm)
+                       (v/assert kb (list pairOf lo qb) U)
+                       (do (v/assert kb (list pet Tom) U) (v/assert kb (list lo Tom) U)))
+          :rule      (v/assert kb (if (= :disjoint arm)
+                                    (separated-rule pairOf qualifies)
+                                    (denial-rule pet qb stray))
+                               U)
+          :exception (v/assert kb exc U)
+          :denial    (v/assert kb (list 'not exc) cx M)))
+      (let [denied (read)]
+        (v/retract! kb (v/handle-of kb (list 'not exc) cx))
+        [denied (read)]))))
+
+(def ^:private exception-ingredients [:facts :rule :exception :denial])
+
+(def ^:private exception-rotations
+  (for [i (range (count exception-ingredients))]
+    (let [[a b] (split-at i exception-ingredients)] (concat b a))))
+
+(defn- believed-where-the-exception-is-not
+  "Assert, for each `[mark below? order sub?]` of `rows`, that the `arm`'s conclusion is
+  believed where the denial defeats the exception and only there, and that retracting the
+  denial withdraws it everywhere.  A `sub?` row's conclusion is believed everywhere in both
+  reads: the `:sibling` mark also separates `qsub` from `qb`, a pair no exception names."
+  [kb arm rows]
+  (doseq [[mark below? order sub?] rows]
+    (is (= (if sub? [[true true] [true true]] [[(not below?) true] [false false]])
+           (denied-exception-reads kb arm mark below? order sub?))
+        (str mark " " below? " " (vec order) (when sub? " sub")))))
+
+(tu/deftest-kb a-separation-firing-is-believed-where-its-exception-is-not-whichever-ingredient-arrived-last
+  ;; each rotation puts a different ingredient last, under a different mark and denial context
+  (believed-where-the-exception-is-not
+   kb :disjoint (concat (map vector [:sibling :sibling :partition :partition] [false true false true]
+                             exception-rotations)
+                        (map vector (repeat :sibling) [false true false true] exception-rotations
+                             (repeat true))))
+  (testing "chain-report reads a firing the exception blocks at its context as a refusal"
+    (tu/with-terms [pairOf qualifies kind qa qb]
+      (v/assert kb (list 'partition kind qa qb) U {:strength :monotonic})
+      (let [rh (v/assert kb (separated-rule pairOf qualifies) U)]
+        (v/assert kb (list 'siblingDisjointException qa qb) U)
+        (v/assert kb (list pairOf qa qb) U)
+        (is (= {:placed 0 :refused 1 :status :blocked
+                :refusals [{:state :blocked :reason :separation :conseq (list qualifies qa qb)
+                            :context U}]}
+               (some #(when (= rh (:rule %)) (select-keys % [:placed :refused :refusals :status]))
+                     (v/chain-report kb))))))))
+
+(tu/deftest-kb ^:slow a-separation-firing-is-believed-where-its-exception-is-not-in-every-order
+  (believed-where-the-exception-is-not
+   kb :disjoint (for [mark [:sibling :partition], below? [false true]
+                      sub? (if (= :sibling mark) [false true] [false])
+                      order (oi/permutations exception-ingredients)]
+                  [mark below? order sub?])))
+
+(tu/deftest-kb a-separation-denial-firing-is-believed-below-a-denial-of-its-exception-whichever-ingredient-arrived-last
+  ;; each rotation puts a different ingredient last, under a different mark
+  (believed-where-the-exception-is-not
+   kb :denial (concat (map vector [:sibling :partition :sibling :partition] (repeat true)
+                           exception-rotations)
+                      (map vector (repeat :sibling) [false true false true] exception-rotations
+                           (repeat true))))
+  (testing "chain-report reads a firing the exception blocks at its context as a refusal"
+    (tu/with-terms [pet stray kind qa qb Tom]
+      (v/assert kb (list 'partition kind qa qb) U {:strength :monotonic})
+      (let [rh (v/assert kb (denial-rule pet qb stray) U)]
+        (v/assert kb (list 'siblingDisjointException qa qb) U)
+        (v/assert kb (list pet Tom) U)
+        (v/assert kb (list qa Tom) U)
+        (is (= {:placed 0 :refused 1 :status :blocked
+                :refusals [{:state :blocked :reason :separation :conseq (list stray Tom)
+                            :context U}]}
+               (some #(when (= rh (:rule %)) (select-keys % [:placed :refused :refusals :status]))
+                     (v/chain-report kb))))))))
+
+(tu/deftest-kb ^:slow a-separation-denial-firing-is-believed-below-a-denial-of-its-exception
+  (believed-where-the-exception-is-not
+   kb :denial (for [mark [:sibling :partition], sub? (if (= :sibling mark) [false true] [false])
+                    below? (if sub? [false true] [true])
+                    order (oi/permutations exception-ingredients)]
+                [mark below? order sub?])))
+
 (tu/deftest-kb an-edge-between-two-marked-types-withdraws-a-separation-denial-firing-until-it-leaves
   ;; the mark's edges and memberships are monotonic, so the query reads the denial
   (doseq [[label mark] marks]
@@ -622,3 +729,119 @@
                       :disjoint #(v/assert kb (list 'disjoint dog cat) U)}]
             (doseq [k order] ((step k)))
             (is (some? (v/handle-of kb (list adoptable Tom) U)))))))))
+
+;; ---- a stored antecedent reads the stored sentexes ----------------------
+
+(defn- stored-pair-rule
+  "*A pair a stored `genl` edge states qualifies.*"
+  [pairOf qualifies]
+  (list 'set/forwardRule
+        (list 'implies (list 'and (list pairOf '?a '?b) (list 'stored (list 'genl '?a '?b)))
+              (list qualifies '?a '?b))))
+
+(tu/deftest-kb a-stored-genl-antecedent-reads-the-stated-edges-alone
+  (doseq [rule-first? [true false]]
+    (testing (if rule-first? "the rule first" "the facts first")
+      (tu/with-terms [pairOf qualifies pug dog mammal]
+        (let [rule  #(v/assert kb (stored-pair-rule pairOf qualifies) U)
+              facts #(do (v/assert kb (list 'genl pug dog) U)
+                         (v/assert kb (list 'genl dog mammal) U)
+                         (doseq [[a b] [[pug dog] [pug mammal] [pug pug]]]
+                           (v/assert kb (list pairOf a b) U)))]
+          (if rule-first? (do (rule) (facts)) (do (facts) (rule)))
+          (let [stored? (fn [x y] (some? (v/handle-of kb (list qualifies x y) U)))]
+            (is (stored? pug dog))
+            (is (not (stored? pug mammal)) "the closure's far pair")
+            (is (not (stored? pug pug)) "the closure's reflexive pair")))))))
+
+(tu/deftest-kb a-stored-query-answers-the-stated-edges-alone
+  (tu/with-terms [pug dog mammal]
+    (v/assert kb (list 'genl pug dog) U)
+    (v/assert kb (list 'genl dog mammal) U)
+    (is (holds? kb (list 'stored (list 'genl pug dog)) U))
+    (is (not (holds? kb (list 'stored (list 'genl pug mammal)) U)))
+    (is (= #{dog} (set (map '?y (v/query kb (list 'stored (list 'genl pug '?y)) U)))))))
+
+(tu/deftest-kb a-stored-disjoint-antecedent-reads-the-declaration-in-both-orders-and-no-inherited-or-separated-pair
+  (tu/with-terms [marked whole qa qb pug dog cat]
+    (v/assert kb (list 'partition whole qa qb) U)
+    (v/assert kb (list 'disjoint dog cat) U)
+    (v/assert kb (list 'genl pug dog) U)
+    (v/assert kb (list 'set/forwardRule
+                       (list 'implies (list 'stored (list 'disjoint '?a '?b))
+                             (list marked '?a '?b)))
+              U)
+    (is (holds? kb (list 'disjoint pug cat) U) "the query answers the inherited pair")
+    (is (holds? kb (list 'disjoint qa qb) U) "and the partition's pair")
+    (let [stored? (fn [x y] (some? (v/handle-of kb (list marked x y) U)))]
+      (is (and (stored? dog cat) (stored? cat dog)) "the symmetric mark licenses the second order")
+      (is (not (or (stored? pug cat) (stored? cat pug))))
+      (is (not (or (stored? qa qb) (stored? qb qa)))))))
+
+(tu/deftest-kb a-stored-antecedent-reads-no-spec-predicates-fact
+  (doseq [rule-first? [true false]]
+    (testing (if rule-first? "the rule first" "the facts first")
+      (tu/with-terms [ownerOf keeperOf flagged Ann Rex Bo]
+        (let [rule  #(v/assert kb (list 'set/forwardRule
+                                        (list 'implies (list 'stored (list ownerOf '?x '?y))
+                                              (list flagged '?x)))
+                               U)
+              facts #(do (v/assert kb (list 'genl keeperOf ownerOf) U)
+                         (v/assert kb (list keeperOf Bo Rex) U)
+                         (v/assert kb (list ownerOf Ann Rex) U))]
+          (if rule-first? (do (rule) (facts)) (do (facts) (rule)))
+          (is (holds? kb (list ownerOf Bo Rex) U) "the query reads the spec predicate's fact")
+          (is (some? (v/handle-of kb (list flagged Ann) U)))
+          (is (nil? (v/handle-of kb (list flagged Bo) U))))))))
+
+(tu/deftest-kb a-stored-is-refused-in-a-consequent-under-a-not-and-over-a-conjunction
+  (tu/with-terms [p q Ann]
+    (doseq [s [(list 'implies (list p '?x) (list 'stored (list q '?x)))
+               (list 'implies (list 'and (list p '?x) (list 'not (list 'stored (list q '?x))))
+                     (list q '?x))
+               (list 'implies (list 'stored (list 'and (list p '?x) (list q '?x)))
+                     (list q '?x))
+               (list 'stored (list p Ann))]]
+      (is (thrown? clojure.lang.ExceptionInfo (v/assert kb s U)) (pr-str s)))))
+
+;; ---- a monotonic antecedent reads the routes held at :monotonic ----------
+
+(defn- strict-pair-rule
+  "*A pair whose first member is below its second through `:monotonic` edges qualifies*."
+  [pairOf qualifies]
+  (list 'set/forwardRule
+        (list 'implies (list 'and (list pairOf '?a '?b) (list 'monotonic (list 'genl '?a '?b)))
+              (list qualifies '?a '?b))))
+
+(tu/deftest-kb a-monotonic-genl-antecedent-reads-only-routes-held-at-monotonic
+  (tu/with-terms [pairOf qualifies pug dog mammal]
+    (v/assert kb (strict-pair-rule pairOf qualifies) U)
+    (v/assert kb (list pairOf pug mammal) U)
+    (v/assert kb (list 'genl pug dog) U {:strength :monotonic})
+    (v/assert kb (list 'genl dog mammal) U {:strength :default})
+    (is (holds? kb (list 'genl pug mammal) U))
+    (is (not (holds? kb (list 'monotonic (list 'genl pug mammal)) U)))
+    (is (not (holds? kb (list qualifies pug mammal) U)) "the forward join agrees")
+    (v/assert kb (list 'genl dog mammal) U {:strength :monotonic})
+    (is (holds? kb (list 'monotonic (list 'genl pug mammal)) U))
+    (is (holds? kb (list qualifies pug mammal) U) "the forward join agrees")))
+
+(tu/deftest-kb a-monotonic-genl-firing-lands-where-a-monotonic-supporter-is-visible
+  (tu/with-terms [pairOf qualifies pug mammal CxStory]
+    (v/assert kb (list 'genlCx CxStory U) U)
+    (v/assert kb (strict-pair-rule pairOf qualifies) U)
+    (v/assert kb (list pairOf pug mammal) U)
+    (v/assert kb (list 'genl pug mammal) U {:strength :default})
+    (let [held (fn [] (mapv #(holds? kb (list qualifies pug mammal) %) [CxStory U]))]
+      (is (= [false false] (held)))
+      (let [h (v/assert kb (list 'genl pug mammal) CxStory {:strength :monotonic})]
+        (is (= [true false] (held)))
+        (v/retract! kb h)
+        (is (= [false false] (held)) "the supporter's retraction withdraws it")))))
+
+(tu/deftest-kb a-monotonic-read-takes-one-genl-literal-in-an-antecedent
+  (tu/with-terms [pet stray]
+    (doseq [r [(list 'implies (list 'monotonic (list pet '?x)) (list stray '?x))
+               (list 'implies (list pet '?x) (list 'monotonic (list 'genl '?x pet)))]]
+      (testing (pr-str r)
+        (is (= [:not-well-formed] (mapv :type (v/check kb r U))))))))

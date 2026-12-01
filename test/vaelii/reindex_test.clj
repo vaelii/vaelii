@@ -4,7 +4,8 @@
   "The index is derived state: `reindex` must rebuild all of it — trie, roots, term
   index, rule index — from the records alone, such that every read answers as it
   did before the index was destroyed."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.set :as set]
+            [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]
             [vaelii.impl.columnar :as columnar]
             [vaelii.impl.memory :as mem]
@@ -92,13 +93,25 @@
       (quot (long (pass)) (count sxs))
       (finally (p/clear-index! store)))))
 
+(def ^:private jdk-major
+  "The JVM's feature release.  `project.clj` adds `-XX:+UseCompactObjectHeaders` at 25,
+  which lowers the allocation counts this test budgets, so the budget is per release."
+  (Integer/parseInt (System/getProperty "java.specification.version")))
+
+(def ^:private byte-budgets
+  "The most bytes per sentex an index write may allocate: 34.9 KB and 26.0 KB on JDK 21,
+  27.5 KB and 18.6 KB on JDK 25 (compact object headers), and 29.3 KB and 20.6 KB on
+  JDK 17.  A per-family vector costs 37.0 KB and 27.5 KB on JDK 25, so each budget sits
+  above the baseline and below the regression."
+  (if (<= 25 jdk-major) [34000 25000] [38000 29000]))
+
 (deftest a-reindexed-sentex-allocates-no-op-vector-per-family
   ;; `flat-family-adds` conjes each family's ops onto the store's one transient batch, so
-  ;; a write allocates no vector per family.  Bytes per sentex over this corpus are
-  ;; 27.5 KB on `KvIndexStore` over the memory backend and 18.6 KB on the columnar store
-  ;; on JDK 25 (compact object headers, project.clj), and 29.3 KB and 20.6 KB on JDK 17.
-  ;; The budgets are 34000 and 24000; a per-family vector costs 37.0 KB and 27.5 KB on
-  ;; JDK 25, over both.
+  ;; a write allocates no vector per family.  `byte-budgets` holds each store's measured
+  ;; baseline and the cost a per-family vector adds on this JVM's feature release; the
+  ;; budgets sit between them.  The allocation counts rise without compact object headers,
+  ;; which `project.clj` adds at JDK 25, so the budget is per release rather than one
+  ;; pair for every JVM.
   (let [n   600
         ind #(symbol (str "Ind" %))
         sxs (into []
@@ -110,10 +123,12 @@
                             (zero? (mod i 5)) (conj (sx/sentex (list 'not (list 'dog (ind i))) 'CxUniverse)))]
                     s))]
     (when-not (tu/instrumented?)
-      (is (< (long (bytes-per-sentex (mem/memory-index-store {:space 83}) sxs)) 34000)
-          "KvIndexStore, bytes per sentex")
-      (is (< (long (bytes-per-sentex (columnar/columnar-index-store {:space 83}) sxs)) 24000)
-          "ColumnarIndexStore, bytes per sentex"))))
+      (let [[kv-budget columnar-budget] byte-budgets]
+        (is (< (long (bytes-per-sentex (mem/memory-index-store {:space 83}) sxs)) kv-budget)
+            "KvIndexStore, bytes per sentex")
+        (is (< (long (bytes-per-sentex (columnar/columnar-index-store {:space 83}) sxs))
+               columnar-budget)
+            "ColumnarIndexStore, bytes per sentex")))))
 
 ;; ---- the re-check index ------------------------------------------------------
 
@@ -215,3 +230,43 @@
             (is (every? #(seq (live %)) [flagged month dog_t scorns])
                 "the world posts a key of each kind")
             (is (= live (rebuilt kb path (partial recheck-postings ks))) (name path))))))))
+
+(deftest a-departing-rule-leaves-no-recheck-posting
+  (doseq [path [:retract :edit-records] decls-first? [true false] rules-leave-first? [true false]]
+    (tu/with-cleared-kb [kb tu/fresh]
+      (tu/with-terms [month cat_t dog_t pet_t scorns admires flagged noteOf a_b a_c a_d a_e a_h a_n
+                      Bob PairFn CxCal]
+        (let [U     'CxUniverse
+              r     (fn [ante c] (list 'implies (list 'and (list pet_t '?x) ante) (list c '?x)))
+              decls #(mapv (fn [[s c o]] (v/assert kb s c (or o {})))
+                           [[(list 'closed_extent_predicate month) CxCal]
+                            [(list 'disjoint cat_t dog_t) U {:strength :monotonic}]
+                            [(list 'negates scorns admires) U]
+                            [(list 'quotedArg noteOf 1 'expression) U]])
+              rules #(mapv (fn [[ante c]] (v/assert kb (r ante c) CxCal {:direction :forward}))
+                           [[(list 'unknown (list flagged '?x)) a_b]
+                            [(list 'not (list month '?x)) a_c]
+                            [(list 'unknown (list 'not (list cat_t '?x))) a_d]
+                            [(list 'unknown (list 'not (list admires '?x Bob))) a_e]
+                            [(list noteOf (list PairFn Bob '?x) "n") a_h] ; a mention: `:rules` alone
+                            [(list 'nonempty '?x) a_n]])
+              _     (v/assert kb (list 'genlCx CxCal U) U)
+              [ds hs] (if decls-first? (let [d (decls)] [d (rules)]) (let [h (rules)] [(decls) h]))
+              ks    ['not month cat_t dog_t pet_t scorns admires flagged noteOf 'nonempty]
+              of    (fn [k] (into {} (keep (fn [[key posted]]
+                                             (when-let [d (not-empty (set/intersection posted (set hs)))]
+                                               [key d])))
+                                  (recheck-postings ks k)))
+              live  (of kb)
+              ek    (delay (tu/test-kb))
+              out!  (fn [xs] (if (and (= :edit-records path) (or (= xs hs) (realized? ek)))
+                               (v/edit-records! @ek {:remove xs})
+                               (run! #(v/retract! kb %) xs)))
+              row   (str (name path) (if decls-first? ", declarations stated first" ", rules stated first")
+                         (if rules-leave-first? ", rules leave first" ", declarations leave first"))]
+          (is (every? #(seq (live %)) [flagged month dog_t scorns 'nonempty])
+              (str row ": the world posts a key of each kind"))
+          (is (= (set hs) (live :rules)) row)
+          (run! out! (if rules-leave-first? [hs ds] [ds hs]))
+          (is (= {} (of (if (realized? ek) @ek kb)))
+              (str row ": every record is gone, so a fresh load posts no rule handle")))))))

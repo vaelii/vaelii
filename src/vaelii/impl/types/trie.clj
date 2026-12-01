@@ -19,19 +19,8 @@
 
 (def promote-at
   "How many child edges a trie node holds as the sorted `int[]` pair before its edges
-  become one primitive hash map — and, at half of this, drop back to the pair.
-
-  The pair is the better structure while a node is narrow: two primitive arrays, no
-  object header between them and the data, and a binary search over a run short enough to
-  sit in a cache line or two.  What it cannot do is grow cheaply, since minting an edge
-  splices both arrays.  64 is where the two costs cross — the splice is still one short
-  `arraycopy`, and a hash map's tables (over-provisioned to a 0.75 load factor, plus the
-  object) are still bulkier than the pair they would replace, which matters because
-  nearly every node in a real trie is on this side of the line.
-
-  Dropping back at *half* rather than at the same width is hysteresis: a node sitting
-  exactly on the boundary would otherwise rebuild its whole edge structure on every
-  add/remove pair, and one rebuild per `promote-at`/2 operations is amortized O(1)."
+  become one primitive hash map; at half of this a map node drops back to the pair
+  (docs/density.md, \"A node's child structure is tiered on its width\")."
   64)
 
 (defn- buf->ints
@@ -75,31 +64,16 @@
   (^:private -node-at       [t prefix])
   (^:private -thaw!         [t]))
 
-;; A `Trie` is in one of two modes.  **Mutable** (the default): a node-linked graph in the
-;; grow-on-demand `counts`/`toks`/`tgts`/`leaves` arrays, supporting incremental
-;; add/remove.  **Frozen** (after `t-compact!`): a read-optimized **CSR** — node i's child
-;; edges are `[foffsets[i], foffsets[i+1])` in the parallel `fedge-tok`/`fedge-tgt` arrays
-;; (sorted by token), its leaf handles `[fleaf-off[i], fleaf-off[i+1])` in `fhandles`, its
-;; count `fcounts[i]`.  No per-node objects at all — the dense-native shape the bench
-;; measured at ~11 MB.  The read primitives dispatch on `frozen?`, so `lookup`/`count-at`/
-;; `children`/`leaves-at` are unchanged; a write (`t-insert!`/`t-remove!`) `-thaw!`s back to
-;; mutable first, matching the bulk-load-then-query workload (compact once, then read).
-;;
-;; A frozen trie holds its leaf columns in **one of two places**, and that is the whole
-;; residency split, and the walk is the half that must never page.  `fleaf-off` /
-;; `fhandles` are heap `int[]` after a `t-compact!`, and `mleaf-off` / `mhandles` —
-;; `IntBuffer` slices of an mmap'd snapshot section — after `snapshot-install!` maps one.
-;; The **skeleton** (`fcounts` `foffsets` `fedge-tok` `fedge-tgt`) is heap either way,
-;; because the lookup walk reads it at every frontier node and a page fault there would
-;; resurrect the leading-variable fan pathology at disk latency.  The leaves are read once,
-;; at a walk's terminus, and are the fact-scaled mass — so they are what pages.  A write
-;; thaws, which copies a mapped run into heap exactly as it rebuilds a frozen one.
-;;
-;; In mutable mode a node's edges are in one of two shapes, by width (see `promote-at`),
-;; and `toks[i]` says which: nil for a leaf, a sorted `int[]` of tokens paralleled by
-;; `tgts[i]` while narrow, an `Int2IntOpenHashMap` from token to child id (with `tgts[i]`
-;; nil) once wide.  Only `-get-child` / `-add-child` / `-detach!` / `-child-arrays` /
-;; `-edges` read the shape; everything above them is written against those five.
+;; A `Trie` is mutable, a node-linked graph in the grow-on-demand `counts`/`toks`/`tgts`/
+;; `leaves` arrays, until `t-compact!` freezes it into CSR arrays: node i's edges are
+;; `[foffsets[i], foffsets[i+1])` in `fedge-tok`/`fedge-tgt` (sorted by token), its leaf
+;; handles `[fleaf-off[i], fleaf-off[i+1])` in `fhandles`, its count `fcounts[i]`.  The read
+;; primitives dispatch on `frozen?`, and a write `-thaw!`s first (docs/density.md).  A
+;; frozen trie's leaf pair is heap (`fleaf-off`/`fhandles`) or mapped from a snapshot
+;; (`mleaf-off`/`mhandles`); the skeleton is heap either way (docs/indexing.md §8).  In
+;; mutable mode `toks[i]` is nil for a leaf, a sorted `int[]` paralleled by `tgts[i]` while
+;; narrow, or an `Int2IntOpenHashMap` to child ids once wide (`promote-at`); only
+;; `-get-child` / `-add-child` / `-detach!` / `-child-arrays` / `-edges` read the shape.
 (deftype Trie [dict
                ^:unsynchronized-mutable ^ints    counts   ; counts[i]  = subtree leaf count
                ^:unsynchronized-mutable ^objects toks     ; toks[i]    = sorted int[] tokens | Int2IntOpenHashMap | nil
@@ -116,7 +90,8 @@
                ^:unsynchronized-mutable ^ints    fleaf-off ; node i leaves: [fleaf-off[i], fleaf-off[i+1])
                ^:unsynchronized-mutable ^ints    fhandles
                ^:unsynchronized-mutable          mleaf-off ; ── the same two, mapped (IntBuffer) ──
-               ^:unsynchronized-mutable          mhandles] ;    exactly one pair is non-nil when frozen
+               ^:unsynchronized-mutable          mhandles  ;    exactly one pair is non-nil when frozen
+               ^:unsynchronized-mutable          marena]   ;    the image release (`release-once`), or nil
   PTrie
   (-ensure! [_ id]
     (when (>= (int id) cap)
@@ -375,10 +350,8 @@
           (let [nodes (persistent! nodes)                        ; n+1 entries: root..terminus
                 tids  (persistent! tids)
                 lp    (-leaf-postings this (nth nodes n))]
-            ;; runs only when the handle is at the leaf: the counts below come down without
-            ;; looking, and a node that reaches zero is freed with its whole subtree, so a
-            ;; stray remove — a handle never stored here, or already taken out — would cut
-            ;; live nodes and every sentex under them.  One `pcontains?` makes it a no-op.
+            ;; runs only when the handle is at the leaf (docs/indexing.md, "The retraction
+            ;; is checked")
             (if-not (and lp (postings/pcontains? lp handle))
               -1
               (do
@@ -409,8 +382,6 @@
 
   ;; The width off each representation's own shape, decoding nothing: an edge-array span
   ;; in the frozen sections, the map's size or the token array's length while mutable.
-  ;; `(count (t-children …))` would be the same number for O(width) work and one vector
-  ;; per call, and the planner asks this once per literal per plan.
   (t-child-count [this prefix]
     (let [nd (int (-node-at this prefix))]
       (if (neg? nd) 0 (-edge-count this nd))))
@@ -528,14 +499,9 @@
                     (dotimes [j (alength kt)]
                       (aset ftok (+ base j) (aget kt j))
                       (aset ftgt (+ base j) (aget ^ints newid (aget tg j))))))   ; remap target
-                ;; **A leaf run is laid down ascending by handle**, which is what `pints`
-                ;; hands back.  Filling it from `pmembers` instead builds a Clojure set
-                ;; first and lays the run down in *hash* order — an ordering that is a
-                ;; function of how the set was assembled as well as of what is in it, so
-                ;; the same index could freeze to two different byte layouts.  Handle
-                ;; order is the right order to fix on because this is a byte layout and
-                ;; not a belief question: every reader takes a run as a whole set, none
-                ;; reads its order for meaning, and the postings already hold it that way.
+                ;; a leaf run is laid down ascending by handle (`pints`), so one index
+                ;; freezes to one byte layout; `pmembers` would lay it in hash order, which
+                ;; depends on how the set was assembled
                 (when-let [lp (aget ^objects leaves old)]
                   (let [^ints hs (postings/pints lp)]
                     (System/arraycopy hs 0 fh (aget floff i) (alength hs))))))
@@ -552,11 +518,7 @@
   ;; Each node's shape is re-derived from its actual width here rather than remembered, so
   ;; a compact/thaw cycle is also where a node that shrank while frozen gets its dense pair
   ;; back — and where one that grew arrives already wide instead of splicing its way there.
-  ;;
-  ;; A **mapped** trie thaws by copying its leaf run into heap first: a write needs
-  ;; `IntPostings` it can splice, and there is no half-mapped mode to fall into.  That copy
-  ;; is the cost of the first write after a mapped open, and it is why the snapshot
-  ;; is a read-phase structure rather than a live one.
+  ;; A mapped trie thaws by copying its leaf run into heap first (docs/storage.md).
   (-thaw! [_this]
     (when frozen?
       (let [^ints loff (if mleaf-off (buf->ints mleaf-off) fleaf-off)
@@ -610,11 +572,11 @@
 
   ;; Install sections read back from a snapshot.  The skeleton is always heap `int[]`;
   ;; the leaf pair arrives either as heap arrays or as `IntBuffer`s over an mmap'd
-  ;; region, and which it is *is* the residency decision — nothing below here cares.
+  ;; region, and nothing below here reads which.
   ;; The section names carry a `*` because `counts`, `toks`, `tgts` and `leaves` are
   ;; fields of this type, and a destructured binding of one would shadow the field the
   ;; `set!` beside it assigns.
-  (snapshot-install! [_ {:keys [counts* offsets* edge-tok* edge-tgt* leaf-off* handles*]}]
+  (snapshot-install! [_ {:keys [counts* offsets* edge-tok* edge-tgt* leaf-off* handles* arena]}]
     (set! fcounts counts*) (set! foffsets offsets*)
     (set! fedge-tok edge-tok*) (set! fedge-tgt edge-tgt*)
     (if (instance? IntBuffer handles*)
@@ -622,16 +584,24 @@
           (set! fleaf-off nil) (set! fhandles nil))
       (do (set! fleaf-off leaf-off*) (set! fhandles handles*)
           (set! mleaf-off nil) (set! mhandles nil)))
+    (set! marena arena)
     (set! frozen? true)
     (set! counts (int-array 0)) (set! toks (object-array 0))    ; no mutable graph beside it
     (set! tgts (object-array 0)) (set! leaves (object-array 0))
     (set! cap (int 0)) (set! high (int 0)) (.clear free)
+    nil)
+
+  (snapshot-close! [_]
+    (when marena
+      (.close ^java.lang.AutoCloseable marena)   ; logs a failure itself (`index-snapshot/release-once`)
+      (set! marena nil))
+    (set! mleaf-off nil) (set! mhandles nil)
     nil))
 
 (defn make-trie [dict]
   (let [t (->Trie dict (int-array init-cap) (object-array init-cap)
                   (object-array init-cap) (object-array init-cap) init-cap 0 (ArrayDeque.)
-                  false nil nil nil nil nil nil nil nil)]
+                  false nil nil nil nil nil nil nil nil nil)]
     (-alloc! t)                             ; node 0 = root
     t))
 

@@ -262,6 +262,25 @@
   and its supports are the same either way."
   true)
 
+(def ^:dynamic *time-filter-active?*
+  "Whether the time filter applies to this run, read by `place-conseq` per placement.  A
+  chain binds it once at its start.  A firing that concludes a `cxTimeOf` fact naming a
+  time other than `Forever` sets it true for the rest of the run (`note-time-filter!`),
+  since that fact turns the filter on partway through.  Nil outside a run, where the
+  caller reads the KB."
+  nil)
+
+(defn- note-time-filter!
+  "Set this run's `*time-filter-active?*` true when the firing's `conjuncts` include a
+  `cxTimeOf` fact naming a time other than `Forever`, so the placements that follow it in
+  the run filter.  A stale true is harmless: `res/fact-time-visible?` re-reads the KB."
+  [conjuncts]
+  (when (and (false? *time-filter-active?*)
+             (some (fn [c] (and (= 'cxTimeOf (nm/functor c))
+                                (not= 'Forever (nth c 2 nil))))
+                   conjuncts))
+    (set! *time-filter-active?* true)))
+
 (def ^:dynamic *agenda-arrivals*
   "A mutable `{handle -> arrival}` map, the position at which each datum joined this
   run's agenda, or nil, and then nothing is suppressed.  It decides work, not belief: when
@@ -857,6 +876,9 @@
                                    kb preds (provers/stated-kind-handles
                                              kb (res/substitute literal (:bindings st))))))
                 states))
+       (= 'storedTupleLength f)
+       (solve-computed kb literal states [sx/root-context])
+
        (= 'nonempty f)
        (distinct
         (mapcat (fn [st]
@@ -1121,34 +1143,37 @@
   the reflexive member included (as `TransitivityProver` does).  Both ends open, or an open
   end that is a pattern, contributes nothing.  The `genl` closure is read globally, as
   `subsumption-links` reads it; the `genlCx` closure from the lower context, dropping a pair
-  whose path the witness context cannot see.  See docs/taxonomy.md."
-  [kb ante states]
-  (let [tx     (reasoning/taxonomy kb)
-        rel    (nm/functor ante)
-        genl?  (= 'genl rel)
-        up     (if genl? #(tax/genls-global tx %) #(tax/context-up tx %))
-        down   (if genl? #(tax/specs-global tx %) #(tax/context-down tx %))
-        ak     (rules/antecedent-key ante)
-        tms    (reasoning/tms kb)
-        ground sx/ground-term?
-        pairs  (fn [a b]
-                 (cond
-                   (and (ground a) (ground b)) (when (contains? (up a) b) [[a b {}]])
-                   (and (ground a) (sx/variable? b)) (map (fn [y] [a y {b y}]) (up a))
-                   (and (sx/variable? a) (ground b)) (map (fn [x] [x b {a x}]) (down b))))]
-    (for [{:keys [bindings matched] :as state} states
-          :let [[_ a b] (res/substitute ante bindings)]
-          [x y bnd] (pairs a b)
-          :let [path (cond
-                       (= x y) []
-                       genl?   [[ak nil [x y]]]
-                       :else   (tax/reach-support tx :genlCx x y x
-                                                  #(jtms/defeat-class tms %)))]
-          :when path]
-      (cond
-        (= x y) (extend-state state bnd [] matched)
-        genl?   (extend-state state bnd [] (into matched path))
-        :else   (extend-state state bnd (map first path) matched)))))
+  whose path the witness context cannot see.  With `strict?`, a `genl` pair's closure link
+  carries `:strict`, so placement witnesses it at `:monotonic` only (`strict-links`).  See
+  docs/taxonomy.md."
+  ([kb ante states] (solve-closure kb ante states false))
+  ([kb ante states strict?]
+   (let [tx     (reasoning/taxonomy kb)
+         rel    (nm/functor ante)
+         genl?  (= 'genl rel)
+         up     (if genl? #(tax/genls-global tx %) #(tax/context-up tx %))
+         down   (if genl? #(tax/specs-global tx %) #(tax/context-down tx %))
+         ak     (rules/antecedent-key ante)
+         tms    (reasoning/tms kb)
+         ground sx/ground-term?
+         pairs  (fn [a b]
+                  (cond
+                    (and (ground a) (ground b)) (when (contains? (up a) b) [[a b {}]])
+                    (and (ground a) (sx/variable? b)) (map (fn [y] [a y {b y}]) (up a))
+                    (and (sx/variable? a) (ground b)) (map (fn [x] [x b {a x}]) (down b))))]
+     (for [{:keys [bindings matched] :as state} states
+           :let [[_ a b] (res/substitute ante bindings)]
+           [x y bnd] (pairs a b)
+           :let [path (cond
+                        (= x y) []
+                        genl?   [(cond-> [ak nil [x y]] strict? (conj :strict))]
+                        :else   (tax/reach-support tx :genlCx x y x
+                                                   #(jtms/defeat-class tms %)))]
+           :when path]
+       (cond
+         (= x y) (extend-state state bnd [] matched)
+         genl?   (extend-state state bnd [] (into matched path))
+         :else   (extend-state state bnd (map first path) matched))))))
 
 ;; ---- a disjoint antecedent reads the separations ----------------------------
 ;; `DisjointnessProver` answers a `disjoint` goal from the taxonomy's separations: a
@@ -1161,9 +1186,9 @@
 ;; (`tax/separation-routes`): the declarations the route reads go on `:handles`, one
 ;; believed supporter per key, and the `genl` subsumptions it climbs go on `:matched` as
 ;; closure links, so placement lands the conclusion where a path is visible and names the
-;; path's edges.  The join reads no `siblingDisjointException`: an exception exempts a
-;; pair at the readers that see it, so `separation-exempted?` asks at the conclusion's
-;; context.
+;; path's edges.  The join and the placement read no `siblingDisjointException`, whose
+;; guard defeat blocks the firing at the readers that believe it
+;; (`separation-guard-placements`).
 
 (defn- key-supporters
   "The believed supporters of the flat-cache key `k`, as `[handle context]` in handle
@@ -1216,8 +1241,8 @@
   route reads.  Both ends bound reads the routes between them; one end bound reads the routes
   to every type `separated-from` the bound end (the set `DisjointnessProver` answers); both
   ends open contributes nothing.  A bound end's `tax/separation-test` is read once per call.
-  The separations are read globally, as `solve-closure` reads the closure, and the exception
-  is asked at placement (`separation-exempted?`)."
+  The separations are read globally, as `solve-closure` reads the closure.  An exception
+  blocks the firing through a guard defeat (`separation-guard-placements`)."
   [kb ante states]
   (let [tx     (reasoning/taxonomy kb)
         ak     (rules/antecedent-key ante)
@@ -1259,14 +1284,20 @@
          (and (= 2 (count b)) (not (sx/variable? t))
               (tax/separable? (reasoning/taxonomy kb) t)))))
 
+(defn- separation-antecedents?
+  "Does some antecedent of `antes` read the separations: a `separation-literal?` or a
+  `separation-denial-antecedent?`?"
+  [kb antes]
+  (boolean (some #(or (separation-literal? %) (separation-denial-antecedent? kb %)) antes)))
+
 (defn- solve-separation-denial
   "Solve a `separation-denial-antecedent?` per join state: one solution per believed
   membership `(S x)` of its argument stated in any context (`res/type-memberships`), per
   route separating `S` from `T` (`tax/separation-routes-held`), and per choice of believed
   supporters for its keys, a `[:member m y]` key taking only a `:monotonic` one.  The
   route's links go on `:matched` under `[:not T]`, so placement holds them at `:monotonic`
-  (`negated-links`).  An open argument contributes nothing.  The exception is asked at
-  placement (`separation-exempted?`)."
+  (`strict-links`).  An open argument contributes nothing.  An exception blocks the firing
+  through a guard defeat (`separation-guard-placements`)."
   [kb ante states]
   (let [tx    (reasoning/taxonomy kb)
         ak    (rules/antecedent-key ante)
@@ -1286,12 +1317,13 @@
 
 (defn- separation-exempted?
   "Does the reader `pctx` read some `disjoint` antecedent of `antes`, ground under
-  bindings `b`, as no separation, while no believed sentence `pctx` sees states it?  A
-  `siblingDisjointException` that `pctx` sees, or a `genl` edge that makes two marked
-  types genl-related, spares a pair the join read separated, and the firing is then
-  refused or blocked there.  A `separation-denial-antecedent?` is read the same way:
-  `pctx` sees no believed negation of it and the level-6 question denies it nothing
-  (`provers/exception-holds?`), which reads a separation and a closed extent alike."
+  bindings `b`, as no separation, with exceptions left out (`separation-guard-placements`
+  reads those), while no believed sentence `pctx` sees states it?  A `genl` edge between
+  two marked types spares their pair, and the firing is then refused or blocked there.  A
+  `separation-denial-antecedent?` is read the same way: `pctx` sees no believed negation
+  of it, reads no separation's denial of it with exceptions left out
+  (`res/separation-denied?`), and the level-6 question denies it nothing
+  (`provers/exception-holds?`), which reads a closed extent too."
   [kb antes b pctx]
   (let [tx  (reasoning/taxonomy kb)
         tms (reasoning/tms kb)]
@@ -1301,13 +1333,14 @@
                (separation-literal? ante)
                (let [[_ x y :as g] (res/substitute ante b)]
                  (and (sx/ground-term? x) (sx/ground-term? y)
-                      (not (tax/disjoint? tx x y pctx))
+                      (not ((tax/disjointness-test tx x pctx (constantly false)) y))
                       (not-any? #(jtms/in? tms (first %)) (res/matches-visible kb g pctx))))
 
                (separation-denial-antecedent? kb ante)
-               (let [g (res/substitute ante b)]
-                 (and (sx/ground-term? (second (second g)))
+               (let [[_ [t x] :as g] (res/substitute ante b)]
+                 (and (sx/ground-term? x)
                       (not-any? #(jtms/in? tms (first %)) (res/matches-visible kb g pctx))
+                      (not (res/separation-denied? kb t x pctx (constantly false)))
                       (not (provers/exception-holds? kb [g] {} pctx))))))
            antes))))
 
@@ -1410,20 +1443,23 @@
           (when-not (= m fact) m))))))
 
 (defn- commuting-components-of
-  "The commuting components `fact`'s own predicate licences at its own arity, or nil.
+  "The components `fact`'s own predicate licences at its own arity, or nil: its
+  `commutative*` groups, and a `symmetric` binary literal's two argument positions, which
+  `sentex/sort-symmetric-args` sorts at storage.
 
-  Asked of the **fact** for `symmetric-mirror`'s reason: it is the fact's declaration that
-  makes its permutations true, and a super-predicate carrying the mark says nothing about
-  the sub the fact is stated at.  Read once per datum, since every antecedent position
-  asks the same fact.
+  Asked of the **fact** for `symmetric-mirror`'s reason: the fact's declaration makes its
+  permutations true; a super-predicate's mark says nothing about the sub.
 
   The groups are read unscoped, for `mirrored-antecedent?`'s reason."
   [kb fact]
   (when (and (sequential? fact) (next fact))
-    (let [f (nm/functor fact)]
+    (let [f   (nm/functor fact)
+          tax (reasoning/taxonomy kb)]
       (when (and (symbol? f) (not (sx/variable? f)))
-        (sx/commuting-components (tax/commuting-groups (reasoning/taxonomy kb) f)
-                                 (dec (count fact)))))))
+        (let [groups (cond-> (vec (tax/commuting-groups tax f))
+                       (sx/symmetric-literal? fact #(contains? (tax/props tax :symmetric) %))
+                       (conj [:args [1 2]]))]
+          (sx/commuting-components groups (dec (count fact))))))))
 
 (defn- trigger-bindings
   "The binding maps a datum makes at one antecedent position, deduplicated: each reading
@@ -1432,14 +1468,18 @@
   antecedent (`sentex/arrangements-over`), each compound below it holding a variable
   (`res/nested-probes`) and each compound at a mention some reader does not read
   (`res/mention-probes`), so a permuting antecedent at the trigger position reads as it
-  does at a join position."
+  does at a join position.  A `(stored S)` reads `S`, and a fact on a spec of
+  `S`'s predicate makes none (`rules/stored-read-key`)."
   [kb ante fact mirror comps]
-  (let [one (fn [a]
+  (let [lit (sx/read-literal ante)
+        one (fn [a]
               (concat (res/match1-readings kb a fact) (when mirror (res/match1-readings kb a mirror))
                       (when comps
                         (keep #(res/match1 kb % fact) (rest (sx/arrangements-over a comps))))))]
-    (not-empty (into [] (comp (mapcat one) (remove nil?) (distinct))
-                     (concat (res/nested-probes kb ante) (res/mention-probes kb ante))))))
+    (when (or (identical? lit ante)
+              (let [k (rules/stored-read-key lit)] (or (nil? k) (= k (rules/antecedent-key fact)))))
+      (not-empty (into [] (comp (mapcat one) (remove nil?) (distinct))
+                       (concat (res/nested-probes kb lit) (res/mention-probes kb lit)))))))
 
 (def ^:dynamic *evaluatable-preds*
   "Per-run cache of the KB's `add-evaluatable` predicate functors
@@ -1716,17 +1756,24 @@
 
 (defn- join-stored-shape
   "The matcher's facts satisfying `ante` over `states0`, unioned with the answers of the
-  arm that computes its shape. Positive rewrite literals use only semantic certificates."
+  arm that computes its shape. Positive rewrite literals use only semantic certificates.  A
+  `(stored S)` takes the matcher's facts for `S` alone, and a `(monotonic (genl x y))` the
+  closure's strict answers alone (`solve-closure`)."
   [kb ante states0 admit cpred stop]
   (let [states #(cut stop states0)
+        lit   (sx/read-literal ante)
         ak    (rules/antecedent-key ante)
         calc  (qualitative-antecedent kb ante)
-        keep? (when (and admit (nil? calc) (not (mirrored-antecedent? kb ante))) admit)
-        perm? (or (permuting-antecedent? kb ante) (boolean (seq (res/mention-probes kb ante))))
+        keep? (when (and admit (nil? calc) (not (mirrored-antecedent? kb lit))) admit)
+        perm? (or (permuting-antecedent? kb lit) (boolean (seq (res/mention-probes kb lit))))
         hits  (fn [{:keys [bindings matched] :as state}]
-                (let [g (res/substitute ante bindings)]
+                (let [g     (res/substitute lit bindings)
+                      other (or (sx/negation? g) (fanning-functor? kb g))
+                      own   (when (and other (sx/stored-sentence? ante)) (rules/stored-read-key g))]
                   (for [[h b2 stored] (join-matches kb g)
                         :when (or (nil? keep?) (keep? h))
+                        :when (or (nil? own)
+                                  (= own (rules/antecedent-key (:sentence (p/get-sentex (:records kb) h)))))
                         ;; a fact read in another argument order holds the
                         ;; firing only while a mark licensing that order does
                         ms (if perm? (read-marks kb g b2 h stored) [[]])]
@@ -1734,6 +1781,8 @@
                                   (conj matched (matched-entry kb ak g b2 h (:sentence stored)))))))
         hit   (mapcat hits (states))]
     (cond
+      (sx/stored-sentence? ante) hit
+      (sx/monotonic-read? ante) (solve-closure kb lit (states) true)
       (= 'rewriteOf (nm/functor ante)) (solve-computed kb ante (states))
       calc (distinct (concat hit (solve-qualitative kb calc ante (states))))
       ;; the walk crosses `inverse` hops and the preserving join composes with it; a
@@ -1827,23 +1876,24 @@
 
 (defn- open-ends
   "The variables `ante` waits on (`:end-vars`), else nil.  A closure or separation
-  antecedent with both ends open waits on both: `solve-closure` and `solve-separation`
-  answer the pairs no sentence states only once an end is bound.  An
-  `open-type-antecedent?` waits on `?x` when `binds` holds it, since `solve-result-type`
-  reads every mentioned application while `?x` is open.  `binds` is the variables of the
-  antecedents that are neither open type literals nor computed.  Canonical order stores
-  `(genl ?a ?b)` ahead of `(pairOf ?a ?b)`, so without this an unranked join reads only the
-  edges."
+  antecedent, bare or under `monotonic`, with both ends open waits on both:
+  `solve-closure` and `solve-separation` answer the pairs no sentence states only once an
+  end is bound.  An `open-type-antecedent?` waits on `?x` when `binds` holds it, since
+  `solve-result-type` reads every mentioned application while `?x` is open.  `binds` is
+  the variables of the antecedents that are neither open type literals nor computed.
+  Canonical order stores `(genl ?a ?b)` ahead of `(pairOf ?a ?b)`, so without this an
+  unranked join reads only the edges."
   [kb ante cpred binds]
-  (cond
-    (and (sequential? ante) (= 3 (count ante)))
-    (let [[_ a b] ante]
-      (when (and (sx/variable? a) (sx/variable? b)
-                 (or (closure-antecedent? kb ante cpred) (separation-antecedent? kb ante cpred)))
-        #{a b}))
+  (let [lit (cond-> ante (sx/monotonic-read? ante) second)]
+    (cond
+      (and (sequential? lit) (= 3 (count lit)))
+      (let [[_ a b] lit]
+        (when (and (sx/variable? a) (sx/variable? b)
+                   (or (closure-antecedent? kb lit cpred) (separation-antecedent? kb lit cpred)))
+          #{a b}))
 
-    (and (contains? binds (second ante)) (open-type-antecedent? kb ante))
-    #{(second ante)}))
+      (and (contains? binds (second ante)) (open-type-antecedent? kb ante))
+      #{(second ante)})))
 
 (defn- join-order
   "`antecedents` ordered by estimated fan-out under the bindings in hand (`b0`), the order
@@ -2154,10 +2204,16 @@
   closure's answer for the pair the trigger bindings `b0` name, which is how the full join
   records that pair when it reaches `ante` with an end bound (`join-antecedent`).  Nil
   when `ante` is no closure antecedent, the full join reaches it with both ends open, or
-  the closure does not hold the pair; the trigger then seeds with its handle."
+  the closure does not hold the pair; the trigger then seeds with its handle.  A
+  `(monotonic (genl x y))` always seeds with the closure's strict answer, since a stored
+  edge it matched as a handle would carry no strength condition."
   [kb antecedents ante b0 cpred]
-  (when (and (closure-antecedent? kb ante cpred) (closure-bound? kb antecedents ante cpred))
-    (not-empty (vec (solve-closure kb ante [{:bindings b0 :handles [] :matched []}])))))
+  (let [st [{:bindings b0 :handles [] :matched []}]]
+    (cond
+      (sx/monotonic-read? ante)
+      (not-empty (vec (solve-closure kb (second ante) st true)))
+      (and (closure-antecedent? kb ante cpred) (closure-bound? kb antecedents ante cpred))
+      (not-empty (vec (solve-closure kb ante st))))))
 
 (defn- arrival-admit
   "The filter `complete-antecedents` puts on the handles the join yields, or nil when
@@ -2274,8 +2330,8 @@
 ;; refusal is recorded as `[rule-handle, bindings]` for a re-ask (docs/exceptions.md, "A
 ;; refused firing is remembered as bindings").
 ;;   closed extent     recorded as `:naf`, re-askable from the bindings alone
-;;   spared pair       recorded as `:separation`, re-asked when a `siblingDisjointException`
-;;                     or `genl` edge arrives or leaves
+;;   spared pair       recorded as `:separation`, re-asked when a `genl` edge arrives or
+;;                     leaves
 ;;   post-join failure not recorded (`settle/rejoin-on-arrival-rules`)
 ;;   `except`-hidden   not recorded; no trigger queues the rule on one
 ;; A firing the settle blocks after its placement is recorded the same way
@@ -2942,12 +2998,15 @@
   (when-let [hs (link-witness tax link vantage holding [:monotonic] router)]
     (when (every? #(= :monotonic (holding (first %))) hs) hs)))
 
-(defn- negated-links
-  "The set of the `links` (`subsumption-links` of `matched`) a negated literal climbed,
-  each an edge's contrapositive, or nil."
+(defn- strict-links
+  "The set of the `links` (`subsumption-links` of `matched`) placement witnesses at
+  `:monotonic` only, or nil: each one a negated literal climbed, an edge's contrapositive,
+  and each pair a `(monotonic (genl x y))` antecedent read (`solve-closure`)."
   [kb matched record-of links]
   (when (seq links)
-    (not-empty (set (subsumption-links kb (filterv #(vector? (first %)) matched) record-of)))))
+    (not-empty (into (set (subsumption-links kb (filterv #(vector? (first %)) matched) record-of))
+                     (keep (fn [[_ _ link tag]] (when (= :strict tag) link)))
+                     matched))))
 
 (defn- witness-router
   "The HashMap the walks under one class reading `k` (`:class`, or `:strict` for
@@ -3252,7 +3311,7 @@
                              reading (prover-types/merge-source-roles sup reading hs nil)
                              links  (subsumption-links kb matched rec)
                              read   (edge-read-links kb matched rec links)
-                             strict (cond-> (negated-links kb matched rec links)
+                             strict (cond-> (strict-links kb matched rec links)
                                       read (-> (or #{}) (into read)))
                              base   (placed cs links strict blk reading)
                              bctxs  (mapv first base)]
@@ -3374,6 +3433,47 @@
                         (not-any? (fn [[h]] (jtms/in? tms h)) (res/matches-visible kb g q)))]
          [q (into #{(:id d)} (get sm q))])))))
 
+(defn- separation-guard-placements
+  "`[[q blockers] …]` for the antecedents of `rsx` that the firing `j`, placed in `pctx`
+  under the settled bindings `b`, reads through a mark route whose keys `j`'s antecedents
+  support and whose links `j` climbed.  A `disjoint` antecedent reads a route of
+  `tax/separation-routes`, and a `separation-denial-antecedent?` `(not (T x))` one of
+  `tax/separation-routes-held` from `S` to `T`, `(S x)` an antecedent of `j`.  Each
+  `siblingDisjointException` stored over the route's pair blocks at each context
+  `placements-over` gives it and `pctx`."
+  [kb rsx j b pctx]
+  (let [tax (reasoning/taxonomy kb)]
+    (when (tax/sib-exceptions? tax)
+      (let [antes  (set (:antecedents j))
+            subs   (set (:subsumptions j))
+            rec    #(p/get-sentex (:records kb) %)
+            routes (fn [a]
+                     (cond
+                       (separation-literal? a)
+                       (let [[_ x y] (res/substitute a b)]
+                         (when (and (sx/ground-term? x) (sx/ground-term? y))
+                           (tax/separation-routes tax x y)))
+
+                       (separation-denial-antecedent? kb a)
+                       (let [[_ [t x]] (res/substitute a b)]
+                         (when (sx/ground-term? x)
+                           (for [h     (:antecedents j)
+                                 :let  [[s y :as sen] (:sentence (rec h))]
+                                 :when (and (sequential? sen) (= 2 (count sen)) (= x y) (symbol? s)
+                                            (not= s t) (tax/pair-separated? tax s t))
+                                 r     (tax/separation-routes-held tax s t)]
+                             r)))))]
+        (into []
+              (distinct)
+              (for [a     (:antecedent rsx)
+                    {:keys [keys links pair mark?]} (routes a)
+                    :when (and mark? (every? subs links)
+                               (every? #(some antes (tax/visible-supporters tax % nil)) keys))
+                    e     (tax/visible-supporters tax [:sib-exception (set pair)] nil)
+                    :let  [[ps sm] (placements-over kb [] #{e} [pctx (:context (rec e))])]
+                    q     ps]
+                [q (into #{e} (get sm q))]))))))
+
 (defn- rewrite-reading-guard-placements
   "Proof-local reader counter-readings. A private rival may change an inherited
   answer without withdrawing any of its old positive supporters. No ordinary firing
@@ -3409,6 +3509,7 @@
                       (when-let [ce (seq (redecided-negative-antecedents kb rsx))]
                         (closed-extent-guard-placements kb ce b pctx f (nm/functor (:consequent rsx))))
                       (mention-guard-placements kb rsx b pctx)
+                      (separation-guard-placements kb rsx j b pctx)
                       (rewrite-reading-guard-placements kb j pctx)))))))
 
 (defn- route-placements
@@ -3416,20 +3517,19 @@
   give (`membership/routes`, `related/routes`, `tuple/routes`): for each route and each
   choice of one believed supporter per key it reads, or each of its `:choices`, each context
   `placements-over` places the members, supporters and subsumptions at, with them and the
-  edge handles as antecedents.  A placement that reads a `siblingDisjointException` exempting
-  the route's pair, or one of its `:pairs`, is left out (`tax/route-exempted?`), as is one
-  `:excluded-at` names.  A separation-denial route holds the soundness rule of
+  edge handles as antecedents.  A placement `:excluded-at` names is left out.  The
+  placement reads no `siblingDisjointException`: the reader decides (`exc/exempting-at?`,
+  `decide/exempt-at?`).  A separation-denial route holds the soundness rule of
   `res/separation-denials`: each `:strict-links` reaches at `:monotonic` (`tax/reach-support`)
   and each `:strict-keys` supporter holds there (`res/holding-class`).  With `within`, only the
   placements in it.  `reading`, optional, is `res/exception-aware-placements`'s."
   ([kb members routes within & [reading]]
    (let [tax   (reasoning/taxonomy kb)
          recs  (:records kb)
-         exc?  (tax/sib-exceptions? tax)
          cls   (delay (res/holding-class kb))
          mctxs (mapv #(:context (p/get-sentex recs %)) members)]
      (into #{}
-           (for [{:keys [keys links choices excluded-at strict-links strict-keys pairs] :as route} routes
+           (for [{:keys [keys links choices excluded-at strict-links strict-keys]} routes
                  ;; a supporter of a strict key is kept only at `:monotonic`, read key by key
                  ;; before the product; `membership/routes` alone gives `:strict-keys`, and
                  ;; no `:choices`
@@ -3443,9 +3543,6 @@
                                                (when (seq strict-links) (set strict-links))
                                                reading)]
                  pctx ps
-                 :when (not (and exc? (tax/route-exempted? tax route pctx)))
-                 :when (not (and exc? (seq pairs)
-                                 (some #(tax/route-exempted? tax {:pair % :mark? true} pctx) pairs)))
                  :when (every? (fn [[sub super]]
                                  (tax/reach-support tax :genl sub super pctx @cls [:monotonic]))
                                strict-links)
@@ -3484,8 +3581,7 @@
                       (for [g gs
                             {:keys [handle handles separated displacers]} (inherit/contrary-readings kb g)
                             :let [routes (if separated
-                                           (map #(dissoc % :mark?)
-                                                (tax/separation-routes tax separated (nm/functor g)))
+                                           (tax/separation-routes tax separated (nm/functor g))
                                            [{:keys #{}}])
                                   at     #(route-placements kb (-> handles (conj f) (into %)) routes nil
                                                             {:label-only #{f}})
@@ -3598,8 +3694,7 @@
          (closed-extent-blocks? kb ce @bindings pctx))
        (post-join-withdrawn? kb rsx bindings pctx)
        (computed-withdrawn? kb rsx bindings pctx)
-       (when (some #(or (separation-literal? %) (separation-denial-antecedent? kb %))
-                   (:antecedent rsx))
+       (when (separation-antecedents? kb (:antecedent rsx))
          (separation-exempted? kb (:antecedent rsx) @bindings pctx))
        (inheritance-withdrawn? kb rsx bindings pctx antes)
        (entailment-withdrawn? kb rsx bindings pctx)
@@ -3789,7 +3884,40 @@
                  (:consequence j)))))]
      (into [] (keep place!) firings))))
 
+(defn- firing-guarded?
+  "Does a firing of `rule` (`rule-fields-of`) owe `place-guard-defeats!` as it is placed:
+  the rule is watched or inherited, its reading holds a rewrite read, or it carries an
+  antecedent reading the separations while a `siblingDisjointException` is stored
+  (`separation-guard-placements`)?"
+  [kb rule]
+  (boolean (or (:watched? rule) (:inherited? rule)
+               (seq (:rewrite-reads (:source-reading rule)))
+               (and (tax/sib-exceptions? (reasoning/taxonomy kb))
+                    (separation-antecedents? kb (:antecedents rule))))))
+
 ;; ---- a firing places its conclusion -------------------------------------
+
+(defn- guard-holds?
+  "Does a block condition of `rule` (`block-conditions`: a believed `exceptWhen` or an
+  `unknown` antecedent's query) hold at `pctx` under the firing's `bindings`, read as a
+  guard defeat placed there reads it (`provers/exception-holds?`, network belief)?"
+  [kb rule bindings pctx]
+  (let [rh (:rule-handle rule)
+        b  (settled-bindings kb bindings pctx)]
+    (binding [tax/*network-belief* true]
+      (boolean (some (fn [[cs _]] (provers/exception-holds? kb cs b pctx))
+                     (block-conditions kb rh (p/get-sentex (:records kb) rh)))))))
+
+(defn- refuse-guarded!
+  "Record the firing of `rule` over `all-antes` concluding `conseq` at `pctx` as a refusal,
+  and answer true, when its violation `v` is a naming one and `guard-holds?`.  The conclusion
+  cannot be stored beside the guard defeat that would hide it.  The re-check index re-asks the
+  entry when the condition's query moves (docs/exceptions.md)."
+  [kb rule conseq pctx all-antes bindings subs v]
+  (when (and (= :naming (:violation v)) (guard-holds? kb rule bindings pctx))
+    (record-refusal! kb rule conseq pctx (kb/antecedent-order kb (conj (vec all-antes) (:rule-handle rule)))
+                     (dissoc bindings '?ctx) nil (cond-> {} subs (assoc :subsumptions subs)))
+    true))
 
 (defn- mint-rule
   "Store the rule a generator firing generated (docs/generators.md), justified by the
@@ -3802,13 +3930,15 @@
   dropped and recorded, never thrown; a mint the `:arg-variable` arm convicts is stored and
   held inert (`checks/hold-rule-conviction!`)."
   [kb rule sentence pctx all-antes depth bindings strength subs]
-  (let [sentence (directed-generated-rule sentence)
+  (let [conseq   sentence
+        sentence (directed-generated-rule sentence)
         ;; A generated rule is polycanonicalized as an asserted one is (`rules/expand-rule`),
         ;; and checked before any alternative is stored, since a mapv is not a transaction
         minted (rules/expand-rule sentence)]
     (if-let [v (some #(checks/rule-violation kb % pctx) minted)]
-      (do (violations/report kb [(assoc v :sentence sentence :context pctx
-                                        :rule (:rule-handle rule))])
+      (do (when-not (refuse-guarded! kb rule conseq pctx all-antes bindings subs v)
+            (violations/report kb [(assoc v :sentence sentence :context pctx
+                                          :rule (:rule-handle rule))]))
           [])
       (into []
             (mapcat
@@ -3830,9 +3960,7 @@
                      (jtms/add-justification (reasoning/tms kb) just)
                      ;; a `:default` blocker at the placement, or a guard below it,
                      ;; places a defeat of the minted rule
-                     (when (and (integer? (:name rule))
-                                (or (:watched? rule) (:inherited? rule)
-                                    (seq (:rewrite-reads (:source-reading rule)))))
+                     (when (and (integer? (:name rule)) (firing-guarded? kb rule))
                        (place-guard-defeats! kb [[just true (guard-conditions-of rule)]]))))
                  (if new? [h] []))))
             minted))))
@@ -4268,12 +4396,15 @@
         ;; firing it convicts is stored and held void, so it supports nothing while the
         ;; forced-monotonic set rules it out and supports its conclusion once the set stops
         forced   (when-not v (checks/forced-conclusion-violation kb (:rule-handle rule) conseq
-                                                                 (checks/union-reading kb) bindings))
+                                                                 (checks/union-reading kb) bindings
+                                                                 all-antes))
         ;; logged when void at some reader, held void in the network when void at every
         ;; one (`checks/network-void?`)
-        void?    (and forced (checks/network-void? kb (:rule-handle rule) conseq bindings))]
+        void?    (and forced (checks/network-void? kb (:rule-handle rule) conseq bindings all-antes))]
     (if v
-      (drop-fact-conclusion! kb rule conseq pctx v all-antes bindings subs)
+      (if (refuse-guarded! kb rule conseq pctx all-antes bindings subs v)
+        []
+        (drop-fact-conclusion! kb rule conseq pctx v all-antes bindings subs))
       (let [[h s new?] (if existing
                          [existing (p/get-sentex (:records kb) existing) false]
                          (let [[h s] (kb/create-sentex kb conseq pctx)] [h s true]))
@@ -4306,14 +4437,13 @@
             ;; a convicted firing is logged once, as its justification is added;
             ;; `core/violations` reads its entry off the stored firing
             (when forced
-              (violations/log-entries kb [(assoc forced :sentence (:sentence s) :context pctx
-                                                 :rule (:rule-handle rule))]))
+              (violations/log-entries kb :debug [(assoc forced :sentence (:sentence s) :context pctx
+                                                        :rule (:rule-handle rule))]))
             (p/put-justification (:records kb) just)
             (jtms/add-justification (reasoning/tms kb) just jkey)
             ;; a guard that holds below the placement, or a `:default` blocker at it,
             ;; places a defeat of the firing
-            (when (and (integer? inf) (or (:watched? rule) (:inherited? rule)
-                                          (seq (:rewrite-reads (:source-reading rule)))))
+            (when (and (integer? inf) (firing-guarded? kb rule))
               (place-guard-defeats! kb [[just true (guard-conditions-of rule)]]))
             ;; Replace an ordinary firing's old route; an exact-support producer retires
             ;; its own stale sets. Its demand genl facts are not interchangeable routes.
@@ -4382,6 +4512,11 @@
               ;; A lift runs on concluded content as on asserted (`assert-one`), a re-derivation included.
               ;; The sweep over stored literals that an eternal arrival owes runs for an IN conclusion only.
               lift (special/deduce-lifts kb conseq h pctx in)
+              exi  (when new? (special/deduce-existence-defeat kb (:sentence s) h pctx))
+              _    (when-let [r (:removed exi)] (integrate/apply-removals! kb r))
+              slice (when new? (special/deduce-time-slice kb (:sentence s) h pctx))
+              _    (when-let [r (:removed slice)] (integrate/apply-removals! kb r))
+              _    (when new? (integrate/recheck-existence! kb (:sentence s)))
               ;; The argument constraints entail of a derived conclusion what they entail of an
               ;; asserted one, drawn only for a new conclusion
               args (merge-with into
@@ -4485,8 +4620,8 @@
   refusal make it alike.  Every ground reifiable NAT in the conclusion is reified first
   (`reify-conclusion`).  `all-antes` is the antecedent handles in any order; both arms sort
   it by content (`kb/antecedent-order`) when writing a justification, and `bindings` lose the
-  join's `?ctx`, which a full join binds and a trigger's does not.  `subs` is the firing's
-  subsumptions or nil."
+  join's `?ctx`.  `subs` is the firing's subsumptions or nil.  A conclusion failing the
+  naming check under a holding guard is a refusal (`refuse-guarded!`), reported nowhere."
   [kb rule conseq pctx all-antes depth bindings strength subs]
   (let [bindings (dissoc bindings '?ctx)
         rule?  (rules/rule-sentence? (peek (sx/peel-rule-wrapper conseq)))
@@ -4495,6 +4630,7 @@
                                    #(generated-rule-violation kb % pctx)
                                    #(fact-violation kb rule % pctx (checks/constraint-admission kb % pctx))))]
     (cond
+      (and v (refuse-guarded! kb rule c pctx all-antes bindings subs v)) []
       (and v rule?) (do (violations/report kb [(assoc v :sentence (directed-generated-rule c) :context pctx
                                                       :rule (:rule-handle rule))])
                         [])
@@ -5308,7 +5444,7 @@
   [handles facts matched reading]
   (let [read-mark? (fn [sxr]
                      (let [s (:sentence sxr)]
-                       (and (sequential? s) (inherit/permuting-mark? (first s)))))]
+                       (and (sequential? s) (sx/permuting-mark? (first s)))))]
     (if-not (or (seq (:nonplacing reading)) (some read-mark? facts))
       [handles facts]
       (let [hit  (into #{} (map second) matched)
@@ -5380,7 +5516,16 @@
   (let [[phs facts]          placed
         subs                 (when (seq links) (set links))
         fact-ctxs            (map :context facts)
-        [placements support] (placement-ingredients kb rule links phs fact-ctxs strict)]
+        [placements support] (placement-ingredients kb rule links phs fact-ctxs strict)
+        placements           (if (and (seq placements)
+                                      (if (nil? *time-filter-active?*)
+                                        (res/time-filter-active? kb)
+                                        *time-filter-active?*))
+                               (into [] (remove (fn [pctx]
+                                                  (not-every? #(res/fact-time-visible? kb pctx %)
+                                                              fact-ctxs)))
+                                     placements)
+                               placements)]
     (if (empty? placements)
       ;; The join completed and then no context sees everything the firing rests on.  "Possibly
       ;; none" is a legitimate outcome of `maximal-common-descendant-contexts`, so it is recorded
@@ -5538,6 +5683,70 @@
                                 (vals bindings))]
            (> c rests-on)))))
 
+(defn- var-arg-positions
+  "The 1-based argument positions at which `v` occurs in `form`'s arguments, whether `v`
+  stands there bare or inside a compound."
+  [form v]
+  (into #{}
+        (keep-indexed (fn [i t] (when (contains? (sx/form-variables t) v) (inc i))))
+        (rest form)))
+
+(defn- literal-commuting-groups
+  "The variable groups `a` contributes: for each commuting component `a`'s own predicate
+  declares at `a`'s arity, the bare variables at that component's positions, in position
+  order.  A position holding a constant or a compound keeps its slot and is left out.  Nil
+  when `a` declares no component, or no component holds two distinct bare variables."
+  [kb a]
+  (let [lit (sx/read-literal a)]
+    (when (and (sequential? lit) (not (sx/dotted? lit)))
+      (when-let [comps (commuting-components-of kb lit)]
+        (into []
+              (keep (fn [positions]
+                      (let [vs (into [] (keep #(let [t (nth lit %)]
+                                                 (when (sx/variable? t) t)))
+                                     positions)]
+                        (when (and (>= (count vs) 2) (apply distinct? vs)) vs))))
+              comps)))))
+
+(defn- canonical-binding-groups
+  "The variable groups a generator's firing sorts before it substitutes its consequent
+  (`canonicalize-bindings`): each commuting antecedent's bare component variables, in
+  position order.  A group is dropped when another join antecedent mentions one of its
+  variables without declaring the identical group, and when a group variable occurs away
+  from its group position.  See docs/canonicalization.md, \"A generator's firing reads the
+  component in canonical order\"."
+  [kb antes placement-time]
+  (let [per-lit (mapv #(literal-commuting-groups kb %) antes)
+        groups  (distinct (mapcat identity per-lit))]
+    (into []
+          (filter (fn [g]
+                    (every? (fn [[a gs]]
+                              (let [lit  (sx/read-literal a)
+                                    used (sx/form-variables lit)]
+                                (if-not (some #(contains? used %) g)
+                                  true
+                                  (or (contains? placement-time a)
+                                      (and (some #{g} gs)
+                                           (every? #(= 1 (count (var-arg-positions lit %))) g))))))
+                            (map vector antes per-lit))))
+          groups)))
+
+(defn- canonicalize-bindings
+  "Sort the terms bound to each of `groups` by content order (`nm/compare-form`) and
+  reassign them to the group's variables in order, so every arrangement of a commuting
+  antecedent substitutes the same consequent.  A group with an unbound or non-ground
+  member is left as it is."
+  [groups bindings]
+  (if (empty? groups)
+    bindings
+    (reduce (fn [b vs]
+              (if (every? #(and (contains? b %) (sx/ground-term? (get b %))) vs)
+                (let [sorted (sort nm/compare-form (map b vs))]
+                  (reduce (fn [b [v t]] (assoc b v t)) b (map vector vs sorted)))
+                b))
+            bindings
+            groups)))
+
 (defn- derive-conclusion
   "Record one rule firing at the rule's own justification strength (`:strength`,
   `provers/firing-strength`), placed in the maximal contexts that see the rule and all
@@ -5549,7 +5758,8 @@
   `heap-check!`."
   [kb rule {:keys [bindings handles matched reading]} max-depth truncated]
   (heap-check!)
-  (let [rule (cond-> rule (seq reading) (assoc :source-reading reading))
+  (let [bindings (canonicalize-bindings (:canonical-binds rule) bindings)
+        rule (cond-> rule (seq reading) (assoc :source-reading reading))
         tms   (reasoning/tms kb)
         depth (inc (long (reduce (fn [d h] (max (long d) (long (jtms/depth tms h)))) 0 handles)))]
     (if (or (and max-depth (> depth (long max-depth))) (stopped? *stop*))
@@ -5593,7 +5803,7 @@
                                                         (if (= h (nth handles i)) (nth facts i) (recur (inc i))))))
                                   links     (subsumption-links kb matched record-of)
                                   read      (edge-read-links kb matched record-of links)
-                                  strict    (cond-> (negated-links kb matched record-of links)
+                                  strict    (cond-> (strict-links kb matched record-of links)
                                               read (-> (or #{}) (into read)))
                                   rule      (cond-> rule (some inherit/declaration-record? facts) (assoc :inherited? true :strength :default))
                                   place     #(reduce (fn [acc c]
@@ -5608,6 +5818,7 @@
             (dur/check-abort!)
             ;; a placed preservation declaration changes what every later join may inherit
             (note-placed-declaration! conjuncts)
+            (note-time-filter! conjuncts)
             {:new (or new [])}))))))
 
 (defn rule-fields-of
@@ -5615,7 +5826,11 @@
   its firings confer (`provers/firing-strength`)."
   [kb handle rsx]
   (let [antes    (:antecedent rsx)
-        watched? (reads/watched-rule? (:index kb) handle)]
+        watched? (reads/watched-rule? (:index kb) handle)
+        naf      (rules/naf-antecedents rsx)
+        closed   (closed-extent-antecedents kb antes)
+        diff     (rules/different-antecedents rsx)
+        post     (rules/post-join-antecedents rsx)]
     {:name handle :rule-handle handle :context (:context rsx)
      :antecedents antes :consequent (:consequent rsx) :watched? watched?
      :strength (provers/firing-strength kb handle rsx watched? nil)
@@ -5625,15 +5840,18 @@
      :excepts (when watched? (provers/rule-exception-entries kb handle))
      ;; the negation-as-failure antecedents — `(unknown S)` literals, blocked the same
      ;; way an exception is, per placement context (docs/naf.md)
-     :naf (rules/naf-antecedents rsx)
+     :naf naf
      ;; ...and the negative antecedents a `closed_extent_predicate` grant reads as NAF —
      ;; withheld from the join and decided here, for the same reason and by the same
      ;; block/sweep/revive path (docs/naf.md)
-     :closed-extent (closed-extent-antecedents kb antes)
+     :closed-extent closed
      ;; the `different` antecedents, withheld from the join and decided per placement
-     :different (rules/different-antecedents rsx)
+     :different diff
      ;; the aggregates and what reads their output, which run per placement
-     :post-join (rules/post-join-antecedents rsx)
+     :post-join post
+     :canonical-binds (when (rules/rule-sentence? (peek (sx/peel-rule-wrapper (:consequent rsx))))
+                        (canonical-binding-groups kb antes
+                                                  (into #{} (concat naf closed diff post))))
      ;; whether a firing can build a term the term-nesting bound reads (`term-cut?`)
      :builds-terms? (builds-terms? (:consequent rsx))
      :one-justification? (contains? (:engines rsx) :one-justification)}))
@@ -5699,36 +5917,78 @@
 
           :else :free)))))
 
+(defn- exception-guard?
+  "Is the justification id `jid` a guard justification resting on a
+  `siblingDisjointException` (`separation-guard-placements`)?"
+  [kb jid]
+  (let [j    (jtms/justification (reasoning/tms kb) jid)
+        recs (:records kb)]
+    (boolean
+     (and (= guard-informant (:informant j))
+          (some #(= 'siblingDisjointException (nm/functor (:sentence (p/get-sentex recs %))))
+                (:antecedents j))))))
+
+(defn- exception-guarded?
+  "Is the firing behind the justification id `jid`, concluding `c`, one a guard defeat of
+  `c` blocks on a `siblingDisjointException` (`separation-guard-placements`) that a reader
+  at `c`'s own context believes?"
+  [kb jid c]
+  (let [tms  (reasoning/tms kb)
+        recs (:records kb)
+        j    (jtms/justification tms jid)
+        own  (conj (set (:antecedents j)) (:informant j))
+        cx   (:context (p/get-sentex recs c))
+        exc? (fn [e] (and (= 'siblingDisjointException (nm/functor (:sentence (p/get-sentex recs e))))
+                          (res/believed-at? kb e cx)))]
+    (boolean
+     (some (fn [d]
+             (some (fn [gid]
+                     (let [g (jtms/justification tms gid)]
+                       (and (= guard-informant (:informant g))
+                            (every? (set (:antecedents g)) own)
+                            (some exc? (:antecedents g)))))
+                   (jtms/supports tms d)))
+           (reads/as-stored-naming (:index kb) sx/defeat-functor c)))))
+
 (defn rule-firing-report
   "Per forward rule in the KB: how many firings it placed, how many it refused and why, or
-  whether it did nothing (docs/web.md).  Rules come off the antecedent keys
-  (`:rule-antecedents`) and the rule index, so the cost is O(rules); the counts come from
-  `jtms/dependents` and the refusal ledger (`refusals`, `refusal-state`).  Each row is `{:rule
-  :sentence :believed? :placed :void :refused :refusals :status}`.  `:void` counts firings the
-  forced-monotonic set holds void; `:placed` those neither void nor concluding a sentex the
-  argument hold keeps OUT (`argument/held?`); `:refused` is `:overflow` or the entry count.
-  `:refusals` is one map per recorded refusal (`:state`, `:reason`, `:conseq`, `:context`), then
-  one `:blocked` map with reason `:constraint` per conclusion the argument hold keeps OUT, or
-  nil.  `:status` is `:fires`, `:blocked` or `:silent`.  A conclusion dropped for a violation
-  is in `violations`, not here."
+  whether it did nothing (docs/web.md), in O(rules) reads of the rule index.  Each row is
+  `{:rule :sentence :believed? :placed :void :refused :refusals :status}`, `:status` one of
+  `:fires`, `:blocked` and `:silent`.  `:void` counts the firings the forced-monotonic set
+  holds void, and `:placed` the others whose conclusion neither the argument hold keeps OUT
+  (`argument/held?`) nor an exception's guard defeat holds out (`exception-guarded?`).
+  `:refused` is `:overflow` or the entry count.  `:refusals` is one map (`:state`
+  `:reason` `:conseq` `:context`) per recorded refusal (`refusal-state`), then one
+  `:blocked` `:constraint` map per held conclusion and one `:blocked` `:separation` map per
+  guarded one, or nil.  Belief is read at each sentex's own context (`exc/own-hidden-fn`),
+  the vantage of `:believed?`.  A conclusion dropped for a violation is in `violations`."
   [kb]
   (let [rec (:records kb)
         tms (reasoning/tms kb)
         idx (:index kb)
         rule-hs (into (sorted-set) (reads/as-stored-rules-in-global idx :rule))
         hid     (exc/own-hidden-fn kb)
+        sep?    (tax/sib-exceptions? (reasoning/taxonomy kb))
         void    (jtms/forced-members tms :void)]
     (into []
           (keep (fn [rh]
                   (when-let [rsx (p/get-sentex rec rh)]
                     (when (rules/forward-sentex? rsx)
-                      (let [deps    (jtms/dependents tms rh)
+                      (let [deps    (cond->> (jtms/dependents tms rh)
+                                      sep? (into [] (remove #(exception-guard? kb %))))
                             voided  (count (filter void deps))
                             held    (into [] (comp (remove void)
                                                    (keep #(let [c (:consequence (jtms/justification tms %))]
                                                             (when (argument/held? kb c) (p/get-sentex rec c)))))
                                           deps)
-                            placed  (- (count deps) voided (count held))
+                            spared  (when (and hid sep? (separation-antecedents? kb (:antecedent rsx)))
+                                      (into [] (comp (remove void)
+                                                     (keep #(let [c (:consequence (jtms/justification tms %))]
+                                                              (when (and (hid c) (not (argument/held? kb c))
+                                                                         (exception-guarded? kb % c))
+                                                                (p/get-sentex rec c)))))
+                                            deps))
+                            placed  (- (count deps) voided (count held) (count spared))
                             ref     (refusals kb rh)
                             over?   (= :overflow ref)
                             rfields (delay (rule-fields-of kb rh rsx))
@@ -5751,6 +6011,12 @@
                                       (seq held)
                                       (-> vec (into (->> (distinct held)
                                                          (map (fn [csx] {:state :blocked :reason :constraint
+                                                                         :conseq (sx/sentence-of csx)
+                                                                         :context (:context csx)}))
+                                                         (nm/sort-by-content-key (juxt :conseq :context)))))
+                                      (seq spared)
+                                      (-> vec (into (->> (distinct spared)
+                                                         (map (fn [csx] {:state :blocked :reason :separation
                                                                          :conseq (sx/sentence-of csx)
                                                                          :context (:context csx)}))
                                                          (nm/sort-by-content-key (juxt :conseq :context))))))]
@@ -6818,7 +7084,7 @@
         E     (nm/min-by-content-key
                identity
                (map #(nth (:sentence (p/get-sentex recs %)) 2) mhs))
-        own?  (if E (nat/own-sentex-test kb k E named) (constantly true))
+        own?  (if E (nat/own-sentex-test kb k named) (constantly true))
         uses  (into [] (remove #(or (some? (:antecedent %)) (own? %)
                                     (= 'natFormula (nm/functor (:sentence %)))
                                     (kb/equality-sentence? (:sentence %))))
@@ -7000,7 +7266,7 @@
         departed (update-vals (group-by first maps) #(nat/authoritative-expression (map second %)))
         groups   (second
                   (reduce (fn [[seen acc] [k E]]
-                            (let [us (into [] (remove #(contains? seen (:id %))) (nat/stranded-uses kb k E))]
+                            (let [us (into [] (remove #(contains? seen (:id %))) (nat/stranded-uses kb k))]
                               [(into seen (map :id) us) (cond-> acc (seq us) (conj [E us]))]))
                           [#{} []]
                           maps))]
@@ -7059,6 +7325,21 @@
   (fire-rule-from kb rule-handle (map (fn [b0] {:bindings b0 :handles [] :matched []}) b0s)
                   max-depth truncated))
 
+(defn- fire-rule-over-pairs
+  "Re-join the forward, believed rule at `rule-handle` once per binding map of `b0s`
+  (`fire-rule-bound`, `edge-closure-starts`), or in full when a bound end leaves a
+  computed literal unbound, which the full join's plan reads from the store.  [] for any
+  other rule, and for an empty `b0s`."
+  [kb rule-handle b0s max-depth truncated]
+  (let [rsx (p/get-sentex (:records kb) rule-handle)]
+    (if (and rsx (seq b0s) (rules/forward-sentex? rsx) (res/rule-believed? kb rule-handle))
+      (try (fire-rule-bound kb rule-handle b0s max-depth truncated)
+           (catch clojure.lang.ExceptionInfo e
+             (if (= :unbound-deferred (:type (ex-data e)))
+               (fire-rule kb rule-handle max-depth truncated nil nil)
+               (throw e))))
+      [])))
+
 (def ^:dynamic *moved-types*
   "`{rule-handle types}` while a settle re-joins the rules a separation or `nonempty` move
   queued (`special/recheck-on-separation`, `special/recheck-nonempty-readers`), else nil.
@@ -7075,34 +7356,51 @@
 
 (defn- fire-rule-over-types
   "Re-join the rule at `rule-handle` over the types `moved` whose separations or
-  nonemptiness moved: once per end, each variable end of a `disjoint` antecedent and the
-  argument of a `nonempty` one, and per type of `moved`, in content order, with that end
-  bound to the type.  A pair neither of whose types moved reads the separation it read
-  when the rule was last joined, and a type not moved the answer, so the firings over them
-  stand.  A ground end among `moved` re-joins the rule in full.  A `disjoint` antecedent
-  with two variable ends that no other positive, non-evaluable antecedent names
-  contributes no end: the arrival join reads it from the stored sentences alone."
+  nonemptiness moved, per type of `moved` in content order: once per variable end of a
+  `disjoint` antecedent and the argument of a `nonempty` one, bound to the type, and once
+  per instance stored under the type for a denial `(not (T ?x))`, `?x` bound to it.  A pair
+  neither of whose types moved, and a type not moved, read what they read at the last join,
+  so their firings stand.  A ground end or a denial's `T` among `moved` re-joins the rule in
+  full.  A `disjoint` antecedent with two variable ends that no other positive,
+  non-evaluable antecedent names contributes no end: the arrival join reads it as stored."
   [kb rule-handle moved max-depth truncated]
-  (let [antes (:antecedents (rule-fields kb rule-handle))
-        named (into #{} (comp (remove #(or (separation-literal? %) (rules/negative-literal? %)
-                                           (sx/deferred-literal? %)))
-                              (mapcat sx/form-variables))
-                    antes)
-        ends  (into [] (comp (mapcat (fn [a]
-                                       (cond (separation-literal? a)
-                                             (when (or (not-every? sx/variable? (rest a))
-                                                       (some named (rest a)))
-                                               (rest a))
-                                             (and (seq? a) (= 2 (count a)) (= 'nonempty (first a)))
-                                             [(second a)])))
-                             (distinct))
-                    antes)]
-    (if (some #(and (not (sx/variable? %)) (contains? moved %)) ends)
+  (let [antes   (:antecedents (rule-fields kb rule-handle))
+        named   (into #{} (comp (remove #(or (separation-literal? %) (rules/negative-literal? %)
+                                             (sx/deferred-literal? %)))
+                                (mapcat sx/form-variables))
+                      antes)
+        ends    (into [] (comp (mapcat (fn [a]
+                                         (cond (separation-literal? a)
+                                               (when (or (not-every? sx/variable? (rest a))
+                                                         (some named (rest a)))
+                                                 (rest a))
+                                               (and (seq? a) (= 2 (count a)) (= 'nonempty (first a)))
+                                               [(second a)])))
+                               (distinct))
+                      antes)
+        denials (into [] (keep (fn [a]
+                                 (when (and (seq? a) (= sx/not-functor (first a)) (= 2 (count a)))
+                                   (let [b (second a)]
+                                     (when (and (seq? b) (= 2 (count b)) (symbol? (first b))
+                                                (not (sx/variable? (first b))) (sx/variable? (second b)))
+                                       b)))))
+                      antes)]
+    (if (or (some #(and (not (sx/variable? %)) (contains? moved %)) ends)
+            (some #(contains? moved (first %)) denials))
       (fire-rule kb rule-handle max-depth truncated)
-      (fire-rule-bound kb rule-handle
-                       (for [v ends :when (sx/variable? v), t (sort nm/compare-form moved)]
-                         {v t})
-                       max-depth truncated))))
+      (let [types (sort nm/compare-form moved)
+            insts (when (seq denials)
+                    (into (sorted-set-by nm/compare-form)
+                          (comp (mapcat #(reads/as-stored-with-functor (:index kb) %))
+                                (keep #(:sentence (p/get-sentex (:records kb) %)))
+                                (filter #(and (seq? %) (= 2 (count %))))
+                                (map second))
+                          types))]
+        (fire-rule-bound kb rule-handle
+                         (distinct
+                          (concat (for [v ends :when (sx/variable? v), t types] {v t})
+                                  (for [v (distinct (map second denials)), x insts] {v x})))
+                         max-depth truncated)))))
 
 (defn- delta-fire-rule
   "Re-join one rule over `calc`'s delta `moved`: `fire-rule` once per distinct antecedent
@@ -7144,12 +7442,12 @@
 (defn- permuting-rejoin-rules
   "The forward rules to re-join because `fact` is a permuting mark (`(symmetric P)`,
   `(commutative P)`, `(commutativeInArgs P …)`, `(commutativeInArgAndRest P n)`;
-  `inherit/permuting-marks`).  Keys on `genls(P)`, and on the rules the term index keys by
+  `sx/permuting-marks`).  Keys on `genls(P)`, and on the rules the term index keys by
   `P`, which hold every rule applying `P` below an antecedent literal (`res/nested-probes`).
   A symbol compare for every other datum.  See docs/inference.md, \"Full re-joins on an
   arriving datum\"."
   [kb fact]
-  (when (and (sequential? fact) (next fact) (inherit/permuting-mark? (nm/functor fact)))
+  (when (and (sequential? fact) (next fact) (sx/permuting-mark? (nm/functor fact)))
     (let [p   (first (nm/args fact))
           idx (:index kb)]
       (when (and (symbol? p) (not (sx/variable? p)))
@@ -7370,7 +7668,8 @@
       (rejoin-in-full kb rules max-depth truncated))))
 
 (defn- owed-rejoin?
-  "Is the agenda entry `d` a re-join marker `owe-computed-rejoins` queued, not a handle?"
+  "Is the agenda entry `d` a re-join marker, not a handle: one `owe-computed-rejoins`
+  queued, or a seed's `special/bound-rejoin?` one?"
   [d]
   (vector? d))
 
@@ -7407,13 +7706,15 @@
   "The join starts that `rsx`'s `genl` antecedents owe an edge adding the closure pairs
   from `lows` up to `highs`.  A variable lower side takes `{v l}` for each `l` in `lows`,
   a variable upper side alone takes `{v h}` for each `h` in `highs`, and a ground pair in
-  both takes `{}`.  An antecedent whose other side lies outside its set adds nothing.  nil
-  when a `genl` antecedent has another shape, which takes the full join."
+  both takes `{}`.  A `(monotonic (genl x y))` antecedent reads as `(genl x y)`.  An
+  antecedent whose other side lies outside its set adds nothing.  nil when a `genl`
+  antecedent has another shape, which takes the full join."
   [rsx lows highs]
   (reduce (fn [acc a]
             (if (not= 'genl (rules/antecedent-key a))
               acc
-              (let [[f x y] a]
+              (let [a       (if (sx/monotonic-read? a) (second a) a)
+                    [f x y] a]
                 (cond
                   (not (and (= 'genl f) (= 3 (count a)))) (reduced nil)
                   (sx/variable? x) (cond
@@ -7464,6 +7765,35 @@
   that store one justification per conclusion."
   nil)
 
+(defn- length-seeds
+  "`{rule-handle b0s}` for the rules of `rhs` that read `storedTupleLength` as a positive
+  literal and no other answer of `moved`, the answers the positive fact `s` moves as its
+  functor's first or last fact at its length (`provers/stored-length-moved?`).  Each
+  `(storedTupleLength p n)` antecedent seeds a variable `p` with the functor and a
+  variable `n` with the length; one naming another predicate or length seeds nothing."
+  [kb rhs s moved]
+  (let [f     (first s)
+        len   (dec (count s))
+        other (disj moved 'storedTupleLength)
+        read? #(and (seq? %) (= 'storedTupleLength (first %)) (= 3 (count %)))]
+    (into {}
+          (keep (fn [rh]
+                  (let [antes (:antecedents (rule-fields kb rh))
+                        reads (filter read? antes)]
+                    (when (and (seq reads)
+                               (not-any? #(and (not (read? %))
+                                               (let [k (rules/antecedent-key %)]
+                                                 (or (contains? other k) (= 'storedTupleLength k))))
+                                         antes))
+                      [rh (into [] (comp (keep (fn [[_ p n]]
+                                                 (when (and (or (sx/variable? p) (= p f))
+                                                            (or (sx/variable? n) (= n len)))
+                                                   (cond-> {} (sx/variable? p) (assoc p f)
+                                                           (sx/variable? n) (assoc n len)))))
+                                         (distinct))
+                                reads)]))))
+          rhs)))
+
 (defn- fire-rules-for
   "Fire every forward rule a newly asserted fact can trigger, strict and defeasible alike.
   Candidate rules are keyed by the fact's predicate and its supertypes, and each fires at its
@@ -7513,6 +7843,9 @@
         crhs     (when-not only
                    (special/computed-reading-rules
                     kb bfn (if (= sx/not-functor ffn) (kb/body-under-not fact) fact)))
+        length?  (and (seq crhs) (not= sx/not-functor ffn) (provers/stored-length-moved? kb fact))
+        lseeds   (when length?
+                   (not-empty (length-seeds kb crhs fact (provers/support-answers-reading kb bfn fact))))
         rwrhs    (when-not only (special/rewrite-reading-rules kb bfn))
         ;; And once more for the walk rather than for the table: an arriving edge makes
         ;; pairs a `(transitive P)` antecedent reaches, which the trigger index does not
@@ -7532,7 +7865,7 @@
                    qrhs (remove qrhs)
                    prhs (remove prhs)
                    srhs (remove srhs)
-                   crhs (remove crhs)
+                   crhs (remove (if lseeds #(and (crhs %) (not (contains? lseeds %))) crhs))
                    rwrhs (remove rwrhs)
                    trhs (remove trhs)
                    grhs (remove grhs)
@@ -7588,11 +7921,11 @@
                                      (cond->> (complete-antecedents
                                                kb antecedents i datum b0
                                                ;; only the fact's own marks and its compounds' rearrange it
-                                               (if (or mirror comps
-                                                       (next (res/nested-probes kb (nth antecedents i)))
-                                                       (seq (res/mention-probes kb (nth antecedents i))))
-                                                 (read-marks kb (nth antecedents i) b0 datum nil)
-                                                 [[]])
+                                               (let [lit (sx/read-literal (nth antecedents i))]
+                                                 (if (or mirror comps (next (res/nested-probes kb lit))
+                                                         (seq (res/mention-probes kb lit)))
+                                                   (read-marks kb lit b0 datum nil)
+                                                   [[]]))
                                                cpred)
                                        tagged? (strongest-first kb @rule)))))
                          nh2
@@ -7609,17 +7942,23 @@
       (when (seq prhs) (owe-computed-rejoins kb prhs datum false max-depth truncated))
       (when (seq srhs) (owe-computed-rejoins kb srhs datum false max-depth truncated))
       (when (seq crhs)
-        (let [ordinary (if rwrhs (remove rwrhs crhs) crhs)]
-          (when (seq ordinary)
-            (owe-computed-rejoins kb ordinary datum (and (not= sx/not-functor ffn)
-                                                         (provers/support-delta-source? kb bfn fact))
-                                  max-depth truncated))))
+        (let [ordinary      (cond->> crhs rwrhs (remove rwrhs) lseeds (remove lseeds))
+              length-read?  (fn [rh] (some #(= 'storedTupleLength (rules/antecedent-key %))
+                                           (:antecedents (rule-fields kb rh))))
+              [whole delta] (if length? ((juxt filter remove) length-read? ordinary) [nil ordinary])]
+          (concat
+           (when (seq whole) (owe-computed-rejoins kb whole datum false max-depth truncated))
+           (when (seq delta)
+             (owe-computed-rejoins kb delta datum (and (not= sx/not-functor ffn)
+                                                       (provers/support-delta-source? kb bfn fact))
+                                   max-depth truncated)))))
+      (when lseeds
+        (into [] (mapcat (fn [[rh b0s]] (fire-rule-over-pairs kb rh b0s max-depth truncated))) lseeds))
       (when (seq rwrhs) (rejoin-in-full kb rwrhs max-depth truncated))
       (when (seq trhs) (owe-computed-rejoins kb trhs datum false max-depth truncated))
       (when (seq grhs) (rejoin-in-full kb grhs max-depth truncated))
       (when gbound
-        (into [] (mapcat (fn [[rh b0s]]
-                           (when (forward? rh (rsx-of rh)) (fire-rule-bound kb rh b0s max-depth truncated))))
+        (into [] (mapcat (fn [[rh b0s]] (fire-rule-over-pairs kb rh b0s max-depth truncated)))
               gbound))
       (when drhs
         (into [] (mapcat (fn [[rh b0s]]
@@ -7731,6 +8070,8 @@
     (binding [*qcn-contexts* (atom {})]
       (let [sx (when-not (owed-rejoin? datum) (p/get-sentex (:records kb) datum))]
         (cond
+          (special/bound-rejoin? datum) (let [[_ rh b0s] datum]
+                                          (fire-rule-over-pairs kb rh b0s max-depth truncated))
           (owed-rejoin? datum) (run-owed-rejoin kb datum max-depth truncated)
           (rules/rule? sx)
           ;; direction and defeasibility are read off the record; a defeasible rule fires at
@@ -7855,6 +8196,7 @@
                     ;; One full closure re-join per rule per value of the taxonomy generations: a
                     ;; departing `genlCx` edge re-chains every `genl` fact above it, each the same rules.
                     *closure-rejoins* (java.util.HashMap.)
+                    *time-filter-active?* (res/time-filter-active? kb)
                     *agenda-arrivals* arrivals
                     *term-bound* term-bound
                     *run-queue* {:records (:records kb) :seeds queued}

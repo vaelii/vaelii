@@ -330,11 +330,10 @@
         [sentence []]
         (let [refs (ps (first sentence))
               out  (volatile! [])
-              bare (= sx/except-functor (first sentence))
               arg  (fn [i a]
                      (cond
-                       (and refs (refs i) (or (sx/sentex-handle? a) (and bare (integer? a))))
-                       (let [h (if (integer? a) a (sx/handle-id a))
+                       (and refs (refs i) (sx/sentex-handle? a))
+                       (let [h (sx/handle-id a)
                              t (p/get-sentex recs h)
                              [s ds] (when t (write (authored t)))
                              d (when s (dg h))]

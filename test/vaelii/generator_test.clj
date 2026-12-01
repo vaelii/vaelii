@@ -17,6 +17,7 @@
   `res/rule-believed?` as of the generator."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.naming :as nm]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.rules :as vr]
             [vaelii.test-util :as tu]))
@@ -66,6 +67,50 @@
                     (filter #(and (symbol? %) (.startsWith (str %) "?"))
                             (tree-seq sequential? seq s)))
             "no generated variable was frozen into a constant")))))
+
+(tu/deftest-kb a-generator-mints-one-rule-from-a-commuting-pair
+  (tu/with-terms [commutingP anteQ anteT conclR Whole First Second Witness]
+    (v/assert kb (list 'commutativeInArgAndRest commutingP 2) 'CxUniverse)
+    (v/assert kb (list 'implies
+                       (list commutingP Whole '?a '?b)
+                       (list 'implies
+                             (list 'and (list anteQ '?a '?x)
+                                   (list anteT '?b '?x))
+                             (list conclR '?a '?b)))
+              'CxUniverse)
+    (testing "the two spellings of the pair are one stored sentence"
+      (is (= (v/assert kb (list commutingP Whole First Second) 'CxUniverse)
+             (v/assert kb (list commutingP Whole Second First) 'CxUniverse))))
+    (let [[lo hi] (sort nm/compare-form [First Second])]
+      (testing "the two arrangements of the pair mint one rule"
+        (is (= 1 (count (generated-rules kb 'CxUniverse)))))
+      (v/assert kb (list anteQ lo Witness) 'CxUniverse)
+      (v/assert kb (list anteT hi Witness) 'CxUniverse)
+      (testing "the minted rule reads the pair in content order and draws its conclusion"
+        (is (v/ask? kb (list conclR lo hi) 'CxUniverse))
+        (is (not (v/ask? kb (list conclR hi lo) 'CxUniverse)))))))
+
+(tu/deftest-kb a-generator-mints-one-rule-from-a-symmetric-pair
+  (tu/with-terms [symmetricP anteQ anteT conclR First Second Witness]
+    (v/assert kb (list 'symmetric symmetricP) 'CxUniverse)
+    (v/assert kb (list 'implies
+                       (list symmetricP '?a '?b)
+                       (list 'implies
+                             (list 'and (list anteQ '?a '?x)
+                                   (list anteT '?b '?x))
+                             (list conclR '?a '?b)))
+              'CxUniverse)
+    (testing "the two spellings of the pair are one stored sentence"
+      (is (= (v/assert kb (list symmetricP First Second) 'CxUniverse)
+             (v/assert kb (list symmetricP Second First) 'CxUniverse))))
+    (let [[lo hi] (sort nm/compare-form [First Second])]
+      (testing "the two arrangements of the pair mint one rule"
+        (is (= 1 (count (generated-rules kb 'CxUniverse)))))
+      (v/assert kb (list anteQ lo Witness) 'CxUniverse)
+      (v/assert kb (list anteT hi Witness) 'CxUniverse)
+      (testing "the minted rule reads the pair in content order and draws its conclusion"
+        (is (v/ask? kb (list conclR lo hi) 'CxUniverse))
+        (is (not (v/ask? kb (list conclR hi lo) 'CxUniverse)))))))
 
 (tu/deftest-kb a-generated-rule-draws-conclusions
   (tu/with-terms [plan_verb outcomeEmotion planOf feels succeededAt Joy Tom Plan]
@@ -749,6 +794,20 @@
       (is (empty? (generated-rules kb 'CxUniverse))))
     (testing "and the drop is readable"
       (is (seq (v/violations kb))))))
+
+(tu/deftest-kb a-mint-the-naming-check-drops-while-its-guard-holds-is-reported-once-the-guard-lifts
+  (tu/with-terms [marker dst blocked]
+    (let [relOf (symbol (str (tu/tmp-pred) "Of"))]
+      (v/assert kb (list 'implies (list 'and (list marker '?p) (list 'unknown (list blocked '?p)))
+                         (list 'implies (list '?p '?x) (list dst '?x)))
+                'CxUniverse)
+      (v/assert kb (list blocked relOf) 'CxUniverse)
+      (v/clear-violations! kb)
+      (v/assert kb (list marker relOf) 'CxUniverse)
+      (is (empty? (v/violations kb)) "the guard holds, so nothing is reported")
+      (v/retract! kb (v/handle-of kb (list blocked relOf) 'CxUniverse))
+      (is (= [:naming] (mapv :violation (v/violations kb))) "the re-asked firing reports the drop")
+      (is (empty? (generated-rules kb 'CxUniverse))))))
 
 (tu/deftest-kb a-generated-conjunctive-consequent-is-polycanonicalized
   ;; the same split an asserted rule gets: one rule per conjunct, each keyed by its own

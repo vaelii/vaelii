@@ -265,6 +265,13 @@
          (dense/drop-index-space! space)
          (columnar/drop-state-space! space)))))
 
+(defn close-index!
+  "Release the mapped image `store` holds, if it is a columnar index.  `core/close!`
+  calls this after the directory's close has written the image; a non-columnar store is a
+  no-op."
+  [store]
+  (columnar/close-index! store))
+
 (defn release-engine-space!
   "Drop the private in-RAM space `space` (`mem/engine-space`) from every RAM registry: the
   records and their handle counter, the index, and a fork's bookkeeping
@@ -2476,14 +2483,21 @@
   ([kb empty?]
    (some-> (reasoning/engine-rules kb)
            (swap! (fn [m] (cond-> {:gen (inc (long (:gen m 0)))}
-                            empty? (assoc :any (zipmap held-engines (repeat false)))))))))
+                            empty? (assoc :any (zipmap held-engines (repeat false))
+                                          :length? false)))))))
 
 (defn note-engine-rule-moved!
   "`forget-engine-rules!` when sentex `s`, stored or leaving, is a rule taking a
-  `held-engines` member."
+  `held-engines` member, and drop the `:length?` answer alone (`provers/length-read?`) when
+  `s` is a rule with an antecedent on `storedTupleLength`."
   [kb s]
   (let [e (:engines s)]
-    (when (some #(contains? e %) held-engines) (forget-engine-rules! kb))))
+    (cond
+      (some #(contains? e %) held-engines) (forget-engine-rules! kb)
+      (and (some? (:antecedent s))
+           (some #{'storedTupleLength} (rules/antecedent-keys (:antecedent s))))
+      (some-> (reasoning/engine-rules kb)
+              (swap! #(-> % (dissoc :length?) (update :gen (fnil inc 0))))))))
 
 (defn create-sentex
   "Store `sentence` in `context` as a new sentex, index it, and return `[handle sentex]`.

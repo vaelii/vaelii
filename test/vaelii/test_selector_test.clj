@@ -56,7 +56,8 @@
   [f]
   (tu/with-requirement @tu/host-bash? "the bash on PATH is WSL's, which sees neither this checkout nor the scratch directory"
     (let [dir (.toFile (Files/createTempDirectory "vaelii-test-red-" (into-array FileAttribute [])))]
-      (try (doseq [p ["scripts/test-selector.sh" "scripts/lib/runlog.sh" "scripts/lib/revision.sh"]]
+      (try (doseq [p ["scripts/test-selector.sh" "scripts/lib/runlog.sh" "scripts/lib/revision.sh"
+                      "scripts/lib/suite-marks.sh" "scripts/lib/failed-selectors.sh" "scripts/lib/ui.sh"]]
              (io/make-parents (io/file dir p))
              (io/copy (io/file p) (io/file dir p)))
            (io/make-parents (io/file dir "bin/lein"))

@@ -53,12 +53,15 @@ SCRIPTS=(
   scripts/test-shuffle.sh
   scripts/lib/failed-selectors.sh
   scripts/lib/ns-timings.sh
+  scripts/lib/perf-report.sh
   scripts/lib/revision.sh
   scripts/lib/runlog.sh
   scripts/runlog-backfill.sh
   scripts/lib/slots.sh
   scripts/lib/suite-configs.sh
+  scripts/lib/shard-rows.sh
   scripts/lib/suite-marks.sh
+  scripts/lib/ui.sh
   scripts/update-badges.sh
   scripts/link-checkouts.sh
   scripts/run-bench-caches.sh
@@ -119,8 +122,17 @@ for f in "${SCRIPTS[@]}"; do
   drift=1
 done
 
+# A `$NAME` written directly before a non-ASCII character, `$GREEN` before `✓`, is
+# unbound under a locale that is not UTF-8: bash reads the character's first byte as part
+# of the name, and `set -u` kills the script.  Write `${GREEN}✓`.
+while IFS= read -r hit; do
+  echo "lint-shellcheck: $hit — brace the variable before a non-ASCII character." >&2
+  drift=1
+done < <(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~[:space:]]' "${SCRIPTS[@]}")
+
 (( drift == 0 )) || exit 1
 
-shellcheck "${SCRIPTS[@]}"
+shellcheck "${SCRIPTS[@]}" || exit
+echo "shellcheck: ${#SCRIPTS[@]} scripts, no findings"
 exit
 }

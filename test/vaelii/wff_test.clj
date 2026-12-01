@@ -1,7 +1,7 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.wff-test
-  "Well-formedness checking of genl, genlCx, disjoint, disjoint_metatype, arg."
+  "The structural checks `assert` runs on the special predicates (`vaelii.impl.wff`)."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -68,12 +68,8 @@
         fixed_arity and variable_arity")))
 
 (tu/deftest-kb an-argument-constraint-may-be-about-a-function
-  ;; A function has argument positions exactly as a predicate does — `(arg Milli 1
-  ;; unit_of_measure)` says what the argument of a NAT `(Milli Meter)` must be, the same
-  ;; kind of claim `result` makes about its result — and a function is spelled
-  ;; CapitalCamelCase, which is also how an individual is spelled.  So the constrained
-  ;; relation cannot be held to a spelling without refusing the whole vocabulary of
-  ;; function argument types.
+  ;; A function is spelled like an individual, so the constrained relation is held to no
+  ;; spelling (docs/predicates.md, "The five closed vocabularies").
   (tu/with-terms [Milli a_unit]
     (v/assert kb (list 'genl a_unit 'thing) 'CxUniverse)
     (v/assert kb (list 'unreifiable_function Milli) 'CxUniverse)
@@ -98,7 +94,12 @@
                       (list 'arg relatesTo 1 value) (list 'genlArg relatesTo 1 value)
                       (list 'quotedArg relatesTo 1 value)
                       (list 'interArg relatesTo 1 dog 2 value) (list 'interArg relatesTo 1 value 2 cat)
-                      (list 'args relatesTo value) (list 'argAndRest relatesTo 1 value)]]
+                      (list 'args relatesTo value) (list 'argAndRest relatesTo 1 value)
+                      (list 'separating dog value cat) (list 'separating value dog cat)
+                      (list 'interArgEqual relatesTo 1 3 2 value) (list 'argsGenl relatesTo value)
+                      (list 'argAndRestGenl relatesTo 1 value)
+                      (list 'quotedArgAndRest relatesTo 1 value) (list 'interArgs relatesTo value)
+                      (list 'interArgAndRest relatesTo 1 value)]]
       (is (= [:not-well-formed] (mapv :type (v/check kb sentence 'CxUniverse)))
           (pr-str sentence)))
     (testing "an instance position takes a value"
@@ -120,7 +121,8 @@
   occupant `x`, a predicate `p` and a type `t`."
   (concat
    (for [mark '[transitive symmetric asymmetric reflexive functional irreflexive
-                anti_symmetric anti_transitive commutative decontextualized_predicate
+                anti_symmetric anti_transitive commutative associative idempotent
+                decontextualized_predicate
                 forced_decontextualized_predicate forced_monotonic_predicate
                 forced_monotonic_between_predicates target_following_predicate
                 abducible_predicate closed_extent_predicate modal_predicate
@@ -130,11 +132,16 @@
     (fn [x _ _] (list 'functionalInArg x 1))
     (fn [x _ _] (list 'commutativeInArgAndRest x 1))
     (fn [x _ _] (list 'commutativeInArgs x 1 2))
+    (fn [x _ _] (list 'distinctInArgAndRest x 1))
+    (fn [x p _] (list 'meetFunctionOf x p)) (fn [x p _] (list 'meetFunctionOf p x))
     (fn [x p _] (list 'inverse x p))       (fn [x p _] (list 'inverse p x))
     (fn [x p _] (list 'genlInverse x p))   (fn [x p _] (list 'genlInverse p x))
     (fn [x _ t] (list 'arg x 1 t))         (fn [x _ t] (list 'interArg x 1 t 2 t))
     (fn [x _ _] (list 'argArg x 1 2))      (fn [x _ t] (list 'interArgEqual x 1 3 2 t))
-    (fn [x _ t] (list 'argAndRest x 1 t))
+    (fn [x _ t] (list 'argAndRest x 1 t))   (fn [x _ t] (list 'argAndRestGenl x 1 t))
+    (fn [x _ t] (list 'args x t))           (fn [x _ t] (list 'argsGenl x t))
+    (fn [x _ t] (list 'interArgs x t))      (fn [x _ t] (list 'interArgAndRest x 1 t))
+    (fn [x _ t] (list 'quotedArgAndRest x 1 t))
     (fn [x _ _] (list 'transitiveInArg x 1 'genl))
     (fn [x p _] (list 'transitiveInArg p 1 x))
     (fn [x p _] (list 'contextArgSubrelation x 1 p))
@@ -155,3 +162,18 @@
               :let [sentence (list 'transitive x)]]
         (is (not-any? #{:not-well-formed} (map :type (v/check kb sentence 'CxUniverse)))
             (pr-str sentence))))))
+
+(tu/deftest-kb a-function-spelling-names-a-relation-only-where-the-relation-may-be-a-function
+  ;; a `…Fn` symbol is spelled like an individual, and no function declaration is stored
+  (tu/with-terms [relatesTo]
+    (let [ill? #(boolean (some #{:not-well-formed} (map :type (v/check kb % 'CxUniverse))))]
+      (doseq [s [(list 'commutative 'TmpFooFn) (list 'associative 'TmpFooFn)
+                 (list 'idempotent 'TmpFooFn) (list 'commutativeInArgAndRest 'TmpFooFn 1)
+                 (list 'commutativeInArgs 'TmpFooFn 1 2) (list 'distinctInArgAndRest 'TmpFooFn 1)
+                 (list 'meetFunctionOf 'TmpFooFn relatesTo) (list 'meetFunctionOf relatesTo 'TmpFooFn)]]
+        (is (not (ill? s)) (pr-str s)))
+      (testing "every other relation position, and every type position, refuses it"
+        (doseq [s [(list 'transitive 'TmpFooFn) (list 'functionalInArg 'TmpFooFn 1)
+                   (list 'closedExtentForArg 'TmpFooFn 1 5) (list 'inverse 'TmpFooFn relatesTo)
+                   (list 'genlInverse relatesTo 'TmpFooFn) (list 'genl 'TmpFooFn 'thing)]]
+          (is (ill? s) (pr-str s)))))))

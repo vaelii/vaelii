@@ -227,8 +227,18 @@ once every record is in, read against the scratch taxonomy of every stored decla
 
 - The **`:rules` set is written unconditionally**, even for an exception that mentions
   no indexable predicate, because the taxonomy trigger enumerates that set.
-- **Retraction recomputes the keys from the stored sentex**, not from what the caller
-  holds, so a deregistration removes exactly the postings the registration wrote.
+- **A rule's departure retires every key the rule is posted under**, read off
+  `[:exception-keys h]` ([indexing.md](indexing.md#4-the-exception-re-check-index)): the
+  keys its write posted, the keys a taxonomy move posted, and an `exceptWhen`'s keys. A
+  retraction and a removal by `edit-records!` retire `h` from each and from `:rules`
+  (`special/retire-rule-recheck-keys!`), whatever declaration left before the rule. A key
+  a closed-extent grant, a separation or a `negates` declaration posted stays after that
+  declaration leaves while the rule stays
+  ([naf.md](naf.md#under-the-grant-a-negative-antecedent-is-naf)).
+- The departure then posts `h` under the keys of each `exceptWhen` meta-sentex still
+  stored naming it, as `reindex` posts one whose rule is gone. A removal by
+  `edit-records!` reads those keys against the scratch taxonomy of every stored
+  declaration, since that KB's taxonomy is not built.
 
 When a fact with predicate `P` is asserted or retracted, the rules whose exception
 mentions `P` are looked up, their justifications reached through the rule handle's
@@ -419,10 +429,11 @@ and enough to place the conclusion from when the answer moves. A release is then
 by **re-evaluating the record**: one query per recorded refusal, in place of a join over
 the fact extent.
 
-**Four of the six reasons are recorded**, and the other two are covered
+**Five of the seven reasons are recorded**, and the other two are covered
 elsewhere rather than forgotten. An `exceptWhen` exception or an `(unknown S)` antecedent
 that holds is not among them: its firing is placed with a guard defeat, and the JTMS
-withdraws the defeat when the blocker goes OUT.
+withdraws the defeat when the blocker goes OUT. A conclusion the naming check drops cannot
+be placed beside a guard defeat, and that case is a row of the table.
 
 | reason | recorded | why |
 |---|---|---|
@@ -431,6 +442,7 @@ withdraws the defeat when the blocker goes OUT.
 | a post-join literal had no answer | no | an aggregate is a *value* that moved, and a queued aggregate rule is re-joined whatever the blocked set did (`settle/rejoin-on-arrival-rules`) |
 | the settle blocks a placed firing, and the sweep deletes it | yes, by `chain/record-swept-firing!`, for a forward rule | the conclusion is gone from the store, so the record is what a trigger lifting the block re-derives it from, as for a firing refused at its placement. A release re-derives no firing of a rule that does not forward-chain (`chain/refusal-state`), so that firing has no entry |
 | the conclusion, a `genl` edge or a closed-extent grant, closes a cycle through negation | yes, with the cycle's members, which the settle re-decides it on ([naf.md](naf.md#stratification-from-both-arrival-orders)) | the conclusion is dropped, and only the record names what derived it |
+| a block condition holds at the placement (`chain/guard-holds?`) and the conclusion fails the naming check | yes, by `chain/refuse-guarded!` | the conclusion cannot be stored beside a guard defeat; the re-check index re-asks the entry when the condition's query moves, and a placement the condition does not hold at reports the naming violation |
 | an `except` hides an antecedent | no | an `except` arriving or leaving, a `genlCx` edge moving which contexts see it, or a hidden datum gaining a route the `except` does not hide (`special/recheck-route-gains!`), re-joins from its target's consequence closure and the antecedents of the justifications resting on it, and re-joins each rule of that closure over its extent (`special/drain-except-moves!`), and the refusal is re-derived there. An entry would be one nothing reads |
 
 A firing whose conclusion an argument conviction convicts is not a refusal and has no
@@ -696,29 +708,40 @@ another.
   schematic rewrite rule — and both directions, since splitting a class gives the
   retired spellings back.
 
-  It keys on the **merged class**, and on the firings rather than the rules: a firing is
+  It keys on the **class**, and on the firings rather than the rules: a firing is
   reached when it *binds* a term of the class, which is a set membership apiece and no
   query — the twin of the `genlCx` trigger's placement test, and asked of the
   rule's recorded refusals as well as of its justifications, since a refused firing's
-  bindings are recorded too. Three things take the blanket instead. An **aggregate**
+  bindings are recorded too. A merge reads the merged class. A **split** reads the class
+  it took apart, both halves, before the delete. A firing a split releases was blocked
+  under the merge: refused when it was derived, or swept after the merge placed it, and
+  `chain/record-swept-firing!` records a swept firing as a refusal with its bindings. The
+  record skips three kinds of firing, and a split owes none of them a re-derivation. A rule
+  that does not forward-chain stores no conclusion. A firing whose antecedent an except hid
+  is re-derived when that except leaves. A post-join literal belongs to an aggregate rule,
+  which takes the blanket. A block the merge reached through a term the rule writes, as
+  `(exceptWhen (mskip MOne) …)` writes `MOne`, binds no term of the class, so a split also
+  queues each rule whose sentence or stored `exceptWhen` names a term of the class
+  (`special/names-constant?`). Two things take the blanket instead. An **aggregate**
   rule, because a census can move with no term the firing names appearing in the merge
   at all — `(childOf Ann C3)` counted, `Ann` bound, `{C2 C3}` merged — and a census that
   rises licenses a firing there is no justification for yet. A **schematic rewrite**,
   which normalizes terms rather than merging symbols, so there is no class to test
-  against. And the whole **removal** side, where the narrowing is not imprecise but
-  blind: what a released condition owes a re-derivation to includes the firings the
-  block already swept, and the refusal record holds those only for a forward rule, and only
-  where no except hid an antecedent (`chain/record-swept-firing!`).
+  against.
 
   A rule whose only re-checked condition is a `different` guard takes less than that
   (`special/different-only-rule?`: no `unknown`, no aggregate, no closed-extent negative,
-  no stored exception). The merge queues it with the class, not the blanket, and the
-  settle re-decides the guard on the firings and refusals binding a term of the class and
+  no stored exception). A merge or a split queues it with the class, and the settle
+  re-decides the guard on the firings and refusals binding a term of the class and
   re-joins nothing. A guard over two terms outside the class reads the same partition
-  before and after the merge, so no other row can move. A fact on one of the guard's
+  before and after the change, so no other row can move. A fact on one of the guard's
   other flip predicates narrows the same way, to the classes of the terms it names; a
   `genl` edge keeps the blanket, since the terms it moves are the members of a type
-  rather than the ones it names.
+  rather than the ones it names. A rule with a `different` guard beside other re-checked
+  conditions adds, for an equality sentence arriving or leaving, the firings and refusals
+  binding a term of the classes the sentence names (`special/different-moved-terms`). A
+  retraction re-joins such a rule over its extent only for a sentence that names no
+  moved term, a `genl` edge or a membership in a kind below `indeterminate_term`.
 
 - **Composition, where a calculus answers the exception.** A registered calculus answers
   `(spatiallyDisconnected Canary Room)` from `(spatiallyDisconnected Cage Room)` and

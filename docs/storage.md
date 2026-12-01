@@ -654,6 +654,15 @@ Every handle family routes, argument roots included ([indexing.md](indexing.md),
 that writes steadily holds its index in heap between images, exactly as `:disk-columnar`
 does, and the residency the image buys is a property of the read phase.
 
+**The mapping is released at `close!` on JDK 22+.** The sections are mapped through a
+`java.lang.foreign.Arena`, and `close!` closes the arena, so the address space an image
+holds returns when the KB closes rather than when the collector reaches the buffer. JDK 21
+keeps the `MappedByteBuffer` path, whose release is the collector's. A thaw leaves the
+arena alive because the trie and the roots share it; the state's close releases it. Both
+install one close-once release of the arena (`index-snapshot/release-once`), so whichever
+closes second does nothing. A failed close logs a warning, and the sections then stay
+mapped until the process exits.
+
 ##### The cadence, and whose thread it runs on
 
 The image is written when the directory closes, which a process killed outright never
@@ -999,7 +1008,7 @@ of a reached `defmulti` and every `defmethod` of a multimethod outside the set; 
 every extension of a protocol outside the set; every `defrecord` (nippy and the EDN reader
 construct one from its class name alone); every top-level form that defines no var, in
 every namespace of the set (a registration, `alter-var-root` or `set!` runs at load); and
-an `s/fdef` of a reached var. A reached macro contributes its whole form, and a reached
+a `clojure.spec` `fdef` of a reached var. A reached macro contributes its whole form, and a reached
 `def` or `defonce` its value and metadata. `observe`, `profile`, `settle-phases` and
 `caches` are on the settle path, so their reached definitions are in the digest. None of the
 four is marked belief-neutral: `caches/limit-of` returns the bound a cache applies, and that
@@ -1149,7 +1158,8 @@ is in the posting of watched rules, and a backend that packs a posting
 materializing the posting and testing the result. On the two backends above the two roads read identically, which
 is exactly why nothing behavioural catches the difference: `lein perf --only
 watched-rule-membership` is what defends it, and `kv_membership_test` is what says every
-adapter's probe agrees with its own `kv-members`.
+adapter's probe agrees with its own `kv-members`
+([the measurement](defenses.md#a-set-membership-is-a-probe-not-a-fetch)).
 
 So a new backend (SQL, overlay) is a new `KvBackend` rather than a second index,
 contract-tested by `kv_backend_test` (every adapter satisfies one spec). The one
@@ -2298,8 +2308,9 @@ read of an index: `:disk-log` keeps its index on disk, so `handle-of` answers on
 `:no-index` among their `write-hazards`, and there `handle-of` reads an empty index and
 answers nil, so read the handles before closing the KB that built the index. Per batch:
 
-- A removed record is deleted with its index postings, rule-index and taxonomy-supporter
-  postings among them, unless a justification that survives the batch concludes it. Such
+- A removed record is deleted with its index postings, rule-index, re-check and
+  taxonomy-supporter postings among them, unless a justification that survives the batch
+  concludes it ([exceptions.md](exceptions.md) for the re-check keys). Such
   a record only loses its premise mark and stays, derived.
 - A rule's direction is written into its record and its postings moved.
 - Every stored justification resting on a deleted record, and every firing of a rule

@@ -364,6 +364,7 @@ The tables are generated from the register by `lein regen-goldens`, and
 | T10 | Taxonomy pass caches | `taxonomy` | pass | node | T1 M1 index records | P | pass | pass | no |  |  |
 | T11 | Taxonomy supporters | `taxonomy` | kb | value | index | E7 K, E8 K, E9 K, E17 W, E21 W | read | cache | no | `:taxonomy-supporters` |  |
 | T12 | Supporter reach memo | `kb` | kb | value | index justifications X5 | E1 G, E3 G, E4 G, E5 K, E6 K, E16 K, E17 R, E18 R | read | cache | no |  |  |
+| T13 | Statement kinds | `taxonomy` | kb | functor | T1 | E7 K, E8 K, E17 R, E18 R | read | cache | no |  |  |
 | M1 | Labels | `jtms` | kb | handle | justifications | E5 K, E10 K, E17 R, E18 R | write | index | network |  |  |
 | M2 | Touched set | `jtms` | kb | handle | M1 | E5 K, E10 K, E16 W, E17 W | write | journal | no |  |  |
 | M3 | Belief hold | `jtms` | kb | global | M1 | E6 K | settle | index | no |  |  |
@@ -412,7 +413,7 @@ The tables are generated from the register by `lein regen-goldens`, and
 | R10 | Hot records | `disk.record-store` | kb | handle | records | E1 K, E3 K, E4 K, E19 W | read | cache | no | `:hot-records` |  |
 | R11 | Chaining run memos | `chain` | pass | value | index records | P | pass | pass | no |  |  |
 | R12 | Call-scoped memos | `kb` | pass | value | index T1 X5 | P | pass | pass | no |  |  |
-| R13 | Mapped index roots | `columnar` | kb | value | index | E1 K, E3 K, E4 K | write | index | no |  |  |
+| R13 | Mapped index roots | `columnar` | kb | value | index | E1 K, E3 K, E4 K, E20 W | write | index | no |  |  |
 | R14 | Write record | `observe` | pass | value | records index M1 T1 J1 | P | pass | pass | no |  |  |
 | K1 | Symbol pool | `sentex` | process | value |  | C | read | cache | no | `:symbol-pool` |  |
 | K2 | Compiled algebras | `qcn` | process | value |  | C | read | cache | no | `:compiled-algebras` |  |
@@ -427,7 +428,7 @@ The tables are generated from the register by `lein regen-goldens`, and
 | K11 | Calculus registry memo | `qcn-kb` | process | value |  | every event I | read | cache | no |  |  |
 | K12 | Built calculi | `qcn-kb` | process | value |  | C | read | cache | no |  |  |
 | K13 | Mint rule handles | `special` | kb | value | index | E1 W, E3 W, E17 W, E19 W | read | cache | no |  |  |
-| K14 | Rule presence per engine | `special` | kb | value | index | E1 W, E3 W, E17 W, E19 W | read | cache | no |  |  |
+| K14 | Rule presence per engine and stored-length rule presence | `special` | kb | value | index | E1 W, E3 W, E17 W, E19 W | read | cache | no |  |  |
 
 | id | event | choke points | names | rows it retires |
 |---|---|---|---|---|
@@ -437,8 +438,8 @@ The tables are generated from the register by `lein regen-goldens`, and
 | E4 | `respelled` | `kb/respell-sentex!` | old and new sentex, one handle | T5 T7 T12 J1 J2 N1 N2 N5 N6 X1 X3 X4 X5 R1 R2 R3 R6 R8 R9 R10 R13 K10 K11 |
 | E5 | `relabelled` | `jtms/supersede`, `jtms/ensure-node`, `jtms/add-premise`, `jtms/suspend-premise`, `jtms/add-justification`, `jtms/restrength-informant`, `jtms/set-forced`, `jtms/relabel`, `jtms/set-blocked`, `jtms/retract!`, `jtms/sweep!`, `jtms/drop-justification!` | the handles of the region, held in the network | T5 T7 T12 M1 M2 M4 M5 N3 N10 X1 X3 X4 Q3 R1 R2 R3 K10 K11 |
 | E6 | `held` | `settle/hold-belief!`, `settle/publish-belief!` | hold token | T5 T7 T12 M3 X1 X3 X4 Q4 R1 R2 R3 K10 K11 |
-| E7 | `edge` | `taxonomy/add-genl`, `taxonomy/del-genl!`, `taxonomy/add-genlCx`, `taxonomy/del-genlCx!` | handle, edge, context | T1 T5 T7 T11 J1 J5 N1 N2 N3 N5 N6 N8 N10 X1 X3 X4 R1 R2 R3 K10 K11 |
-| E8 | `edge-belief` | `special/reconcile-belief-change`, `taxonomy/refresh-beliefs` | moved handles, or nil for all | T1 T2 T3 T4 T5 T7 T11 J1 J2 J4 J5 N2 N3 N5 N6 N8 N10 X1 X3 X4 Q5 R1 R2 R3 K10 K11 |
+| E7 | `edge` | `taxonomy/add-genl`, `taxonomy/del-genl!`, `taxonomy/add-genlCx`, `taxonomy/del-genlCx!` | handle, edge, context | T1 T5 T7 T11 T13 J1 J5 N1 N2 N3 N5 N6 N8 N10 X1 X3 X4 R1 R2 R3 K10 K11 |
+| E8 | `edge-belief` | `special/reconcile-belief-change`, `taxonomy/refresh-beliefs` | moved handles, or nil for all | T1 T2 T3 T4 T5 T7 T11 T13 J1 J2 J4 J5 N2 N3 N5 N6 N8 N10 X1 X3 X4 Q5 R1 R2 R3 K10 K11 |
 | E9 | `declared` | `taxonomy/add-supported`, `taxonomy/del-supported!` | handle, [kind key], context | T2 T5 T7 T11 J1 J4 N1 N2 N5 N6 X1 X3 X4 R1 R2 R3 K10 K11 |
 | E10 | `forced-monotonic` | `checks/force-reach!` | predicate | T5 T7 M1 M2 X1 X3 X4 R1 R2 R3 K10 K11 |
 | E11 | `equality` | `taxonomy/add-equality`, `taxonomy/del-equality!` | handle, pair | T3 T5 T7 X1 X3 X4 Q5 R1 R2 R3 K10 K11 |
@@ -447,10 +448,10 @@ The tables are generated from the register by `lein regen-goldens`, and
 | E14 | `recheck` | `special/mark-recheck` | rules; a trigger, :all or :all-rejoin | T5 T7 X1 X3 X4 R1 R2 R3 K10 K11 |
 | E15 | `inherited` | `decide.inherited/install-inherited!`, `decide.inherited/update-inherited!` | clash rows | T5 T7 J1 J2 N7 X1 X3 X4 D3 R1 R2 R3 K10 K11 |
 | E16 | `settle-exit` | `settle/settle-finish` | region | T1 T5 T7 T12 M2 X1 X3 X4 D3 Q2 Q3 Q5 Q6 Q12 R1 R2 R3 K10 K11 |
-| E17 | `recover` | `recovery/recover-from-records`, `recovery/install-rebuilt!` | the whole store | S5 T1 T2 T3 T4 T5 T7 T11 T12 M1 M2 J1 J2 J4 J5 J6 N1 N2 N3 N5 N6 N7 N8 N10 X1 X3 X4 D3 Q1 Q2 Q3 Q4 Q5 Q6 Q7 Q8 Q9 Q11 Q12 R1 R2 R3 R6 R9 K10 K11 K13 K14 |
-| E18 | `image-install` | `reasoning-image/install-from!` | the image | S5 S7 T1 T2 T3 T4 T5 T7 T12 M1 J1 J2 J5 J6 N1 N2 N3 N5 N6 N7 N10 X1 X3 X4 D3 Q1 Q2 Q5 Q7 Q10 Q11 R1 R2 R3 K10 K11 |
+| E17 | `recover` | `recovery/recover-from-records`, `recovery/install-rebuilt!` | the whole store | S5 T1 T2 T3 T4 T5 T7 T11 T12 T13 M1 M2 J1 J2 J4 J5 J6 N1 N2 N3 N5 N6 N7 N8 N10 X1 X3 X4 D3 Q1 Q2 Q3 Q4 Q5 Q6 Q7 Q8 Q9 Q11 Q12 R1 R2 R3 R6 R9 K10 K11 K13 K14 |
+| E18 | `image-install` | `reasoning-image/install-from!` | the image | S5 S7 T1 T2 T3 T4 T5 T7 T12 T13 M1 J1 J2 J5 J6 N1 N2 N3 N5 N6 N7 N10 X1 X3 X4 D3 Q1 Q2 Q5 Q7 Q10 Q11 R1 R2 R3 K10 K11 |
 | E19 | `cleared` | `vaelii.core/clear!`, `reindex/reindex`, `io.import/clearing-on-refusal` | the stores, wiped | S5 T5 T7 X1 X3 X4 X5 Q2 Q8 Q9 Q10 Q11 Q12 R1 R2 R3 R4 R10 K10 K11 K13 K14 |
-| E20 | `closed` | `vaelii.core/close!` | the KB | T5 T7 X1 X3 X4 R1 R2 R3 R9 K10 K11 |
+| E20 | `closed` | `vaelii.core/close!` | the KB | T5 T7 X1 X3 X4 R1 R2 R3 R9 R13 K10 K11 |
 | E21 | `caches-cleared` | `caches/clear-caches`, `caches/shrink!` | the KB, or every live KB | T5 T7 T11 N8 X1 X3 X4 R1 R2 R3 R6 R9 K3 K4 K5 K6 K10 K11 |
 | E22 | `settle-pass` | `settle/pass-work`, `settle/apply-pass!` | the region, the queues a pass drains | S5 T5 T7 J1 J6 N2 N3 N5 N6 N8 N10 X1 X3 X4 D3 Q1 Q3 Q5 Q7 Q8 Q9 Q11 R1 R2 R3 K10 K11 |
 

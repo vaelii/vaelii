@@ -76,7 +76,7 @@ predicate-scoped argument root (the node `[parentOf 2 Tom]`) instead of fanning
 the whole first-argument column — while a fully-ground or left-prefixed query keeps the trie,
 none of which `sentexes-matching` has to know about.
 
-It adds exactly three things level 2 does not, all **questions about truth** rather than
+It adds exactly four things level 2 does not, all **questions about truth** rather than
 about storage:
 
 - the **`except` filter** (`exc/without-excepted`) — a believed
@@ -92,7 +92,10 @@ about storage:
 - the **equality goal-rewrite** (`kb/rewrite-goal`) — a goal naming a term an equality
   merge retired is rewritten to the class representative first, so the old spelling
   stays a usable question even though it is no longer a usable answer
-  ([equality.md](equality.md)).
+  ([equality.md](equality.md));
+- the **time filter** (`res/time-visible-fn`) — a stored positive fact in a context with a
+  bounded `cxTimeOf` is hidden at a reader whose time does not overlap that time
+  ([time.md](time.md#reading-a-fact-through-its-contexts-time)).
 
 `sentexes-matching` returns the stored sentex records; level 2 wraps each in the uniform result
 map. Everything else is shared, so the two cannot drift — `levels_test` asserts it: the

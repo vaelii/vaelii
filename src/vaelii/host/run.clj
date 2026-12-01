@@ -174,10 +174,25 @@
   `:optimum`, `:sat` and `:unsat`."
   #{:complete :optimum :sat :unsat})
 
-(defn stopped-short?
-  "Did `read`, answered by `run-in`, stop short of its whole answer?"
+(def ^:private unanswered-statuses
+  "The `:status`es of a solve read that answered nothing: `answer-sets`' `:no-choices` (the
+  program grounded no choice) and `:no-backend` (no solver is installed).  Neither read had
+  a limit that could have stopped it."
+  #{:no-choices :no-backend})
+
+(defn answered-nothing?
+  "Did `read`, answered by `run-in`, answer nothing: the program grounded no choice, or no
+  solver is installed?"
   [{:keys [status]}]
-  (boolean (and status (not (complete-statuses status)))))
+  (boolean (unanswered-statuses status)))
+
+(defn stopped-short?
+  "Did `read`, answered by `run-in`, stop short of its whole answer: a `#show` cut at the
+  depth, or a solve the solve limit or time limit stopped?  A read that answered nothing
+  (`answered-nothing?`) reached no limit, so it is not one that stopped short.  Both print
+  a stderr line and exit 3."
+  [{:keys [status]}]
+  (boolean (and status (not (complete-statuses status)) (not (unanswered-statuses status)))))
 
 (defn- solve-options
   "The `answer-sets` options of solve read `read`: the reading its directive names, and

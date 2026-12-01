@@ -84,6 +84,52 @@
           (is (= [true false] [before (v/believed? kb t 'CxUniverse)]) (name raised))
           (doseq [h (cons t (rseq hs))] (v/retract! kb h)))))))
 
+(defn- matched-release-reading
+  "Assert relP below a binary relT, then the ops of `order` in CxUniverse.  Answer whether
+  the ternary relP tuple is believed, then whether it is after each op of `after` leaves.
+  A `:recover` in `after` runs `recover` instead.
+  core.txt's intersection rule concluding `(unbounded_arity_predicate ?p)` reads
+  `(unbounded_arity relP)` through `(kind_k relP)` and the `:edge`, so its firing is void
+  unless `(kind_k relP)` is forced-monotonic."
+  [kb order after]
+  (tu/with-terms [kind_k relP relT A B C]
+    (let [m    {:strength :monotonic}
+          ss   {:edge   [(list 'genl kind_k 'unbounded_arity_predicate) m]
+                :member [(list kind_k relP) {}]
+                :deny   [(list 'not (list kind_k relP)) m]
+                :decl   [(list 'forced_monotonic_predicate kind_k) m]
+                :tuple  [(list relP A B C) {}]}
+          base [(v/assert kb (list 'binary_predicate relT) 'CxUniverse m)
+                (v/assert kb (list 'genl relP relT) 'CxUniverse m)]
+          hs   (into {} (map (fn [k] (let [[s o] (ss k)] [k (v/assert kb s 'CxUniverse o)]))) order)
+          read #(v/believed? kb (hs :tuple) 'CxUniverse)
+          seen (into [(read)] (map (fn [k] (if (= :recover k) (v/recover kb) (v/retract! kb (hs k))) (read)))
+                     after)]
+      (doseq [h (concat (rseq (mapv hs (remove (set after) order))) (rseq base))]
+        (v/retract! kb h))
+      seen)))
+
+(deftest a-default-membership-read-through-a-genl-edge-releases-no-length
+  (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
+    (is (= #{[false]} (into #{} (map #(matched-release-reading kb % [])) (oi/permutations [:edge :member :tuple])))
+        "in all six orders")
+    (is (= #{[false]} (into #{} (map #(matched-release-reading kb % []))
+                            [[:edge :member :deny :tuple] [:deny :tuple :member :edge]
+                             [:tuple :edge :deny :member] [:member :tuple :edge :deny]]))
+        "with the membership denied")))
+
+(deftest ^:slow a-length-a-void-firing-withholds-stays-withheld-after-recover
+  (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
+    (is (= [[false false] [true true]]
+           [(matched-release-reading kb [:edge :member :tuple] [:recover])
+            (matched-release-reading kb [:edge :decl :member :tuple] [:recover])]))))
+
+(deftest a-forced-declaration-of-the-matched-type-releases-the-length-in-either-order
+  (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
+    (is (= [[true false] [true false]]
+           (mapv #(matched-release-reading kb % [:decl])
+                 [[:edge :decl :member :tuple] [:edge :member :tuple :decl]])))))
+
 ;; ---- the readers of a relation's length against one definition -----------------------
 ;;
 ;; One function answers "what length binds P": `arity/relation-length`, which the
@@ -288,14 +334,26 @@
       (is (= [] (take 3 order)) (str ncx " contexts"))
       (is (= [] (take 3 after)) (str ncx " contexts")))))
 
-(deftest ^:red an-arity-min-binds-the-least-length-of-an-unbounded-arity-predicate
+(deftest an-arity-min-binds-the-least-length-of-an-unbounded-arity-predicate
   (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
-    (tu/with-terms [relUa]
-      (v/assert kb (list 'unbounded_arity_predicate relUa) 'CxUniverse)
-      (v/assert kb (list 'arityMin relUa 2) 'CxUniverse)
-      (is (= {:min 2} (select-keys (arity/relation-length kb relUa) [:exact :min]))
-          "core.txt places unbounded_arity_predicate below variable_arity_predicate, so
-          relUa is variable_arity and its arityMin is its least length"))))
+    (doseq [[cls role base] [['unbounded_arity :predicate 'relUa]
+                             ['unbounded_arity_predicate :predicate 'relUa]
+                             ['unbounded_arity_function :function 'pairFn]]
+            order [:class-first :min-first]]
+      (let [rel   (tu/fresh-term role base)
+            decls {:class (list cls rel) :min (list 'arityMin rel 2)}
+            hs    (into {} (for [k (if (= :class-first order) [:class :min] [:min :class])]
+                             [k (v/assert kb (decls k) 'CxUniverse)]))]
+        (is (= {:min 2} (select-keys (arity/relation-length kb rel) [:exact :min]))
+            (str cls " " (name order)
+                 ": core.txt places it below its variable_arity kind"))
+        (v/retract! kb (:min hs))
+        (is (nil? (arity/relation-length kb rel))
+            (str cls " " (name order) ": the arityMin retracted, no floor binds"))
+        (v/assert kb (:min decls) 'CxUniverse)
+        (v/retract! kb (:class hs))
+        (is (nil? (arity/relation-length kb rel))
+            (str cls " " (name order) ": the class retracted, no length binds"))))))
 
 (deftest an-engine-term-s-length-is-its-shape-whatever-the-kb-binds
   ;; `assert` refuses `(arity genl 3)` (`:length-against-shape`), so the binding arrives

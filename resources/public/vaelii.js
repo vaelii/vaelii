@@ -664,4 +664,83 @@
   document.addEventListener("htmx:afterSwap", repaintAll);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", repaintAll);
   else repaintAll();
+
+  // ---- light-mode formula bands -------------------------------------------
+  // Each filled term gets `sx-term`, one `L-*` and one `R-*` end class, and the two
+  // neighbour fill sources the stylesheet blends with.  A run is consecutive filled
+  // terms separated by single spaces; a paren, an unfilled term, or a line break ends
+  // one.  The light theme draws the band; the dark theme leaves the term inline.
+  // docs/web.md holds the geometry.
+  const FILL_SRC = {
+    "t-type": "var(--dk-rb3)",
+    "t-ind": "var(--dk-rb8)",
+    "t-pred": "color-mix(in srgb,var(--dk-rb2) 55%,var(--dk-rb3))",
+    "t-pred-n": "color-mix(in srgb,var(--dk-rb1) 50%,color-mix(in srgb,var(--dk-rb2) 55%,var(--dk-rb3)))",
+    "t-conn": "var(--dk-rb4)",
+    "t-context": "var(--dk-rb7)",
+    "t-var": "oklch(0.80 0 0)"
+  };
+  const roleOf = (el) => {
+    if (!el || el.nodeType !== 1) return null;
+    for (const c of el.classList) if (FILL_SRC[c]) return c;
+    return null;
+  };
+  const isParen = (el) => el && el.nodeType === 1 &&
+    (el.classList.contains("struct-paren") || el.classList.contains("nat-paren") ||
+     [...el.classList].some((c) => /^rb[1-9]$/.test(c)));
+  const parenText = (el) => (el.textContent || "").trim().slice(0, 1);
+  const isSpace = (n) => n && n.nodeType === 3 && /^ +$/.test(n.nodeValue);
+  const isLineBreak = (n) => n && n.nodeType === 3 && /\n/.test(n.nodeValue);
+
+  function endKind(kids, i, step) {
+    const j = i + step;
+    if (isParen(kids[j])) return "pill";
+    if (isLineBreak(kids[j])) return "free";
+    if (isSpace(kids[j]) && isParen(kids[j + step]))
+      return ((parenText(kids[j + step]) === "(") === (step === 1)) ? "rev" : "pill";
+    return "free";
+  }
+
+  function annotateRun(kids, run) {
+    run.forEach((idx, k) => {
+      const el = kids[idx];
+      el.classList.add("sx-term");
+      for (const c of [...el.classList]) if (/^[LR]-(int|pill|rev|free)$/.test(c)) el.classList.remove(c);
+      el.classList.add("L-" + (k === 0 ? endKind(kids, idx, -1) : "int"));
+      el.classList.add("R-" + (k === run.length - 1 ? endKind(kids, idx, 1) : "int"));
+      const prev = k > 0 ? FILL_SRC[roleOf(kids[run[k - 1]])] : null;
+      const next = k < run.length - 1 ? FILL_SRC[roleOf(kids[run[k + 1]])] : null;
+      if (prev) el.style.setProperty("--fp-src", prev); else el.style.removeProperty("--fp-src");
+      if (next) el.style.setProperty("--fn-src", next); else el.style.removeProperty("--fn-src");
+    });
+  }
+
+  function annotateBands(root) {
+    const kids = [...root.childNodes];
+    for (const n of kids) if (n.nodeType === 1 && n.classList.contains("sx") && !roleOf(n)) annotateBands(n);
+    let i = 0;
+    while (i < kids.length) {
+      if (roleOf(kids[i])) {
+        const run = [i];
+        let j = i;
+        for (;;) {
+          let k = j + 1;
+          if (k < kids.length && isSpace(kids[k])) k++;
+          if (k < kids.length && roleOf(kids[k])) { run.push(k); j = k; } else break;
+        }
+        annotateRun(kids, run);
+        i = j + 1;
+      } else i++;
+    }
+  }
+
+  function paintBands() {
+    document.querySelectorAll(".sx, .sx-rule").forEach((el) => {
+      if (!roleOf(el)) annotateBands(el);
+    });
+  }
+  document.addEventListener("htmx:afterSwap", paintBands);
+  document.addEventListener("htmx:afterSettle", paintBands);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paintBands);
+  else paintBands();
 })();

@@ -3,7 +3,7 @@
 # reload of src, and the sampling profiler's UI, all bound to the loopback interface.
 #
 #   browser   http://127.0.0.1:${VAELII_WEB_PORT:-3000}
-#   profiler  http://127.0.0.1:${VAELII_PROFILER_PORT:-8080}
+#   profiler  http://127.0.0.1:${VAELII_PROFILER_PORT:-4000}
 #   nREPL     127.0.0.1, on LEIN_REPL_PORT or a free port, written to .nrepl-port
 #
 # This is `lein browser` run headless, with VAELII_DEV and VAELII_PROFILER set. The
@@ -36,7 +36,7 @@ JVM_HEAP_OPTS="$(start_jvm_opts)" || exit 1
 JVM_OPTS="${JVM_OPTS:-} $JVM_HEAP_OPTS"
 export JVM_OPTS
 
-echo "vaelii dev: browser :${VAELII_WEB_PORT:-3000}, profiler :${VAELII_PROFILER_PORT:-8080}, loading $KB" >&2
+echo "vaelii dev: browser :${VAELII_WEB_PORT:-3000}, profiler :${VAELII_PROFILER_PORT:-4000}, loading $KB" >&2
 PROFILES="$(start_profiles "$KB")"
 exec lein ${PROFILES:+with-profile "$PROFILES"} browser :headless
 }

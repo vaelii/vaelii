@@ -454,11 +454,81 @@ is a different relation.
 exists, holds or happens. It is a `time`, and a `reifiable_function` with one value per
 temporal thing. `timeOf` is its corresponding predicate, so `(timeOf X T)` and
 `(TimeOfFn X)` name one time. A time is its own time: a rule in `time.txt` concludes
-`(timeOf T T)` of every `time` T, so `(TimeOfFn T)` is T.
+`(timeOf T T)` of every `time` T, so `(TimeOfFn T)` is T. A context covers a time, and the
+author states it with `(cxTimeOf C T)`. `cxTimeOf` and `CxTimeOfFn` are the corresponding
+predicate and function, so a constant context carries a time without a `CxTimeFn`
+spelling. `timeOf` stays the predicate for the other temporal things; a context is not a
+`timeOf` subject. A context that covers a bounded time is a
+`non_eternal_time_slice_context`, and a context that states no time covers an unknown
+time. A `context` itself is neither
+temporal nor atemporal ([A context at a time](#a-context-at-a-time-cxtimefn-and-the-monad)).
 
 `time` divides into `uninterrupted_time`, a moment or one unbroken stretch, and
 `intermittent_time`, a time with a gap. `temporal` divides the same way into
 `uninterrupted` and `intermittent`.
+
+A thing's existence is stated by `startDate` and `endDate`: `(startDate X T)` says X began
+to exist within T, and `(endDate X T)` says X ceased to exist within T. `birthDate` is a
+spec of `startDate`, so an organism's birth answers a `startDate` goal. The two facts
+bound X's existence to the interval from the start of the `startDate` to the end of the
+`endDate`, open at the end when no `endDate` is stated. No rule concludes `timeOf` from
+the two bounds, because `timeOf` is functional and no constructor names the interval
+between two instants.
+The existence check and the result placement
+([nat.md](nat.md#an-application-as-a-sentences-predicate)) read the bounds with one reader,
+`nat/existence-bound-facts`: each believed `startDate` and `endDate` visible from the
+reading context, a spec such as `birthDate` included, and each `timeOf` stated as a
+premise. The rule that a time is its own time concludes a `timeOf` for every time, and that
+conclusion bounds no existence.
+
+A unary predicate is **existence-bounded** when it is a `time_invariant_relation`, is not
+an `eternal_predicate`, and is disjoint from `sempiternal`. The bound is the member's
+`timeOf`. `organism.txt` separates `person` from `sempiternal`, since a person is spatial
+and neither tangible nor intangible, so the separation the tangible types inherit does not
+reach it. A relation of arity two or more states each position whose argument's existence
+bounds a tuple with `existenceBoundedInArg`; a symmetric relation states both positions.
+The state-bounded case is separate: `alive` and `marriedTo` are `time_varying_relation`,
+and their bound is the state's extent, not an argument's existence.
+
+A fact of an existence-bounded predicate in a context with a time is defeated when a
+stated time is `Forever`, or when some bounded time the context covers provably extends
+beyond the argument's stated existence. `assert` stores the fact, and
+`special/deduce-existence-defeat` places a one-member nogood over it: a `(contradicts
+(sentexHandle H))` and a `(defeat (sentexHandle H))` at the fact's context, justified by
+the `cxTimeOf`, bound and classification facts, the separation from `sempiternal`
+included. The justifications carry the reading `{:producer :existence}`, which tells them
+from a settle's justifications of the same `defeat`. The fact stays a premise, the defeat
+removes it from belief, and a read answers unknown. The defeat removes a `:default` fact
+only. A `:monotonic` fact is never defeasible
+([nmtms.md](nmtms.md#strengths-and-the-defeat-class-vaeliiimplstrength)), so it stays
+believed under its defeat, and no conflict reports it. A context that states no time and is
+no slice defeats nothing: a fact of an existence-bounded predicate there makes it a
+time slice ([below](#a-context-at-a-time-cxtimefn-and-the-monad)). A fact in
+CxUniverse is not this case: one defeat there would remove it everywhere, so this check
+does not defeat it.
+
+The check reads each time's extent through the point order. It compares a calendar term, a
+named interval bounded by stated `startOf`/`endOf` instants, a `TimeIntersectionFn`, an
+`IntervalAfterFn`/`IntervalBeforeFn` and an intermittent time, whose pieces it reads one by
+one. A `startOf`/`endOf` bound must name an instant; a bound naming a time term, or a named
+interval with no stated bound, gives no extent to compare.
+
+A statement the check reads re-derives the defeat of every fact it can move, arriving or
+leaving (`special/recheck-existence`). A statement's kind is read through its functor's
+`genl` ancestors, so a spec of `startDate` states a bound as `birthDate` does. A
+`cxTimeOf` moves the facts in its context, a bound the facts naming its value, and a
+classification the facts of its predicate and the predicates below it. A `genl` edge makes
+each fact of its lower predicate a statement of the upper one's kind. A `genl` edge or a
+`disjoint` that separates a type from `sempiternal` moves the type's facts. A `genlCx`
+move can show or hide a context storing such a statement. The move re-derives the facts
+the statement moves in the contexts under the edge (`special/existence-under-moves`, over
+the moves `special/drain-context-moves!` answers). The edge's arrival order therefore
+decides nothing, and its retraction answers as a KB without it.
+
+The defeat and the slice inference each read one count per positive literal first
+(`checks/existence-checked?`). A KB storing no membership in `time_invariant_relation` or
+a type below it reads nothing further for a unary fact. A KB storing no
+`existenceBoundedInArg` reads nothing further for a wider one.
 
 ## Naming an interval: the calendar constructors
 
@@ -540,32 +610,56 @@ subcontext of `(CxTimeFn CxStory (YearFn 2000))`, and no slice between them need
 `time.txt` states `(result CxTimeFn time_slice_context)` and `(genl time_slice_context
 context)`. A `cx/` mint writes no result type
 ([context-nat.md](context-nat.md#the-cx-namespace-carries-the-context-role)), so neither
-`query` nor `ask` answers `(time_slice_context k)` of a slice `k` the engine minted.
+`query` nor `ask` answers `(time_slice_context k)` of a slice `k` the engine minted. The
+classification is for constant contexts: a constant context whose believed `cxTimeOf` is
+a time is a `time_slice_context`, and one whose time is not `Forever` is a
+`non_eternal_time_slice_context`, its spec. A monotonic rule in `time.txt` concludes
+`non_eternal_time_slice_context` from `(cxTimeOf ?context ?time)` and `(different ?time
+Forever)`, and the firing withdraws when the time is retracted or a merge names
+`Forever`. The rule is `set/forwardRule`, so a query for the classification reads it
+too. A `time_slice_context` is `temporal`; a `context` is neither `temporal` nor
+`atemporal`, and it is `aspatial`, `acausal` and `sempiternal`.
+
+A constant context that holds a non-eternal fact and states no time is a
+`non_eternal_time_slice_context`, inferred rather than stated.
+`special/deduce-time-slice` derives `(non_eternal_time_slice_context C)` in CxUniverse
+when `C` holds a positive literal whose predicate is existence-bounded, and justifies the
+membership by that fact and the classification. The inference is a real entailment: if
+`C`'s time were `Forever`, the fact would be false. The membership is a derived sentex:
+retracting the fact or a premise of the classification withdraws it, and retracting a
+stated time restores it. A fact that is not believed at its own context infers nothing. A
+defeat or an `except` there moves the fact's belief with no relabel, and re-derives the
+membership (`special/existence-belief-moved`, over the fact and the handles walked forward
+from it). `cxTimeOf` answers no time for the inferred context, because its time is
+unknown rather than `Forever`. A context that states a bounded time owes no inference:
+the rule above concludes the same membership. A stated `Forever` and a
+`non_eternal_time_slice_context` clash, and `assert` refuses whichever of the two arrives
+second (`checks/check-time-slice-clash`). An inferred membership is not a premise, so the
+`Forever` write defeats the fact it rests on and the inference withdraws.
+
 `CxTimeFn`'s first argument is any `context`, so a slice can be sliced, and its second is a
-`time`. A `monad_context` is a context that is not a slice, such as `CxStory` taken over
-all of its time. No declaration types `CxTimeFn`'s first argument by it, and `(not (arg CxTimeFn 1
-monad_context))` says so: a declared argument type entails membership, so that
-declaration would make every context written in the first argument a `monad_context`.
-`time.txt` marks `monad_context`, `cxMonadOf` and `cxTimeOf` `not_assertible`
-([naf.md](naf.md)), and `ContextPartsProver` answers all three
-([inference.md](inference.md)). It answers `(monad_context c)` of a `c` that is a `context`
-at level 6, that no `CxTimeFn` `natFormula` map names, and that is not a `time_slice_context`
-at level 6. The `natFormula` test covers the slices the engine mints, and
-`(monad_context CxRealWorld)` holds because `core.txt` states `(context CxRealWorld)`.
+`time`. A context that is not a slice is its own monad, whether it states a time or not.
+`time.txt` marks `cxMonadOf` `not_assertible` ([naf.md](naf.md)); `cxTimeOf` is
+assertible, and `ContextPartsProver` answers both ([inference.md](inference.md)).
 `CxMonadOfFn` and `CxTimeOfFn` are reifiable functions that take a context apart, with
 `cxMonadOf` and `cxTimeOf` as their corresponding predicates: the monad of `(CxTimeFn
-CxStory (YearFn 2000))` is `CxStory` and its time is `(YearFn 2000)`. The prover reads
-both off the `natFormula` map alone, which the mint writes once, so a context that is not
-a slice is its own monad and covers `Forever` whatever else is stated about it. A written
-application resolves to the prover's value on a read and on a write
-([nat.md](nat.md#the-corresponding-predicate)): `(subintervalOf (YearFn 1) (CxTimeOfFn
-CxStory))` is `(subintervalOf (YearFn 1) Forever)`. `genlMonad` orders
-two contexts by their monads alone, as `subintervalOf` orders times alone. A monad's
-time is `Forever`, so two monads are `genlMonad`-ordered exactly when the `genlCx` closure
-orders them. `time.txt` marks `genlMonad` `not_assertible` ([naf.md](naf.md)): `assert`
-refuses it, `GenlMonadProver` answers it from the closure between the two contexts' monads
-([inference.md](inference.md)), and the producer orders the slices along two monads by the
-same closure
+CxStory (YearFn 2000))` is `CxStory` and its time is `(YearFn 2000)`. The prover reads the
+monad off the `natFormula` map alone, which the mint writes once, so a context that is not
+a slice is its own monad. It reads the time from the believed `(cxTimeOf c ?t)` facts the
+reader sees and the map, answered beside one another. Two differing times are a
+contradiction. A context that states no time covers an unknown
+time, and the answer is empty. `(cxTimeOf CxRealWorld Forever)` makes CxRealWorld cover
+all time, so a fact of an existence-bounded predicate stated there is defeated, and a fact
+of the real world at a time goes in a slice of it, such as
+[the present](#the-real-worlds-present). A written application mints its own constant
+([nat.md](nat.md#the-corresponding-predicate)): a named symbol time reaches that constant
+through the merge, and a calendar time does not, so `(CxTimeOfFn CxStory)` keeps its minted
+constant while `(cxTimeOf CxStory ?t)` answers the stated time. `genlMonad` orders
+two contexts by their monads alone, as `subintervalOf` orders times alone.
+`GenlMonadProver` answers it from the closure between the two contexts' monads, so two
+contexts are `genlMonad`-ordered exactly when that closure orders them. `time.txt` marks
+`genlMonad` `not_assertible` ([naf.md](naf.md)): `assert` refuses it, and the producer
+orders the slices along two monads by the same closure
 ([context-nat.md](context-nat.md#the-bounded-r-oracle--no-proof-inside-the-relabel-loop)).
 Along one monad the read runs the other way too: `SliceOrderProver` answers `(subtimeOf A
 B)` when a slice at `A` sees the slice of the same monad at `B`, whether the producer
@@ -573,11 +667,44 @@ computed that `genlCx` edge or somebody stated it, and `(subintervalOf A B)` whe
 times are also `time_interval`s. A `genlCx` stated between two slices for a reason other
 than time containment answers both relations all the same.
 
-`Forever` is the time interval that contains every time, and the time of every
-`monad_context`. `ForeverProver` answers `(subintervalOf ?interval Forever)` for each
+`Forever` is the time interval that contains every time. `ForeverProver` answers
+`(subintervalOf ?interval Forever)` for each
 `time_interval` and `(includesInstant Forever ?instant)` for each `time_point`, solved at
 level 6 ([inference.md](inference.md)). Nothing stores these, so the qualitative network
 lists `Forever` only when a stated fact relates something to it.
+
+### Reading a fact through its context's time
+
+A stored positive fact in a context `F` is visible at a reader `R` only where the time `F`
+covers and the time `R` covers overlap. `res/matches-visible` applies the filter after the
+`except` and `defeat` filter, to a positive literal only: a rule and a negation are not
+filtered. `F`'s time is `cx-time-of`'s answer for `F` as `R` reads it. `R`'s time is
+`cx-time-of`'s answer for `R`. `Forever` overlaps every time. An empty meet shares time
+with nothing, so a slice at a time its context does not cover sees no fact. Two other
+times overlap unless the calendar places them apart (`datetime/disjoint?`), which is the
+empty meet: a `subintervalOf` either way is a meet that is not empty. A pair the calendar
+cannot place, such as two named times with no stated relation, overlaps, so an undecided
+pair hides no fact.
+
+The filter is a read. It relabels nothing, stores nothing and places no defeat. The fact
+keeps its JTMS label and its justifications, and a reader whose time does not overlap
+answers unknown. `believed?` at the fact's own context still answers true, and `why` still
+names the justifications. A forward firing is placed only where every antecedent fact's
+time overlaps the placement's (`chain/place-conseq`), so a rule does not fire on a fact
+its conclusion's context cannot see.
+
+The filter applies only where a stored `cxTimeOf` fact names a time other than `Forever`.
+`Forever` overlaps every time, so the filter hides no fact in a KB whose stated context
+times are all `Forever`, such as the shipped `CxRealWorld`'s. The check reads one count,
+and a second when the KB stores a `cxTimeOf`, then skips every read of it
+(`res/time-filter-active?`).
+The times are read once per read. The reader that resolves a query context attaches `R`'s
+time to the read copy (`res/with-reader-times`), because an unwritten slice reifies to a
+`cx/` constant that holds no `natFormula` map to read it from. `matches-visible` reads
+each fact context's time once per literal. On a KB that states a context time, a read that
+hits the literal cache pays the filter nothing. A cache miss after a write pays about
+0.09 ms for a one-fact read against 0.05 ms with the filter off, and a whole `ask?` about
+0.12 ms against 0.09 ms. The read of `R`'s time costs about 0.03 ms per query.
 
 ### The real world's present
 

@@ -43,6 +43,9 @@
 ;; values, the day lying within the year.
 (not (functional birthDate))
 (termsRelated birthDate birthYearOf)
+;; An organism's start is its birth: birthDate is startDate at an organism's argument
+;; types, so a birth answers a startDate goal.
+(set/monotonic (genl birthDate startDate))
 
 ;; birthYearOf is a birthDate at the precision of a year.  Each finer birthDate concludes
 ;; the next coarser one, and the year's concludes birthYearOf.  The implementationNote on

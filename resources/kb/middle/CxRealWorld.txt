@@ -11,4 +11,9 @@
 
 (genlCx CxRealWorld CxWell)
 
+;; CxRealWorld covers all time: its time is Forever, so a fact of an existence-bounded
+;; predicate stated here is defeated. A fact of the real world at a time goes in a slice
+;; of it, such as the present, (CxTimeFn CxRealWorld (IntervalAfterFn W)) (docs/time.md).
+(set/monotonic (cxTimeOf CxRealWorld Forever))
+
 (set/monotonic (disjoint animal vehicle))

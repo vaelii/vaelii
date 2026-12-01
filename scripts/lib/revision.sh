@@ -51,6 +51,14 @@ revision_line() {
   fi
 }
 
+# `<hash>`, or `<hash> · <n> dirty`: the same fact in the width of a title rule's counts.
+revision_brief() {
+  local dirty
+  dirty=$(revision_dirty)
+  if [ "${dirty:-0}" -gt 0 ]; then printf '%s · %s dirty' "$(revision_hash)" "$dirty"
+  else revision_hash; fi
+}
+
 # The first line of a log: the same fact, dated, and commented so the greps that
 # read these logs back (`^Ran `, `^lein test :only `) cannot match it.  `$1`
 # names what was run — every caller passes it (the backend, the sweep, the

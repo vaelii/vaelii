@@ -156,9 +156,9 @@ rule-key, body, taxonomy-key and binding-kind *names*. `TieredKvBackend` reads i
 handle test off `:leaf`, so it packs every handle family. `dense-roots` routes from a
 table of its own (`routes`), keyed by family tag, and a family absent from it goes to the
 fallback; it packs every handle family. The taxonomy's supporters, whose node is a taxonomy
-key (`[:genl a b]`, `[:disjoint #{a b}]`), the arity bindings, whose node `[pred kind
-value]` is three tokens, and the shape trie, whose node `[f n]` is two, intern the node
-whole as one token, wrapped so it cannot equal a trie path's literal list. The argument
+key (`[:genl a b]`, `[:disjoint #{a b}]`), the named supporters, whose node `[rel f]` is
+two tokens, the arity bindings, whose node `[pred kind value]` is three, and the shape
+trie, whose node `[f n]` is two, intern the node whole as one token, wrapped so it cannot equal a trie path's literal list. The argument
 trie's leaves are the family that has to earn its packing:
 `[:argument-root :handles [pred pos term ctx]]` carries three names beside its term, and
 the packed long has a single term field. The room is in `pos` — 24 bits reserved for an
@@ -177,7 +177,8 @@ token dictionary; a name set (the term, slot and membership name sets, a handle'
 taxonomy keys, a predicate's binding kinds and lengths) holds each name the same way. So
 the per-key mass is an `int` run rather than a boxed key and set in the fallback, and a
 snapshot writes those ids through the remap it applies to the keys. A node's count in the
-argument, supporter, length-binding, shape, opposed and mint tries is not stored:
+argument, supporter, named-supporter, length-binding, shape, opposed and mint tries is
+not stored:
 `dense-roots` answers it as the sum of the node's leaf sizes, one leaf per context it
 lists, replies to the index's increment with that sum, and emits it in `kv-entries` beside
 the children, so the projection matches the flat map's and a snapshot carries no count

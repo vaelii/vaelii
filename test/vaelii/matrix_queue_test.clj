@@ -14,6 +14,7 @@
             [clojure.test :refer [deftest is testing]]
             [vaelii.test-util :as tu])
   (:import [java.io File]
+           [java.lang ProcessHandle]
            [java.nio.file Files StandardCopyOption]
            [java.nio.file.attribute FileAttribute]))
 
@@ -33,7 +34,11 @@
   (tu/posix-path (io/file dir ".git" "box-state")))
 
 (defn- run [^File dir extra & args]
-  (apply shell/sh (concat args [:dir dir :env (merge env {"VAELII_BOX_STATE_DIR" (box-state dir)}
+  ;; `MEMORY_SETTLE_MAX` low: the stand-in `lein` these runs install starts no JVM, so the
+  ;; settle's `vaelii_jvms_below` never reaches the launched count and would wait the whole
+  ;; hold.  A short hold keeps each simulated matrix seconds long, not minutes.
+  (apply shell/sh (concat args [:dir dir :env (merge env {"VAELII_BOX_STATE_DIR" (box-state dir)
+                                                          "MEMORY_SETTLE_MAX" "2"}
                                                      extra)])))
 
 (defn- git! [^File dir & args]
@@ -179,6 +184,88 @@
                            "available_kib() { echo " (* available-gib 1048576) "; }; "
                            "echo \"$(default_slots) $(suite_shards)\"")))
             box)))))
+
+(deftest the-memory-term-reads-compressed-pages-as-taken
+  (with-repo
+    (fn [dir]
+      ;; `vm_stat`'s lines at 16 KiB pages: free + file-backed + purgeable − compressor
+      (doseq [[box lines expected]
+              [["no compressor" ["Pages free: 100." "File-backed pages: 50." "Pages purgeable: 10."] "2560"]
+               ["a compressed model server" ["Pages free: 100." "File-backed pages: 50." "Pages purgeable: 10."
+                                             "Pages occupied by compressor: 40."] "1920"]
+               ["more compressed than free" ["Pages free: 10." "Pages occupied by compressor: 40."] "0"]]]
+        (is (= expected
+               (slots dir (str "printf '%s\\n' 'Mach Virtual Memory Statistics: (page size of 16384 bytes)' "
+                               (str/join " " (map #(str "'" % "'") lines))
+                               " | vm_stat_available_kib")))
+            box)))))
+
+(deftest a-memory-claim-charges-what-its-process-does-not-hold-yet
+  (with-repo
+    (fn [dir]
+      ;; this shell claims 10 GiB; the stub puts its footprint at `held` GiB
+      (let [claims (fn [held body]
+                     (slots dir {"VAELII_TEST_HEAP" "5g"}
+                            (str "footprint_kib() { echo " (* held 1048576) "; }; "
+                                 "c=\"$(box_state_dir)/memory-claims\" && mkdir -p \"$c\""
+                                 " && printf '%s 10\\n' $$ >|\"$c/live\""
+                                 " && printf '9999999 10\\n' >|\"$c/gone\" && " body)))]
+        (is (= (str (* 6 1048576)) (claims 4 "memory_claims_kib"))
+            "a live claim is charged its GiB less the footprint, and a gone pid's claim nothing")
+        (is (= "0" (claims 12 "memory_claims_kib")) "a process past its claim is charged nothing")
+        ;; 100 GiB available, 16 held back, 6 GiB per test JVM: 14 JVMs, 13 beside the claim
+        (is (= "13" (claims 4 (str "available_kib() { echo " (* 100 1048576) "; }; memory_slots ''")))
+            "the memory term subtracts the claims")))))
+
+(deftest a-suite-reads-the-memory-term-only-while-it-holds-mem-admit
+  (with-repo
+    (fn [dir]
+      (let [{:keys [exit err]} (run dir {"GATE_NO_WAIT" "1"} tu/bash "-c"
+                                    (str ". " (tu/posix-path checkout) "/scripts/lib/slots.sh"
+                                         " && " (live-holder dir "test-parallel.sh")
+                                         " && printf '%s\\n' \"$h abc 0 user:a lein test-parallel\""
+                                         " >|\"$(box_state_dir)/mem-admit\""
+                                         " && memory_admit_take lein test-parallel"))]
+        (is (= 75 exit) "GATE_NO_WAIT exits 75 while a live suite holds mem-admit")
+        (is (str/includes? err "user:a") "the refusal names the holder"))
+      (doseq [[holder take expected why]
+              [["test-matrix.sh" "GATE_NO_WAIT=1 memory_admit_take lein gate; echo $?" "75"
+                "a live matrix holds mem-admit against a suite"]
+               ["test-parallel.sh" "memory_admit_try lein test-matrix; echo $?" "1"
+                "a matrix's try returns 1 at once while a live suite holds mem-admit"]]]
+        (is (= expected
+               (str/trim (:out (run dir {} tu/bash "-c"
+                                    (str ". " (tu/posix-path checkout) "/scripts/lib/slots.sh"
+                                         " && " (live-holder dir holder)
+                                         " && printf '%s\\n' \"$h abc 0 user:a lein x\""
+                                         " >|\"$(box_state_dir)/mem-admit\""
+                                         " && " take " 2>/dev/null")))))
+            why))
+      (is (= "taken"
+             (slots dir (str "printf '9999999 abc 0 user:c lein gate\\n' >|\"$(box_state_dir)/mem-admit\""
+                             " && memory_admit_try lein test-matrix"
+                             " && [[ \"$(cut -d' ' -f1 \"$(box_state_dir)/mem-admit\")\" == $$ ]] && printf taken")))
+          "a matrix's try breaks a dead holder's line and takes mem-admit")
+      (is (= "taken released"
+             (slots dir (str "memory_admit_take lein test-parallel && f=$(box_state_dir)/mem-admit"
+                             " && [[ -e $f ]] && printf 'taken '"
+                             " && memory_admit_settle 9999999 && [[ ! -e $f ]] && printf released")))
+          "a suite whose shards have all ended releases mem-admit without waiting"))))
+
+(deftest a-suite-counts-the-jvms-below-its-shell
+  (with-repo
+    (fn [dir]
+      (let [own (ProcessHandle/current)
+            parent (.pid ^ProcessHandle (.get (.parent own)))
+            cmd (slots dir (str "ps -o command= -p " (.pid own)))]
+        (tu/with-requirement (and (re-find #"^\S*java\s" cmd) (str/includes? cmd "vaelii"))
+          "this JVM's command line names no `java` executable and no vaelii path"
+          (is (<= 1 (parse-long (slots dir (str "vaelii_jvms_below " parent))))
+              "this test JVM runs below its parent")
+          (is (<= 1 (parse-long (slots dir (str "vaelii_jvms_below 9999999 " parent))))
+              "a JVM below any one of several pids counts")
+          (is (= "0" (slots dir "vaelii_jvms_below $$"))
+              "no JVM runs below a shell that started none"))))))
 
 (deftest a-gate-slot-is-taken-only-while-one-is-free-or-stale
   (with-repo
@@ -327,24 +414,31 @@
           (is (not (.exists (io/file dir ".git/vaelii-matrix/lock"))) "no lock was taken"))))))
 
 (def ^:private fake-lein
-  "The body of a `lein`, below its `#!`: its first call exits `$FAKE_FIRST` at once, its
-  second and third sleep until killed, and later calls pass.  `mkdir` numbers the calls
-  atomically."
+  "The body of a `lein`, below its `#!`: its first call commits when `$FAKE_MOVE` is set
+  and exits `$FAKE_FIRST`, its second and third sleep until killed, and later calls pass.
+  `mkdir` numbers the calls atomically."
   (str "k=1; until mkdir \"$FAKE/s$k\" 2>/dev/null; do k=$((k + 1)); done\n"
+       "(( k == 1 )) && [[ -n \"${FAKE_MOVE:-}\" ]] && git -C \"$FAKE/..\" -c user.name=t"
+       " -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m moved\n"
        "(( k == 1 )) && exit \"${FAKE_FIRST:-0}\"\n"
        "(( k <= 3 )) && exec sleep 300\n"
        "exit 0\n"))
 
-(defn- run-owed-behind-a-request
-  "In a fresh repository whose last commit owes the three disk configurations, queue a
-  request and run `--owed` over a fake `lein`; the run's result and the repository."
-  [^File dir first-exit]
+(defn- owing-the-disk-configurations!
+  "Copy the scripts into `dir` and commit a file that owes the three disk configurations."
+  [^File dir]
   (copy-scripts! dir)
   (spit (io/file dir ".gitignore") "scripts/\nlogs/\ntestbench/\nfake/\n")
   (io/make-parents (io/file dir "src/vaelii/impl/disk/x.clj"))
   (spit (io/file dir "src/vaelii/impl/disk/x.clj") "x\n")
   (git! dir "add" ".")
-  (git! dir "commit" "-q" "-m" "three")
+  (git! dir "commit" "-q" "-m" "three"))
+
+(defn- run-owed-behind-a-request
+  "In a fresh repository whose last commit owes the three disk configurations, queue a
+  request and run `--owed` over a fake `lein`; the run's result and the repository."
+  [^File dir first-exit & [extra]]
+  (owing-the-disk-configurations! dir)
   (let [fake (io/file dir "fake")
         lein (io/file fake "bin/lein")
         base (git! dir "rev-parse" "HEAD~1")]
@@ -352,15 +446,17 @@
     (spit lein (str "#!" @bash-path "\n" fake-lein))
     (.setExecutable lein true)
     (slots dir (str "matrix_queue_add " base " :default session:waiting"))
-    (run dir {"FAKE" (tu/posix-path fake) "FAKE_FIRST" (str first-exit) "MATRIX_JOBS" "3"
-              "PATH" (str (tu/posix-path (io/file fake "bin")) ":" (get env "PATH"))}
+    (run dir (merge {"FAKE" (tu/posix-path fake) "FAKE_FIRST" (str first-exit) "MATRIX_JOBS" "3"
+                     "PATH" (str (tu/posix-path (io/file fake "bin")) ":" (get env "PATH"))}
+                    extra)
          tu/bash "scripts/test-matrix.sh" "--no-tty" (str "--owed=" base))))
 
-(defn- summaries [^File dir]
+(defn- run-dirs [^File dir]
   ;; `run-*` only: `latest` links to one of them
-  (->> (.listFiles (io/file dir "logs/test-matrix"))
-       (filter #(str/starts-with? (.getName ^File %) "run-"))
-       (keep #(let [f (io/file % "summary.tsv")] (when (.exists f) (slurp f))))))
+  (filter #(str/starts-with? (.getName ^File %) "run-") (.listFiles (io/file dir "logs/test-matrix"))))
+
+(defn- summaries [^File dir]
+  (keep #(let [f (io/file % "summary.tsv")] (when (.exists f) (slurp f))) (run-dirs dir)))
 
 (deftest ^:slow an-owed-run-behind-a-queued-request-ends-at-its-first-verdict
   (testing "a green first verdict yields: the rest stop, and the next matrix runs them"
@@ -388,4 +484,63 @@
           (is (= 1 exit))
           (is (= 1 (count (summaries dir))) "no next matrix starts")
           (is (= 2 (count (re-seq #"\tstopped\t" (first (summaries dir))))))
-          (is (not= "" (slots dir "matrix_red_recent")) "the cooldown holds"))))))
+          (is (not= "" (slots dir "matrix_red_recent")) "the cooldown holds")))))
+  (testing "a red first verdict under a moving HEAD starts no cooldown and queues itself again"
+    (with-repo
+      (fn [^File dir]
+        (let [{:keys [exit out]} (run-owed-behind-a-request dir 1 {"FAKE_MOVE" "1"})
+              done? #(and (= 2 (count (summaries dir)))
+                          (not (.exists (io/file dir ".git/vaelii-matrix/lock"))))
+              _     (loop [n 0] (when (and (not (done?)) (< n 300)) (Thread/sleep 200) (recur (inc n))))]
+          (is (= 75 exit) "the run queued itself, the queued status")
+          (is (str/includes? out "red under a moving tree"))
+          (is (= 1 (count (filter #(.exists (io/file ^File % "tree-moved")) (run-dirs dir)))))
+          (is (= "" (slots dir "matrix_red_recent")) "no cooldown")
+          (is (= 2 (count (summaries dir))) "the queue started the next matrix")
+          (is (= 0 (:exit (run dir {} tu/bash "scripts/test-matrix.sh" "--no-tty"
+                               "--covered=HEAD~2..HEAD~1")))
+              "the next matrix covers the commit the moved run owed"))))))
+
+(deftest covered-passes-over-a-failure-of-a-run-whose-tree-moved
+  (with-repo
+    (fn [^File dir]
+      (owing-the-disk-configurations! dir)
+      (let [run-dir (io/file dir "logs/test-matrix/run-1")
+            rev     (git! dir "rev-parse" "--short" "HEAD")
+            covered #(:exit (run dir {} tu/bash "scripts/test-matrix.sh" "--no-tty" "--covered=HEAD"))]
+        (.mkdirs run-dir)
+        (spit (io/file run-dir "summary.tsv")
+              (apply str "config\tkind\trevision\tstate\tseconds\tsummary\tcounts\n"
+                     (for [c ["disk-log" "disk-memory" "disk-snapshot"]]
+                       (str c "\tbackend\t" rev "\tfailed\t60\t\t\n"))))
+        (is (= 1 (covered)) "a failure at a revision holding the commit is red")
+        (spit (io/file run-dir "tree-moved") "")
+        (is (= 75 (covered)) "the same failure under a moved tree leaves the commit not yet run")))))
+
+(deftest ^:slow a-signal-during-the-interrupt-stop-does-not-cut-it-short
+  ;; The fake `lein` ignores SIGTERM, so the stop waits its 5 s before SIGKILL, and the
+  ;; second signal lands inside that wait.  `set -m` keeps SIGINT trappable in the job.
+  (with-repo
+    (fn [^File dir]
+      (copy-scripts! dir)
+      (let [fake (io/file dir "fake")
+            lein (io/file fake "bin/lein")
+            wait-for "for _ in $(seq 300); do %s && break; sleep 0.1; done\n"]
+        (io/make-parents lein)
+        (spit lein (str "#!" @bash-path "\ntrap '' TERM\n: >\"$FAKE/started\"\nexec sleep 300\n"))
+        (.setExecutable lein true)
+        (let [{:keys [out]} (run dir {"FAKE" (tu/posix-path fake)
+                                      "PATH" (str (tu/posix-path (io/file fake "bin")) ":" (get env "PATH"))}
+                                 tu/bash "-c"
+                                 (str "set -m\n"
+                                      "bash scripts/test-matrix.sh --no-tty memory >fake/out 2>&1 &\n"
+                                      "m=$!\n"
+                                      (format wait-for "[ -e fake/started ]")
+                                      "kill -INT $m\n"
+                                      (format wait-for "grep -q 'stopping every running suite' fake/out")
+                                      "kill -TERM $m\n"
+                                      "wait $m; echo \"exit $?\"\n"))]
+          (is (= "exit 130" (str/trim out)) "the stop ran to its own exit")
+          (is (not (.exists (io/file dir ".git/vaelii-matrix/lock"))) "the stop released the lock")
+          (is (some #(str/includes? % "\tinterrupted\t") (summaries dir))
+              "the stop wrote the summary"))))))

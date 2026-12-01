@@ -10,10 +10,11 @@ would be asking the wrong question. What is left is exactly one question — is 
 The scan is clj-kondo's own analysis over `src test bench`: public var definitions
 minus var usages, minus the categories below, diffed against
 `scripts/unused-publics-baseline.txt`. A name that appears in the scan and not in the
-baseline fails. `--update` rewrites the baseline.
+baseline fails, and so does a baseline entry the scan no longer finds.  `--update` rewrites
+the baseline.
 
-    scripts/check-unused-publics.py            # diff against the baseline; exit 1 on a new one
-    scripts/check-unused-publics.py --update   # rewrite the baseline (its own commit, please)
+    scripts/check-unused-publics.py            # diff against the baseline; exit 1 on a difference
+    scripts/check-unused-publics.py --update   # rewrite the baseline, in the commit that needs it
 
 EXCLUDED BY CONSTRUCTION, and the list is the design. These are whole categories the
 analysis can never see a caller for, not individual awkward cases:
@@ -123,7 +124,7 @@ def scan() -> list[str]:
     used = collections.Counter(
         (u.get("to"), u.get("name")) for u in a["var-usages"]
         if not (u.get("from") == u.get("to") and u.get("from-var") == u.get("name")))
-    out = []
+    out, scan.considered = [], 0
     defs = a["var-definitions"] + [{"ns": "vaelii.browser.access", "name": n}
                                    for n in defreads_names()]
     for v in defs:
@@ -134,6 +135,7 @@ def scan() -> list[str]:
             continue  # host.client's wrappers are interned by vaelii.client's macro
         if name.startswith("->") or name.startswith("map->"):
             continue
+        scan.considered += 1
         if used[(ns, name)] == 0:
             out.append(f"{ns}/{name}")
     return sorted(set(out))
@@ -204,19 +206,19 @@ def main() -> int:
         print("\nEither it has a caller and the reference is missing, or it is dead and")
         print("should go. If it is reached by a route the analysis cannot see —")
         print("requiring-resolve, a quoted-symbol registry, a REPL affordance — add it to")
-        print(f"{BASELINE.relative_to(ROOT)} with the reason, in its own commit.")
+        print(f"{BASELINE.relative_to(ROOT)} with the reason, in the commit that adds the var.")
         return 1
 
     if gone:
-        # Not a failure: a var that gained a caller or was deleted is the good direction,
-        # and a ratchet that fails on improvement is one people route around.
-        print(f"unused-publics: {len(found)} known; {len(gone)} baseline "
-              f"entr{'y' if len(gone) == 1 else 'ies'} no longer unused "
-              f"(refresh with --update): {', '.join(gone[:4])}"
-              + (" …" if len(gone) > 4 else ""))
-        return 0
+        # A stale entry would excuse its var if the var lost its caller again.
+        print("A baseline entry for a var that now has a caller, or no longer exists:\n")
+        for n in gone:
+            print(f"  {n}")
+        print(f"\nDrop it from {BASELINE.relative_to(ROOT)} (`--update` does, and keeps every")
+        print("other line's reason) in the commit that gave the var its caller or deleted it.")
+        return 1
 
-    print(f"{len(found)} known, none new")
+    print(f"{len(found)} known, none new, of {scan.considered} public vars")
     return 0
 
 

@@ -135,13 +135,12 @@
 (result CxTimeOfFn time)
 
 (comment cxTimeOf
-         "(cxTimeOf ?context ?time) means that ?time is the time ?context covers, the time (CxTimeOfFn ?context) names. CxTimeOfFn is the corresponding function, and its value is the last argument. A prover answers it from the natFormula map of a slice's cx/ constant: a context that is not a slice covers Forever, a slice of one covers its own time, and a slice of a slice covers the TimeIntersectionFn of the inner slice's time and its own. Nothing states it. See docs/time.md.")
+         "(cxTimeOf ?context ?time) means that ?time is the time ?context covers, the time (CxTimeOfFn ?context) names. CxTimeOfFn is the corresponding function, and its value is the last argument. The author states it. A prover also answers it from the natFormula map of a slice's cx/ constant, beside the time the context it slices states. A context that states no time covers an unknown time, so the answer is empty. A stated time that differs from a slice's map time is answered beside it. See docs/time.md.")
 (binary_predicate cxTimeOf)
 (instance_relation_predicate cxTimeOf)
 (set/monotonic (eternal_predicate cxTimeOf))
 (arg cxTimeOf 1 context)
 (arg cxTimeOf 2 time)
-(not_assertible cxTimeOf)
 
 (comment DatetimeFn
          "(DatetimeFn ?iso) means the interval a reduced-precision ISO 8601 string names, so (DatetimeFn \"2000\") is the year 2000, (DatetimeFn \"2000-01\") its January and (DatetimeFn \"2000-01-15T13\") one hour of its fifteenth day. A fractional second of one to nine digits, every field zero-padded, is an interval of that many decimal places of a second, so (DatetimeFn \"2000-01-15T13:00:00.123\") is one millisecond; the calendar prover answers no startOf or endOf for it, since an InstantFn moment is a whole second. A string with a time may end in a UTC offset, Z or ±hh:mm, so (DatetimeFn \"2000-01-15T13:00-07:00\") is the minute that begins at 20:00 UTC; a string with no offset names wall-clock time in no zone, which is not ordered against an absolute time. A time_interval, like YearFn, MonthFn and DayFn. (DatetimeFn \"2000-01\") and (MonthFn 2000 1) name the same interval and order against each other. See docs/context-nat.md and docs/time.md.")
@@ -323,7 +322,7 @@
 (set/inert (negates finishes starts))
 
 (comment Forever
-         "The time interval that contains every time: every time interval is a subinterval of Forever, and every instant falls within it. It is the time of every monad_context, which covers all of its world's, story's or theory's time.")
+         "The time interval that contains every time: every time interval is a subinterval of Forever, and every instant falls within it. A context that states it covers all of its world's, story's or theory's time.")
 (time_interval Forever)
 
 (implementationNote Forever "A prover answers (subintervalOf ?interval Forever) of each time_interval and (includesInstant Forever ?instant) of each time_point, and nothing states them for every time in the KB.")
@@ -584,14 +583,6 @@
 (set/inert (negates metBy overlaps))
 (set/inert (negates metBy startedBy))
 (set/inert (negates metBy starts))
-
-(comment monad_context
-         "A context that is not a time slice: a world, story or theory taken over all of its time, such as CxStory, as opposed to one year of it. It is its own monad and its time is Forever. A prover answers it of a context that is not a slice: no natFormula map names it a CxTimeFn application, and it is not a time_slice_context. Nothing states it. CxTimeFn's first argument is any context and not only a monad_context, so a slice of a slice is a slice. See docs/time.md.")
-(unary_predicate monad_context)
-(set/monotonic (eternal_predicate monad_context))
-(set/monotonic (genl monad_context context))
-(not (arg CxTimeFn 1 monad_context))
-(not_assertible monad_context)
 
 (comment MonthFn
          "(MonthFn ?year ?month) means the calendar month, as an interval — so (MonthFn 2000 1) is January 2000, and ?month is 1 through 12. January 2000 is inside 2000, and February is inside neither January nor itself twice over. See docs/context-nat.md.")
@@ -858,10 +849,24 @@
 (argAndRest timeIntersectionOf 1 time)
 
 (comment time_slice_context
-         "A context that is one stretch or moment of another context's time: an application of CxTimeFn, such as (CxTimeFn CxStory (YearFn 2000)), the year 2000 of CxStory. CxTimeFn's result type, so each application is one. cxMonadOf names its monad, a context that is not a time slice, and cxTimeOf the time it covers. See docs/time.md.")
+         "A context that covers a time: an application of CxTimeFn, such as (CxTimeFn CxStory (YearFn 2000)), the year 2000 of CxStory, or (CxTimeFn CxStory Forever), which covers all of CxStory's time; a constant context whose believed cxTimeOf is a time other than Forever; or a context holding an existence-bounded fact and stating no time. It is temporal. CxTimeFn's result type, so each application is one, and the rule below concludes non_eternal_time_slice_context, and so this, of a stated time. cxMonadOf names its monad, and cxTimeOf the time it covers. See docs/time.md.")
 (unary_predicate time_slice_context)
 (set/monotonic (eternal_predicate time_slice_context))
 (set/monotonic (genl time_slice_context context))
+(set/monotonic (genl time_slice_context temporal))
+
+(comment non_eternal_time_slice_context
+         "A time_slice_context whose time is not Forever: a bounded slice, such as (CxTimeFn CxStory (YearFn 2000)); a constant context whose believed cxTimeOf is a time other than Forever; or a context holding an existence-bounded fact and stating no time. The rule below concludes it of a stated non-Forever time, and the engine infers it of a context holding an existence-bounded fact and stating no time. A stated Forever clashes with it, whichever arrives second. It is temporal through time_slice_context. See docs/time.md.")
+(unary_predicate non_eternal_time_slice_context)
+(set/monotonic (eternal_predicate non_eternal_time_slice_context))
+(set/monotonic (genl non_eternal_time_slice_context time_slice_context))
+;; The different guard reads the absence of Forever from the equality closure: it holds
+;; under the unique-name assumption while no equals merges the time with Forever, and the
+;; firing withdraws when the time is retracted or a merge names Forever.
+(set/monotonic
+  (set/forwardRule
+    (implies (and (cxTimeOf ?context ?time) (different ?time Forever))
+             (non_eternal_time_slice_context ?context))))
 
 (comment TimeOfFn
          "(TimeOfFn ?thing) means the time ?thing occupies: the moment or the stretches of time over which it exists, holds or happens. The time of an uninterrupted thing is an uninterrupted_time, and the time of an intermittent thing an intermittent_time. A time is its own time. A reifiable_function, one value per temporal thing, and timeOf is the corresponding predicate, so (TimeOfFn ?thing) and a believed (timeOf ?thing ?time) name one time. See docs/time.md.")
@@ -879,10 +884,37 @@
 (arg timeOf 1 temporal)
 (arg timeOf 2 time)
 
+;; A thing has one time: the TimeOfFn correspondence derives (functionalInArg timeOf 2)
+;; (core.txt), so two stated times are a functional contradiction. Not forced-monotonic:
+;; the rule below concludes (timeOf ?time ?time) from (time ?time), which is not
+;; forced-monotonic, so a forced timeOf would void that firing (:forced-conclusion).
+
 ;; A time is its own time.
 (set/forwardRule
  (implies (and (time ?time))
           (timeOf ?time ?time)))
+
+(comment startDate
+         "(startDate ?thing ?time) means that ?thing began to exist within ?time, a calendar term or a named time at whatever precision is known: a year as (YearFn 1990), a month as (MonthFn 1990 5), a day as (DayFn 1990 5 3), a moment as (InstantFn 1990 5 3 14 0 0), or an interval a context states. Every coarser term holding the start is a true startDate as well, so the day of one start and its year are both its startDate. birthDate is its spec: an organism's start is its birth. With endDate it states a thing's existence, which an existence check reads directly as the interval from the start of the startDate to the end of the endDate. See docs/time.md.")
+(implementationNote startDate "No rule concludes timeOf from the two bounds: timeOf is functional, and no constructor names the interval between two instants. The existence check reads the two bounds directly.")
+(positiveExampleComment startDate "(startDate Ann (MonthFn 1902 1)) beside (startDate Ann (YearFn 1902))")
+(set/monotonic (instance_relation_predicate startDate))
+(set/monotonic (eternal_predicate startDate))
+(arg startDate 1 temporal)
+(arg startDate 2 time)
+;; Not functional: a start stated to the day and to the year has two true startDate
+;; values, the day lying within the year.
+(not (functional startDate))
+(termsRelated startDate endDate)
+
+(comment endDate
+         "(endDate ?thing ?time) means that ?thing ceased to exist within ?time, at whatever precision is known, as startDate states its start. A thing that has not ended has no endDate, so the interval an existence check reads from the two bounds is open at the end. Every coarser term holding the end is a true endDate as well. See docs/time.md.")
+(positiveExampleComment endDate "(endDate Ann (DayFn 1980 5 1))")
+(set/monotonic (instance_relation_predicate endDate))
+(set/monotonic (eternal_predicate endDate))
+(arg endDate 1 temporal)
+(arg endDate 2 time)
+(not (functional endDate))
 
 (comment timezone
          "(timezone ?name) means that the string ?name is the identifier of a named time zone in the IANA time-zone database, such as \"Europe/London\". A zone fixes a UTC offset only per moment, through its daylight-saving rules; ZonedDatetimeFn reads them.")

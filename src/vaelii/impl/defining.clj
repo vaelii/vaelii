@@ -196,11 +196,9 @@
     {:leaves leaves :computed? (contains? marks :computed)}))
 
 (def ^:private arity-kind-functors
-  "The functors of a relation's length, floor and arity class: `sx/arity-binding-functors`
-  and the three `unbounded_arity` kinds.  core.txt declares each a
-  `forced_decontextualized_predicate`."
-  (into sx/arity-binding-functors
-        '#{unbounded_arity unbounded_arity_predicate unbounded_arity_function}))
+  "The functors of a relation's length, floor and arity class: `sx/arity-binding-functors`.
+  core.txt declares each a `forced_decontextualized_predicate`."
+  sx/arity-binding-functors)
 
 (defn- forced-arity-store?
   "Is `record` an arity-kind statement (`arity-kind-functors`, of either polarity) that

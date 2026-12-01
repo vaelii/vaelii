@@ -1513,9 +1513,9 @@ which reaches neither `non_atomic_term` nor `formula`. Under `(quotedArg P 1 str
 either arrival order of the declaration and the fact
 (`quoted_arg_test/a-compound-is-held-only-where-one-of-its-kinds-is-separated-from-the-type`).
 A declared kind of `expression` decides a value or a symbol too, every value kind and
-`symbol` sitting in the lattice (`checks/syntactic-type?`): `(quotedArg except 1
-sentex_handle_term)` convicts `(except 212)`, and `(quotedArg comment 1 closed_expression)`
-admits a symbol or a value.
+`symbol` sitting in the lattice (`checks/syntactic-type?`): `(quotedArgAndRest contradicts
+1 sentex_handle_term)` convicts `(contradicts 212)`, and `(quotedArg comment 1
+closed_expression)` admits a symbol or a value.
 
 ## Scope
 

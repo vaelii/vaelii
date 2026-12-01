@@ -11097,24 +11097,31 @@
     (delete-tree! tmp)))
 
 (defn- run-pooled
-  "Run `cs` and return their `[check result]` pairs in `cs`'s order, calling `done` with
-  each check as it finishes.  With no `workers` the checks run in this JVM in order;
-  otherwise each worker takes the next unstarted check whenever it finishes one.  A worker
-  is a JVM and not a thread: every check opens its KB on space 9 (`fresh-kb`), and
-  `measure`'s `System/gc` stops every thread of its JVM."
-  [workers cs tolerance quick? done]
-  (if (empty? workers)
-    (mapv (fn [c] (let [r (run-check c tolerance quick?)] (done c) [c r])) cs)
-    (let [queue (ConcurrentLinkedQueue. ^java.util.Collection (vec (map-indexed vector cs)))
-          out   (object-array (count cs))]
-      (->> workers
-           (mapv (fn [w] (future (loop []
-                                   (when-some [[i c] (.poll queue)]
-                                     (aset out i [c (worker-result w c)])
-                                     (done c)
-                                     (recur))))))
-           (run! deref))
-      (vec out))))
+  "Run `cs` and return their `[check result]` pairs in `cs`'s order, calling `(start c w)`
+  as worker `w` (1 in this JVM) takes check `c` and `(done c r secs)` as it finishes.
+  With no `workers` the checks run in this JVM in order; otherwise each worker takes the
+  next unstarted check whenever it finishes one.  A worker is a JVM and not a thread:
+  every check opens its KB on space 9 (`fresh-kb`), and `measure`'s `System/gc` stops
+  every thread of its JVM."
+  [workers cs tolerance quick? start done]
+  (let [timed (fn [c w f]
+                (start c w)
+                (let [t0 (System/nanoTime)
+                      r  (f)]
+                  (done c r (quot (- (System/nanoTime) t0) 1000000000))
+                  r))]
+    (if (empty? workers)
+      (mapv (fn [c] [c (timed c 1 #(run-check c tolerance quick?))]) cs)
+      (let [queue (ConcurrentLinkedQueue. ^java.util.Collection (vec (map-indexed vector cs)))
+            out   (object-array (count cs))]
+        (->> workers
+             (into [] (map-indexed
+                       (fn [wi w] (future (loop []
+                                            (when-some [[i c] (.poll queue)]
+                                              (aset out i [c (timed c (inc wi) #(worker-result w c))])
+                                              (recur)))))))
+             (run! deref))
+        (vec out)))))
 
 (defn- report [{:keys [name claim unmet budget-unmet phase]} {:keys [small large ratio bound budget-ns sizes status retried]}]
   (let [[s l] sizes]
@@ -11231,18 +11238,24 @@
                                    (if (> jobs 1) (format ", %d worker JVMs" jobs) "")))
           workers (when (> jobs 1) (mapv #(spawn-worker % tolerance quick?) (range jobs)))
           ;; Every verdict is reported together at the end (below), so the run itself
-          ;; emits nothing per check — a `<marker> k/total name` line on *err* as each
-          ;; finishes gives `lein gate` something to poll into a live bar
-          ;; (scripts/gate.sh) without touching the clean stdout verdict stream.
+          ;; prints no report rows meanwhile.  It prints markers on *err* for a live frame,
+          ;; and the stdout verdict stream stays clean; scripts/lib/perf-report.sh lists them.
+          say     (fn [line] (binding [*out* *err*] (println line) (flush)))
+          _       (say (str "perf-plan " total " " jobs " "
+                            (str/join " " (map (comp clojure.core/name :name) selected))))
+          fx      (fn [x] (if x (format "%.2f" (double x)) "-"))
           run-all (fn [cs marker]
                     (let [k (atom 0)]
                       (run-pooled workers cs tolerance quick?
-                                  (fn [c]
+                                  (fn [c w]
                                     (locking k
-                                      (binding [*out* *err*]
-                                        (println (format "%s %d/%d %s" marker (swap! k inc)
-                                                         (count cs) (name (:name c))))
-                                        (flush)))))))
+                                      (say (format "perf-start %s %d %d" (name (:name c)) w
+                                                   (quot (System/currentTimeMillis) 1000)))))
+                                  (fn [c r secs]
+                                    (locking k
+                                      (say (format "%s %d/%d %s %s %s %s %d" marker (swap! k inc)
+                                                   (count cs) (name (:name c)) (name (:status r))
+                                                   (fx (:ratio r)) (fx (:bound r)) secs)))))))
           results (run-all selected "perf-progress")
           ;; a check over its bound is run once more after the rest, the better ratio
           ;; standing: a stall long enough to span both of `run-check`'s attempts has

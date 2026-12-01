@@ -608,8 +608,9 @@ what restores
 the hidden sentex. It rides the ordinary `genlCx` up-closure, visible from exactly the
 contexts where it hides its target.
 
-`assert` and `check` refuse an except when no sentex is stored under `H`
-(`:unknown-handle`, `checks/check-except-target`). Handles are allocated in assertion
+`assert` and `check` refuse an except whose argument is not a `(sentexHandle H)`
+(`:not-well-formed`), whatever argument declarations the KB holds, and one naming no stored
+sentex (`:unknown-handle`, `checks/check-except-target`). Handles are allocated in assertion
 order, so an except asserted before its target would hide whichever sentex next received
 that number. Every admitted except names a handle below its own, and the except graph is
 acyclic. A target retracted after its except leaves the except naming nothing, and a
@@ -670,6 +671,17 @@ The removal is **total**, not just for reads:
   target on departure). The backward chainers honor the same removal:
   `provers/candidate-rules` drops a rule the asking context cannot see, so `query`
   and `prove` do not rebuild through a hidden rule what forward chaining swept.
+
+**A reader below two siblings reads both excepts.** `exc/closure-excepted-anywhere?`
+answers whether a handle is hidden from some context by excepts alone. It closes the
+contexts stating an except over the handle's support under the maximal common descendants
+of their pairs (`exc/reader-meets`, `tax/meet-closure`). A context below both CxA and CxB
+therefore reads both siblings' excepts, so a `genl` edge whose two justifications they hide
+one apiece is hidden from that context. `believed?` of the edge and `ask?` through it then
+agree (`taxonomy_belief_test/excepts-in-two-sibling-contexts-hide-a-derived-genl-from-a-context-below-both`).
+An except naming a `genlCx` supporter's edge closes over the unscoped ancestor set
+(`tax/meet-closure-global`), inside the staged `genlCx` walk that already applied the
+edge's holes (`exc/staged`).
 
 **An except on a `genlCx` edge.** An except of a `genlCx` edge E in force at a reader R
 removes E from R's ancestor set. It also removes every `genlCx` edge whose every
@@ -1029,8 +1041,8 @@ Every shipped declaration is a claim about a **predicate** rather than about a w
 `meetFunctionOf`, `distinctInArgAndRest`, `anti_symmetric`, `asymmetric`, `transitive`, `anti_transitive`, `equivalence_relation`, `injective_predicate`, `surjective_predicate` and
 `bijective_predicate` carry the mark — so a `(symmetric P)` stated in one theory is the KB's
 claim about `P` and not that theory's — and `genlCx` carries the forced variant below.
-The fourteen length bindings (`sx/arity-binding-functors`: `arity`, `arityMin`, the nine
-exact-arity classes and the three `variable_arity` classes) carry it at `:monotonic`, so a
+The twenty-three length bindings (`sx/arity-binding-functors`: `arity`, `arityMin`, the
+fifteen exact-arity classes and the six variable-arity classes) carry it at `:monotonic`, so a
 copy keeps its binding's strength and a relation's length reads the same at every context
 ([taxonomy.md](taxonomy.md#arity)). A tuple breaking that length is inert at every
 context, and two lengths that disagree are one `contradicts` stored in CxUniverse.
@@ -1262,8 +1274,8 @@ record, and a rule reading `(unary_predicate T)` fires on it once
 (`arity_vocabulary_test/a-stated-and-a-declared-unary-predicate-are-one-sentex-in-either-order`,
 `intersection_test/a-declaration-below-cxuniverse-leaves-one-generated-membership-rule`).
 The forced mark places a statement. A rule firing concluding one of these is placed by
-the rule, and the `decontextualized_predicate` mark that `arity`, `arityMin` and every class but the
-three `unbounded_arity` kinds also carry lifts its conclusion into CxUniverse.
+the rule, and the `decontextualized_predicate` mark that `arity`, `arityMin` and every
+arity class also carry lifts its conclusion into CxUniverse.
 
 The reads that look a sentence up by the context it names go to the same home:
 `handle-of`, `sentexes-matching` and `why-not` given `(P …)` or `(ist CxA (P …))` at a named
@@ -1326,7 +1338,14 @@ ancestor path per separated pair per supporter choice, exponential in a multiply
 hierarchy, and a pair that is not jointly visible exhausts every witness. The scoped
 `disjoint? t1 t2 K` walks only edges visible from K, so it holds exactly when K sees some
 whole derivation, and the pass asks it at each of `common-descendants(c1, c2)`. It
-enumerates witnesses only for the report, once one is known to exist. Both answers are
+enumerates witnesses only for the report, once one is known to exist. The report names
+the maximal common descendants of `c1`, `c2` and one witness's contexts where the scoped
+read holds. Where a believed `siblingDisjointException` exempts the pair at such a
+descendant, a reader below it that sees a `defeat` or an `except` of the exception reads
+the pair separated ([taxonomy.md](taxonomy.md#disjointness)). For that descendant the
+pass asks the contexts where it meets the contexts holding those defeats and excepts
+(`res/spelling-readers`), and names the maximal ones where the scoped read holds. The
+contexts asked are those meets, not every descendant. Both answers are
 memoized per pass on `[t1 c1 t2 c2]` (`clashes/exposure-probes`), so individuals holding
 the same two types in the same two contexts ask once.
 

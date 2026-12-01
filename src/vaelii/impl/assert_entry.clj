@@ -629,6 +629,7 @@
               ;; is written and before the taxonomy is touched.
               (checks/check-fact-stratified kb sentence context)
               (checks/check-exact-present kb sentence context)
+              (checks/check-time-slice-clash kb sentence context)
               (checks/constraint-checks kb sentence context strength))
             ;; Bulk load skips the dedup trie-walk: a distinct corpus never hits an
             ;; existing sentex, so `create-sentex` directly is the same result the
@@ -727,6 +728,8 @@
           ;; deduction off this sentex and the declaration, so it is a chaining seed
           ;; of its own, and it reports rather than throws when it cannot be admitted
           (let [lift  (special/deduce-lifts kb sentence h context)
+                exi   (special/deduce-existence-defeat kb sentence h context)
+                slice (special/deduce-time-slice kb sentence h context)
                 ;; ...and the types the argument constraints entail about this
                 ;; sentence's arguments, each a deduction off this sentex and the
                 ;; declaration that licensed it.  Both directions, because a
@@ -764,7 +767,9 @@
                 mig   (update mig :violations into
                               (concat (:violations lift) (:violations args)
                                       (:violations back) (:violations down)
-                                      (:violations dfn) (:violations cls)))]
+                                      (:violations dfn) (:violations cls)))
+                _     (when-let [r (:removed exi)] (integrate/apply-removals! kb r))
+                _     (when-let [r (:removed slice)] (integrate/apply-removals! kb r))]
             ;; The seeds feed `chain-all` and nothing else, so an assert that does not
             ;; chain computes none.
             (when (:chain? opts true)

@@ -205,6 +205,12 @@ abort halfway through itself, and an exception escaping a firing would make the 
 set depend on which rule fired first. The drop lands in the violation ledger
 (`core/violations`) naming the generator that produced it.
 
+A generator's antecedents read what any rule's antecedents read, closures and separations
+included, so a generator over `disjoint` or `genl` mints one rule per pair the closure
+answers. `(stored S)` restricts an antecedent to the stored sentexes, and a
+generator over it fires once per stored declaration and argument order its mark licenses
+([inference.md](inference.md#a-stored-antecedent-reads-the-stored-sentexes)).
+
 ## What is refused
 
 | written | refused as |

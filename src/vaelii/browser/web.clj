@@ -3169,19 +3169,33 @@
                    :kind (if disjoint? "g-rel g-rel-disjoint" "g-rel")
                    :tone (when disjoint? :disjoint)))))
 
+(defn- symmetric-preds
+  "The predicates among `preds` that a believed `(symmetric p)` visible at `env`'s context
+  declares symmetric."
+  [{:keys [kb] :as env} preds]
+  (into #{} (filter (fn [p] (some #(visible? env (:context %))
+                                  (v/sentexes-matching kb (list 'symmetric p)))))
+        preds))
+
 (defn- flank-items
   "The relation flank, as `svg/flank` items: things that point **at** the term on the left,
-  things it points at on the right, so the two directions are told apart by where they are
-  and not only by an arrowhead.  At most `graph-flank-cap` a side.  A neighbour reached both
-  ways goes on the right, and its edge carries the second head.  A neighbour the rows in
-  `drawn` already hold is not drawn twice: it is in `:also`, for the caption."
+  things it points at on the right, told apart by where they are and not only by an
+  arrowhead.  At most `graph-flank-cap` a side.  A neighbour whose relations include a
+  symmetric predicate (`symmetric-preds`) goes on the right whatever direction its sentence
+  was stored in, because a symmetric sentence's stored order is the canonicalizer's print
+  sort.  One also reached by a directional predicate goes with it and keeps that
+  predicate's head.  Every other neighbour sides by direction, one reached both ways going
+  right.  A neighbour `drawn` already holds is in `:also`, for the caption."
   [env neighbours drawn]
-  (let [free (remove #(drawn (:term %)) neighbours)
-        side (fn [out?] (into [] (comp (filter #(= out? (boolean (:out? %)))) (take graph-flank-cap))
-                              free))]
-    {:items (for [e (concat (side false) (side true))]
+  (let [free       (remove #(drawn (:term %)) neighbours)
+        sym        (symmetric-preds env (into #{} (mapcat :preds) free))
+        symmetric? #(boolean (some sym (:preds %)))
+        side-of    (fn [e] (if (or (symmetric? e) (:out? e)) 1 -1))
+        side       (fn [s] (into [] (comp (filter #(= s (side-of %))) (take graph-flank-cap))
+                                 free))]
+    {:items (for [e (concat (side -1) (side 1))]
               {:node (graph-node env (:term e)) :label (edge-label (:preds e))
-               :side (if (:out? e) 1 -1) :edge e})
+               :side (side-of e) :edge e})
      :also  (filter #(drawn (:term %)) neighbours)}))
 
 (defn- flank-edge
@@ -3330,7 +3344,10 @@
   "The radial graph, for a term with no subsumption structure at all: the term at the
   origin, its relation neighbours on an inner ring, and each of the first few of *those*
   neighbours' own relations clustered on a short arc outside it.  Edges carry the
-  predicate, so two hops of a relation graph read as claims rather than as connectivity."
+  predicate, so two hops of a relation graph read as claims rather than as connectivity.
+  The labels are then moved clear of every edge, node and label placed before them
+  (`svg/clear-labels`).  Two edges out of the origin at close angles have midpoints a few
+  pixels apart, and a label placed against its own edge alone can overlap the other's."
   [{:keys [kb] :as env} term neighbours]
   (let [env    (with-lengths env (cons term (map :term neighbours)))
         centre (graph-node env term {:x 0 :y 0 :class (str (term-class env term) " g-centre")})
@@ -3366,9 +3383,10 @@
                                                            (map vector placed kids)))))))
                        {:nodes [] :edges [] :drawn (into #{term} (map :term) inner)}
                        (take graph-ego-expand pairs))]
-    {:nodes (concat [centre] ring (:nodes out))
-     :edges (concat (keep (fn [[n e]] (rel-edge centre n e)) pairs) (:edges out))
-     :inner (count inner)}))
+    (svg/clear-labels
+     {:nodes (concat [centre] ring (:nodes out))
+      :edges (concat (keep (fn [[n e]] (rel-edge centre n e)) pairs) (:edges out))
+      :inner (count inner)})))
 
 (defn- elision-note
   "How a row says what it left out.  A truncated picture that does not announce itself is
@@ -5419,13 +5437,14 @@
                        e)
                      {:level graph-level :gap graph-row-gap :width proof-row-width
                       :line-gap closure-line-gap})]
-    {:nodes  placed
-     :edges  edges
-     :aria-label (str "proof of " (first (get-in walk [:key root]))
-                      "; the same steps are listed below as text")
-     :shown  {:sentences (- (count (:order walk)) (count steps)) :justifications (count steps)}
-     :total  {:sentences      (count nodes)
-              :justifications (reduce + 0 (map (comp count :support) (vals nodes)))}}))
+    (svg/clear-labels
+     {:nodes  placed
+      :edges  edges
+      :aria-label (str "proof of " (first (get-in walk [:key root]))
+                       "; the same steps are listed below as text")
+      :shown  {:sentences (- (count (:order walk)) (count steps)) :justifications (count steps)}
+      :total  {:sentences      (count nodes)
+               :justifications (reduce + 0 (map (comp count :support) (vals nodes)))}})))
 
 (defn- proof-figure
   "The proof drawn above the why page's tree (`proof-scene`), its legend naming what the
@@ -5604,7 +5623,7 @@
   `vantage-row-cap` of the `n` of `matches` stored in a context `c` sees, by text and then
   where stored.  A row says where its sentex is stored, how it came to be (`origin`) and
   how `c` reads it (`copy-status`).  It is `g-out` where `c` does not believe it, else
-  `g-stated` for a premise and `g-derived` for a conclusion."
+  `g-stated` for a premise, `g-rule` for a rule and `g-derived` for a conclusion."
   [env sees? c matches origin]
   (let [seen (sort-by-once
               (juxt :text :where)
@@ -5615,10 +5634,11 @@
     [(vec (for [{:keys [m text where] :as r} (take vantage-row-cap seen)
                 :let [[in? words] (copy-status env sees? m c)
                       o    (origin m)
-                      note (str/join " · " (remove nil? [where o words]))]]
+                      note (str/join " · " (remove nil? [where (when (:antecedent m) "a rule") o words]))]]
             (assoc (dissoc r :m)
                    :note note :notes [note] :href (str "/sentex/" (:id m)) :title (str text " · " note)
-                   :class (cond (not in?) "g-out" (= "stated" o) "g-stated" :else "g-derived"))))
+                   :class (cond (not in?) "g-out" (:antecedent m) "g-rule"
+                                (= "stated" o) "g-stated" :else "g-derived"))))
      (count seen)]))
 
 (defn- vantage-model
@@ -5662,9 +5682,10 @@
                  :rows rows
                  :more (cond (zero? n)               "no stored match it sees"
                              (> n (count rows)) (str (- n (count rows)) " more not drawn"))}))]
-    (assoc (svg/layered (map card cards) edges
-                        {:level graph-level :gap graph-row-gap :width vantage-width
-                         :line-gap closure-line-gap})
+    (assoc (svg/clear-labels
+            (svg/layered (map card cards) edges
+                         {:level graph-level :gap graph-row-gap :width vantage-width
+                          :line-gap closure-line-gap}))
            :aria-label (str "vantage of " (sentence-text env q) " at " (term-text env ctx)
                             "; the same sentences are listed below as text"))))
 
@@ -5691,7 +5712,9 @@
             " · a card lists the stored matches its context sees: where each is stored, how it came to be,"
             " and how this context reads it"
             " · a stated sentence is violet and a derived one green where the context believes it,"
-            " and a dashed row is one it does not")))
+            " and a dashed row is one it does not"
+            (when (some #(some (fn [r] (= "g-rule" (:class r))) (:rows %)) (:cards model))
+              " · a rule is an ink box on the code background"))))
     (catch Throwable t
       (trove/log! {:level :warn :id ::vantage-failed :data {:ctx ctx :q q :error (ex-message t)}})
       nil)))
@@ -8286,7 +8309,7 @@
        (profiler-serve-ui)
        [:p.muted "On the classpath, not started. Set " [:code "VAELII_PROFILER=1"]
         " before starting the browser (and " [:code "VAELII_PROFILER_PORT"]
-        " to move it off 8080)."]
+        " to move it off 4000)."]
 
        :else
        [:p.muted "Not on the classpath. It ships in the " [:code ":repl"] " profile, so "

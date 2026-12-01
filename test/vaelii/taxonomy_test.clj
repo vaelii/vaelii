@@ -207,6 +207,20 @@
       (is (not (tax/genl?-global t 'dog 'thing)))
       (is (= '#{dog} (tax/genls-global t 'dog))))))
 
+(deftest a-strict-subtype-is-below-its-supertype-and-not-above-it-at-the-reader
+  ;; the cycle's two edges sit in sibling contexts, so only CxC sees both
+  (let [t (tax/create-taxonomy)]
+    (tax/add-genlCx t 'CxC 'CxA 1)
+    (tax/add-genlCx t 'CxC 'CxB 2)
+    (tax/add-genl t 'a 'b 3 'CxA)
+    (tax/add-genl t 'b 'a 4 'CxB)
+    (is (tax/strict-genl? t 'a 'b 'CxA))
+    (is (not (tax/strict-genl? t 'b 'a 'CxA)))
+    (is (not (tax/strict-genl? t 'a 'a 'CxA)))
+    (doseq [reader ['CxC nil]]
+      (is (not (tax/strict-genl? t 'a 'b reader)) (str "two coextensive types at " reader))
+      (is (not (tax/strict-genl? t 'b 'a reader)) (str "two coextensive types at " reader)))))
+
 (deftest an-edge-survives-while-any-supporter-remains
   (let [t (tax/create-taxonomy)]
     (testing "two sentexes assert the same edge — dropping one keeps it"
@@ -250,11 +264,7 @@
       (is (= #{'[CxBio CxUniverse]} (tax/genlCx-edges t)))
       (is (empty? (tax/genl-edges t))))))
 
-;; ---- the four flat caches follow belief the same way --------------------
-;; `refresh-beliefs` reconciles `disjoint`, the disjoint metatypes + members, the
-;; predicate properties, and `inverse` against belief, keyed on the supporters stored
-;; under each key.  Bare integer handles again — the belief question is the same wherever
-;; they came from.
+;; ---- the flat caches follow belief the same way -------------------------
 
 (defn- transpose-supporters
   "The supporter family of `t`'s store read the other way: which keys each handle
@@ -321,6 +331,16 @@
       (is (= 'childOf (tax/inverse-of t 'parentOf)))
       (is (= 'parentOf (tax/inverse-of t 'childOf))))))
 
+(deftest inverse-of-answers-the-least-partner-in-either-arrival-order
+  (doseq [order [[['agentOf 1] ['zoneOf 2]] [['zoneOf 2] ['agentOf 1]]]]
+    (let [t (tax/create-taxonomy)]
+      (doseq [[q h] order] (tax/add-inverse t 'hasPart q h))
+      (is (= #{'agentOf 'zoneOf} (tax/inverses-of t 'hasPart)))
+      (is (= 'agentOf (tax/inverse-of t 'hasPart)) (pr-str order))
+      (testing "retracting the least leaves the other"
+        (tax/del-inverse! t 'hasPart 'agentOf 1)
+        (is (= 'zoneOf (tax/inverse-of t 'hasPart)))))))
+
 (deftest disjoint-metatype-follows-belief
   (let [t (tax/create-taxonomy)]
     (tax/mark-disjoint-metatype t 'species 1)
@@ -340,12 +360,9 @@
       (is (tax/disjoint? t 'dog 'fish)))))
 
 (deftest unmarking-a-metatype-takes-its-members-handles-with-it
-  ;; Unmarking is the one teardown that retires supporters the caller never named: every
-  ;; member's, with the mark's last.  The installed-key family is not decoration:
-  ;; `refresh-beliefs` reads it forward to decide which flat-cache entries a settle has to
-  ;; reconcile, so a stale handle puts a key nothing supports into the scope of every
-  ;; settle that relabels *that* sentex — for the life of the KB, since nothing ever
-  ;; removes it.
+  ;; Unmarking retires supporters the caller never named: every member's, then the mark's.
+  ;; `refresh-beliefs` reads the installed keys to scope a reconcile, so a stale handle
+  ;; would keep a key nothing supports in the scope of every settle relabelling its sentex.
   (let [t       (tax/create-taxonomy)
         handles #(installed-keys t (range 1 7))
         dirty   #(:cache-dirty @t)]
@@ -353,9 +370,8 @@
     (doseq [[h ty] (map vector [2 3 4] '[dog cat fish])]
       (tax/add-metatype-member t 'species ty h))
     (tax/add-disjoint t 'plant 'mineral 5)
-    ;; a second supporter for one member, so the entry is *shared* — which is the only
-    ;; shape a belief-blind writer marks dirty, and so the only shape whose mark this
-    ;; teardown can strand
+    ;; a second supporter makes one member's entry shared, the one shape a belief-blind
+    ;; writer marks dirty
     (tax/add-metatype-member t 'species 'dog 6)
     (is (= '{1 #{[:metatype species]} 2 #{[:member species dog]}
              3 #{[:member species cat]} 4 #{[:member species fish]}
@@ -370,23 +386,15 @@
       (is (= '{5 #{[:disjoint #{plant mineral}]}} (handles))
           "and only the unrelated declaration's handle is left"))
     (testing "and the dirty mark goes with them, not just the handles"
-      ;; `:cache-dirty` names keys too, and a mark left on a key nothing supports is
-      ;; worse than a stranded handle: a stranded handle only
-      ;; widens the scope of a settle that relabels *that* sentex, where a stranded mark
-      ;; widens **every** settle, moved or not, for the life of the KB.
+      ;; a mark left on a key nothing supports widens every settle, where a stale handle
+      ;; widens only the settles relabelling its sentex
       (is (not (contains? (dirty) '[:member species dog])))
       (is (empty? (dirty))))
     (testing "the invariant behind the scope: the installed keys are the supporters, transposed"
       (is (= (handles) (transpose-supporters t))))))
 
 (deftest the-last-supporter-of-an-entry-takes-its-dirty-mark-with-it
-  ;; The `support-drop` half of the claim above.  A shared entry is marked dirty by the
-  ;; belief-blind writers, and the mark is discharged by a reconcile — but an entry whose
-  ;; last supporter is retracted is never reconciled again, because `refresh-cache-support`
-  ;; skips a key with no stored supporter.  So the drop has to clear the mark
-  ;; itself; left behind, it is in the scope of every settle from then on and nothing ever
-  ;; takes it out.  Costs work rather than answers, which is exactly why no other test
-  ;; would notice.
+  ;; The reconcile skips a key with no stored supporter, so the drop clears the mark.
   (let [t     (tax/create-taxonomy)
         dirty #(:cache-dirty @t)
         k     '[:disjoint #{dog cat}]]
@@ -403,6 +411,13 @@
       (is (not (tax/disjoint? t 'dog 'cat)))
       (is (empty? (tax/supporters t k)) "the entry is gone")
       (is (empty? (dirty)) "so nothing is left owing a reconcile it can never get"))))
+
+(deftest a-cover-is-a-symbol-whole-over-two-distinct-symbol-parts
+  (is (= '[w (p q)] (tax/cover-parts '(covering w p q p))))
+  (is (nil? (tax/cover-parts '(covering w p p))) "one distinct part")
+  (is (nil? (tax/cover-parts '(partition w p 3))) "a value part")
+  (is (nil? (tax/cover-parts '(separating "w" p q))) "a value whole")
+  (is (nil? (tax/cover-parts '(covering w))) "no part"))
 
 ;; ---- the incremental closure, checked against the reference ---------------
 
@@ -459,12 +474,8 @@
       (is (tax/genl?-global t 'a 'd)))))
 
 (deftest incremental-closure-survives-random-edit-sequences
-  ;; Oracle comparison over pseudo-random DAGs. Edges only ever point from a lower
-  ;; index to a higher one, so no sequence can produce a cycle — `reachable?`'s depth
-  ;; pruning assumes acyclicity, and `wff` enforces it for real genl edges.
-  ;; Deletion is the half that leaves depths loose, so the walk deletes from the
-  ;; *live* set rather than hoping to re-pick an existing edge — otherwise deletions
-  ;; are a few percent of the edits and the risky path is barely covered.
+  ;; Edges point up the node index, so the graph stays a DAG.  Deletion picks from the
+  ;; live set, since a deletion is what leaves depths loose.
   (let [nodes (mapv #(symbol (str "n_" %)) (range 12))
         rnd   (java.util.Random. 42)                    ; fixed seed: a failure reproduces
         edge  (fn [] (let [i (.nextInt rnd (count nodes))
@@ -502,13 +513,8 @@
     (is (= floor (bound)))))
 
 (deftest an-up-closure-built-from-its-parents-agrees-under-any-bound
-  ;; `reach-by-parents` builds an up-closure from the closures of its parents, which the
-  ;; LRU holds: under a roomy bound every ancestor is found built, under a tight one a
-  ;; parent is evicted between the reads and the build falls back to the walk.  Cycles
-  ;; are walked as components; under `*defer-cycle-scc?*` a cycle closed since the last
-  ;; `restore-depths` is missing from `:scc`, and the build falls back to the walk.  Every
-  ;; answer is the reference rebuild's, over random edit sequences with diamonds and
-  ;; cycles.
+  ;; A tight bound evicts a parent mid-build, and `*defer-cycle-scc?*` leaves a cycle
+  ;; out of `:scc`; the build falls back to the walk in both.
   (let [nodes (mapv #(symbol (str "d_" %)) (range 14))
         rnd   (java.util.Random. 271828)]
     (doseq [bound [nil 7 1], defer? [false true]]
@@ -543,14 +549,11 @@
 ;; ---- genls-global-among ---------------------------------------------------
 
 (deftest a-closure-cut-to-marked-terms-agrees-with-the-cut-reference
-  ;; `genls-global-among` and `genls-global-union` build each answer from its parents' cuts, never the closure,
-  ;; so it is checked against the reference closure cut to the marks: over the same
-  ;; random edits as the up-closure build, diamonds and cycles, with cycles `:scc` has
-  ;; not recorded under `*defer-cycle-scc?*` (the build falls back to cutting the
-  ;; closure).  One memo shared across every node's read, in a seeded order so a cut is
-  ;; built before the ancestors it is built from, a fresh memo per read, and no memo (the
-  ;; walk down from the marks, pruned by the depth potential and unpruned while it is
-  ;; loose); the marks are none, a few, or all.
+  ;; `genls-global-among` and `genls-global-union` build an answer from the parents' cuts,
+  ;; never the closure.  Random edits with diamonds and cycles, with the depths and the
+  ;; components deferred or not, read each node over one memo shared in a seeded order, a
+  ;; fresh memo, and no memo, with no marks, a few or all, against the reference closure
+  ;; cut to the marks.
   (let [nodes (mapv #(symbol (str "c_" %)) (range 14))
         rnd   (java.util.Random. 161803)]
     (doseq [defer? [false true]]
@@ -625,12 +628,9 @@
                     (str "fresh fn, trial " trial " head " q " node " n))))))))))
 
 (deftest genl?-agrees-with-reference-under-loose-depths
-  ;; `genl?` / `sees?` answer reachability with a depth-pruned early-exit walk, *not*
-  ;; by building the full closure `agrees?` compares.  The prune is sound only while
-  ;; the depth potential holds (`edge x→y ⇒ depth[x] > depth[y]`); deletion leaves
-  ;; depths loose, so this hammers `genl?` for **every ordered pair** against the
-  ;; reference closure's membership after every add/delete — the direct regression test that a
-  ;; loose depth never yields a wrong reachability verdict.
+  ;; `genl?-global` answers with an early-exit walk the depth potential prunes, and a
+  ;; deletion leaves the depths loose: every ordered pair against the reference closure
+  ;; after every edit of a deletion-heavy sequence.
   (let [nodes (mapv #(symbol (str "m_" %)) (range 12))
         rnd   (java.util.Random. 314159)
         edge  (fn [] (let [i (.nextInt rnd (count nodes))
@@ -658,18 +658,9 @@
                          (if delete? "deleting " "adding ") [a b]))))))))))
 
 (deftest sees?-agrees-with-reference-over-cyclic-context-graphs
-  ;; The `genlCx` twin of the test above, with the acyclicity restriction lifted —
-  ;; `wff` refuses a context cycle at assert, but the taxonomy must still hold one a
-  ;; recovered or foreign store presents, and this exercises the taxonomy layer directly
-  ;; (`tax/add-genlCx`), past that check.  So the edge generator is free to point either
-  ;; way, every trial closes cycles and splits them again, and `sees?` is checked for
-  ;; **every ordered pair** against the reference closure.
-  ;;
-  ;; That is the regression test on the condensation potential.  A stale component would answer
-  ;; *true* for a pair a deletion has just separated; a stale depth would answer
-  ;; *false* for a real path.  Both are invisible to a closure comparison that only
-  ;; ever reads a repaired taxonomy, so the pairs are checked while the relation is
-  ;; still loose as well as after `restore-depths` has run.
+  ;; Edges point either way past `wff`, as a foreign store presents them, so trials
+  ;; close cycles and split them.  Pairs are checked while loose as well as after
+  ;; `restore-depths`, since a stale component answers true for a separated pair.
   (let [nodes (mapv #(symbol (str "CxC" %)) (range 10))
         rnd   (java.util.Random. 271828)
         edge  (fn [] (let [i (.nextInt rnd (count nodes))
@@ -748,9 +739,6 @@
       (is (tax/genl?-global t 'p 'r)))))
 
 ;; ---- the derived context state -------------------------------------------
-;; `:edge-ctxs` carries each active edge's supporting contexts, a function of
-;; `:support` and belief the way `:edges` is — the oracle at the end recomputes exactly
-;; that.
 
 (deftest edge-contexts-track-supporters
   (let [t (tax/create-taxonomy)]
@@ -767,10 +755,7 @@
       (is (= #{nil} (tax/edge-contexts t :genl '[dog animal]))))))
 
 (deftest a-context-only-belief-move-retargets-the-edge
-  ;; the case the two-arm liveness diff cannot see: an edge supported from two
-  ;; contexts keeps its liveness while one supporter's belief moves.  Its context
-  ;; must leave `:edge-ctxs`, or a scoped read from there would answer through a
-  ;; defeated supporter.
+  ;; an edge supported from two contexts stays active while one supporter's belief moves
   (let [t (tax/create-taxonomy)]
     (tax/add-genl t 'dog 'animal 1 'CxA)
     (tax/add-genl t 'dog 'animal 2 'CxB)
@@ -787,9 +772,6 @@
     (is (= '#{CxA CxB} (tax/edge-contexts t :genl '[dog animal])))))
 
 (deftest a-context-only-move-retires-the-read-memo
-  ;; a scoped closure read is a function of `:edge-ctxs`, so a context-only move
-  ;; must bump `:gen` exactly as an edge change does — and a belief-preserving
-  ;; refresh must not, or every settle would empty the memo.
   (let [t (tax/create-taxonomy)
         gen #(get-in @t [:genl :gen])]
     (tax/add-genl t 'dog 'animal 1 'CxA)
@@ -812,11 +794,7 @@
              {} (reads/as-stored-supporter-map (:index @t))))
 
 (deftest derived-context-state-agrees-with-a-recompute-after-random-edits
-  ;; the phase oracle: after ANY edit sequence the keys of `:edge-ctxs` are exactly
-  ;; `:edges`, and after each
-  ;; refresh `:edge-ctxs` equals the believed-supporter contexts recomputed from
-  ;; scratch.  Deterministic seed; edges only ever point up the node order, so the
-  ;; graph stays a DAG and the depth machinery is exercised on its own terms.
+  ;; Edges point up the node order, so the graph stays a DAG.
   (let [t      (tax/create-taxonomy)
         rnd    (java.util.Random. 42)
         nodes  '[na nb nc nd ne nf ng]
@@ -850,11 +828,7 @@
             ":edge-ctxs keys are exactly the active edges")))))
 
 (deftest the-handle-index-is-the-exact-reverse-of-support
-  ;; The installed-key family is what scopes the belief reconcile to the moved region, and
-  ;; it is only sound while it is *exact*: a supporter missing from it is an edge a settle
-  ;; would skip, which shows up as a stale closure and not as a crash.  It is the
-  ;; transpose of the supporter family after every edit — including the two that are easy
-  ;; to get wrong, a shared edge losing one of its supporters and a supporter re-asserting
+  ;; The edits include a shared edge losing one supporter and a supporter re-asserting
   ;; an edge it already holds.
   (let [exact? (fn [t] (= (transpose-supporters t) (installed-keys t (range 100))))
         t      (tax/create-taxonomy)]
@@ -879,18 +853,8 @@
       (is (tax/genl?-global t 'q 'r)))))
 
 (deftest a-scoped-reconcile-answers-as-an-unconditional-one-does
-  ;; `refresh-beliefs` is handed the region a settle relabelled and reconciles only the
-  ;; edges a handle in it supports — an edge no moved handle touches cannot have changed
-  ;; which of its supporters are believed, so it is left alone.  That is the locality
-  ;; claim for this cache, and the way it fails is silent: a stale edge answers `isa?`
-  ;; for a type nothing believes any more.
-  ;;
-  ;; So drive the *scoped* arity, which the oracles above do not — they pass no moved set
-  ;; and take the unconditional pass — and check the same two references after every
-  ;; step: the believed recompute of `:edge-ctxs`, and the from-scratch closure over
-  ;; whatever edge set survived.  `moved` is the exact flip set, computed as a diff
-  ;; against the previous belief, and a handle joins it on the edit that creates it —
-  ;; which is what `settle` hands over, an assert being believed as it integrates.
+  ;; `moved` is the exact flip set, a diff against the previous belief, and a handle
+  ;; joins it on the edit that creates it.  The oracles above pass no moved set.
   (let [nodes  (mapv #(symbol (str "s_" %)) (range 9))
         ctxs   ['CxA 'CxB nil]
         rnd    (java.util.Random. 1234)]                ; fixed seed: a failure reproduces
@@ -962,6 +926,15 @@
       (is (= #{} (tax/cache-contexts t k)))
       (is (nil? (get-in @t [:cache-ctxs k]))))))
 
+(deftest the-reconcile-never-activates-an-edge-with-a-value-endpoint
+  ;; `add-genl` installs the edge on the write path; the reconcile is the read of a
+  ;; store an older writer left one in
+  (let [t (tax/create-taxonomy)]
+    (tax/add-genl t 'dog 5 1)
+    (tax/refresh-beliefs t (constantly false) nil)
+    (tax/refresh-beliefs t (constantly true) nil)
+    (is (not (contains? (:edges (:genl @t)) '[dog 5])))))
+
 ;; ---- the flat caches, scoped to the moved region -------------------------
 
 (def ^:private flat-decls
@@ -1020,20 +993,8 @@
     (select-keys @ref flat-cache-fields)))
 
 (deftest a-scoped-flat-cache-reconcile-answers-as-an-unconditional-one-does
-  ;; `refresh-beliefs` is handed the region a settle relabelled and reconciles only the
-  ;; flat-cache entries a handle in it supports — an entry no moved handle supports cannot
-  ;; have changed which of its supporters are believed, so it is left alone.  That is the
-  ;; locality claim for these caches, and the way it fails is silent: a defeated
-  ;; `(disjoint dog cat)` keeps refusing a membership, or a defeated `(inverse P Q)` keeps
-  ;; answering the swapped goal.
-  ;;
-  ;; So drive the *scoped* arity, which the flat-cache tests above do not — they pass no
-  ;; moved set and take the unconditional pass — and check the whole derived surface after
-  ;; every reconcile against that same unconditional pass over a detached copy.  `moved`
-  ;; is the exact flip set, computed as a diff against the previous belief, and a handle
-  ;; joins it on the edit that creates it: what `settle` hands over, an assert being
-  ;; believed as it integrates.  A *retraction* names nothing, which is the case
-  ;; `:cache-dirty` exists for and the one this fails without.
+  ;; The reference is the unconditional pass over a detached copy.  `moved` is the exact
+  ;; flip set, so a retraction names nothing and the test fails without `:cache-dirty`.
   (let [ctxs ['CxA 'CxB nil]
         rnd  (java.util.Random. 90210)]                 ; fixed seed: a failure reproduces
     (dotimes [trial 25]
@@ -1065,10 +1026,8 @@
               (= 1 op)
               (let [[h d] (nth (sort-by key @live) (.nextInt rnd (count @live)))]
                 (decl-del t d h)
-                ;; Whatever is left supporting something is read back off the taxonomy
-                ;; rather than tracked: unmarking the *last* supporter of a metatype drops
-                ;; its members' entries wholesale, so handles the driver never named stop
-                ;; being supporters in the same call.
+                ;; read back off the taxonomy: unmarking a metatype drops its members'
+                ;; supporters, which the driver never named
                 (let [alive (into #{} (keys (transpose-supporters t)))]
                   (swap! live #(into {} (filter (comp alive key)) %))
                   (swap! believed #(into #{} (filter alive) %))))
@@ -1670,6 +1629,26 @@
                 (str "trial " trial ", " n " targets"))))))
     (is (pos? @hit) "some types meet a target")))
 
+(deftest the-bounded-and-cut-walks-answer-what-the-closure-answers
+  (let [t (tax/create-taxonomy)]
+    (doseq [i (range 4)] (tax/add-genl t (symbol (str "bw" i)) (symbol (str "bw" (inc i))) (inc i)))
+    (testing "a bounded read answers the closure up to its limit, before the closure is held and after"
+      (let [ask  (fn [] (mapv #(tax/genls-global-within t 'bw0 %) [0 4 5]))
+            cold (ask)]
+        (tax/genls-global t 'bw0)
+        (is (= [nil nil '#{bw0 bw1 bw2 bw3 bw4}] cold (ask)))))
+    (testing "a walk up that leaves out one edge reaches a target over the others"
+      (tax/add-genl t 'bw0 'bw2 9)
+      (is (tax/genls-global-meets-without? t 'bw0 '#{bw2} 'bw0 'bw2))
+      (is (tax/genls-global-meets-without? t 'bw0 '#{bw2} 'bw0 'bw1))
+      (is (not (tax/genls-global-meets-without? t 'bw1 '#{bw2} 'bw1 'bw2))))
+    (testing "a walk down enters only the types its test accepts"
+      (tax/add-genl t 'bwside 'bw4 20)
+      (is (= '#{bw4 bwside} (tax/specs-global-while t 'bw4 #(not= 'bw3 %))))
+      (is (= #{} (tax/specs-global-while t 'bw4 #(not= 'bw4 %))))
+      (tax/add-genl t 'bw0 'bwside 21)
+      (is (= '#{bw4 bwside bw0} (tax/specs-global-while t 'bw4 #(not= 'bw3 %)))))))
+
 (deftest a-witness-walk-past-its-pruning-names-the-path-an-unpruned-walk-names
   ;; random graphs of 160 types where most types fan out to many parents, so walks pass
   ;; their first 64 expansions: each witness, pruned to the types between the two ends,
@@ -1895,3 +1874,26 @@
           (is (= (tax/general-reach-supports t :genl a b nil) (tax/general-reach-supports t2 :genl a b nil))
               (str "seed " seed " " a " " b)))))
     (is (pos? @found) "some pairs have routes")))
+
+(deftest a-floor-and-an-uncovered-set-keep-the-first-of-two-equal-members
+  ;; the route searches hand both their members in content order, so a tie is broken on
+  ;; content
+  (let [t (tax/create-taxonomy)]
+    (tax/add-genlCx t 'CxA 'CxTop 1)
+    (tax/add-genlCx t 'CxP 'CxQ 2)
+    (tax/add-genlCx t 'CxQ 'CxP 3)
+    (tax/add-genlCx t 'CxUnder 'CxTop 4)
+    (testing "a floor drops nil and each member another member sees"
+      (is (= '#{CxA} (tax/context-floor t [nil 'CxTop 'CxA 'CxA])))
+      (is (= #{} (tax/context-floor t [nil nil])))
+      (is (= '#{CxUnder} (tax/context-floor t ['CxTop 'CxUnder])))
+      (is (= '#{CxA CxZ} (tax/context-floor t ['CxZ 'CxA]))))
+    (testing "of two members that see each other, a floor keeps the first in printed order"
+      (is (= '#{CxP} (tax/context-floor t ['CxQ 'CxP])))
+      (is (= '#{CxP} (tax/context-floor t ['CxP 'CxQ]))))
+    (testing "of two members whose labels cover each other, `uncovered` keeps the earlier"
+      (let [same (constantly [1 '#{CxA}])]
+        (is (= [:x] (tax/uncovered t same [:x :y])))
+        (is (= [:y] (tax/uncovered t same [:y :x]))))
+      (is (= [:x :y] (tax/uncovered t {:x [1 '#{CxA}] :y [1 '#{CxB}]} [:x :y])))
+      (is (= [:y] (tax/uncovered t {:x [0 '#{CxA}] :y [1 '#{CxA}]} [:x :y]))))))

@@ -1,78 +1,11 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.taxonomy
-  "Cached transitive closures for the two transitivity relations at the heart of
-  common-sense reasoning:
-
-    genl    relates predicates       (genl dog animal)   — types are its unary case
-    genlCx  relates *contexts*       (genlCx CxA CxB)     — context inheritance
-
-  Transitivity is not done with rules (too central, too hot); instead we store the
-  **direct adjacency** of each relation and answer the reflexive-transitive up/down
-  closure *on demand*.  `genls` is ancestors-incl-self, `specs` is descendants-
-  incl-self.
-
-  The closure is not materialized: reads walk the adjacency and are memoized per closure
-  generation (docs/taxonomy.md, \"The closure is not materialized\").
-
-  - **Insertion** records the edge in `:fwd` / `:rev` and, so cycle checks stay
-    cheap, maintains a topological `:depth` potential (`edge x→y ⇒ depth[x] >
-    depth[y]`).  No closure is touched.
-  - **Deletion** drops the edge from the adjacency and prunes any node left with no
-    edge.  Depths are left as loose upper bounds — a deletion only relaxes the
-    ordering, so the invariant survives untouched.
-  - **Cycle safety.** `genl?` / `sees?` answer reachability with an early-exit walk
-    pruned by `:depth`: a real path `x → … → y` has strictly decreasing depth, so
-    `depth[x] ≤ depth[y]` rejects the pair in O(1).  `wff` rejects `genl` /
-    `genlCx` cycles up front, so the closures stay acyclic; `reach` guards with a `seen` set
-    regardless, so a stray cycle terminates rather than being subtly wrong.
-
-  `closures` (the from-scratch materialized build) survives as the **reference
-  implementation** the on-demand reads are tested against — the oracle test in
-  `taxonomy_test` compares `genls` / `specs` for every node against it after every
-  random edit.
-
-  Context semantics: (genlCx Sub Super) means Sub *sees* Super's assertions, so a
-  context K sees a sentex in context Y iff Y is in genls-of-contexts(K).
-
-  ## Edges are supported, and support is belief-sensitive
-
-  Every sentex that asserts an edge is a **supporter**, stored in the index's supporter
-  families under the key `[:genl a b]` (`post!`) with its context; a nil
-  context means the writer had none to record (a probe) and the edge constrains
-  everywhere.  A relation is `{:edges #{[a b]} :edge-ctxs {} :fwd {} :rev {} :nodes #{}
-  :depth {} :gen n}`, and `:edges` is the *active* set the closures are computed from — an
-  edge with no believed supporter is not in it.  That distinction is what keeps three
-  things right:
-
-  - **Belief.** A defeated `(genl dog animal)` leaves the closure, so `isa?` cannot
-    outrun belief.  Matching is belief-sensitive everywhere in the engine, the
-    taxonomy included; `refresh-beliefs` reconciles after a relabel.
-  - **Reference counting.** The same edge asserted in two contexts is two sentexes.
-    Retracting one must not remove the edge while the other still asserts it.
-  - **Idempotence.** Re-asserting an edge that is already active is a no-op —
-    `activate` returns early rather than touching the adjacency at all.
-
-  ## Equality is the third supported relation, and it is not a partial order
-
-  `rewriteOf` / `sameAs` / `equals` all feed one **equivalence** closure, so it is
-  stored as a partition — member → class, class → members and representative —
-  rather than as up/down closures.  It shares the supporter discipline above, keeping its
-  own `:support` map, and nothing else: insertion is a union, and deletion can *split* a
-  class, which no union-find can undo, so it rebuilds the affected class from its
-  surviving edges.
-  See the section below and docs/equality.md.
-
-  The same belief discipline reaches the six flat caches too — `disjoint`, the
-  disjoint metatypes and their members, the sibling-disjoint marks, the predicate
-  properties, `inverse`, and the declared arities.
-  Their supporters are stored in the same families under each entry's `[kind key]`, and
-  `refresh-beliefs` reconciles each cache entry against belief exactly as
-  `refresh-relation` does for genl — an entry is active iff some supporter is stored
-  *and* believed.  So a
-  defeated `(disjoint dog cat)` stops constraining, a defeated `(functional P)` stops
-  merging, and a defeated `(inverse P Q)` stops answering the swapped goal, the way a
-  defeated genl edge leaves the closure.  See docs/taxonomy.md."
+  "A KB's taxonomy: the `genl` and `genlCx` closures, answered on demand from the direct
+  adjacency of the active edges; the `rewriteOf` / `sameAs` / `equals` partition; and the
+  flat caches of disjointness, covers and predicate metadata.  An entry is active iff a
+  stored supporter of it is believed, and `refresh-beliefs` reconciles the entries after a
+  relabel.  See docs/taxonomy.md and docs/equality.md."
   (:require [clojure.set :as set]
             [vaelii.impl.caches :as caches]
             [vaelii.impl.graph :as graph]
@@ -91,28 +24,20 @@
             [vaelii.impl.types.reasoning :as reasoning]))
 
 (defn- term-key
-  "A total order on terms keyed on **content only**.  Representative choice may never
-  key on a handle: handles are allocated in assertion order, so that would smuggle
-  arrival order back into belief (docs/nmtms.md — it was a real bug in the Nixon
-  diamond).  The class name is a second key so a symbol and a string that print
-  alike still order deterministically."
+  "A total order on terms keyed on content alone, never on a handle: the printed form,
+  then the class name, so a symbol and a string that print alike still order."
   [t]
   (if (nil? t) ["" ""] [(str t) (.getName (class t))]))
 
 (defn- term-min [terms]
-  ;; keyed once per term, not twice per comparison: `term-key` allocates two strings, so
-  ;; a plain reduce rebuilds it on both operands at every step.  Tie keeps the later, as
-  ;; the reduce did (a tie is two terms that print alike under the same class anyway).
+  ;; keys each term once, since `term-key` allocates two strings.  A tie keeps the later.
   (second (reduce (fn [a b] (if (neg? (long (compare (first a) (first b)))) a b))
                   (map (fn [t] [(term-key t) t]) terms))))
 
 (defn- class-min
-  "The member of an equality class `terms` that stands for it: the `term-min` of the
-  members that are no reified constant, else of all of them.  A constant is preferred
-  over a `nat/` or `cx/` constant whatever their names, so a placeholder merged with a
-  constant is spelled as the constant (docs/equality.md, \"Choosing the
-  representative\").  A function of the member set alone, so the arrival order of the
-  edges never moves it."
+  "The member that stands for equality class `terms`: the `term-min` of the members that
+  are no reified constant, else of all of them.  See docs/equality.md, \"Choosing the
+  representative\"."
   [terms]
   (term-min (or (seq (remove nm/reified-constant? terms)) terms)))
 
@@ -136,15 +61,10 @@
       false)))
 
 (defn- reachable?
-  "Is `tgt` in the reflexive-transitive reach of `src` over adjacency map `adj`, given
-  topological potentials `depth` and the component map `scc`?  `depth` is a potential over
-  the condensation: `edge x->y` implies `depth[x] >= depth[y]`, strictly across
-  components.  `scc` maps a node of a non-trivial component to its representative, and is
-  empty for an acyclic relation.  The same component answers true; `depth[src] <=
-  depth[tgt]` across components answers false; the walk prunes neighbours below `tgt`'s
-  depth.  A missing depth is `-1`.  A nil `depth` (a `:loose?` relation, see `local-lift`)
-  drops the pruning and walks `src`'s whole reach: the same answer, at much higher cost.
-  See docs/taxonomy.md, \"What a batch does to the depth potential\"."
+  "Is `tgt` in the reflexive-transitive reach of `src` over adjacency map `adj`?  `depth`
+  is the potential over the condensation and `scc` the component map
+  (`strong-components`); a nil `depth`, a `:loose?` relation's, walks unpruned.  See
+  docs/taxonomy.md, \"The closure is not materialized\"."
   ([src tgt adj depth] (reachable? src tgt adj depth nil))
   ([src tgt adj depth scc]
    (let [ctgt (get scc tgt)]
@@ -163,11 +83,9 @@
                                 #(> (get depth % -1) dt))))))))))
 
 (defn- reached-from?
-  "`reachable?` answered from the other end: does `src` reach `tgt`, by a walk down from
-  `tgt` over the reverse adjacency `radj`?  The walk enters `tgt`'s descendants where
-  `reachable?` enters `src`'s ancestors, and the potential prunes the mirror image: a
-  descendant not above `src`'s depth, outside `src`'s component, lies on no path from
-  `src`.  A nil `depth` walks unpruned."
+  "`reachable?` answered by a walk down from `tgt` over the reverse adjacency `radj`,
+  pruned by the same potential: a descendant not above `src`'s depth, outside `src`'s
+  component, lies on no path from `src`.  A nil `depth` walks unpruned."
   [src tgt radj depth scc]
   (let [csrc (get scc src)]
     (or (= src tgt)
@@ -185,12 +103,9 @@
   (reduce (fn [m [a b]] (update m a (fnil conj #{}) b)) {} edges))
 
 (defn closures
-  "Compute {:edges :up :down} from scratch, for a set of [sub super] edges — the
-  fully materialized closure this namespace deliberately does *not* keep.
-
-  O(V·(V+E)) — a DFS per node.  This is the **reference implementation**: the
-  on-demand `genls` / `specs` reads must answer exactly as it would, and the oracle
-  test in `taxonomy_test` checks that node by node over random graphs."
+  "`{:edges :up :down}` for the set of `[sub super]` `edges`, every closure materialized
+  from scratch: the reference implementation the on-demand `genls` / `specs` are tested
+  against (docs/taxonomy.md, \"What a batch does to the depth potential\")."
   [edges]
   (let [nodes (into #{} (mapcat (fn [[a b]] [a b])) edges)
         adj   (adjacency edges)
@@ -200,44 +115,25 @@
                       {} up)]
     {:edges (set edges) :up up :down down}))
 
-;; A relation's supporters are held in the index's supporter families, keyed by the edge
-;; (`[:genl a b]`) and by the handle (`[:tax-installs h]`); `:supporters` caches what the
-;; reconcile reads, so `refresh-beliefs` reads the edges a settle could have moved off
-;; the moved region (`moved-keys`).  `:dirty` names the shared edges the belief-blind
-;; writers (`add-edge`, `del-edge`) left with a superset `:edge-ctxs`, which the next
-;; reconcile narrows.  `:edge-ctxs {[a b] #{ctx}}` holds the supporting contexts of each
-;; active edge (nil marks a supporter with no recorded context, which constrains
-;; everywhere); `:gen` bumps whenever an entry moves.  `:depth` is a potential over the
-;; condensation and `:scc` maps a node of a non-trivial component to its representative
-;; (`term-min`, content-keyed); `:scc-members` is its inverse.  See docs/taxonomy.md.
+;; A relation's fields: docs/taxonomy.md, "The closures are derived state".
 (defn- empty-relation []
   {:dirty #{} :edges #{} :edge-ctxs {}
    :fwd {} :rev {} :nodes #{} :depth {} :scc {} :scc-members {} :gen 0
-   ;; `note-move`'s log, and `note-shrink`'s of the ends that lost an edge or moved its
-   ;; supporting contexts
    :moves (sorted-map) :move-gen {} :shrinks (sorted-map) :shrink-gen {}
-   ;; `note-grow`'s log of the edges that entered the active set
    :grows (sorted-map) :grow-gen {}})
 
-;; The equality partition, defined here only so `create-taxonomy` can name it; its
-;; machinery is the "equality" section further down.
+;; The equality section below owns the partition; `create-taxonomy` names it here.
 (defn- empty-equality []
   {:support {} :handles #{} :handle-edge {} :out #{} :edges #{} :edge-idx {} :edge-prefs {}
    :class {} :members {}})
 
 (def closure-memo-limit
-  "The most terms, summed over the closures it holds, a taxonomy's closure cache keeps in
-  any KB: one term per 256 bytes of the JVM's maximum heap.  A closure is a persistent
-  set: about 24 bytes a term held alone, and about 1 byte a term built on its parent's
-  set (`reach-by-parents`), so the bound holds under a tenth of the heap.  It is a bound
-  rather than the vocabulary because a large import can hold millions of types with
-  closures of hundreds to thousands, and an unbounded memo of every type's supertypes
-  grows with that product.  `closure-bound` scales it down to one taxonomy's size."
+  "The most closure terms a taxonomy's closure cache holds in any KB: one per 256 bytes
+  of the JVM's maximum heap.  `closure-bound` scales it to one taxonomy."
   (quot (.maxMemory (Runtime/getRuntime)) 256))
 
 (def ^:private closure-terms-per-node
-  "Closure terms a taxonomy's cache holds per node of its `genl` and `genlCx` relations.
-  See docs/taxonomy.md for the starter's measurement."
+  "Closure terms a taxonomy's cache holds per node of its `genl` and `genlCx` relations."
   256)
 
 (def ^:private closure-terms-floor
@@ -262,17 +158,14 @@
   "A taxonomy's empty closure cache over taxonomy state `t`: weighted by the terms each
   closure holds (a closure needs set by its contexts, a flag by one), and bounded by
   `closure-bound` over the node count in `:nodes`, which `create-taxonomy`'s watch
-  keeps current.  A put past the bound evicts from the cold end, where the closures an
-  edge change retired sit."
+  keeps current."
   ([] (closure-lru nil))
   ([t]
    (let [nodes (java.util.concurrent.atomic.AtomicLong. (relation-nodes t))]
      (assoc (caches/weighted-lru #(closure-bound (.get nodes))
                                  (fn [v] (inc (if (coll? v) (count v) 0))))
             :nodes nodes
-            ;; the up-closures `closure-of` built from their parents' (`reach-by-parents`),
-            ;; and those that fell back to a walk: a parent evicted mid-build, or a cycle
-            ;; `:scc` has not recorded
+            ;; [built from parents, fell back to a walk] (`stored-closure-of`)
             :walks (java.util.concurrent.atomic.AtomicLongArray. 2)))))
 
 (defn- private-index
@@ -289,10 +182,6 @@
   "The supporter cache with nothing held: `{:by-key {k {handle ctx}} :by-handle {handle
   #{k}}}`."
   {:by-key {} :by-handle {}})
-
-;; `:supporters` caches the reconcile's two reads per moved handle and per touched key,
-;; filled by the reconcile and dropped by the writers; past `supporter-cache-limit` it is
-;; cleared (docs/taxonomy.md).
 
 (defn- supporters-of
   "Taxonomy key `k`'s stored supporters in taxonomy state `t`, as `{handle ctx}`: the
@@ -364,11 +253,11 @@
            :rewrite-view-consumers {:gen 0 :antecedents #{} :watched #{}}
            :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :arity {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
            :cache-dirty #{} :cache-ctxs {}
-           ;; The supporter cache (`supporters-of`), over the index's supporter families
            :supporters empty-supporters
-           ;; the index store the supporter families are posted to and read from (`post!`); a raw taxonomy holds a private one
+           :genl-kind (atom {})
+           ;; the supporter families' index store (`post!`), private to a raw taxonomy
            :index (private-index) :raw? true
-           ;; two read-only callbacks a KB installs: whether any supporter needs exception-aware scoping, and whether one is effective from a reader; a raw taxonomy keeps the context-only path
+           ;; the KB's callbacks (`install-supporter-visibility!`); nil in a raw taxonomy
            :supporter-filter-active? nil :supporter-visible? nil
            :network-filter-active? nil :network-visible? nil :supporter-reaches? nil
            :edge-visible? nil :network-edge-visible? nil :supporter-sentence nil
@@ -377,9 +266,8 @@
            :epoch 0
            ;; oriented schematic rewrite rules (docs/equality.md): `:rewrite-support` by equation handle, `:rewrite-active` the believed subset `refresh-beliefs` keeps in sync
            :rewrite-support {} :rewrite-active {}
-           ;; side atom of memoized reads beside the closures (see docs/taxonomy.md, "Side atoms, probe copies and symmetric entries")
+           ;; the side atoms: docs/taxonomy.md, "Side atoms, probe copies and symmetric entries"
            :closure-memo (caches/tallied (atom {}) [:T7])
-           ;; the closures, global and scoped, in one weighted LRU keyed with the relation's `:gen`; a scope reading supporter belief also carries the change clock (`relation-scope`)
            :closure-lru (closure-lru)
            ;; the content-ordered rewrite rules (`rewrite-rules`), keyed by the map object they sorted
            :rewrite-order (atom nil)
@@ -396,9 +284,8 @@
 (def ^:dynamic *edge-stage*
   "True while a read answers for a `genlCx` supporter: inside the scoped `genlCx` walk,
   whose supporter callbacks bind it (`install-supporter-visibility!`), and inside
-  `exc/staged`'s read of one.  Such a read takes its excepts and defeats from the unscoped
-  ancestor set (`context-up-global`), since the scoped one (`context-up`) is what those
-  excepts decide."
+  `exc/staged`'s read of one.  Such a read takes its excepts and defeats from
+  `context-up-global` (docs/nmtms.md)."
   false)
 
 (defn install-supporter-visibility!
@@ -410,8 +297,7 @@
   count (they do not for `genlCx`).  `visible?` answers whether one stored supporter
   handle is IN and hidden by no except or defeat at one reader context.  `network-active?` and
   `network-visible?` read the network and stored `except`s alone (`*network-belief*`).
-  `sentence-of` answers the sentence a supporter handle states, for `most-general-of`.
-  The taxonomy stays independent of the JTMS and exception grammar."
+  `sentence-of` answers the sentence a supporter handle states, for `most-general-of`."
   ([tax active? visible?] (install-supporter-visibility! tax active? visible? active? visible? nil nil))
   ([tax active? visible? network-active? network-visible? reaches? sentence-of]
    (let [at-edge (fn [f] (fn [handle context] (binding [*edge-stage* true] (f handle context))))]
@@ -439,30 +325,25 @@
 
 (defn detached-copy
   "The current taxonomy state in a fresh atom, for a what-if probe: mutate the copy and
-  the real taxonomy never learns it.  `:closure-memo`, `:closure-lru` and `:rewrite-order`
-  are the copy's own, and `:index` is a fork of the original's (`mount/fork-families`).
+  the real taxonomy never learns it.  `:closure-memo`, `:closure-lru`, `:rewrite-order` and
+  `:genl-kind` are the copy's own, and `:index` is a fork of the original's (`mount/fork-families`).
   See docs/taxonomy.md, \"Side atoms, probe copies and symmetric entries\"."
   [tax]
   (let [t @tax]
     (atom (assoc t :index (mount/fork-families (:index t))
-                 :closure-memo (atom {}) :closure-lru (closure-lru t) :rewrite-order (atom nil)))))
+                 :closure-memo (atom {}) :closure-lru (closure-lru t) :rewrite-order (atom nil)
+                 :genl-kind (atom @(:genl-kind t))))))
 
 ;; ---- on-demand closures, memoized per generation ------------------------
-;; `:fwd` / `:rev` hold direct adjacency; the closure is computed up from the parents'
-;; closures (`reach-by-parents`) or down by `reach` and cached in `:closure-lru` under
-;; the relation's `:gen`.  `genl?` / `sees?` answer through the depth-pruned
-;; `reachable?` and hold nothing; only a caller that walks or intersects the set reads a
-;; closure (docs/taxonomy.md, "The closure is not materialized").
+;; docs/taxonomy.md, "The closure is not materialized".
 
 (defn- reach-by-parents
-  "The up-closure of `node`, built as `C ∪ ⋃ closure(p)` over the parents `p` outside its
-  component `C`, bottom-up from the nearest ancestors `held` answers.  Each closure built
-  is handed to `hold!` under its component's representative.  Components come from `scc`.
-  Answers nil when a unit returns to the stack top still waiting on a parent (a deferred
-  cycle `scc` does not yet name) or a parent's closure was evicted; the caller walks
-  instead.  With a transducer `xf` other than nil, each answer is the union of what `xf`
-  makes of the closure's terms (`genls-global-union`).  `walk`, when given, answers a unit
-  with two or more parents not yet built, in place of building them."
+  "The up-closure of `node`, built from its parents' closures over the condensation `scc`:
+  `held` reads a built closure by component representative and `hold!` stores one.  nil
+  when a unit returns to the stack top still waiting on a parent (a cycle `scc` does not
+  name) or a parent's closure was evicted.  A non-nil transducer `xf` makes each answer
+  the union of what `xf` makes of the closure's terms (`genls-global-union`).  `walk`,
+  when given, answers a unit with two or more parents not yet built."
   [node adj scc held hold! xf walk]
   (let [unit    #(get scc % %)
         members (fn [u] (if (contains? scc u)
@@ -503,9 +384,7 @@
   LRU.  `tax` is the taxonomy atom.
 
   An up-closure is built from its parents' (`reach-by-parents`) and held under the
-  representative of the component `node` sits in, which every member shares; a
-  down-closure is walked, since building it that way would hold the down-closure of every
-  type under a broad one."
+  representative of `node`'s component; a down-closure is walked."
   [tax rel-key dir-key node]
   (let [t    @tax
         rel  (get t rel-key)
@@ -532,9 +411,8 @@
 (def ^:private root-cx sx/root-context)
 
 (defn root-context?
-  "Is `c` CxUniverse, the context every other context sees with no stored edge?  A walk
-  down from it would visit every context, so its callers answer that case directly.
-  See docs/contexts.md, \"CxUniverse is the implicit root\"."
+  "Is `c` CxUniverse, the context every other context sees with no stored edge?  See
+  docs/contexts.md, \"CxUniverse is the implicit root\"."
   [c]
   (= c root-cx))
 
@@ -545,11 +423,8 @@
   (not (or (root-context? c) (nm/query-context? c))))
 
 (defn- reachable-in?
-  "Does `src` reach `tgt` in relation `rel-key` over the stored edges, following `:fwd`?
-  The depth-pruned `reachable?` rejects most pairs in O(1) and never materializes a
-  closure: the path shared by `genl?` / `sees?` and the assert-time cycle checks in `wff`.
-  A relation left `:loose?` by a deferred batch has no sound potential yet, so the depth
-  is withheld and the walk runs unpruned: the same answer at a higher cost."
+  "Does `src` reach `tgt` over relation `rel-key`'s active edges (`reachable?`)?  A
+  `:loose?` relation walks unpruned."
   [tax rel-key src tgt]
   (let [rel (get @tax rel-key)]
     (reachable? src tgt (:fwd rel) (when-not (:loose? rel) (:depth rel)) (:scc rel))))
@@ -571,9 +446,7 @@
   "`closure`, `node`'s stored `genlCx` closure in direction `dir-key`, with the implicit
   edges added, memoized under the relation's generation.  Up: a node other than
   CxUniverse gains `up`, CxUniverse's closure (a thunk).  Down: CxUniverse and a context
-  it reaches gain every context node of the relation.  A context no edge names is a
-  node of no closure, so no caller that must reach every context walks down from
-  CxUniverse (`root-context?`).  A map scope is not memoized."
+  it reaches gain every context node of the relation.  A map scope is not memoized."
   [tax dir-key node scope closure up]
   (let [t   @tax
         rel (:genlCx t)
@@ -619,11 +492,7 @@
   (count (:edges (get @tax rel-key))))
 
 ;; ---- scoped reads: the visibility filter over the same closures ----------
-;; A read from context K uses the edges some believed supporter asserts from a context in
-;; K's genlCx ancestor set (`:edge-ctxs`).  The genlCx closure itself is never filtered.
-;; The filter is keyed on `vis = up(K) ∩ ctxs`, `ctxs` the relation's context census
-;; (`census-in`): two contexts with the same `vis` induce the same filtered edge set.  nil
-;; `vis` means the global path.  See docs/taxonomy.md, "Reads are scoped by the asking context".
+;; docs/taxonomy.md, "Reads are scoped by the asking context".
 
 (def edge-installing-functors
   "The functors of the sentences `installed-edges` reads a `genl` edge off."
@@ -707,13 +576,9 @@
 
 (defn- census-in
   "`[in all?]`: the contexts of the set `ctxs` that state a supporter of `rel-key`
-  (`census-functors`), and whether `ctxs` holds every context that states one.  Read from
-  the predicate extents in the installed index store (`install-index!`): per functor, one
-  child count and, when it is not zero, min(|contexts stating it|, |ctxs|) membership
-  probes.  The extent
-  holds every stored fact of the functor, either polarity and whatever its belief, so the
-  census is a superset of the contexts of the believed supporters, which is all a scoped
-  read needs.  A raw taxonomy reads `support-census`."
+  (`census-functors`), and whether `ctxs` holds every context that states one: read from
+  the predicate extents of the installed index store, a superset of the believed
+  supporters' contexts, or a raw taxonomy's `support-census`."
   [t rel-key ctxs]
   (let [idx (:index t)
         fs  (census-functors t rel-key)]
@@ -750,10 +615,9 @@
   (identical? own-reading context))
 
 (def ^:dynamic *visible-neighbours-cache*
-  "An optional atom holding a `{[dir-key vis n] neighbours}` map for a read-only pass
-  over a still taxonomy, bound and dropped by the pass.  It also holds the other reads a
-  pass repeats (`pass-held`).  nil off such a pass.  See docs/taxonomy.md, \"Side atoms,
-  probe copies and symmetric entries\"."
+  "An atom a read-only pass over a still taxonomy binds, holding the scoped walks'
+  filtered neighbours and the pass's `pass-held` reads; nil off such a pass.  See
+  docs/taxonomy.md, \"Side atoms, probe copies and symmetric entries\"."
   nil)
 
 (defn with-neighbours
@@ -778,10 +642,10 @@
       (caches/held-if-settled read #(do (swap! nc assoc k %) %)))
     (read)))
 
-;; Forward declarations: `relation-scope` and `scope-admits-supporter?` reference
-;; these before their definitions because the scope machinery sits above the walk
-;; but below the closure, creating a mutual dependency.
-(declare visible-ctxs context-up sees?)
+;; `relation-scope` and `context-up` call each other: a scoped read of a relation other
+;; than `genlCx` takes the reader's exception-filtered ancestor set.  `context-down` calls
+;; `sees?` above its definition.
+(declare context-up sees?)
 
 (def ^:dynamic *network-belief*
   "True while a firing's witness search reads the scoped closures (`chain`'s placement):
@@ -831,10 +695,9 @@
 (defn- relation-filter-active?
   "Does a scoped read of `rel-key` need supporter-level exception filtering: does some
   supporter of it, or of `genlCx`, rest on the target of a stored `except` or placed
-  `defeat` (the reach callback, `install-supporter-visibility!`)?  Where none does, a
-  supporter is believed at a reader iff it is IN and stored in a context the reader sees,
-  which the active edges and `:edge-ctxs` record, so the context-only walk answers the same.  Memoized per relation in the closure memo, keyed by the change clock and both
-  relations' generations."
+  `defeat` (the reach callback, `install-supporter-visibility!`)?  Memoized per relation
+  and reading in the closure memo, keyed by the change clock and both relations'
+  generations.  See docs/taxonomy.md, \"Reads are scoped by the asking context\"."
   [t rel-key]
   (when-let [active? (entries-fn t)]
     (let [cx     (:genlCx t)
@@ -891,9 +754,8 @@
 
 (defn- own-scope
   "The scope of `own-reading` over `rel-key`: every asserting context, each supporter read
-  at its own (`scope-admits-supporter?`).  Nil while no `except` or placed `defeat`
-  reaches the relation (`relation-filter-active?`), when every IN supporter is believed
-  at its own context and the global walk answers the same."
+  at its own (`scope-admits-supporter?`).  nil while no `except` or placed `defeat`
+  reaches the relation (`relation-filter-active?`)."
   [tax rel-key]
   (let [t @tax]
     (when (relation-filter-active? t rel-key)
@@ -903,56 +765,13 @@
        :search *search*
        :clock (observe/change-clock (:clock t))})))
 
-(defn- relation-scope
-  "The scoped-read key for `rel-key` from `context`, or nil for the global fast path.
-  With no `except` reaching the relation (`relation-filter-active?`) this is
-  `visible-ctxs`'s set/nil answer.  Otherwise a map holding the reader's
-  exception-filtered ancestor set, the concrete reader, the reading (`*network-belief*`'s
-  callback, `*search*`) and the change clock.  Held for a reading pass (`pass-held`)."
-  [tax rel-key context]
-  (if (own-reading? context)
-    (own-scope tax rel-key)
-    (when (scoped-context? context)
-      (pass-held
-       [::scope rel-key context *network-belief* *search*]
-       #(let [t   @tax
-              ;; An exception on genlCx changes the assertion contexts a reader inherits.  genlCx
-              ;; starts from the raw ancestor set, so an edge's visibility reads no genlCx edge's
-              ;; visibility (`exc/witness-paths`); every other relation uses the effective set.
-              active? (relation-filter-active? t rel-key)
-              vis (cond
-                    ;; genlCx declarations are forced into CxUniverse and therefore
-                    ;; globally visible as declarations. Their *edges* can still be
-                    ;; excepted per reader, but assertion-context filtering must never
-                    ;; turn the whole context hierarchy off.
-                    (= rel-key :genlCx) nil
-                    ;; the scope below carries the reader, so its key is per reader whatever
-                    ;; the set, and a supporter's context is in `up(K) ∩ ctxs` iff it is in
-                    ;; `up(K)`: the exception-filtered ancestor set is the whole filter
-                    active?             (context-up tax context)
-                    :else               (visible-ctxs tax rel-key context))]
-          (if active?
-            {:contexts vis
-             :context context
-             :supporter-visible? (visible-fn t rel-key)
-             :search *search*
-             :clock (observe/change-clock (:clock t))}
-            vis))))))
-
-(defn read-scope
-  "The scope a read of `rel-key` from `context` walks under (`relation-scope`), as a key:
-  a walk's answer is a function of the scope and not of the context, so two contexts
-  whose scopes are equal read one answer."
-  [tax rel-key context]
-  (relation-scope tax rel-key context))
-
 (defn visible-ctxs
   "`up(K) ∩ ctxs` for relation `rel-key` — the supporting contexts `context` can
   see — or nil when the scoped answer could not differ from the global one: the ancestor
   set from the closure cache, then `census-among`.  Memoized per context in the closure
   memo under the relation's generation, keyed by the change clock and the `genlCx`
-  generation, as `context-down-visible` is: the census reads stored extents, which move
-  only at a write."
+  generation, as `context-down` is: the census reads stored extents, which move only at a
+  write."
   [tax rel-key context]
   (when (scoped-context? context)
     (let [t     @tax
@@ -977,6 +796,41 @@
                       (assoc mm rel-key (assoc e :visible (assoc-in vis [:by-ctx context] s))))))
            s))))))
 
+(defn- relation-scope
+  "The scoped-read key for `rel-key` from `context`, or nil for the global fast path.
+  With no `except` reaching the relation (`relation-filter-active?`) this is
+  `visible-ctxs`'s set/nil answer.  Otherwise a map holding the reader's
+  exception-filtered ancestor set, the concrete reader, the reading (`*network-belief*`'s
+  callback, `*search*`) and the change clock.  Held for a reading pass (`pass-held`)."
+  [tax rel-key context]
+  (if (own-reading? context)
+    (own-scope tax rel-key)
+    (when (scoped-context? context)
+      (pass-held
+       [::scope rel-key context *network-belief* *search*]
+       #(let [t   @tax
+              active? (relation-filter-active? t rel-key)
+              vis (cond
+                    ;; genlCx is never scoped by assertion context, only by its excepts
+                    (= rel-key :genlCx) nil
+                    ;; the scope carries the reader, so `up(K)` filters as `up(K) ∩ ctxs` does
+                    active?             (context-up tax context)
+                    :else               (visible-ctxs tax rel-key context))]
+          (if active?
+            {:contexts vis
+             :context context
+             :supporter-visible? (visible-fn t rel-key)
+             :search *search*
+             :clock (observe/change-clock (:clock t))}
+            vis))))))
+
+(defn read-scope
+  "The scope a read of `rel-key` from `context` walks under (`relation-scope`), as a key:
+  a walk's answer is a function of the scope and not of the context, so two contexts
+  whose scopes are equal read one answer."
+  [tax rel-key context]
+  (relation-scope tax rel-key context))
+
 (defn- ctxs-visible?
   "Does the supporting-context set `cs` reach a reader whose visible set is `visq`
   (a set, or a predicate built from one)?  nil in `cs` is a supporter with no
@@ -985,14 +839,11 @@
   (boolean (some (fn [c] (or (nil? c) (visq c))) cs)))
 
 (defn- visible-neighbours
-  "The `dir-key` neighbours of `n` reachable through an edge some supporter makes
-  effective in `scope` — the scoped walk's adjacency. Edge orientation: `:fwd` n→x is edge
-  [n x], `:rev` n→x is edge [x n].  Filtered once per pass when a neighbour cache
-  is bound (an empty result caches as `[]`, still truthy, so it is not re-walked).
-  `rel-key` names the relation of taxonomy state `t` walked: it keys the cache, since one
-  pass scopes more than one relation (`:genl` and the `:genlCx` witness walk) and their
-  filtered neighbours must not collide on a shared `[dir vis n]`.  A scope carrying
-  supporter visibility (a map) reads each edge's stored supporters (`supporters-of`)."
+  "The `dir-key` neighbours of `n` in relation `rel-key` of taxonomy state `t` over an
+  edge some supporter makes effective in `scope`: the scoped walk's adjacency.  `:fwd`
+  n→x is edge [n x], `:rev` n→x is edge [x n].  Held per pass in the neighbour cache,
+  keyed with `rel-key` since one pass scopes `:genl` and `:genlCx`; an empty answer is
+  held as `[]`.  A map scope reads each edge's stored supporters (`supporters-of`)."
   [t rel-key dir-key scope n]
   (let [nc *visible-neighbours-cache*
         k  (when nc [rel-key dir-key scope n])]
@@ -1015,10 +866,8 @@
   "The contexts `node`'s global `dir-key` closure in `rel-key` rests on: for every edge
   out of a node of that closure, the one context supporting it, or `::several` when an
   edge has more than one supporting context or none recorded.  An edge with a supporter
-  of no context (nil) is effective everywhere and needs nothing.  So a set scope holding
-  every context of the answer makes every edge the closure walks effective, and the scoped
-  closure is the global one (`closure-of-vis`).  Memoized per generation in the closure
-  LRU, as a set of at most the relation's asserting contexts."
+  of no context (nil) is effective everywhere and needs nothing.  Memoized per generation
+  in the closure LRU.  See docs/taxonomy.md, \"Reads are scoped by the asking context\"."
   [tax rel-key dir-key node]
   (let [t   @tax
         rel (get t rel-key)
@@ -1074,11 +923,9 @@
       v)))
 
 (defn- reachable-filtered?
-  "`reachable?` over only the edges effective in `scope`, the sibling walk of the scoped
-  `genl?`.  The depth potential holds over the global edge set, so both prunings stay
-  sound.  The neighbour set is filtered before the direct-edge test.  `scc` serves only
-  the level-in-`tgt`'s-component pruning: a shared component is never an answer, since
-  mutual reachability is a fact about the global edge set."
+  "`reachable?` over only the edges effective in `scope`, for the scoped `genl?`.  `scc`
+  serves only the pruning: a shared component is never an answer.  See docs/taxonomy.md,
+  \"Reads are scoped by the asking context\"."
   [src tgt t rel-key scope depth scc]
   (let [nbrs #(visible-neighbours t rel-key :fwd scope %)]
     (or (= src tgt)
@@ -1098,14 +945,7 @@
                  (walk-hits? src nbrs (fn [ns] (some #(= tgt %) ns)) over?)))))))
 
 ;; ---- supporter reference counting for the non-transitive caches ---------
-;; The six flat caches (`disjoint`, the disjoint metatypes, the sibling-disjoint marks,
-;; the predicate properties, `inverse`, the declared arities) are keyed by `[kind key]`
-;; and counted by their supporters in the index's supporter family: an entry is active iff
-;; some supporter is stored and believed, and `refresh-cache-support` reconciles it after
-;; a relabel.  `cache-install` / `cache-uninstall` define an active entry for the
-;; `add-*` / `mark-*` writers and the reconcile.  `:cache-ctxs {[kind key] #{ctx}}`
-;; mirrors `:edge-ctxs`, and `:cache-dirty` mirrors `:dirty` for a shared entry the
-;; belief-blind writers left behind (docs/taxonomy.md).
+;; docs/taxonomy.md, "The belief reconcile is scoped to the moved region".
 
 (defn- set-cache-ctxs
   "Record `cs` as entry `k`'s supporting contexts, or drop the entry's contexts when `cs`
@@ -1143,14 +983,12 @@
     [(if (seq left)
        (-> t
            (set-cache-ctxs k (into #{} (vals left)))
-           ;; the survivors may include one nothing believes, and the caller uninstalls
-           ;; only when the last supporter is gone
+           ;; a survivor may be one nothing believes
            (update :cache-dirty conj k))
        (-> t
            (set-cache-ctxs k nil)
            (update-in [:supporters :by-key] dissoc k)
-           ;; the entry is gone outright, so it owes no reconcile — and reconciling it
-           ;; would write an empty `:cache-ctxs` back under a key nothing supports
+           ;; a reconcile would write an empty `:cache-ctxs` back under a key nothing supports
            (update :cache-dirty disj k)))
      (empty? left)]))
 
@@ -1168,12 +1006,8 @@
     (cond-> t' gone? f)))
 
 (defn- inverse-key
-  "The flat-cache key for an inverse declaration between `p` and `q`.
-
-  `(hash-set p q)`, never the `#{p q}` literal: a self-inverse `(inverse P P)` is a
-  legal declaration — it says `(P a b)` iff `(P b a)`, which is what `symmetric` says —
-  and the literal is the checked `RT.set`, so it throws `Duplicate key` rather than
-  folding to the one-element set the key wants."
+  "The flat-cache key for an inverse declaration between `p` and `q`.  `hash-set`, since
+  the `#{p q}` literal throws `Duplicate key` on the legal `(inverse P P)`."
   [p q]
   [:inverse (hash-set p q)])
 
@@ -1187,10 +1021,18 @@
   "The two terms a `[:inverse #{p q}]`, `[:negates #{p q}]` or `[:disjoint #{x y}]` key
   names, as `[x y]`.  A self-pair — `(inverse P P)`, `(disjoint T T)` — collapses to
   `#{p}`, so `y` falls back to `x`: both directions of the index write then name the same
-  pair, which is idempotent.  One extractor for all three, because the key is a set in
-  each."
+  pair, which is idempotent."
   [s]
   (let [x (first s)] [x (or (second s) x)]))
+
+(defn- disj-in
+  "`m` with `v` taken out of the set at `path`, and the set's key dissoc'd when that
+  empties it."
+  [m path v]
+  (let [left (disj (get-in m path #{}) v)]
+    (if (seq left)
+      (assoc-in m path left)
+      (update-in m (pop path) dissoc (peek path)))))
 
 (defn- index-symmetric
   "Add or drop both directions of a declared symmetric pair in the adjacency at `k`,
@@ -1202,21 +1044,13 @@
         one   (fn [t a b]
                 (if add?
                   (update-in t [k a] (fnil conj #{}) b)
-                  (let [left (disj (get-in t [k a] #{}) b)]
-                    (if (empty? left)
-                      (update t k dissoc a)
-                      (assoc-in t [k a] left)))))]
+                  (disj-in t [k a] b)))]
     (-> t (one x y) (one y x))))
 
 (defn cover-parts
   "The `[whole parts]` one `(covering W P …)`, `(separating W P …)` or `(partition W P
-  …)` sentence declares, or nil when the stored sentence is not one.
-
-  `reindex` replays **stored** sentexes rather than checked ones, so a foreign or stale
-  store reaches the rebuild arm with a two-element row or a non-symbol part, and reading
-  it positionally would record a cover over nil.  The guard `special/replay-edge` applies to a
-  taxonomy edge, applied to a part list: at least three elements, every one of them a
-  symbol, and at least two distinct parts."
+  …)` sentence declares, or nil unless the whole and every part are symbols and at least
+  two parts are distinct.  See docs/taxonomy.md, \"The supporters are index families\"."
   [sentence]
   (let [[_ whole & parts] sentence]
     (when (and (>= (count sentence) 3)
@@ -1242,12 +1076,9 @@
       nil)))
 
 (def cover-kinds
-  "The three claims a whole-and-parts declaration can make about its parts, as the
-  keyword each is cached under.  Closed, and the two questions below are the whole of
-  what a reader asks of one: `covering` says the parts leave nothing of the whole
-  uncovered, `separating` says no two of them share an instance, and `partition` says
-  both.  Two independent claims, so the third kind is their conjunction rather than a
-  mechanism of its own."
+  "The keyword each kind of whole-and-parts declaration is cached under: `:covering`
+  (the parts exhaust the whole), `:separating` (no two parts share an instance) and
+  `:partition` (both)."
   #{:covering :separating :partition})
 
 (defn covering-kind?
@@ -1259,36 +1090,22 @@
   [kind] (not= kind :covering))
 
 (defn- cache-install
-  "Install the derived cache entry for support key `k` into taxonomy state `t`.  The
-  single definition of what an *active* entry is, shared by the assert-time
-  `add-*` / `mark-*` functions (via `supported-add`) and by the belief reconcile in
-  `refresh-beliefs`.  Idempotent: installing an entry already present is a no-op."
+  "Install the cache entry for support key `[kind a b]` into taxonomy state `t`: the one
+  definition of an active entry, which the writers (`supported-add`) and
+  `refresh-beliefs` share.  Idempotent."
   [t [kind a b]]
   (case kind
-    ;; `:disjoint` holds the relation as a set of unordered pairs and `:disjoint-index`
-    ;; the same relation as adjacency, because `disjoint?` reads the second: the pair set
-    ;; can only be consulted by building a `#{x y}` per candidate, so a walk over two genl
-    ;; closures allocates a two-element hash set |as|·|bs| times to ask what is one map
-    ;; lookup per supertype here.  Most types are declared disjoint from nothing at all,
-    ;; so the outer walk short-circuits on a nil and never touches the inner closure.
+    ;; `disjoint?` reads the adjacency (docs/taxonomy.md, "Disjointness")
     :disjoint (-> t (update :disjoint conj a)                      ; a = #{x y}
                   (index-symmetric :disjoint-index a true))
     :metatype (update t :disjoint-metatypes conj a)                ; a = m
     :member   (update-in t [:metatype-members a] (fnil conj #{}) b)  ; a = m, b = type
-    ;; `:sib-disjoint` records only the marked parent; the pairs it separates are
-    ;; read off the genl closure (`separation-frame`), never materialized, exactly
-    ;; as the metatype clique reads its members.
+    ;; the marked parent alone: `separation-frame` reads the pairs off the genl closure
     :sib-disjoint (update t :sibling-disjoint conj a)              ; a = c
-    ;; `:sib-exception` exempts one pair from the separation marks; stored as adjacency
-    ;; exactly as `:disjoint-index` is, so the read is one map lookup behind each arm's
-    ;; guards.
     :sib-exception (index-symmetric t :sib-exception-index a true)   ; a = #{x y}
-    ;; `:cover` is one whole-and-parts declaration: `a` is `[whole parts]` (parts sorted) and `b`
-    ;; is the `cover-kinds` keyword.  Three tables: `:covers` (what covers a whole, the
-    ;; contradiction check), `:cover-parts` (what covers name a part, `CoveringProver`) and
-    ;; `:partitions` (the separating subset `separation-frame` walks).  A declaration enters
-    ;; the first two only if it covers and the third only if it separates.  The part list is
-    ;; never written out as a `(disjoint …)` sentex per pair.
+    ;; a = [whole parts], b = a `cover-kinds` keyword.  A covering kind enters `:covers`
+    ;; (by whole) and `:cover-parts` (by part, `CoveringProver`); a separating kind enters
+    ;; `:partitions` (`separation-frame`).
     :cover (let [[whole parts] a]
              (as-> t t'
                (cond-> t' (covering-kind? b)
@@ -1306,33 +1123,18 @@
     :genl-inverse (-> t (update-in [:genl-inverse-down b] (fnil conj #{}) a)
                       (update-in [:genl-inverse-up a] (fnil conj #{}) b))      ; a = p, b = q
     :arity    (update-in t [:arity a] (fnil conj #{}) b)                          ; a = pred, b = n
-    ;; `:functional-in-arg` is `:arity`'s shape and not `:prop`'s, because the
-    ;; declaration carries an integer and a `:props` set holds predicates with
-    ;; nowhere to put one.  A predicate may hold several positions at once, so this
-    ;; accumulates rather than replacing — `(functionalInArg P 2)` and
-    ;; `(functionalInArg P 3)` are two constraints, both live.
+    ;; a predicate or function may hold several positions, groups or orders at once
     :functional-in-arg (update-in t [:functional-in-arg a] (fnil conj #{}) b)      ; a = pred, b = n
-    ;; `:commuting` is `:functional-in-arg`'s shape over a richer value: `b` is a group
-    ;; descriptor — `[:rest f]` for `(commutativeInArgAndRest P f)`, `[:args [p1 p2 …]]`
-    ;; for `(commutativeInArgs P p1 p2 …)`.  One predicate may carry several groups at
-    ;; once, so this accumulates: `(commutativeInArgs P 1 2)` and `(commutativeInArgs P
-    ;; 3 4)` are two independent permutation licences, both live.  `commutative` reaches
-    ;; this table too: it is a `:props` mark *and* a group, and its arm installs `[:rest 1]`
-    ;; here beside the prop rather than deriving `(commutativeInArgAndRest P 1)` through a
-    ;; rule (`special/arms` says why the derivation went).
+    ;; a group is `[:rest f]` or `[:args [p1 p2 …]]` (docs/canonicalization.md)
     :commuting (update-in t [:commuting a] (fnil conj #{}) b)                     ; a = pred, b = group
-    ;; `:meet` holds the orders a `(meetFunctionOf F R)` names for `F`, the shape
-    ;; `:arity` has: one function may be declared the meet of two orders.
     :meet      (update-in t [:meet a] (fnil conj #{}) b)                          ; a = fn, b = order
     :distinct  (update-in t [:distinct a] (fnil conj #{}) b)))                    ; a = fn, b = n
 
 (defn- cache-uninstall
-  "Remove the derived cache entry for support key `k` — the exact inverse of
-  `cache-install`.  This is the **belief** removal: plain and reversible, so a
-  defeated declaration drops out and a revived one returns.  Retracting the *last*
-  supporter of a metatype does more (its members and their support go too — see
-  `forget-metatype`), but that is teardown of the mark itself, not what belief toggles.
-  Idempotent."
+  "`cache-install`'s inverse, the removal belief toggles.  An emptied set under a part,
+  predicate or function is dissoc'd, since `covers-naming`, `functional-in-arg-over` and
+  `commuting-groups` read a present entry as a declaration.  Retracting a metatype's last
+  supporter also tears down its members (`forget-metatype`).  Idempotent."
   [t [kind a b]]
   (case kind
     :disjoint (-> t (update :disjoint disj a)
@@ -1341,60 +1143,19 @@
     :member   (update-in t [:metatype-members a] (fnil disj #{}) b)
     :sib-disjoint (update t :sibling-disjoint disj a)
     :sib-exception (index-symmetric t :sib-exception-index a false)
-    ;; The exact inverse of the install, with the emptied-key discipline `:arity` and
-    ;; `:commuting` follow: a part whose last cover left must not linger as a key mapping
-    ;; to `#{}`, since `covers-naming` reads only a present entry.
-    :cover (let [[whole parts] a
-                 drop-in (fn [t path v]
-                           (let [left (disj (get-in t path #{}) v)]
-                             (if (seq left)
-                               (assoc-in t path left)
-                               (update-in t (pop path) dissoc (peek path)))))]
+    :cover (let [[whole parts] a]
              (as-> t t'
-               (cond-> t' (covering-kind? b) (drop-in [:covers whole] [parts b]))
+               (cond-> t' (covering-kind? b) (disj-in [:covers whole] [parts b]))
                (cond-> t' (covering-kind? b)
-                       (as-> t'' (reduce (fn [t p] (drop-in t [:cover-parts p] [whole parts b]))
+                       (as-> t'' (reduce (fn [t p] (disj-in t [:cover-parts p] [whole parts b]))
                                          t'' parts)))
                (cond-> t' (separating-kind? b) (update :partitions disj [whole parts b]))))
     :compound-rewrite (update t :compound-targets disj a)
     :prop     (update-in t [:props a] (fnil disj #{}) b)
     :inverse  (index-symmetric t :inverse a false)
     :negates  (index-symmetric t :negates a false)
-    :genl-inverse (let [drop-in (fn [t path v]
-                                  (let [left (disj (get-in t path #{}) v)]
-                                    (if (seq left)
-                                      (assoc-in t path left)
-                                      (update-in t (pop path) dissoc (peek path)))))]
-                    (-> t (drop-in [:genl-inverse-down b] a) (drop-in [:genl-inverse-up a] b)))
-    :arity    (let [ns' (disj (get-in t [:arity a] #{}) b)]
-                (if (seq ns') (assoc-in t [:arity a] ns') (update t :arity dissoc a)))
-    ;; Dropping the last position drops the predicate's whole entry, so
-    ;; `functional-in-arg-over`'s `(filter table)` candidate filter stays exact and an
-    ;; emptied predicate does not linger as a key mapping to `#{}`.
-    :functional-in-arg
-    (let [ns' (disj (get-in t [:functional-in-arg a] #{}) b)]
-      (if (seq ns')
-        (assoc-in t [:functional-in-arg a] ns')
-        (update t :functional-in-arg dissoc a)))
-    ;; The same emptied-key discipline, for the same reason: `commuting-groups` reads
-    ;; only a present entry for the predicate, so a predicate whose last group left must
-    ;; not linger as a key mapping to `#{}` — a literal would then take the group-aware
-    ;; canonicalization path and pay for a licence it no longer has.
-    :commuting
-    (let [gs' (disj (get-in t [:commuting a] #{}) b)]
-      (if (seq gs')
-        (assoc-in t [:commuting a] gs')
-        (update t :commuting dissoc a)))
-    :meet
-    (let [rs' (disj (get-in t [:meet a] #{}) b)]
-      (if (seq rs')
-        (assoc-in t [:meet a] rs')
-        (update t :meet dissoc a)))
-    :distinct
-    (let [ns' (disj (get-in t [:distinct a] #{}) b)]
-      (if (seq ns')
-        (assoc-in t [:distinct a] ns')
-        (update t :distinct dissoc a)))))
+    :genl-inverse (-> t (disj-in [:genl-inverse-down b] a) (disj-in [:genl-inverse-up a] b))
+    (:arity :functional-in-arg :commuting :meet :distinct) (disj-in t [kind a] b)))
 
 (defn- named-ops
   "`op` (`:post` or `:retire`) for each stored positive `except` and `defeat` naming
@@ -1480,10 +1241,7 @@
   tax)
 
 ;; ---- incremental adjacency maintenance ----------------------------------
-;; Only the direct adjacency is stored; the closure is answered on demand and memoized
-;; per generation.  An insert is O(1) plus the depth repair `raise-depth` forces
-;; (`*defer-depths?*` trades it away); a delete is O(1) plus a node re-scan.  Every
-;; mutation bumps `:gen`.
+;; docs/taxonomy.md, "The closure is not materialized".  Every mutation bumps `:gen`.
 
 (defn- bump-gen [rel] (update rel :gen inc))
 
@@ -1524,24 +1282,21 @@
   (note-at rel :grows :grow-gen e))
 
 (defn- ensure-depth
-  "Give `n` a depth if it has none.  A fresh node starts at 0; the invariant
-  `edge x→y ⇒ depth[x] > depth[y]` is restored by `raise-depth` on insert."
+  "`rel` with node `n` at depth 0 when it has no depth."
   [rel n]
   (cond-> rel (not (contains? (:depth rel) n)) (assoc-in [:depth n] 0)))
 
 (defn- component-members
-  "The inverse of a node → representative map: representative → that component's
-  members.  O(size of `scc`), so it runs only where a component map is computed —
-  `repair-depths` and a split in `repair-component` — and every other reader looks up
-  `:scc-members`."
+  "The inverse of the node → representative map `scc`: representative → members.
+  O(|scc|), so a reader looks up `:scc-members`, which holds it."
   [scc]
   (reduce-kv (fn [m n r] (update m r (fnil conj #{}) n)) {} scc))
 
 (defn- lift-components
   "Raise components until every `[node depth]` seed holds (the node's whole component
   at least that deep), pushing each raise up through `:rev`.  A component is re-enqueued
-  whenever a deeper one lifts it.  See docs/taxonomy.md, \"Depth repair and the reconcile's
-  arms\"."
+  whenever a deeper one lifts it.  See docs/taxonomy.md, \"The closure is not
+  materialized\"."
   [rel seeds]
   (loop [rel rel, stack (vec seeds)]
     (if-let [[y dy] (peek stack)]
@@ -1581,15 +1336,14 @@
   strong-component recompute to `restore-depths`, instead of running `repair-depths` inside
   `activate`.  A caller that binds this must call `restore-depths` before any
   `placement-rep` reader runs, as `vaelii.impl.recovery/recover` does.  See
-  docs/taxonomy.md, \"Depth repair and the reconcile's arms\"."
+  docs/taxonomy.md, \"What a batch does to the depth potential\"."
   false)
 
 (defn- local-lift
   "Restore `depth[a] > depth[b]` for the newly inserted edge a->b alone: lift `a` just
   above `b` and check only the edges into `a` (`:rev a`), never its descendants.  If an
-  edge is broken the relation goes `:loose?` and `restore-depths` owns the repair.  A
-  parent-before-child arrival never breaks one.  See docs/taxonomy.md, \"What a batch does
-  to the depth potential\"."
+  edge is broken the relation goes `:loose?` and `restore-depths` owns the repair.  See
+  docs/taxonomy.md, \"What a batch does to the depth potential\"."
   [rel a b]
   (let [da (get-in rel [:depth a])
         db (get-in rel [:depth b])]
@@ -1602,14 +1356,9 @@
           rel)))))
 
 (defn- strong-components
-  "The strongly connected components of `nodes` under adjacency `fwd`, as a map
-  node → representative — **only** for the nodes in a component of more than one, so
-  an acyclic relation gets `{}` and every read past this point pays a nil lookup.
-
-  Tarjan's algorithm, iterated over an explicit work stack rather than recursed: the
-  recursion depth is the graph's depth, and a context lattice is thousands deep.  The
-  representative is `term-min` of the component, so which name stands for a component
-  is a function of its content and not of the order its edges arrived."
+  "The strongly connected components of `nodes` under adjacency `fwd` (`graph/scc`), as
+  a map node → representative for the nodes of a component of more than one, so an
+  acyclic relation gets `{}`.  The representative is the component's `term-min`."
   [nodes fwd]
   (let [out (volatile! {})]
     (graph/scc nodes #(get fwd %)
@@ -1622,8 +1371,7 @@
 (defn- repair-depths
   "Recompute every depth of `rel` in one O(V+E) pass over the condensation, restoring
   `edge x->y` implies `depth[x] >= depth[y]`, strict between components and equal inside
-  one.  Each component takes `1 + max` of what it points at.  See docs/taxonomy.md,
-  \"Depth repair and the reconcile's arms\"."
+  one.  Each component takes `1 + max` of what it points at."
   [rel]
   (let [nodes (:nodes rel)
         fwd   (:fwd rel)
@@ -1666,24 +1414,18 @@
               (dissoc :loose?)))))))
 
 (defn- activate
-  "Bring [a b] into the active edge set: record the direct adjacency, the node set, and
-  repair the depth potential.  A no-op when the edge is already active.  `wff` and
-  `special/wff-violation` refuse a cycle-closing edge before it reaches here; one arrives
-  past them from `recovery/recover`, a foreign or bulk writer, or a belief-race revival.
-  An edge that closes a cycle (guarded by `reachable?`, run only when `a` is already a
-  node, and still run while loose) is repaired outright with `repair-depths`, so `:scc`
-  holds the merged component before `placement-rep` reads it.  Under `*defer-depths?*` the
-  acyclic repair is `local-lift`; under `*defer-cycle-scc?*` the cyclic repair is deferred
-  too.  An already-loose relation records the adjacency and leaves the repair to
-  `restore-depths`.  See docs/taxonomy.md, \"What a batch does to the depth potential\"."
+  "`rel` with [a b] in the active edge set, its adjacency and node set recorded and the
+  depth potential repaired; a no-op when the edge is active.  An edge that closes a cycle
+  condenses the relation (`repair-depths`), or marks it `:loose?` under
+  `*defer-cycle-scc?*`.  Otherwise the repair is `raise-depth`, `local-lift` under
+  `*defer-depths?*`, and none on a `:loose?` relation.  See docs/taxonomy.md, \"What a
+  batch does to the depth potential\"."
   [rel a b]
   (if (contains? (:edges rel) [a b])
     rel                                            ; already active — nothing to do
     (let [loose?  (boolean (:loose? rel))
           cyclic? (cond
-                    ;; a deferred replay on a loose relation skips the cycle-detection walk, which is
-                    ;; unpruned and decides nothing (`*defer-cycle-scc?*`); `restore-depths` recomputes
-                    ;; `:scc` from the final graph
+                    ;; `restore-depths` recomputes `:scc` from the final graph
                     (and loose? *defer-cycle-scc?*) false
                     loose? (and (contains? (:nodes rel) a)
                                 (reachable? b a (:fwd rel) nil (:scc rel)))
@@ -1705,10 +1447,9 @@
           (note-grow [a b])))))
 
 (defn restore-depths
-  "Repair the depth potential of every relation a deferred batch left `:loose?`.
-  Idempotent, and free when no relation is loose — which includes the common deferred
-  batch, whose `local-lift` kept the potential sound throughout — so `settle` can call
-  it unconditionally, and so can a caller unwinding from an aborted batch."
+  "Repair the depth potential and `:scc` of every relation a deferred batch left
+  `:loose?`, bumping its `:gen`.  Idempotent; one map lookup per relation when none is
+  loose."
   [tax]
   (swap! tax (fn [t]
                (reduce (fn [t k]
@@ -1727,12 +1468,7 @@
     rel
     (let [r   (get-in rel [:scc n])
           rel (-> rel (update :nodes disj n) (update :depth dissoc n) (update :scc dissoc n))]
-      (if (nil? r)
-        rel
-        (let [left (disj (get-in rel [:scc-members r]) n)]
-          (if (seq left)
-            (assoc-in rel [:scc-members r] left)
-            (update rel :scc-members dissoc r)))))))
+      (if (nil? r) rel (disj-in rel [:scc-members r] n)))))
 
 (defn- split-depths
   "Depths for the members of a component that has just split, given `sub`, the
@@ -1781,7 +1517,7 @@
   Acts only when the edge's two endpoints share a component, re-running `strong-components`
   over its induced subgraph (`split-depths`, `lift-components`).  A relation already
   loose drops the component whole for `restore-depths`.  The relation does not go
-  `:loose?`.  See docs/taxonomy.md, \"Depth repair and the reconcile's arms\"."
+  `:loose?`.  See docs/taxonomy.md, \"The closure is not materialized\"."
   [rel a b]
   (let [scc     (:scc rel)
         rep     (get scc a)
@@ -1813,31 +1549,25 @@
             (lift-components rel seeds)))))))
 
 (defn- deactivate
-  "Drop [a b] from the active edge set.  Depths are left as loose upper bounds — a
-  deletion only relaxes the ordering, so the invariant survives — and a node left
-  with no edge is pruned so `types` / `contexts` match a from-scratch build.  A
-  component the edge sat inside is recomputed rather than trusted (see
-  `repair-component`)."
+  "`rel` with [a b] out of the active edge set, a node left with no edge pruned and a
+  component the edge sat inside repaired (`repair-component`); other depths stay as upper
+  bounds.  A no-op when the edge is not active."
   [rel a b]
   (if-not (contains? (:edges rel) [a b])
     rel
-    (let [drop-adj (fn [rel k x y]
-                     (let [s (disj (get-in rel [k x]) y)]
-                       (if (seq s) (assoc-in rel [k x] s) (update rel k dissoc x))))]
-      (-> rel
-          (update :edges disj [a b])
-          (drop-adj :fwd a b)
-          (drop-adj :rev b a)
-          (repair-component a b)
-          (prune-node a) (prune-node b)
-          bump-gen
-          (note-move a)
-          (note-shrink a)))))
+    (-> rel
+        (update :edges disj [a b])
+        (disj-in [:fwd a] b)
+        (disj-in [:rev b] a)
+        (repair-component a b)
+        (prune-node a) (prune-node b)
+        bump-gen
+        (note-move a)
+        (note-shrink a))))
 
 (defn- set-edge-ctxs
   "Record `ctxs` as active edge `e`'s supporting contexts, bumping `:gen` iff the set
-  moved — a scoped read's answer is a function of these, so a context-only move must
-  retire the read memo even though the edge set did not change."
+  moved, since a scoped read reads them."
   [rel e ctxs]
   (if (= ctxs (get-in rel [:edge-ctxs e]))
     rel
@@ -1847,11 +1577,9 @@
       (some? (get-in rel [:edge-ctxs e])) (note-shrink (first e)))))
 
 (defn- mark-dirty
-  "Note that `e`'s `:edge-ctxs` was recomputed belief-blind and owes a reconcile.  Only
-  a **shared** edge does: with one supporter the writers' reading is already the believed
-  one, either because the supporter is believed or because nothing else claims the edge.
-  Costs the common single-supporter write nothing, which is what keeps a bulk load out of
-  the set entirely."
+  "`rel` with edge `e` in `:dirty` when `shared?`: a shared edge's belief-blind
+  `:edge-ctxs` owes a reconcile (docs/taxonomy.md, \"The belief reconcile is scoped to the
+  moved region\")."
   [rel e shared?]
   (cond-> rel shared? (update :dirty conj e)))
 
@@ -1890,9 +1618,9 @@
 (defn- moved-touches?
   "Should a cache be reconciled against belief?  True when `moved` is nil, or when one of
   the cache's supporters (a set of handles, or the map they key) is in `moved`, the
-  handles whose belief just flipped.  Walks the smaller side.  Used only for the equality
-  partition and rewrite rules (docs/taxonomy.md, \"Depth repair and the reconcile's
-  arms\")."
+  handles whose belief just flipped.  Walks the smaller side.  For the equality partition
+  and rewrite rules (docs/taxonomy.md, \"The belief reconcile is scoped to the moved
+  region\")."
   [moved supporters]
   (or (nil? moved)
       (boolean
@@ -1901,9 +1629,8 @@
          (some #(contains? moved %) (if (map? supporters) (keys supporters) supporters))))))
 
 (defn- believed-ctxs
-  "The contexts of the believed supporters in map `hs` (`{handle ctx}`), nil kept —
-  a believed supporter with no recorded context still constrains everywhere.  Empty
-  when no supporter is believed, which is what deactivates the edge."
+  "The contexts of the believed supporters in map `hs` (`{handle ctx}`), nil kept, since
+  a supporter with no recorded context constrains everywhere."
   [hs believed?]
   (reduce-kv (fn [s h c] (if (believed? h) (conj s c) s)) #{} hs))
 
@@ -1942,12 +1669,11 @@
     [(reduce-kv (fn [t k hs] (hold t :by-key k hs)) t sup) (set (keys sup))]))
 
 (defn- moved-keys
-  "`[t' ks]`: the taxonomy keys a handle in `moved` installs, the whole scope a reconcile
-  owes, read through the supporter cache with `t'` holding what it read.  Every key with a
-  stored supporter when `moved` is nil (`all-keys`, or a raw taxonomy's walk).  `moved` is
-  a superset of the handles whose belief flipped (`jtms/touched`).  Walks the smaller of
-  `moved` and the handles of the facts that can install a key (`supporter-functors`,
-  `stored-metatypes`)."
+  "`[t' ks]`: the taxonomy keys a handle in `moved` installs, read through the supporter
+  cache with `t'` holding what it read; every key with a stored supporter when `moved` is
+  nil (`all-keys`).  Walks the smaller of `moved` and the handles of the facts that can
+  install a key.  See docs/taxonomy.md, \"The belief reconcile is scoped to the moved
+  region\"."
   [t moved]
   (let [walk (fn [t hs]
                (reduce (fn [[t ks] h] (let [[t hks] (held-keys t h)] [t (into ks hks)]))
@@ -1966,23 +1692,130 @@
           (walk t moved)
           (walk t (filter #(contains? moved %) (extent-handles t fs))))))))
 
+(defn- direct-neighbours
+  "`t`'s `dir-key` neighbours across one edge of `rel-key`, scoped as the relation's
+  closures are, as a set.  Not reflexive.  A `genlCx` step up adds the implicit edge to
+  CxUniverse (`with-root-parents`)."
+  [tax rel-key dir-key t context]
+  (cond-> (if-some [scope (relation-scope tax rel-key context)]
+            (into #{} (visible-neighbours @tax rel-key dir-key scope t))
+            (get-in @tax [rel-key dir-key t] #{}))
+    (and (= rel-key :genlCx) (= dir-key :fwd)) (->> (with-root-parents t))))
+
+(defn direct-genls
+  "`t`'s direct parents through the edges visible from `context`: the types one `genl` edge
+  leads up to, a stated `(genl t super)` or a cover declaration naming `t` as a part."
+  [tax t context]
+  (direct-neighbours tax :genl :fwd t context))
+
+(defn direct-specs
+  "`t`'s direct children through the edges visible from `context`."
+  [tax t context]
+  (direct-neighbours tax :genl :rev t context))
+
+(defn direct-genls-global
+  "`direct-genls` through every active edge, with no context scope."
+  [tax t]
+  (direct-neighbours tax :genl :fwd t nil))
+
+(defn direct-specs-global
+  "`direct-specs` through **every** active edge — no context scope."
+  [tax t]
+  (direct-neighbours tax :genl :rev t nil))
+
+(def ^:private kind-rank
+  "The precedence of a statement kind: a `:context` statement subsumes a `:value` one, and
+  a `:value` one a `:predicate` one."
+  {:context 3 :value 2 :predicate 1})
+
+(defn- higher-kind
+  "The higher-precedence of statement kinds `a` and `b`, nil ranking below every kind."
+  [a b]
+  (if (>= (long (get kind-rank a 0)) (long (get kind-rank b 0))) a b))
+
+(defn- own-kind
+  "What a statement whose functor is `f` states by itself, before its `genl` ancestors are
+  read: `:context` for `cxTimeOf`, `:value` for an existence-bound predicate
+  (`pr/existence-bound-predicates`), `:predicate` for an existence mark
+  (`pr/existence-marks`), or nil."
+  [f]
+  (cond (= 'cxTimeOf f)                            :context
+        (some #{f} pr/existence-bound-predicates) :value
+        (some #{f} pr/existence-marks)            :predicate))
+
+(defn- statement-kind*
+  "`[kind memo]` for `f`: its `own-kind` combined with each direct `genl` parent's kind,
+  extending `memo` with each functor read.  The parents are the active edges
+  (`direct-genls-global`), the closure `genls-global` reads, read unscoped because a
+  `genl` edge stated in any context changes what some context's existence checks read.
+  `seen` stops a `genl` cycle a foreign store could hold."
+  [tax memo f seen]
+  (if-let [e (find memo f)]
+    [(val e) memo]
+    (let [[k memo]
+          (reduce (fn [[k m] p]
+                    (if (contains? seen p)
+                      [k m]
+                      (let [[kp m'] (statement-kind* tax m p (conj seen f))]
+                        [(higher-kind k kp) m'])))
+                  [(own-kind f) memo]
+                  (direct-genls-global tax f))]
+      [k (assoc memo f k)])))
+
+(defn statement-kind
+  "What a statement whose functor is `f` states for the existence checks: `:context` a
+  context's time (`cxTimeOf`), `:value` a value's existence bound
+  (`pr/existence-bound-predicates`), `:predicate` a predicate's classification
+  (`pr/existence-marks`), or nil.  A functor's kind combines its own with its direct `genl`
+  parents' kinds, so a bound stated by a spec of `startDate` reads as one.  The answer is
+  memoized per functor in the taxonomy; `drop-statement-kinds` retires it when an edge
+  moves.  The parents are read unscoped, since a `genl` edge in any context changes what
+  some context's existence checks read."
+  [tax f]
+  (when (symbol? f)
+    (let [kind-atom (:genl-kind @tax)]
+      (if-let [e (find @kind-atom f)]
+        (val e)
+        (let [[k memo] (statement-kind* tax @kind-atom f #{})]
+          (swap! kind-atom merge memo)
+          k)))))
+
+(defn- drop-statement-kinds
+  "Retire the memoized statement kind of `f` and every active subtype of it, because the
+  `genl` edge between `f` and `parent` moved: `f`'s inherited kind can move only when
+  `parent`'s kind is non-nil, and each subtype inherits that move.  A nil `parent` kind
+  leaves `f` and its subtypes unchanged, so nothing is walked."
+  [tax f parent]
+  (when (and (symbol? f) (some? (statement-kind tax parent)))
+    (let [kind-atom (:genl-kind @tax)]
+      (swap! kind-atom
+             (fn [m]
+               (loop [m m, stack [f], seen #{}]
+                 (if-let [x (peek stack)]
+                   (if (seen x)
+                     (recur m (pop stack) seen)
+                     (recur (dissoc m x)
+                            (into (pop stack) (get-in @tax [:genl :rev x]))
+                            (conj seen x)))
+                   m))))))
+  tax)
+
 (defn- refresh-relation
   "Reconcile one relation's active edges with belief: an edge is active when some
   supporter is believed, and carries those supporters' contexts.  Applies the difference
   by three arms in order (deactivate, activate, retarget) and keeps only the edges whose
-  state changes.  Scoped to `edges` (`moved-keys`) and `:dirty`, which it clears.  A
-  settle whose region names no edge returns the relation untouched.  See
-  docs/taxonomy.md, \"Depth repair and the reconcile's arms\"."
+  state changes.  Scoped to `edges` (`moved-keys`) and `:dirty`, which it clears.  Answers
+  `[t children]`, `children` the `genl` edges whose active state moved, so the caller
+  retires the statement kind of each edge's child against its parent.  See
+  docs/taxonomy.md, \"The belief reconcile is scoped to the moved region\"."
   [t rel-key believed? edges]
   (let [rel     (get t rel-key)
         touched (into (:dirty rel) edges)]
     (if (empty? touched)
-      t
+      [t #{}]
       (let [have (:edges rel)
             ctxs (:edge-ctxs rel)
-            ;; `drops` is a hash set and `adds` a hash map (never an array map), so the arms meet
-            ;; their edges in hash order.  `retarget` skips an active edge whose believed contexts
-            ;; equal its recorded ones.
+            ;; hash collections, never an array map: the arms meet their edges in hash order
             [t drops adds retarget]
             (reduce (fn [[t drops adds retarget] [a b :as e]]
                       (let [[t sup] (held-supporters t [rel-key a b])
@@ -1998,30 +1831,36 @@
                           [t drops (assoc! adds e cs) retarget]
                           :else    [t drops adds retarget])))
                     [t (transient #{}) (transient (hash-map)) (transient (hash-map))]
-                    touched)]
-        (update t rel-key
-                (fn [rel]
-                  (as-> (assoc rel :dirty #{}) r     ; this pass is what discharges them
-                    (reduce (fn [r [a b :as e]]
-                              (-> r (deactivate a b) (update :edge-ctxs dissoc e)))
-                            r (persistent! drops))
-                    (reduce-kv (fn [r [a b :as e] cs]
-                                 (-> r (activate a b) (set-edge-ctxs e cs)))
-                               r (persistent! adds))
-                    (reduce-kv set-edge-ctxs r (persistent! retarget)))))))))
+                    touched)
+            drops (persistent! drops)
+            adds  (persistent! adds)
+            t     (update t rel-key
+                          (fn [rel]
+                            (as-> (assoc rel :dirty #{}) r     ; this pass is what discharges them
+                              (reduce (fn [r [a b :as e]]
+                                        (-> r (deactivate a b) (update :edge-ctxs dissoc e)))
+                                      r drops)
+                              (reduce-kv (fn [r [a b :as e] cs]
+                                           (-> r (activate a b) (set-edge-ctxs e cs)))
+                                         r adds)
+                              (reduce-kv set-edge-ctxs r (persistent! retarget)))))]
+        [t (if (= rel-key :genl)
+             (into #{} (concat drops (keys adds)))
+             #{})]))))
 
-;; The add writers take the asserting sentex's context; the one-shorter arity is for
-;; a caller with none to record — a probe, or a test driving the closure math — and
-;; stores nil, the constrains-everywhere reading.  Deletion is keyed by handle alone.
+;; The add writers take the asserting sentex's context; the one-shorter arity, for a probe
+;; or a test, stores nil, which constrains everywhere.  A deletion takes no context.
 (defn add-genl
   ([tax sub super handle] (add-genl tax sub super handle nil))
   ([tax sub super handle ctx]
    (let [sole (post! tax [:genl sub super] handle ctx)]
-     (swap! tax add-edge :genl sub super handle sole))
+     (swap! tax add-edge :genl sub super handle sole)
+     (drop-statement-kinds tax sub super))
    tax))
 (defn del-genl! [tax sub super handle]
   (let [r (retire! tax [:genl sub super] handle)]
-    (swap! tax del-edge :genl sub super handle r))
+    (swap! tax del-edge :genl sub super handle r)
+    (drop-statement-kinds tax sub super))
   tax)
 (defn add-genlCx
   ([tax sub super handle] (add-genlCx tax sub super handle nil))
@@ -2608,17 +2447,20 @@
    (with-open [_ (progress/start ::reconcile (str (if (nil? moved) "recover" "settle")
                                                   ": reconcile the taxonomy with belief")
                                  nil)]
-     (swap! tax (fn [t]
-                  (let [[t ks] (moved-keys t moved)
-                        g-es   (key-edges ks :genl)
-                        cx-es  (key-edges ks :genlCx)]
-                    (-> t
-                        (refresh-relation :genl believed? g-es)
-                        (refresh-relation :genlCx believed? cx-es)
-                        (update :equality refresh-equality believed? moved)
-                        (refresh-rewrite believed? moved)
-                        (refresh-cache-support believed?
-                                               (into #{} (filter #(of-relation? :flat %)) ks)))))))
+     (let [children (volatile! #{})]
+       (swap! tax (fn [t]
+                    (let [[t ks] (moved-keys t moved)
+                          g-es   (key-edges ks :genl)
+                          cx-es  (key-edges ks :genlCx)
+                          [t g-kids] (refresh-relation t :genl believed? g-es)
+                          [t _]      (refresh-relation t :genlCx believed? cx-es)]
+                      (vswap! children into g-kids)
+                      (-> t
+                          (update :equality refresh-equality believed? moved)
+                          (refresh-rewrite believed? moved)
+                          (refresh-cache-support believed?
+                                                 (into #{} (filter #(of-relation? :flat %)) ks))))))
+       (doseq [[a b] @children] (drop-statement-kinds tax a b))))
    tax))
 
 (defn clear-relations!
@@ -2645,28 +2487,24 @@
   (reset! (:closure-memo @tax) {})
   (caches/lru-clear! (:closure-lru @tax))
   (reset! (:rewrite-order @tax) nil)
+  (reset! (:genl-kind @tax) {})
   tax)
 
-;; ---- introspection (for rendering) --------------------------------------
+;; ---- introspection: reads of the cached state --------------------------
 
 (defn genl-edges   [tax] (get-in @tax [:genl :edges] #{}))
 (defn genlCx-edges [tax] (get-in @tax [:genlCx :edges] #{}))
 
 (defn edge-contexts
-  "The supporting contexts of active edge `[a b]` in relation `rel-key` — the
-  believed supporters' after a settle, every supporter's between a write and the
-  settle (the same discipline as `:edges` liveness).  nil in the set is a supporter
-  with no recorded context, which constrains everywhere.  Empty when the edge is
-  not active."
+  "The supporting contexts of active edge `e` in relation `rel-key`, as a set: its
+  `:edge-ctxs` (docs/taxonomy.md, \"The closures are derived state\").  nil in the set is
+  a supporter with no recorded context.  Empty when the edge is not active."
   [tax rel-key e]
   (get-in @tax [rel-key :edge-ctxs e] #{}))
 
 (defn derives-from?
-  "Does `handle` assert something the taxonomy derives an answer from: an edge of a cached
-  relation (`genl`, `genlCx`), or a flat-cache entry (a separation, a metatype mark and its
-  memberships, a sibling-disjointness mark, a `siblingDisjointException` pair, a cover
-  declaration, a predicate property, an inverse, an arity)?  One read of the keys `handle`
-  installs (`keys-of`).  The equality partition is excluded."
+  "Does `handle` install a taxonomy key (`keys-of`): a `genl` or `genlCx` edge, or a
+  flat-cache entry?  An equality supporter installs none."
   [tax handle]
   (boolean (seq (keys-of @tax handle))))
 
@@ -2686,9 +2524,8 @@
 
 (defn grounds-stated-in
   "The handles stated in a context of `ctxs` whose functor states a `genl` edge or a
-  flat-cache declaration (`census-functors`), read per functor from the predicate extents
-  of the installed index store; a raw taxonomy's store holds no extent, so there each
-  context of `ctxs` is read whole."
+  flat-cache declaration (`census-functors`).  A raw taxonomy's store holds no predicate
+  extent, so there it answers every handle stated in `ctxs`."
   [tax ctxs]
   (let [t   @tax
         idx (:index t)]
@@ -2705,10 +2542,10 @@
 
 (defn visible-supporters
   "The handles of flat-cache entry `k`'s recorded supporters a reader at `context` sees:
-  each stated from a context in `context`'s ancestor set or with no recorded context,
-  through the `except`-aware check while an `except` is stored
-  (`scope-admits-supporter?`).  Every supporter for an unscoped `context`.  Belief is the
-  caller's filter, except where that check reads it."
+  each stated in `context`'s ancestor set or with no recorded context, read through
+  `scope-admits-supporter?` while an `except` or placed `defeat` is stored
+  (`supporter-filter-active?`).  Every supporter for an unscoped `context`.  The caller
+  filters belief, except where that check reads it."
   [tax k context]
   (let [t   @tax
         sup (supporters-of t k)]
@@ -2723,9 +2560,8 @@
         (into #{} (keep (fn [[h c]] (when (or (nil? c) (contains? up c)) h))) sup)))))
 
 (defn flat-contexts
-  "Each flat-cache entry mapped to the contexts its recorded supporters assert it from, as
-  one value: a memo diffs two of them to find the entries a declaration stated, withdrawn
-  or moved to another context moved, where `flat-moves` does not reach back."
+  "Every flat-cache entry's supporting contexts (`cache-contexts`), as one map.  A caller
+  diffs two of them where `flat-moves` does not reach back (docs/nmtms.md)."
   [tax]
   (:cache-ctxs @tax))
 
@@ -2749,11 +2585,10 @@
     (into #{} (comp (mapcat #(keys-of t %)) (filter #(of-relation? :flat %))) hs)))
 
 (defn separation-ends
-  "The types a move of flat-cache entry `k` can change `disjoint?` between: a type whose
-  global `genls` hold none of them reads the same separations either side of the move.
-  The pair of a `disjoint` or `siblingDisjointException` key, a `sibling_disjoint`
-  parent, a metatype's members, a member, and a cover's whole and parts.  nil for a key
-  no separation reads."
+  "The types at or below which a move of flat-cache entry `k` can change `disjoint?`: the
+  pair of a `disjoint` or `siblingDisjointException` key, a `sibling_disjoint` parent, a
+  metatype's members, a member, and a cover's whole and parts.  nil for a key no
+  separation reads."
   [tax k]
   (case (first k)
     (:disjoint :sib-exception) (set (second k))
@@ -2764,12 +2599,8 @@
     nil))
 
 (defn- cache-entry-visible?
-  "Does flat-cache entry `k` have a supporter believed at `context`?
-
-  Without exceptions, a context-set intersection is sufficient.  With exception
-  filtering active, each supporter is checked individually: the exception-aware
-  context ancestor set handles excepted genlCx links and the KB callback handles belief
-  plus exceptions targeting the declaration itself."
+  "Does a reader at `context` believe a supporter of the cached flat-cache entry `k`?
+  True for an unscoped `context`; `own-reading` reads each supporter at its own context."
   [tax k context]
   (cond
     (own-reading? context)
@@ -2790,11 +2621,10 @@
                  (supporters-of t k))))
         (ctxs-visible? (get-in t [:cache-ctxs k])
                        (closure-of tax :genlCx :fwd context))))))
+
 (defn types
-  "Every type currently in the genl hierarchy — the nodes of the closure, i.e. every
-  type named by some `genl` edge the network holds IN, a defeated one included.  With a
-  `context`, only a node touched by an edge visible from it counts: the same visibility
-  `genl?` and `disjoint?` read, applied to every edge instead of to one pair's walk."
+  "Every node of an active `genl` edge, as a set: an edge with an IN supporter, a defeated
+  one included.  With `context`, only the nodes of the edges visible from it."
   ([tax] (get-in @tax [:genl :nodes] #{}))
   ([tax context]
    (let [rel   (:genl @tax)
@@ -2813,14 +2643,16 @@
 
 (defn separation-inputs
   "What a separation or a cover over two types reads of `tax` besides the `genl` closures,
-  as one value compared with `=`: the separating and covering declarations with the
-  `siblingDisjointException` pairs that exempt a pair from the separation marks.  A
-  declaration moving replaces its kind's value, so an unchanged value compares on
-  identity.  The closures that moved are `moves-since`'s."
-  [tax]
-  (let [t @tax]
-    [(:disjoint t) (:disjoint-metatypes t) (:metatype-members t)
-     (:sibling-disjoint t) (:partitions t) (:covers t) (:sib-exception-index t)]))
+  as one vector compared with `=`: the separating and covering declarations and, unless
+  `exceptions?` is false, the `siblingDisjointException` exemptions.  A declaration moving
+  replaces its kind's value, so an unchanged kind compares on identity
+  (`separation-moves`, `cover-moves`)."
+  ([tax] (separation-inputs tax true))
+  ([tax exceptions?]
+   (let [t @tax]
+     (cond-> [(:disjoint t) (:disjoint-metatypes t) (:metatype-members t)
+              (:sibling-disjoint t) (:partitions t) (:covers t)]
+       exceptions? (conj (:sib-exception-index t))))))
 
 (defn separation-moves
   "The types whose separations can differ between two `separation-inputs` values `old` and
@@ -2828,8 +2660,8 @@
   other does not, the members of a disjoint metatype that moved and each member that
   moved, a `sibling_disjoint` parent that moved, and the parts of a partition that moved.
   A type whose global `genls` hold none of them reads the same separation of every
-  partner under both values.  A cover moving separates nothing and adds no type.  Reads
-  a member or part set only when the two values hold different ones, and then costs its entries."
+  partner under both values.  A cover moving adds no type.  A kind's entries are read only
+  when the two values hold different ones."
   [old new]
   (let [[dj mt mm sib parts _ exc]       old
         [dj' mt' mm' sib' parts' _ exc'] new
@@ -2863,10 +2695,9 @@
 
 (defn moves-since
   "The lower ends of the edges of relation `rel-key` whose activation or supporting
-  contexts moved after generation `gen` (`note-move`), as a set.  A closure that moved
-  since `gen` is one of a node at or below one of them.  A relation rebuilt from nothing
-  (`clear-relations!`) restarts its generation, and its log holds only what the rebuild
-  moved."
+  contexts moved after generation `gen` (`note-move`), as a set: a closure that moved
+  since `gen` is one of a node at or below one of them.  A rebuild (`clear-relations!`)
+  restarts the generation and the log (`relation-epoch`)."
   [tax rel-key gen]
   (logged-since (get @tax rel-key) :moves gen))
 
@@ -2889,10 +2720,8 @@
     (when (:grows rel) (logged-since rel :grows gen))))
 
 (defn relation-gen
-  "The generation counter of a cached relation (`:genl` / `:genlCx`), bumped on
-  every edge change.  A caller memoizing something derived from a closure reads this to
-  notice it must recompute, without comparing edge sets — which is the whole point,
-  since the edge set is the thing that is too big to compare."
+  "The generation counter of relation `rel-key` (`:genl` / `:genlCx`), bumped on every
+  edge change: the memo key of a value derived from its closures."
   [tax rel-key]
   (get-in @tax [rel-key :gen] 0))
 
@@ -2904,26 +2733,17 @@
   (:epoch @tax 0))
 
 ;; ---- genl (types) --------------------------------------------------------
-;; Each read comes in two: the scoped one walks the edges visible from a context
-;; (`visible-ctxs`), and the `-global` one walks every active edge.  A scoped read whose
-;; visible set is nil equals the global one, so the two must not share a name.  An empty
-;; visible set still walks: an edge with a nil-context supporter constrains everywhere.
-;; `lein lint`'s E17 allowlists the `-global` callers.
+;; Each read has a scoped form and a `-global` form (docs/taxonomy.md, "The global
+;; readers, and who may use one").
 
 (defn genls-global
-  "Supertypes of t, incl t, through **every** active edge — no context scope.
-
-  For a caller that has no vantage to read from, or one whose answer must not depend on
-  having one: an assert-time refusal, a re-check trigger that must over-approximate, a
-  rebuild.  A caller holding a context wants `genls`."
+  "Supertypes of `t`, incl `t`, through every active edge, with no context scope."
   [tax t]
   (closure-of tax :genl :fwd t))
 
 (defn genls
-  "Supertypes of t, incl t, through the edges visible from `context` (docs/contexts.md).
-
-  `genls-global` is the unscoped read, and it is spelled out rather than reached by
-  dropping the argument."
+  "Supertypes of `t`, incl `t`, through the edges visible from `context`.  `genls-global`
+  is the unscoped read."
   [tax t context]
   (if-some [scope (relation-scope tax :genl context)]
     (closure-of-vis tax :genl :fwd t scope)
@@ -2939,9 +2759,8 @@
   (closure-of-vis tax :genl :fwd t ctxs))
 
 (defn- genl-path
-  "One path of active `genl` edges from `sub` to `super`, as the nodes along it, or nil
-  when there is none: a walk pruned by the depth potential as `reachable-filtered?`'s
-  is, keeping each node's parent so the path reads back."
+  "One path of active `genl` edges from `sub` to `super`, as its nodes, or nil: a walk
+  pruned as `reachable-filtered?`'s is."
   [rel sub super]
   (let [adj   (:fwd rel)
         depth (when-not (:loose? rel) (:depth rel))
@@ -2979,10 +2798,8 @@
     (when-not (= ::none path) (into [] (partition 2 1 path)))))
 
 (defn genl-asserted-in?
-  "Is `sub` at or below `super` through the active edges some supporter asserts from a
-  context in the set `ctxs`, with no belief callback?  Membership in `genls-asserted-in`'s
-  answer, walked depth-pruned (`reachable-filtered?`) with no closure built, and held in
-  the closure cache (docs/taxonomy.md, \"What the pure reads of the hierarchy promise\")."
+  "Is `super` in `genls-asserted-in` of `sub` and `ctxs`?  Held in the closure
+  cache (docs/taxonomy.md, \"What the pure reads of the hierarchy promise\")."
   [tax sub super ctxs]
   (let [t   @tax
         rel (:genl t)
@@ -3002,13 +2819,8 @@
                                                         (:scc rel))))))))))
 
 (defn genls-asserted-among
-  "The terms of the set `among` at or above `sub` through the active edges some supporter
-  asserts from a context in the set `ctxs`, with no belief callback: `genl-asserted-in?`
-  of each, read off one walk up from `sub`.  The walk is pruned by the depth potential at
-  the shallowest term of `among`, keeping a node level with it when the node sits in a
-  component, as `reachable-filtered?` keeps one level with its target, and it stops once
-  every term of `among` is reached.  For a caller asking one term against many above it,
-  where a walk per pair costs the pairs times the reach."
+  "The terms of the set `among` in `genls-asserted-in` of `sub` and `ctxs`, read off one
+  depth-pruned walk up from `sub` that stops once it reaches every term of `among`."
   [tax sub among ctxs]
   (if (empty? among)
     #{}
@@ -3039,10 +2851,9 @@
             (into self found)))))))
 
 (defn supporter-count-in
-  "How many facts stating a supporter of a `rel-key` edge are stored in the contexts of
-  the set `ctxs`, either polarity and whatever their belief: one leaf count per context
-  stating one, per functor (`census-functors`).  A raw taxonomy counts its recorded
-  supporters."
+  "How many facts stating a supporter of a `rel-key` edge (`census-functors`) are stored in
+  the contexts of the set `ctxs`, either polarity and whatever their belief.  A raw
+  taxonomy counts its recorded supporters."
   [tax rel-key ctxs]
   (let [t   @tax
         idx (:index t)
@@ -3055,14 +2866,13 @@
 
 (defn asserting-contexts-in
   "The contexts of the set `ctxs` that assert a supporter of a `rel-key` edge, or nil when
-  `ctxs` holds every context asserting one: a closure over the edges asserted in `ctxs` is
-  then the global closure, and the set answers the same as `ctxs` does otherwise."
+  `ctxs` holds every context asserting one, where a closure over the edges asserted in
+  `ctxs` is the global closure."
   [tax rel-key ctxs]
   (census-among @tax rel-key ctxs))
 
 (defn specs-global
-  "Subtypes of t, incl t, through **every** active edge — no context scope.
-  `genls-global`'s reasoning, the other direction."
+  "Subtypes of `t`, incl `t`, through every active edge, with no context scope."
   [tax t]
   (closure-of tax :genl :rev t))
 
@@ -3071,8 +2881,7 @@
   terms, else nil: the walk stops at the first term past `lim`."
   [node adj ^long lim]
   (when (<= 1 lim)                                    ; the reflexive answer alone is over it
-    ;; one neighbour at a time, so a node with a million children stops at `lim` rather
-    ;; than after adding all of them
+    ;; one neighbour at a time, so a node with many children stops at `lim`
     (loop [seen (transient #{node}), stack [node]]
       (if-let [n (peek stack)]
         (let [[seen stack] (reduce (fn [[seen stack :as acc] x]
@@ -3086,10 +2895,9 @@
         (persistent! seen)))))
 
 (defn- closure-within
-  "`closure-of`'s answer for `node` when it holds at most `limit` terms, else nil.  A
-  closure the closure cache already holds is counted there; otherwise the walk stops
-  at the first term past `limit` and stores nothing, so asking about a node with a
-  million descendants costs `limit` steps rather than a million."
+  "`closure-of`'s answer for `node` when it holds at most `limit` terms, else nil: a
+  closure the cache holds is counted, otherwise a walk stops past `limit` and stores
+  nothing."
   [tax rel-key dir-key node limit]
   (let [t    @tax
         rel  (get t rel-key)
@@ -3100,10 +2908,7 @@
       (reach-within node #(get (get rel dir-key) %) lim))))
 
 (defn- closure-within-vis
-  "`closure-of-vis`'s answer for `node` when it holds at most `limit` terms, else nil:
-  `closure-within` over the edges effective in `scope`.  A scoped closure the cache
-  already holds is counted there; otherwise the walk stops past `limit` and stores
-  nothing."
+  "`closure-within` over the edges effective in `scope`: `closure-of-vis`'s answer."
   [tax rel-key dir-key node scope limit]
   (let [t    @tax
         rel  (get t rel-key)
@@ -3114,20 +2919,18 @@
       (reach-within node #(visible-neighbours t rel-key dir-key scope %) lim))))
 
 (defn genls-global-within
-  "`genls-global` of `t` when it holds at most `limit` terms, else nil — for a caller that
-  wants the closure only when it is small, and must not pay for building a large one to
-  find out."
+  "`genls-global` of `t` when it holds at most `limit` terms, else nil, with no walk past
+  `limit` (`closure-within`)."
   [tax t limit]
   (closure-within tax :genl :fwd t limit))
 
 ;; ---- genls-global-union: something small of every type above each of many ----
 
 (defn genls-global-union
-  "The union of what the transducer `xf` makes of each term of `genls-global` of `t`
-  (`arity/bound-above` asks which predicates above a functor store a binding).  `memo`, a
-  volatile map the caller makes for one `xf` over one still taxonomy, keeps answers by
-  component representative.  Nothing enters the closure cache.  A cycle `:scc` has not
-  recorded reads the closure."
+  "The union of what the transducer `xf` makes of each term of `genls-global` of `t`.
+  `memo`, a volatile map the caller makes for one `xf` over one still taxonomy, keeps
+  answers by component representative (docs/taxonomy.md, \"What the pure reads of the
+  hierarchy promise\")."
   [tax t xf memo]
   (let [rel  (:genl @tax)
         scc  (:scc rel)
@@ -3150,27 +2953,22 @@
 
 (defn genls-global-union-held
   "`genls-global-union` of `t` with the answers by component representative read from
-  `(held node)` and handed to `(hold! node answer)`, for a caller keeping them past one
-  pass in a store it retires itself: `arity/entry` holds them in a weighted LRU, and the
-  ancestors a type shares with one read before are not read again.  An answer held by one
-  call is read by the next, so a call whose `xf` makes something else of a term replaces
-  the answers it held under the terms that differ."
+  `(held node)` and handed to `(hold! node answer)`, a store the caller keeps past one
+  pass.  A call reads what an earlier call held, so the caller retires the answers of the
+  nodes at or below a term `xf` makes something else of."
   [tax t xf held hold!]
   (union-held tax t xf held hold! :fwd))
 
 (defn specs-global-union-held
-  "`genls-global-union-held` downward: the union of what `xf` makes of each term of
-  `specs-global` of `t`, built from the children's answers, read from `(held node)` and
-  handed to `(hold! node answer)` by component representative."
+  "`genls-global-union-held` over `specs-global` of `t`, built from the children's
+  answers."
   [tax t xf held hold!]
   (union-held tax t xf held hold! :rev))
 
 (defn genls-global-among
-  "`genls-global` of `t` cut to the terms the set `among` holds: `genls-global-union` with
-  a filter, and `memo` is kept for one `among`.  Without `memo`, a walk down from each
-  term of `among` to `t` (`reached-from?`) answers the same cut, for a caller asking one
-  `t` about a few terms: it costs the terms' descendants above `t`'s depth, not `t`'s
-  ancestors, so a `t` deep in a chain is not walked to the top."
+  "`genls-global` of `t` cut to the set `among`: with `memo`, kept for one `among`,
+  `genls-global-union` with a filter; without, a walk down from each term of `among`
+  (`reached-from?`)."
   ([tax t among]
    (let [rel   (:genl @tax)
          depth (when-not (:loose? rel) (:depth rel))]
@@ -3181,10 +2979,9 @@
      (genls-global-union tax t (filter among) memo))))
 
 (defn- closure-while
-  "The nodes a walk from `t` along `dir-key` (`:fwd` up, `:rev` down) through **every**
-  active edge of `rel-key` enters, when it enters a node only if `(enter? node)`, `t`
-  included, and empty when `enter?` refuses `t`.  Nothing enters the closure cache, and
-  the walk costs the nodes it enters and their edges."
+  "The nodes a walk from `t` along `dir-key` (`:fwd` up, `:rev` down) through every active
+  edge of `rel-key` enters, entering only a node `enter?` accepts, `t` included.  Nothing
+  enters the closure cache."
   [tax rel-key dir-key t enter?]
   (if-not (enter? t)
     #{}
@@ -3201,9 +2998,8 @@
           (persistent! seen))))))
 
 (defn specs-global-while
-  "`specs-global` of `t` cut below each type `enter?` refuses (`closure-while`), for a
-  caller whose question a subtype answers for every type below it: `arity/drain!` stops
-  at a subtype whose own binding gives the length a moved binding gave."
+  "The subtypes of `t`, incl `t`, that a walk down entering only the types `enter?`
+  accepts reaches (`closure-while`)."
   [tax t enter?]
   (closure-while tax :genl :rev t enter?))
 
@@ -3239,82 +3035,38 @@
         false))))
 
 (defn specs-global-within
-  "`specs-global` of `t` when it holds at most `limit` terms, else nil.
-  `genls-global-within`'s reasoning, the other direction."
+  "`specs-global` of `t` when it holds at most `limit` terms, else nil."
   [tax t limit]
   (closure-within tax :genl :rev t limit))
 
 (defn genls-within
-  "`genls` of `t` from `context` when it holds at most `limit` terms, else nil:
-  `genls-global-within` through the edges visible from `context`, which stores nothing
-  and stops past `limit`."
+  "`genls` of `t` from `context` when it holds at most `limit` terms, else nil."
   [tax t context limit]
   (if-some [scope (relation-scope tax :genl context)]
     (closure-within-vis tax :genl :fwd t scope limit)
     (closure-within tax :genl :fwd t limit)))
 
 (defn specs-within
-  "`specs` of `t` from `context` when it holds at most `limit` terms, else nil.
-  `genls-within`'s reasoning, the other direction."
+  "`specs` of `t` from `context` when it holds at most `limit` terms, else nil."
   [tax t context limit]
   (if-some [scope (relation-scope tax :genl context)]
     (closure-within-vis tax :genl :rev t scope limit)
     (closure-within tax :genl :rev t limit)))
 
 (defn specs
-  "Subtypes of t, incl t, through the edges visible from `context`.  `specs-global` is
-  the unscoped read."
+  "Subtypes of `t`, incl `t`, through the edges visible from `context`.  `specs-global`
+  is the unscoped read."
   [tax t context]
   (if-some [scope (relation-scope tax :genl context)]
     (closure-of-vis tax :genl :rev t scope)
     (closure-of tax :genl :rev t)))
 
-(defn- direct-neighbours
-  "`t`'s `dir-key` neighbours across **one** edge of `rel-key` (`:genl` or `:genlCx`),
-  scoped like the relation's closures (`genls` / `specs`, `context-up`).  Not reflexive:
-  the closures include `t` because transitivity is reflexive, and a step is not."
-  [tax rel-key dir-key t context]
-  (cond-> (if-some [scope (relation-scope tax rel-key context)]
-            (into #{} (visible-neighbours @tax rel-key dir-key scope t))
-            (get-in @tax [rel-key dir-key t] #{}))
-    (and (= rel-key :genlCx) (= dir-key :fwd)) (->> (with-root-parents t))))
-
-(defn direct-genls
-  "The types `t` is a subtype of by **one** `genl` edge of the closure — its direct
-  parents, where `genls` is everything those parents in turn reach.  An edge counts
-  whatever installed it: a stated `(genl t super)` or a cover declaration naming `t` as a part.
-
-  O(degree), off the `:fwd` adjacency the closure walk is built on, against a closure
-  read that is O(1) only because it is memoized.  The closure is what a subsumption check
-  needs, and the parents are what a reader is shown."
-  [tax t context]
-  (direct-neighbours tax :genl :fwd t context))
-
-(defn direct-specs
-  "The types that are a subtype of `t` by **one** `genl` edge of the closure — its direct
-  children.  `direct-genls`' reasoning, the other direction."
-  [tax t context]
-  (direct-neighbours tax :genl :rev t context))
-
-(defn direct-genls-global
-  "`direct-genls` through **every** active edge — no context scope.  `genls-global`'s
-  reasoning: a caller holding a context wants `direct-genls`."
-  [tax t]
-  (direct-neighbours tax :genl :fwd t nil))
-
-(defn direct-specs-global
-  "`direct-specs` through **every** active edge — no context scope."
-  [tax t]
-  (direct-neighbours tax :genl :rev t nil))
-
 (defn- extremal
-  "The members of `xs` at one end of the order `above` reads, `above` mapping a node to its
-  reflexive up-closure: with `low?` the minimal ones (no other member strictly below),
-  without it the maximal ones.  A node is strictly above `t` when it is in `t`'s
-  up-closure and `t` is not in its own, so two members above each other both stay.  With
-  `member?`, at the maximal end, a node `member?` holds of strikes the members below it,
-  and `xs` must hold every maximal such node.  A set.  Fewer than two distinct members, with
-  no `member?`, are returned with no `above` read."
+  "The members of `xs` at one end of the order `above` reads (`above`: a node's reflexive
+  up-closure), as a set: with `low?` the minimal ones, without it the maximal ones.  With
+  `member?`, at the maximal end, each node `member?` holds of drops the members below it,
+  and `xs` must hold every maximal such node (docs/taxonomy.md, \"What the pure reads of
+  the hierarchy promise\")."
   ([above low? xs] (let [among (set xs)] (extremal above low? among among)))
   ([above low? member? xs]
    (let [among (set xs)]
@@ -3322,9 +3074,7 @@
        among
        (let [over    (volatile! (into {} (map (juxt identity above)) among))
              up-of   (fn [t] (or (get @over t) (let [u (above t)] (vswap! over assoc t u) u)))
-             ;; the nodes strictly above `t`.  Over a member set the smaller of it and `up`
-             ;; is walked, and an element is tested against both: `up` also holds every
-             ;; node above `t` that is no member
+             ;; the nodes strictly above `t`; of a member set and `up` the smaller is walked
              supers  (fn [t]
                        (let [up (up-of t)]
                          (into [] (comp (filter #(and (member? %) (contains? up %)))
@@ -3348,19 +3098,16 @@
     #(closure-of tax rel-key :fwd %)))
 
 (defn min-types
-  "The minimal members of `types`, a collection of types: the members with no other
-  member strictly below them, through the edges visible from `context`.  A set.
-  `(min-types tax '[dog mammal animal] c)` is `#{dog}` where `dog ⊂ mammal ⊂ animal`.
-  Members that subsume each other both stay; a member that is not a node stays.  No
-  closure is read for fewer than two distinct members.  `min-types-global` is the
-  unscoped read."
+  "The members of `types` with no other member strictly below them through the edges
+  visible from `context`, as a set: `(min-types tax '[dog mammal animal] c)` is `#{dog}`
+  where `dog ⊂ mammal ⊂ animal`.  `min-types-global` is the unscoped read (`extremal`)."
   [tax types context]
   (extremal (up-closure-fn tax :genl context) true types))
 
 (defn max-types
-  "The **maximal** members of `types`: the members with no other member strictly above
-  them, through the edges visible from `context`.  `min-types`' reasoning, the other
-  direction, and `#{animal}` in its example.  `max-types-global` is the unscoped read."
+  "The members of `types` with no other member strictly above them through the edges
+  visible from `context`, as a set: `#{animal}` in `min-types`' example.
+  `max-types-global` is the unscoped read."
   [tax types context]
   (extremal (up-closure-fn tax :genl context) false types))
 
@@ -3375,11 +3122,10 @@
   (extremal (up-closure-fn tax :genl nil) false types))
 
 (defn- nearest-of
-  "The members of `nbrs`, the one-step neighbours of `node`, that no other member stands
-  between.  `ends` reduces a collection of types to one end of the order: `min-types`
-  going up (`up?`), `max-types` going down.  `above` maps a type to its reflexive
-  up-closure.  A neighbour that subsumes and is subsumed by `node` is kept and not passed
-  to `ends`.  Fewer than two neighbours are returned with no read."
+  "The members of `nbrs`, `node`'s one-step neighbours, that no other member stands
+  between, as a set: `ends` of them (`min-types` going up, `up?`, and `max-types` going
+  down), with each neighbour in a cycle with `node` kept.  `above` maps a type to its
+  reflexive up-closure."
   [above ends up? node nbrs]
   (let [among (set nbrs)]
     (if (< (count among) 2)
@@ -3391,9 +3137,8 @@
         (into twins (ends (reduce disj among twins)))))))
 
 (defn- nearest-neighbours
-  "`direct-neighbours` in `rel-key` reduced to the nearest ones (`nearest-of`): the
-  minimal parents, the maximal children (`extremal`, which for `:genl` is
-  `min-types` / `max-types`), scoped like the relation's closures."
+  "`direct-neighbours` reduced to the nearest ones (`nearest-of`): the minimal parents or
+  the maximal children."
   [tax rel-key dir-key t context]
   (let [up?   (= :fwd dir-key)
         above (up-closure-fn tax rel-key context)]
@@ -3401,18 +3146,15 @@
                 up? t (direct-neighbours tax rel-key dir-key t context))))
 
 (defn min-genls
-  "The minimal supertypes of `t` through the edges visible from `context`: `min-types` of
-  `t`'s direct parents, the direct parents with no other one strictly below them.  Every other
-  strict supertype of `t` is a supertype of one of these.  A stated `(genl dog animal)`
-  beside `dog ⊂ mammal ⊂ animal` leaves `animal` out.  An edge counts whatever installed
-  it, as for `direct-genls`.  One memoized up-closure read per direct parent."
+  "The minimal supertypes of `t` through the edges visible from `context`, as a set: `t`'s
+  direct parents (`direct-genls`) with no other one strictly below them.  A stated `(genl
+  dog animal)` beside `dog ⊂ mammal ⊂ animal` leaves `animal` out."
   [tax t context]
   (nearest-neighbours tax :genl :fwd t context))
 
 (defn max-specs
-  "The maximal subtypes of `t` through the edges visible from `context`: `max-types` of
-  `t`'s direct children, the direct children with no other one strictly above them.  `min-genls`'
-  reasoning, the other direction.  One memoized up-closure read per direct child."
+  "The maximal subtypes of `t` through the edges visible from `context`, as a set: `t`'s
+  direct children (`direct-specs`) with no other one strictly above them."
   [tax t context]
   (nearest-neighbours tax :genl :rev t context))
 
@@ -3436,18 +3178,14 @@
     #{}))
 
 (defn common-genls
-  "The types that are supertypes of **every** member of `types`, through the edges visible
-  from `context`: the intersection of the members' `genls`.  Reflexive, as `genls` is, so
-  a member above all the others is in the set, and one type's common genls are its
-  `genls`.  A set; `#{}` for an empty `types`.  One memoized up-closure read per distinct
-  member.  A nil `context` reads every active edge."
+  "The intersection of the `genls` from `context` of the members of `types`, as a set:
+  reflexive, so a member above all the others is in it.  `#{}` for an empty `types`.  A
+  nil `context` reads every active edge."
   [tax types context]
   (common-closure #(genls tax % context) types))
 
 (defn common-specs
-  "The types that are subtypes of **every** member of `types`, through the edges visible
-  from `context`: the intersection of the members' `specs`.  Reflexive, as `specs` is.
-  `common-genls`' reasoning, the other direction."
+  "The intersection of the `specs` from `context` of the members of `types`, as a set."
   [tax types context]
   (common-closure #(specs tax % context) types))
 
@@ -3461,29 +3199,22 @@
       (extremes tax (reduce disj (common tax members context) members) context))))
 
 (defn min-common-genls
-  "The **minimal** strict common supertypes of `types`, through the edges visible from
-  `context`: `min-types` of `common-genls` with the members of `types` removed.  Every
-  other type strictly above all the members is above one of these.  For `dog` and `cat`
-  under `mammal ⊂ animal` it is `#{mammal}`; for `dog` and `mammal` it is `#{animal}`,
-  since a member is never its own answer.  One distinct member is `min-genls` of it,
-  exactly.  A set; `#{}` for an empty `types` or for members with no common supertype
-  above them.  The cost is one memoized up-closure read per distinct member and one per
-  common genl."
+  "The minimal strict common supertypes of `types` from `context`, as a set: `min-types` of
+  `common-genls` less the members.  For `dog` and `cat` under `mammal ⊂ animal` it is
+  `#{mammal}`; for `dog` and `mammal` it is `#{animal}`.  One distinct member answers
+  `min-genls` of it."
   [tax types context]
   (minimal-common min-genls min-types common-genls tax types context))
 
 (defn max-common-specs
-  "The **maximal** strict common subtypes of `types`, through the edges visible from
-  `context`: `max-types` of `common-specs` with the members of `types` removed.  One
-  distinct member is `max-specs` of it, exactly.  `min-common-genls`' reasoning, the other
-  direction."
+  "The maximal strict common subtypes of `types` from `context`, as a set: `max-types` of
+  `common-specs` less the members.  One distinct member answers `max-specs` of it."
   [tax types context]
   (minimal-common max-specs max-types common-specs tax types context))
 
 (defn specs-of-all
-  "The union of `specs` over every node in `nodes`, walked once with one `seen`.
-  Reflexive and unscoped, and not memoized (docs/taxonomy.md, \"What the pure reads of the
-  hierarchy promise\")."
+  "The union of `specs-global` over the nodes in `nodes`, walked once and not memoized
+  (docs/taxonomy.md, \"What the pure reads of the hierarchy promise\")."
   [tax nodes]
   (let [adj (:rev (get @tax :genl))]
     (loop [seen (transient (set nodes)), stack (vec nodes)]
@@ -3493,15 +3224,13 @@
         (persistent! seen)))))
 
 (defn genl?-global
-  "Is sub a (transitive) subtype of super through **any** active edge — no context
-  scope.  `genls-global`'s reasoning, as a membership test."
+  "Is `sub` at or below `super` through the active edges, with no context scope?"
   [tax sub super]
   (reachable-in? tax :genl sub super))
 
 (defn genl?-global-held
   "`genl?-global`, held in the closure cache under the `genl` generation, for a caller
-  that asks one pair once per fact of a sweep: a pair the depth potential does not reject
-  walks `sub`'s ancestors on every ask."
+  asking one pair many times."
   [tax sub super]
   (let [t   @tax
         rel (:genl t)
@@ -3515,8 +3244,8 @@
                                                   (:scc rel)))))))
 
 (defn genl?
-  "Is sub a (transitive) subtype of super through the edges visible from `context`?
-  `genl?-global` is the unscoped read."
+  "Is `sub` at or below `super` through the edges visible from `context`?  `genl?-global`
+  is the unscoped read."
   [tax sub super context]
   (if-some [scope (relation-scope tax :genl context)]
     (let [t   @tax
@@ -3535,9 +3264,8 @@
 
 (defn genls-among
   "`genls` of `t` from `context` cut to the set `among`: `genls-global-among` over `memo`,
-  then each term `genl?` from `context` when a scope applies there, for a caller asking
-  many terms about one `among` over one still taxonomy.  A pass costs the `genl` edges
-  above its terms once rather than a closure per term."
+  kept for one `among` over one still taxonomy, then `genl?` from `context` of each term
+  where a scope applies."
   [tax t context among memo]
   (let [up (genls-global-among tax t among memo)]
     (if (relation-scope tax :genl context)
@@ -3545,20 +3273,13 @@
       up)))
 
 ;; ---- what a reachability rests on ---------------------------------------
-;; A caller that depends on a reachability (a forward firing matched by subsumption,
-;; docs/contexts.md) names the sentexes it rests on, so the dependency can be withdrawn.
-;; The witness is one path with one supporter per edge, so a second route does not
-;; appear and what rested on a departed witness is re-derived from the surviving route
-;; (docs/qcn.md).  The choice is keyed on content (neighbours in name order, supporter by
-;; asserting context), never on handle id.  Each step reports its supporter's context,
-;; and the witness prefers the most general supporter per edge, since a dependant
-;; inherits its visibility.  Across paths the witness is the shortest one.
+;; A witness is one path with one supporter per edge, chosen on content (docs/taxonomy.md,
+;; "Strength of a subsumption path").
 
 (defn- more-general-supporter
-  "The member of `cands` (`[handle ctx]` pairs) whose context every other candidate's
-  context sees — the one that constrains a dependant least — or nil when no member is
-  comparable to all of them.  A nil context is recorded by a writer that had none and
-  is seen from everywhere, so it wins outright."
+  "The first member of `cands` (`[handle ctx]` pairs) whose context every other
+  candidate's context sees, or nil when no member's is.  A nil context is seen from
+  everywhere, so the first nil-context member is the answer."
   [tax cands]
   (or (first (filter (fn [[_ c]] (nil? c)) cands))
       (first (filter (fn [[_ c]]
@@ -3566,42 +3287,54 @@
                                cands))
                      cands))))
 
+(defn- drop-out-supporters
+  "`cands`, `[handle ctx]` pairs, without each supporter whose context passes `check?` and
+  which the reading in force (`visible-fn`) reads OUT at that context.  A nil-context
+  supporter is kept.  `cands` is unchanged when it holds one supporter, when no callback
+  is installed, and when every candidate would go, which a read during a settle can see."
+  [t rel-key cands check?]
+  (if-let [in? (when (next cands) (visible-fn t rel-key))]
+    (let [kept (filterv (fn [[h c]] (or (nil? c) (not (check? c)) (in? h c))) cands)]
+      (if (seq kept) kept cands))
+    cands))
+
 (defn- visible-edge-supporters
-  "The believed supporters of active edge `e` a reader seeing `vis` can use, as a vector
-  of `[handle ctx]` — the candidate set `edge-supporter` chooses the most general of, and
-  the strength-aware pickers below read for class.  A supporter is believed iff its own
-  context is in `:edge-ctxs` (an edge is stored once per context, so the context
-  identifies it); nil `vis` is the unscoped read where every asserting context is visible.
-  Held for a reading pass (`pass-held`)."
+  "The believed supporters of active edge `e` a reader with `scope` (`relation-scope`, nil
+  unscoped) can use, as a vector of `[handle ctx]`: under a map `scope` each
+  `scope-admits-supporter?` admits, otherwise each stated in a context `:edge-ctxs` holds
+  and `scope` sees, two in one context narrowed by `drop-out-supporters`.  Held for a
+  reading pass (`pass-held`)."
   [t rel-key [a b :as e] scope]
-  (let [read #(let [live (or (-> t (get rel-key) (get :edge-ctxs) (get e)) #{})]
-                (reduce-kv (fn [acc h c]
-                             (if (if (map? scope)
-                                   (scope-admits-supporter? scope h c)
-                                   (and (contains? live c)
-                                        (or (nil? scope) (nil? c) (scope c))))
-                               (conj acc (clojure.lang.MapEntry/create h c))
-                               acc))
-                           [] (supporters-of t [rel-key a b])))]
+  (let [read #(let [live  (or (-> t (get rel-key) (get :edge-ctxs) (get e)) #{})
+                    cands (reduce-kv (fn [acc h c]
+                                       (if (if (map? scope)
+                                             (scope-admits-supporter? scope h c)
+                                             (and (contains? live c)
+                                                  (or (nil? scope) (nil? c) (scope c))))
+                                         (conj acc (clojure.lang.MapEntry/create h c))
+                                         acc))
+                                     [] (supporters-of t [rel-key a b]))]
+                (if (map? scope)
+                  cands
+                  (let [shared (into #{} (keep (fn [[c n]] (when (> n 1) c)))
+                                     (frequencies (map second cands)))]
+                    (if (seq shared) (drop-out-supporters t rel-key cands shared) cands))))]
     (if *visible-neighbours-cache* (pass-held [::supporters rel-key e scope] read) (read))))
 
 (defn genl-edge-supporters
-  "The handles of the believed supporters of `genl` edge `[sub super]` a reader at
-  `context` can use: each `(genl sub super)` sentex, and each `covering`, `separating` or
-  `partition` declaration that installs the edge, that `genl?` from `context` would walk the
-  edge through.  Empty when the edge is not active.  Belief is read as `:edge-ctxs` records it, so a caller wanting the
-  JTMS's word filters again."
+  "The handles of the supporters through which `genl?` from `context` walks `genl` edge
+  `[sub super]` (`visible-edge-supporters`), as a set: `(genl sub super)` sentexes and the
+  `covering`, `separating` or `partition` declarations installing the edge.  Empty when
+  the edge is not active."
   [tax sub super context]
   (into #{} (map first)
         (visible-edge-supporters @tax :genl [sub super] (relation-scope tax :genl context))))
 
 (defn- most-general-of
-  "The most general of `cands` (a non-empty vector of `[handle ctx]`), since its context
-  is inherited by whatever depends on the edge.  The asserting context's name orders the
-  candidates; the printed sentence each supporter states (the `:supporter-sentence`
-  callback) orders two that share a context.  The key is never a handle.  A single
-  candidate takes neither ordering nor comparison.  `edge-supporter` and
-  `strongest-edge-supporter` narrow to a candidate set and then ask this."
+  "The most general of the non-empty vector `cands` of `[handle ctx]`
+  (`more-general-supporter`) in content order, else the first in that order: the
+  context's printed name, then the printed sentence (`:supporter-sentence`) for two in one
+  context (docs/taxonomy.md, \"What the pure reads of the hierarchy promise\")."
   [tax cands]
   (if (nil? (next cands))
     (nth cands 0)
@@ -3615,24 +3348,16 @@
       (or (more-general-supporter tax ordered) (nth ordered 0)))))
 
 (defn- edge-supporter
-  "A believed supporter of active edge `e` that a reader seeing `vis` can use, as
-  `[handle ctx]`, or nil.  `:edge-ctxs` is the believed supporters' context set, so a
-  supporter is believed iff its own context is in it — an edge is stored once per
-  context, so that identifies it.
-
-  The **most general** visible supporter (`most-general-of`), since its context is
-  inherited by whatever depends on the edge."
+  "`most-general-of` the supporters of edge `e` a reader with `vis` can use
+  (`visible-edge-supporters`), or nil when there are none."
   [tax t rel-key e vis]
   (let [cands (visible-edge-supporters t rel-key e vis)]
     (when (seq cands) (most-general-of tax cands))))
 
 (defn- top-supporter-class
-  "The **strongest** class among a non-empty `cands` (`strength/max`), `:default` when none
-  is monotonic.  `supporter-class` is `handle → class` — a live JTMS `defeat-class` read —
-  and a supporter it cannot classify (OUT, or mid-settle) counts as `:default`, the
-  weakest, so a walk never over-claims `:monotonic` for an edge it cannot confirm holds
-  that strongly.  The two readers below take that reading: the one that reports an
-  edge's class, and the one that picks a witness holding an edge's."
+  "The strongest class among the non-empty `cands` (`strength/max`) by `supporter-class`
+  (`handle → class`), which reads a supporter it cannot classify (OUT, or mid-settle) as
+  `:default`, so a walk reads no `:monotonic` edge it cannot confirm."
   [cands supporter-class]
   (reduce (fn [c [h _]] (strength/max c (or (supporter-class h) :default))) :default cands))
 
@@ -3643,18 +3368,24 @@
   (let [cands (visible-edge-supporters t rel-key e vis)]
     (when (seq cands) (top-supporter-class cands supporter-class))))
 
+(defn- at-top-class
+  "The candidates of non-empty `cands` at their strongest class (`top-supporter-class`).  A
+  supporter the class read cannot classify (OUT or mid-settle) is dropped when others at
+  the top classify, so a witness rests on an IN premise; when none classifies, the set
+  stands as `top-supporter-class` reads it."
+  [cands supporter-class]
+  (let [top      (top-supporter-class cands supporter-class)
+        at-top   (filterv (fn [[h _]] (= top (or (supporter-class h) :default))) cands)
+        believed (filterv (fn [[h _]] (some? (supporter-class h))) at-top)]
+    (if (seq believed) believed at-top)))
+
 (defn- strongest-edge-supporter
-  "A `[handle ctx]` witness for edge `e` that holds at the edge's own strength: the most
-  general supporter *among those at the maximum class*.  So the justification records a
-  supporter as strong as the edge is, and where two supporters tie on strength the
-  placement-relevant (most general) one is named — `edge-supporter`'s own choice, applied
-  after the strength filter.  nil when the edge has no visible supporter."
+  "`most-general-of` the supporters of edge `e` at its strongest class (`at-top-class`), as
+  `[handle ctx]`, or nil when the edge has no visible supporter."
   [tax t rel-key e vis supporter-class]
   (let [cands (visible-edge-supporters t rel-key e vis)]
     (when (seq cands)
-      (let [top (top-supporter-class cands supporter-class)]
-        (most-general-of tax (filterv (fn [[h _]] (= top (or (supporter-class h) :default)))
-                                      cands))))))
+      (most-general-of tax (at-top-class cands supporter-class)))))
 
 (def ^:private prune-after
   "Expansions `bfs-witness-path` makes before it reads the types between the source and
@@ -3663,13 +3394,11 @@
   64)
 
 (defn- bfs-witness-path
-  "Shortest path `sub ->* super` over neighbours `nbrs`, admitting an edge `[p x]` only
-  when `admit?` allows it (asked of an unvisited neighbour only) and mapping each
-  traversed edge to a `[handle ctx]` supporter via `witness`.  Returns the vector of
-  witnesses (one per edge, `super`-end first), or nil when unreachable or an admitted
-  edge's `witness` is nil.  Neighbours expand in the order `nbrs` imposes (name order), so
-  the path is a function of the hierarchy.  Past `prune-after` expansions a node is
-  expanded only when `@reaches?` holds of it; the path is unchanged."
+  "The breadth-first shortest path `sub ->* super` over `nbrs`, expanded in `nbrs` order
+  and crossing an edge `[p x]` only where `admit?` allows it (asked of an unvisited
+  neighbour), as the vector of `(witness edge)` per edge, `super` end first.  nil when
+  no path exists or a crossed edge's witness is nil.  Past `prune-after` expansions it
+  expands only a node `@reaches?` holds of, which names the same path."
   [sub super nbrs admit? witness reaches?]
   (let [i    (volatile! 0)
         step (fn [n tree]
@@ -3731,13 +3460,10 @@
             (.get lengths n))))))
 
 (defn- routed-witness-path
-  "`bfs-witness-path`'s answer read off route lengths held in `lengths`
-  (`route-length`), or `::unrouted` when the walk meets a cycle.  The breadth-first walk
-  expands neighbours in `nbrs` order, so the path it names is the first of the shortest
-  paths in that order: from each type, the first neighbour one edge nearer `super`.  The
-  lengths are a function of the admitted edges alone, so a `lengths` kept for one
-  `super`, `nbrs` and `admit?` answers every source below it, and the types two sources
-  share are entered once."
+  "`bfs-witness-path`'s answer read off the route lengths in `lengths` (`route-length`):
+  from each type, the first neighbour in `nbrs` order one edge nearer `super`.
+  `::unrouted` when the length walk meets a cycle.  One `lengths` serves every source for
+  one `super`, `nbrs` and `admit?`."
   [sub super nbrs admit? witness reaches? ^java.util.HashMap lengths]
   (when-not (.containsKey lengths super) (.put lengths super 0))
   (let [d (route-length sub nbrs admit? reaches? lengths)]
@@ -3753,20 +3479,17 @@
               (recur p (dec d) (conj acc s)))))))))
 
 (defn- direct-witness
-  "The witness `bfs-witness-path` names from `sub` to `super` over the adjacency `adj` when
-  `sub` has an edge straight to `super` that `admit?` allows, or nil for the walk to
-  answer.  The walk pops `sub`, queues `super` as the end of that edge, and pops it as the
-  end of a one-edge path, so the path is that edge and its witness is `(witness [sub
-  super])`; a nil witness is left to the walk."
+  "`[(witness [sub super])]`, the path `bfs-witness-path` names, when `adj` holds an edge
+  from `sub` straight to `super` that `admit?` allows and the witness is not nil; else nil,
+  for the walk to answer."
   [adj sub super admit? witness]
   (when (and (some #(= super %) (adj sub)) (admit? [sub super]))
     (when-let [w (witness [sub super])] [w])))
 
 (defn- reaches-target
-  "A test that is false of a type with no path to `super` in relation `rel-key` by the
-  potential alone (`reachable?`): a type outside `super`'s component at or above its
-  depth.  It is true of some types with no path, for which `route-length` holds
-  `no-route` once per `lengths`; it reads no closure."
+  "A test false of each type the depth potential shows has no path to `super` in relation
+  `rel-key` (`reachable?`): a type outside `super`'s component whose depth is not greater
+  than `super`'s.  It reads no closure, and is true of some types with no path."
   [tax rel-key super]
   (let [rel   (get @tax rel-key)
         depth (when-not (:loose? rel) (:depth rel))
@@ -3778,12 +3501,10 @@
           (and (some? (get scc p)) (= (get scc p) (get scc super)))))))
 
 (defn- reach-support*
-  "`reach-support`'s walk.  The six- and seven-argument arities call it directly rather
-  than one another through the var, so a walk is one call to either of them.  Given a
-  `router` (a HashMap), the walk reads the sorted neighbours, the edge ranks, the edge
-  witnesses and the route lengths (`routed-witness-path`) held there per relation, scope,
-  threshold and target, so the walks one caller asks under one supporter-class reading enter
-  each type once per target; a route through a cycle falls back to `bfs-witness-path`."
+  "`reach-support`'s walk, which each of its arities calls directly.  A `router` holds the
+  sorted neighbours, edge ranks, edge witnesses and route lengths (`routed-witness-path`)
+  per relation, scope, threshold and target; a route through a cycle falls back to
+  `bfs-witness-path`."
   [tax rel-key sub super context supporter-class thresholds ^java.util.HashMap router]
   (cond
     (= sub super) []
@@ -3793,21 +3514,15 @@
     (let [t   @tax
           rel (get t rel-key)
           scope (relation-scope tax rel-key context)
-          ;; nil `vis` is the unscoped walk — every asserting context is visible, so
-          ;; the plain adjacency *is* the visible one, exactly as in `genls`
           adj (if (nil? scope) #(get (:fwd rel) %) #(visible-neighbours t rel-key :fwd scope %))
           held    (fn [k make] (or (.get router k) (let [v (make)] (.put router k v) v)))
-          ;; `nm/print-key` keeps a node that is not a symbol (a NAT) sortable and prints it with the
-          ;; bounds released, so an ambient `*print-length*` cannot reorder the adjacency the
-          ;; witness path rests on.  Built once per adjacency, and once per router given one.
+          ;; `nm/print-key` sorts a NAT node and ignores an ambient `*print-length*`
           sorted #(nm/sort-by-content-key nm/print-key compare (adj %))
           nbrs (if router
                  (let [^java.util.HashMap by (held [::sorted rel-key scope] #(java.util.HashMap.))]
                    (fn [n] (or (.get by n) (caches/held-if-settled #(sorted n) #(do (.put by n %) %)))))
                  (fn [n] (pass-held [::sorted rel-key scope n] #(sorted n))))
-          ;; the walk enters only types above `sub`, since a scoped adjacency is a subset of the
-          ;; global one: a walk down from `super` through `sub`'s global ancestors enters exactly
-          ;; those with a path to `super`
+          ;; the types between `sub` and `super` under every scope (docs/taxonomy.md)
           reaches? (delay (let [up      (closure-of tax rel-key :fwd sub)
                                 between (closure-while tax rel-key :rev super #(contains? up %))]
                             #(contains? between %)))
@@ -3853,17 +3568,14 @@
                     thresholds)))))))
 
 (defn reach-support
-  "A witness for `sub ->* super` in relation `rel-key`, as the `[handle ctx]` of one
-  supporter per edge along a single path, or nil when `context` sees no such path.  Empty
-  for `sub` = `super`.  A nil `context` walks unscoped.  It walks the same visible
-  adjacency as the scoped closure reads, so it finds a witness exactly for the pairs
-  `genl?` answers true.  Neighbours expand in name order.  Without `supporter-class` it is
-  breadth-first, a shortest path, each edge naming its most general supporter
-  (`edge-supporter`).  With `supporter-class` (a `handle -> defeat-class` read) it is a
-  widest-bottleneck path: each defeat class is tried as a threshold, highest first, and
-  the first shortest path whose edges all clear it is taken, each edge naming its
-  strongest supporter (`strongest-edge-supporter`).  `thresholds` names the classes tried
-  (`[:monotonic]` walks no second pass; `monotonic-route-witness`)."
+  "A witness for `sub ->* super` in relation `rel-key` that `context` sees (nil walks
+  unscoped), as the `[handle ctx]` of one supporter per edge along one path, `super` end
+  first: `[]` for `sub` = `super`, nil for no path.  Without `supporter-class` it is the
+  first shortest path in name order, found for exactly the pairs `genl?` holds of, each
+  edge naming its most general supporter.  With `supporter-class` (`handle ->
+  defeat-class`) it is the widest-bottleneck path over the classes `thresholds` tries,
+  highest first, each edge naming its strongest supporter.  A `router` holds the walks'
+  reads for one `supporter-class` (docs/taxonomy.md, \"Strength of a subsumption path\")."
   ([tax rel-key sub super context] (reach-support tax rel-key sub super context nil))
   ([tax rel-key sub super context supporter-class]
    (reach-support* tax rel-key sub super context supporter-class [:monotonic :default] nil))
@@ -3873,20 +3585,14 @@
    (reach-support* tax rel-key sub super context supporter-class thresholds router)))
 
 (defn context-specificity
-  "How specific context `c` is, as the size of its `genlCx` ancestor set; 0 for a supporter
-  with no recorded context, which is seen from everywhere.  A context strictly below
-  another has the larger ancestor set, so the number orders every comparable pair the way
-  `sees?` does, and gives the incomparable ones one total order to be tie-broken in.
-  A function of the topology alone, so no arrival order reaches it."
+  "The size of context `c`'s `genlCx` ancestor set, 0 for a nil `c`: a context strictly
+  below another scores higher."
   [tax c]
   (if (nil? c) 0 (count (closure-of tax :genlCx :fwd c))))
 
 ;; ---- every route a reader can hold a dependant through --------------------
-;; A witness names one route, which decides where a dependant is placed.  The searches
-;; below return every route no other route covers: R1 covers R2 when each of R1's contexts
-;; is seen from one of R2's (`floor-covers?`).  A caller places a dependant once per
-;; returned route.  Where every edge is stated in contexts one reader sees, one route
-;; covers the rest (docs/inherit.md).
+;; The searches below return every route no other route covers (docs/taxonomy.md,
+;; "Strength of a subsumption path"; docs/inherit.md).
 
 (defn- seen-from?
   "Is context `a` seen from context `b` — `b` itself or one of its `genlCx` ancestors?
@@ -3912,9 +3618,8 @@
               (nm/sort-by-content-key nm/print-key compare cs)))))
 
 (defn floor-covers?
-  "Does a reader that sees every context of floor `f2` see every context of floor `f1`?
-  Answered by each member of `f1` being seen from some member of `f2`, which is what the
-  `genlCx` ancestor sets decide without enumerating readers."
+  "Does a reader that sees every context of floor `f2` see every context of floor `f1`:
+  is each member of `f1` seen from a member of `f2`?"
   [tax f1 f2]
   (or (= f1 f2)
       (every? (fn [a] (some #(seen-from? tax a %) f2)) f1)))
@@ -3997,7 +3702,7 @@
                                                          (if (zero? c) (trail-order (nth a 5) (nth b 5)) c))))
           ;; a walk meets few distinct labels, so a label carries its queue key and an index,
           ;; and `covers?` and a step's next label are held per index; `one?` holds while every
-          ;; label built is the first one, and a route found then covers every entry still queued
+          ;; label built is the first one
           labels   (java.util.HashMap.)
           one?     (volatile! true)
           label    (fn [rank floor hid]
@@ -4072,9 +3777,8 @@
   supporter covers.  `dir-key` `:fwd` steps along the edges and `:rev` against them.  With
   `supporter-class` each supporter carries its strength rank; with `hidable` (`handle ->
   boolean`) each supporter an except can hide is marked; with the class `floor`, only the
-  supporters `supporter-class` reads at least that strong.  Built eagerly into a vector; a
-  node's sorted neighbours are held for a reading pass (`pass-held`), and its steps, without
-  `hidable`, in a `router` (`reach-support`'s, one class reading) per scope and floor."
+  supporters `supporter-class` reads at least that strong.  Without `hidable`, a `router`
+  (`reach-support`'s, one class reading) holds each node's steps."
   ([tax rel-key context supporter-class hidable]
    (edge-steps tax rel-key context supporter-class hidable :fwd nil))
   ([tax rel-key context supporter-class hidable dir-key]
@@ -4119,12 +3823,9 @@
        steps))))
 
 (defn- every-uncovered-route
-  "`uncovered-routes` from `start` to `goal` over `step`, answered without the walk when
-  `start`'s one step ends at `goal`: every route begins with a step from `start`, and the
-  walk returns the route it finds at `goal` through that step alone.  The walk takes no
-  step to a type the potential shows has no path to `goal` in `rel-key`
-  (`reaches-target`): an entry at such a type reaches no route and no type that does, so
-  the routes are the same."
+  "`uncovered-routes` from `start` to `goal` over `step`, with no step to a type
+  `reaches-target` rules out in `rel-key`, and no walk when `start`'s one step ends at
+  `goal` (docs/taxonomy.md, \"Strength of a subsumption path\")."
   [tax rel-key start goal step]
   (let [s (when (not= start goal) (step start))]
     (if (and (= 1 (count s)) (= goal (nth (first s) 0)))
@@ -4138,23 +3839,18 @@
 
 (defn general-reach-supports
   "Every witness for `sub ->* super` in `rel-key` that `context` sees and no other witness
-  covers (`uncovered-routes`), each the `[handle ctx]` of one supporter per edge along a
-  single path.  `[[]]` for `sub` = `super`; `[]` when `context` sees no path.  A route
-  through general contexts covers a shorter one through a specific context, and routes
-  whose contexts neither sees are each returned.  Ties are settled on content, never a
-  handle (docs/nmtms.md)."
+  covers (`uncovered-routes`), each the `[handle ctx]` of one supporter per edge along
+  one path, `super` end first.  `[[]]` for `sub` = `super`; `[]` when `context` sees no
+  path."
   [tax rel-key sub super context]
   (every-uncovered-route tax rel-key sub super (edge-steps tax rel-key context nil nil)))
 
 (defn reach-supports
-  "Every witness for `sub →* super` in `rel-key` that `context` sees and no other witness
-  covers, weighing the defeat class of each supporter (`supporter-class`) beside its
-  context: a route covers another only if its floor class is at least as strong and it
-  is seen wherever the other is.  The routes a descending placement chooses among
-  (`chain/placement-ingredients`).  With `hidable` (`handle → boolean`), a route resting on
-  a supporter an except can hide covers only the routes resting on that supporter too.
-  With the class `floor`, only the routes every supporter of which reads that strong,
-  which no weaker route covers.  A `router` holds the walk's steps (`edge-steps`)."
+  "`general-reach-supports` with each supporter's defeat class (`supporter-class`) in the
+  label: a route covers another only if its weakest class is at least as strong.  With
+  `hidable` (`handle → boolean`), a route resting on a supporter an except can hide covers
+  only the routes resting on that supporter too.  With the class `floor`, only the routes
+  whose every supporter reads at least `floor`.  A `router` holds the steps (`edge-steps`)."
   ([tax rel-key sub super context supporter-class]
    (reach-supports tax rel-key sub super context supporter-class nil nil nil))
   ([tax rel-key sub super context supporter-class hidable]
@@ -4178,12 +3874,10 @@
               :monotonic path))))
 
 (def ^:dynamic *exposure-instance-budget*
-  "How many candidate instances one bounded merge sweep will enumerate:
-  `vaelii.impl.special/equate-under-context-edge` and the sweep a revived `genl` edge
-  under a merge mark runs (`special/revived-declaration-sweeps`).  A sweep cut short files
-  a `:context-edge-exposure-truncated` or `:genl-edge-revival-truncated` violation.  The
-  cap selects a handle-ordered prefix, so past it the order dependence is in whether a
-  merge is derived at all (docs/defenses.md; docs/nmtms.md for the cap's value)."
+  "How many candidate instances one bounded merge sweep enumerates
+  (`special/equate-under-context-edge`, `special/revived-declaration-sweeps`).  A sweep
+  cut short files a `:context-edge-exposure-truncated` or `:genl-edge-revival-truncated`
+  violation (docs/equality.md)."
   8192)
 
 ;; ---- genlCx (contexts) ---------------------------------------------------
@@ -4626,11 +4320,10 @@
                   (or (seeing-member tax cs)
                       (seq (common-descendant-set tax cs)))))))
 
-(defn meet-closure
-  "`ctxs` closed under `maximal-common-descendant-contexts` of its pairs: every context
-  where two or more of them meet, plus the members.  Fewer than two contexts close with no
-  read.  See docs/contexts.md."
-  [tax ctxs]
+(defn- close-under-meets
+  "`ctxs` closed under `meet`, `(fn [a b])` answering a set of contexts, over its pairs.
+  Fewer than two contexts close with no call."
+  [meet ctxs]
   (let [start (set ctxs)]
     (if (< (count start) 2)
       start
@@ -4641,9 +4334,31 @@
                          ;; is a set, so the pair-dedup order is immaterial anyway
                          (for [a acc, b acc
                                :when (neg? (compare a b))
-                               m (maximal-common-descendant-contexts tax [a b])]
+                               m (meet a b)]
                            m))]
           (if (= more acc) acc (recur more)))))))
+
+(defn meet-closure
+  "`ctxs` closed under `maximal-common-descendant-contexts` of its pairs: every context
+  where two or more of them meet, plus the members.  Fewer than two contexts close with no
+  read.  See docs/contexts.md."
+  [tax ctxs]
+  (close-under-meets #(maximal-common-descendant-contexts tax [%1 %2]) ctxs))
+
+(defn meet-closure-global
+  "`meet-closure` over the active `genlCx` edges with no `except` holes: each pair's
+  maximal common descendants under `context-down-global` and `context-up-global`.  For a
+  read that takes its ancestor sets from `context-up-global`."
+  [tax ctxs]
+  (close-under-meets
+   (fn [a b]
+     (cond (root-context? a) #{b}
+           (root-context? b) #{a}
+           :else (into #{} (map #(placement-rep tax %))
+                       (extremal #(context-up-global tax %) false
+                                 (set/intersection (context-down-global tax a)
+                                                   (context-down-global tax b))))))
+   ctxs))
 
 ;; ---- disjointness --------------------------------------------------------
 
@@ -4653,13 +4368,7 @@
 (defn del-disjoint! [tax a b handle] (del-supported! tax [:disjoint #{a b}] handle))
 
 ;; ---- sibling-disjoint exceptions: the exemption from the separation marks --------
-;; `(siblingDisjointException x y)` exempts the pair `x`,`y` from a `partition` /
-;; `separating` declaration naming both, a `disjoint_metatype` and a `sibling_disjoint`
-;; parent.  A stated `(disjoint x y)` is not exempted, and an `orthogonal` exempts nothing.
-;; The exemption is read where a separation is, against the separated pair of supertypes,
-;; so it lifts what the separation reached below them too.  Keyed as an unordered pair
-;; like `disjoint`, belief-following through `cache-install` / `cache-uninstall`, and
-;; read by `exemption` at the reader inside `disjointness-test`.
+;; docs/taxonomy.md, "Disjointness", the `siblingDisjointException` entry.
 
 ;; `hash-set`, not a set literal: `(siblingDisjointException a a)` is stored (the
 ;; related-types family reports it), and a literal over two equal values throws.
@@ -4680,9 +4389,7 @@
 (defn- forget-metatype
   "Drop `m` entirely: the mark, its recorded members, and their contexts and dirty marks
   under the member keys `ks`, whose supporters `unmark-disjoint-metatype!` retires from the
-  index store.  Retiring them matters — a re-declaration rescans the store for members
-  and posts them again, so a leftover supporter from the previous life would keep a
-  membership alive after the sentex stating it had gone."
+  index store."
   [t m ks]
   (-> t
       (update :disjoint-metatypes disj m)
@@ -4712,29 +4419,21 @@
 (defn disjoint-metatypes [tax] (:disjoint-metatypes @tax))
 
 (def separation-functors
-  "The functors whose sentence moves which pairs are separated, beside a stated
-  `disjoint`, a `genl` edge (a cover's installed ones included) and a membership in a
-  disjoint metatype: the two separating declarations, the two marks and an exception."
+  "The functors whose sentence moves which pairs are separated, beside `disjoint`, a
+  `genl` edge (a cover's installed ones included) and a disjoint metatype's membership."
   '#{partition separating disjoint_metatype sibling_disjoint siblingDisjointException})
 
 (defn stored-disjoint-metatype?
-  "Whether some stored sentex marks `m` a disjoint metatype, believed or not: the
-  supporter family under `[:metatype m]` counts one.  The presence check the member arms
-  read (`special/structural-integrate`), on storage rather than belief so that belief can
-  follow a recorded membership through `refresh-cache-support`."
+  "Whether some stored sentex marks `m` a disjoint metatype, believed or not: the presence
+  check `special/structural-integrate`'s member arm reads (docs/taxonomy.md,
+  \"Disjointness\")."
   [tax m]
   (pos? (long (reads/stored-supporter-count-global (:index @tax) [:metatype m]))))
 (defn stored-disjoint-metatypes
-  "Every metatype some stored sentex marks, believed or not — the set
-  `special/post-taxonomy-supporters!`' member pass walks, so a defeated mark's members are
-  posted exactly as the live member arm posts them."
+  "Every metatype some stored sentex marks, believed or not: the set
+  `special/post-taxonomy-supporters!`'s member pass walks."
   [tax]
   (stored-metatypes @tax))
-
-;; A metatype's members are recorded, not materialized: `(disjoint_metatype M)` would
-;; otherwise write n(n-1)/2 `(disjoint a b)` sentexes with no justification to M.
-;; Membership is cached here and `disjoint?` consults it, so retracting M releases every
-;; pair and retracting `(M T)` releases T's pairs (docs/taxonomy.md, "Disjointness").
 
 (defn add-metatype-member
   ([tax m t handle] (add-metatype-member tax m t handle nil))
@@ -4743,10 +4442,8 @@
 (defn metatype-members [tax m] (get-in @tax [:metatype-members m] #{}))
 
 ;; ---- sibling disjointness ------------------------------------------------
-;; `(sibling_disjoint C)` separates any two specializations of `C` unless one is a genl
-;; of the other.  Only the mark is stored; the pairs are read off `specs` in
-;; `separation-frame`, so `unmark` is the plain `cache-uninstall` `del-disjoint!` uses
-;; and not `forget-metatype`.  It makes no coverage claim (docs/taxonomy.md).
+;; Only the mark is stored, so `unmark-sibling-disjoint!` is the plain `del-supported!`
+;; and not `forget-metatype` (docs/taxonomy.md, "Disjointness").
 
 (defn mark-sibling-disjoint
   ([tax c handle] (mark-sibling-disjoint tax c handle nil))
@@ -4755,17 +4452,12 @@
 (defn sibling-disjoints [tax] (:sibling-disjoint @tax))
 
 ;; ---- covering: the parts that exhaust a whole ----------------------------
-;; The part list of `(covering W P1 P2 …)` / `(partition W P1 P2 …)` is recorded here
-;; and not expanded: `separation-frame` reads a partition's separation as it reads a
-;; metatype's members, and `provers/CoveringProver` owns the coverage inference.  The
-;; `genl` edge each part owes the whole is installed by the integrate arm against the
-;; covering sentex's handle.
+;; docs/taxonomy.md, "Covering: a whole and the parts named against it".
 
 (defn cover-key
   "The support key one whole-and-parts declaration is held under: `[:cover [whole parts]
-  kind]`, with `parts` deduplicated and sorted by printed name.  Sorted here rather than
-  trusted from the sentence, so a KB whose commutativity marks are absent records the key
-  a canonicalized one records."
+  kind]`, with `parts` deduplicated and sorted by printed name, so a KB without the
+  commutativity marks records the key a canonicalized one records."
   [whole parts kind]
   [:cover [whole (vec (sort-by nm/print-key (distinct parts)))] kind])
 
@@ -4777,31 +4469,24 @@
   (del-supported! tax (cover-key whole parts kind) handle))
 
 (defn separating-covers
-  "Every declaration whose parts separate each other, as `[whole parts kind]` — the
-  `partition` and `separating` spellings, and not `covering`, which claims no separation
-  (`separating-kind?`).  The table `separation-frame` reads its parts arm off, and the
-  fourth way this KB spells disjointness: a caller asking whether the KB separates any two
-  types at all has to read it beside `disjoint-pairs`, `disjoint-metatypes` and
-  `sibling-disjoints`."
+  "Every `partition` and `separating` declaration, as `[whole parts kind]`
+  (`separating-kind?`)."
   [tax] (:partitions @tax))
 
 (defn coverings
-  "Every declaration whose parts exhaust its whole, as `{whole #{[parts kind]}}` — the
-  `covering` and `partition` spellings, and not `separating` (`covering-kind?`).  The
-  table a cover refutation is convicted against (`checks/cover-problem`)."
+  "Every `covering` and `partition` declaration, as `{whole #{[parts kind]}}`
+  (`covering-kind?`)."
   [tax] (:covers @tax))
 
 (defn covers-naming
-  "Every **covering** declaration naming `part` among its parts, as `[whole parts kind]`.
-  Empty for every type no cover mentions, which is the lookup `CoveringProver` declines
-  on — and empty for a `separating` declaration, which claims no coverage to infer from."
+  "Every `covering` and `partition` declaration naming `part` among its parts, as
+  `[whole parts kind]`."
   [tax part]
   (get-in @tax [:cover-parts part] #{}))
 
 (defn covers-naming-visible
-  "`covers-naming` filtered to the declarations `context` can see — the scoped read a
-  query takes, as `disjoint?` takes `separation-frame`'s.  An unscoped context sees every
-  declaration, exactly as it sees every disjointness."
+  "`covers-naming` cut to the declarations `context` sees; an unscoped `context` sees
+  every one."
   [tax part context]
   (let [ds (covers-naming tax part)]
     (if (scoped-context? context)
@@ -4831,8 +4516,7 @@
 (defn- exemption
   "`(fn [x y])` → does a `siblingDisjointException` over the pair `x`, `y` exempt it from
   the separation marks for a reader at `context`: one with a supporter `context` reads
-  (`entry-visible-at?`), or, for an unscoped `context`, any stored one.  One map lookup
-  when no exception names `x`."
+  (`entry-visible-at?`), or, for an unscoped `context`, any stored one."
   [tax context]
   (let [idx (:sib-exception-index @tax)]
     (cond
@@ -4846,12 +4530,20 @@
       :else
       (fn [x y] (contains? (get idx x) y)))))
 
-(defn sib-exception-supporters
-  "The stored supporters of a `siblingDisjointException` over the pair `x`, `y`, as
-  `{handle context}`, for a caller that reads each one's belief itself."
-  [tax x y]
-  (when (contains? (get (:sib-exception-index @tax) x) y)
-    (supporters-of @tax [:sib-exception (hash-set x y)])))
+(defn believed-exemption
+  "`exemption` for a reader with ancestor set `up` that reads belief: `(fn [x y])` → does
+  a `siblingDisjointException` over the pair `x`, `y` have a supporter stated in `up` that
+  `hidden?` does not name?  `hidden?` names the handles the reader does not believe or
+  see, or is nil."
+  [tax up hidden?]
+  (let [idx (:sib-exception-index @tax)]
+    (if (empty? idx)
+      (constantly false)
+      (fn [x y]
+        (boolean
+         (and (contains? (get idx x) y)
+              (some (fn [[h c]] (and (or (nil? c) (contains? up c)) (not (and hidden? (hidden? h)))))
+                    (supporters-of @tax [:sib-exception (hash-set x y)]))))))))
 
 (defn sib-exceptions?
   "Is any `siblingDisjointException` stored?"
@@ -4864,14 +4556,8 @@
   (get-in @tax [:covers whole] #{}))
 
 (defn covers-over
-  "Every declaration covering `t` or any of its supertypes, as `[whole parts]` — what a
-  membership `(t x)` puts `x` under.  Scoped: the declarations `context` cannot see are
-  dropped, as they are in `covers-naming-visible`.  `context` may be an ancestor set, read
-  as `disjoint?` reads one.
-
-  Walks the smaller of the two sides: the covered wholes tested against `t`'s closure,
-  or the closure looked up in the cover table.  A clash pass asks this of every
-  membership, and a KB's covers are usually far fewer than a type's supertypes."
+  "Every `covering` and `partition` declaration over `t` or a supertype of `t` that
+  `context` sees, as `[whole parts]`.  `context` may be an ancestor set (`genls-at`)."
   [tax t context]
   (let [covers  (:covers @tax)]
     (if (empty? covers)
@@ -4892,10 +4578,9 @@
               wholes)))))
 
 (defn covers-over-global-fn
-  "`(fn [t])` → `covers-over` of `t` unscoped, for a caller asking it of many types over
-  one still taxonomy: the wholes above `t` are read by `genls-global-among` over one memo
-  the fn holds, so a type's closure is not built, and an ancestor two types share is read
-  once.  The memo is dropped when the `genl` relation or the stored covers move."
+  "`(fn [t])` → `covers-over` of `t` unscoped, for a caller asking it of many types.  The
+  fn reads the wholes above `t` through one `genls-global-among` memo, dropped when the
+  `genl` relation or the stored covers move."
   [tax]
   (let [memo (volatile! nil)]
     (fn [t]
@@ -4911,12 +4596,13 @@
             (into [] (mapcat (fn [whole] (map (fn [[parts _]] [whole parts]) (get covers whole))))
                   (genls-global-among tax t among m))))))))
 
+;; ---- the separation test: one frame read by the test and the enumerations ----
+;; docs/taxonomy.md, "What the question is asked of" and "Enumerating instead of testing".
+
 (defn- separable-terms
   "The types a separation can reach another through: those declared disjoint from
   something, the members of a disjoint metatype, the sibling-disjoint parents and the
-  parts of a partition.  `separation-frame` reads nothing of a supertype outside it but
-  the sibling arm's chain.  Held in the closure cache under the separation inputs, so the
-  declarations are read once per value of the inputs."
+  parts of a separating cover.  Held in the closure cache under `inputs`."
   [tax inputs]
   (let [t   @tax
         lru (:closure-lru t)
@@ -4929,13 +4615,10 @@
                              (into (mapcat second) (:partitions t)))))))
 
 (defn- separable-genls
-  "`genls-global` of `a` cut to `separable-terms`: what the unscoped `separation-frame`
-  reads of `a`'s supertypes.  Built like the closure, from the parents' cuts
-  (`reach-by-parents`), and held beside the closures in the closure cache, keyed by the
-  `genl` generation and the separation inputs and weighed by the terms each holds.  Most
-  types sit under no separable type, so a frame over every type of a large KB costs the
-  edges and an empty set a type, where a closure a type overran the cache.  A build
-  handed back (a cycle `:scc` has not recorded, a parent's cut evicted) cuts the closure."
+  "`genls-global` of `a` cut to `separable-terms`, built from the parents' cuts
+  (`reach-by-parents`) and held in the closure cache under the `genl` generation and the
+  separation inputs.  A build handed back (a cycle `:scc` has not recorded, a parent's cut
+  evicted) cuts the closure instead."
   [tax a]
   (let [t     @tax
         rel   (:genl t)
@@ -4955,10 +4638,8 @@
           (into #{} (filter terms) (genls-global tax a))))))
 
 (defn separable?
-  "Does a separation reach `t` from above: is `t` or one of its supertypes declared
-  disjoint from something, a member of a disjoint metatype, a sibling-disjoint parent or
-  a part of a partition (`separable-genls`)?  A `genl` edge whose upper end answers false
-  places its lower end under no separated type."
+  "Does a separation reach `t` from above: is `t` or a supertype of `t` in
+  `separable-terms`?"
   [tax t]
   (boolean (seq (separable-genls tax t))))
 
@@ -4988,10 +4669,8 @@
 
 (defn- intact-scc
   "The part of `rel`'s component map (`:scc`) whose components stay strongly connected
-  through the edges effective in `scope`: those where every edge between two members is
-  one `scope` sees, held through `held` / `hold!` under `k`.  A build over the visible
-  edges may read such a component as one unit, as the unscoped build reads every one; a
-  component the scope breaks is left out, and a build meeting its cycle hands back."
+  through the edges `scope` sees, held through `held` / `hold!` under `k`.  A component
+  the scope breaks is left out."
   [t rel scope held hold! k]
   (let [scc (:scc rel)]
     (if (empty? scc)
@@ -5009,12 +4688,9 @@
 
 (defn- separable-genls-at
   "`genls-at` of `a` from `context` cut to `separable-terms`, or a superset holding no
-  other separable type: what a scoped `separation-frame` and `disjointness-test` read of a
-  type's supertypes.  Built from the parents' cuts through the edges `context` sees
-  (`reach-by-parents`, `intact-scc`).  An ancestor set (a set `context`) is held in the
-  closure cache under the relation's `:gen` (`separable-genls`); a concrete context
-  answers the scoped closure.  A type whose build hands back answers the scoped closure
-  uncut, and the hand back is remembered."
+  other separable type.  For an ancestor set, built from the parents' cuts through the
+  edges it sees (`reach-by-parents`, `intact-scc`) and held in the closure cache; a
+  concrete context, and a type whose build hands back, answer the scoped closure uncut."
   [tax a context]
   (let [sep   (separation-inputs tax)
         terms (separable-terms tax sep)
@@ -5048,26 +4724,23 @@
                   (genls-at tax a context))))))))
 
 (defn- separations?
-  "Does the taxonomy hold any separation `separation-frame` reads: a `disjoint` pair, a
-  disjoint metatype, a sibling-disjoint parent or a partition?  Four set reads."
+  "Does the taxonomy hold a `disjoint` pair, a disjoint metatype, a sibling-disjoint
+  parent or a separating cover?"
   [tax]
   (let [t @tax]
     (boolean (or (seq (:disjoint-index t)) (seq (:disjoint-metatypes t))
                  (seq (:sibling-disjoint t)) (seq (:partitions t))))))
 
 (defn- separation-frame
-  "Everything a disjointness question about `a` settles before any candidate is named:
-  `a`'s supertype closure read cut to the types a separation can reach through
-  (`separable-genls`, `separable-genls-at` scoped; whole only for the sibling arm), the
-  supertypes of `a` declared disjoint from something (`:seps`), the metatypes some supertype
-  of `a` belongs to (`:metas`), and the visibility predicates its context imposes.  When
-  `:seps` and `:metas` are empty no candidate is looked at.  `disjointness-test` and
-  `separating-partners` read the one frame so they cannot disagree.  A nil, variable or
-  unscoped `context` gives constantly-true visibility predicates that take no key."
+  "What a disjointness question about `a` reads before any candidate is named, as
+  `{:scoped? :seps :metas :sibs :parts :pair-vis? :member-vis?}`: `a`'s separable
+  supertypes with what each is declared disjoint from, the metatypes and separating
+  covers holding one of them, the sibling-disjoint parents among them, and the visibility
+  predicates `context` imposes.  A nil, variable or unscoped `context` gives
+  constantly-true predicates."
   [tax a context]
   (let [scoped? (or (set? context) (scoped-context? context) (own-reading? context))
-        ;; `a`'s supertypes cut to the separable ones: every arm but the sibling arm's
-        ;; chain asks only whether a separable type is among them
+        ;; only the sibling arm's chain reads the whole closure, `all-as`
         as      (if scoped? (separable-genls-at tax a context) (separable-genls tax a))
         all-as  (if scoped? (delay (genls-at tax a context)) (delay (genls-global tax a)))
         t       @tax
@@ -5091,9 +4764,7 @@
         ;; `a`'s separable supertypes, each with what it is declared disjoint from
         seps  (let [didx (:disjoint-index t)]
                 (into [] (keep (fn [x] (when-let [ys (get didx x)] [x ys]))) as))
-        ;; and the metatypes that hold some supertype of `a` — a metatype holding none
-        ;; can separate `a` from nothing, so it leaves the metatype set here rather than
-        ;; being re-examined per candidate
+        ;; `[m members in-a]` per metatype holding a supertype of `a`
         metas (into []
                     (keep (fn [m]
                             (let [ms (get members m)]
@@ -5101,10 +4772,8 @@
                                 (let [in-a (filterv #(and (contains? as %) (member-vis? m %)) ms)]
                                   (when (seq in-a) [m ms in-a]))))))
                     (:disjoint-metatypes t))
-        ;; the sibling-disjoint parents `a` sits under, each as `[c under-c? below-a]`: the parent,
-        ;; a test of whether a type is a specialization of `c` (read off the type's own supertype
-        ;; closure), and the specializations of `c` that are supertypes of `a`.  Empty unless a
-        ;; marked parent stands above `a`.
+        ;; `[c under-c? below-a]` per sibling-disjoint parent above `a`: `under-c?` reads a
+        ;; type's own supertypes, and `below-a` holds the proper specializations of `c` above `a`
         sibs  (into []
                     (keep (fn [c]
                             (when (and (contains? as c) (sib-vis? c))
@@ -5113,9 +4782,7 @@
                                     below-a  (filterv #(and (not= % c) (under-c? %)) @all-as)]
                                 (when (seq below-a) [c under-c? below-a])))))
                     (:sibling-disjoint t))
-        ;; the partitions holding some supertype of `a`, each as `[parts above-a key]`: a
-        ;; metatype's member set under another name, empty unless a partition names a
-        ;; supertype of `a`
+        ;; `[parts in-a key]` per separating cover with a part above `a`
         parts (into []
                     (keep (fn [[whole ps kind]]
                             (when (part-vis? whole ps kind)
@@ -5129,24 +4796,16 @@
   "`disjointness-test`, or nil when no declaration reaches `a`: a caller testing many
   candidates against `a` learns from the nil that every one answers false, and tests
   none.  Unscoped (`context` nil), the test is symmetric: when `a`'s answers `b`,
-  `b`'s answers `a`, so a nil for `a` also means no candidate's test answers `a`.
-
-  The frame's four parts are cut from the four separation sets (`separations?`), so a
-  KB holding none answers nil before `a`'s supertypes or the exemption are read."
+  `b`'s answers `a`, so a nil for `a` also means no candidate's test answers `a`."
   ([tax a context]
    (when (separations? tax) (separation-test tax a context (exemption tax context))))
   ([tax a context exempt?]
    (let [{:keys [scoped? seps metas sibs parts pair-vis? member-vis?]}
          (when (separations? tax) (separation-frame tax a context))]
      (when-not (and (empty? seps) (empty? metas) (empty? sibs) (empty? parts))
-       ;; genl-relatedness is read globally, as `wff/disjoint-problems` reads it for an explicit
-       ;; pair: a scoped read would let a descendant context that cannot see an `(genl x y)`
-       ;; edge separate a pair the whole KB knows overlaps.  `exempt?` sits behind the `not=` /
-       ;; `genl-related?` guards and is read by the three mark arms, never by a stated `disjoint`.
+       ;; genl-relatedness is read globally (docs/taxonomy.md, "Disjointness")
        (let [genl-related? (fn [x y] (or (genl?-global tax x y) (genl?-global tax y x)))]
          (fn [b]
-           ;; `b`'s supertypes cut to the separable ones as `a`'s are, and whole only for
-           ;; the sibling arm's chain
            (let [bs     (if scoped? (separable-genls-at tax b context) (separable-genls tax b))
                  all-bs (if scoped? (delay (genls-at tax b context)) (delay (genls-global tax b)))]
              (boolean
@@ -5154,8 +4813,7 @@
                           (some (fn [y] (and (not= x y) (contains? bs y) (pair-vis? x y)))
                                 ys))
                         seps)
-                  ;; a metatype separates when it holds a supertype of `a` and a different supertype of `b`,
-                  ;; driven from the members, not from `as × bs`
+                  ;; the metatype arm, driven from the members
                   (some (fn [[m ms in-a]]
                           (let [in-b (filterv #(and (contains? bs %) (member-vis? m %)) ms)]
                             (some (fn [x]
@@ -5164,8 +4822,7 @@
                                           in-b))
                                   in-a)))
                         metas)
-                  ;; a sibling-disjoint parent `c` separates when a supertype of `a` and a different,
-                  ;; non-genl-related, non-exempted supertype of `b` are both proper specializations of `c`
+                  ;; the sibling arm
                   (some (fn [[c under-c? below-a]]
                           (let [below-b (filterv #(and (not= % c) (under-c? %)) @all-bs)]
                             (some (fn [x]
@@ -5174,8 +4831,7 @@
                                           below-b))
                                   below-a)))
                         sibs)
-                  ;; a partition separates on its part list as a metatype does on its members; `covering`
-                  ;; alone records no partition, so its parts may overlap
+                  ;; the cover arm
                   (some (fn [[ps in-a]]
                           (let [in-b (filterv #(contains? bs %) ps)]
                             (some (fn [x]
@@ -5186,30 +4842,22 @@
                         parts))))))))))
 
 (defn disjointness-test
-  "A predicate `type -> boolean` answering `(disjoint? tax a <type> context)` with
-  everything that depends on `a` and `context` alone read once (`separation-frame`).
-  `disjoint?` is this asked once; `checks/disjoint-problem` asks it of every type the term
-  already holds.  A type `a` no declaration reaches answers false without looking at the
-  candidate.  `exempt?` is the `siblingDisjointException` read `(fn [x y])`, consulted by the
-  three mark arms and never by the `disjoint` arm: by default the exceptions `context`
-  reads (`exemption`); `(constantly false)` reads none."
+  "A predicate `type -> boolean` answering `(disjoint? tax a <type> context)`, with what
+  depends on `a` and `context` alone read once (`separation-frame`).  `exempt?` is the
+  `siblingDisjointException` read `(fn [x y])` the three mark arms consult: by default the
+  exceptions `context` reads (`exemption`); `(constantly false)` reads none."
   ([tax a context] (disjointness-test tax a context (exemption tax context)))
   ([tax a context exempt?]
    (or (separation-test tax a context exempt?) (constantly false))))
 
 (defn separating-partners
-  "The types a visible declaration separates `a` from: every `y` such that some supertype
-  of `a` is declared `(disjoint x y)` with `x` not `y`, shares a disjoint metatype with `y`,
-  stands beside `y` as a proper specialization of one `(sibling_disjoint C)` parent, or
-  stands beside `y` in one `partition` declaration: the four arms of `disjointness-test`,
-  with the same global genl-relatedness guard and `siblingDisjointException` exemptions on
-  the latter three.  Every type disjoint from `a` is a subtype of one of these and of
-  nothing else, so `(disjoint a ?t)` is `specs` of this set.  `exempt?` is as for
-  `disjointness-test`."
+  "The types a visible declaration separates `a` from, through the four arms of
+  `disjointness-test` under its guards and exemptions: `(disjoint a ?t)` is `specs` of
+  this set.  `exempt?` is as for `disjointness-test`."
   ([tax a context] (separating-partners tax a context (exemption tax context)))
   ([tax a context exempt?]
    (let [{:keys [scoped? seps metas sibs parts pair-vis? member-vis?]} (separation-frame tax a context)
-         ;; global genl-relatedness, for the reason `disjointness-test` states
+         ;; global, as in `separation-test`
          genl-related? (fn [x y] (or (genl?-global tax x y) (genl?-global tax y x)))]
      (persistent!
       (as-> (transient #{}) acc
@@ -5227,9 +4875,7 @@
                               acc))
                           acc ms))
                 acc metas)
-        ;; a sibling-disjoint parent separates `a` from every proper specialization of
-        ;; `c` a non-genl-related, non-exempted supertype of `a` sits beside — the
-        ;; enumeration side of the same guarded clique `disjointness-test` tests.
+        ;; the sibling arm: every proper specialization of `c`
         (reduce (fn [acc [c _ below-a]]
                   (reduce (fn [acc y]
                             (if (and (not= y c)
@@ -5240,9 +4886,7 @@
                               acc))
                           acc (if scoped? (specs tax c context) (specs-global tax c))))
                 acc sibs)
-        ;; a partition separates `a` from every other part of a declaration holding a
-        ;; non-genl-related, non-exempted supertype of `a` — the enumeration side of the
-        ;; partition arm, written as the metatype arm above is.
+        ;; the cover arm: every other part
         (reduce (fn [acc [ps in-a]]
                   (reduce (fn [acc y]
                             (if (some #(and (not= % y) (not (genl-related? % y))
@@ -5266,7 +4910,7 @@
    (let [{:keys [seps metas sibs parts pair-vis? member-vis?]} (separation-frame tax a context)]
      (if (and (empty? seps) (empty? metas) (empty? sibs) (empty? parts))
        #{}
-       ;; global genl-relatedness, for the reason `disjointness-test` states
+       ;; global, as in `separation-test`
        (let [bs      (genls-at tax b context)
              sep?    (fn [x y] (and (not= x y)
                                     (not (genl?-global tax x y)) (not (genl?-global tax y x))
@@ -5297,8 +4941,7 @@
   `genl` subsumptions climbed (`a` to `x`, `b` to `y`, and for a `sibling_disjoint` parent
   `c` also `x` and `y` to `c`; a reflexive one is left out).  Empty exactly when
   `disjointness-test` reading no exemption answers false from `a`'s side.  A route through a
-  mark carries `:mark? true`, which an exception can exempt (`route-exempted?`).  A placed
-  nogood names one route as its grounds (docs/nmtms.md)."
+  mark carries `:mark? true`, which an exception can exempt (`route-exempted?`)."
   [tax a b]
   (let [{:keys [seps metas sibs parts]} (separation-frame tax a nil)
         bs     (separable-genls tax b)
@@ -5319,46 +4962,45 @@
        (route #{k} x y)))))
 
 (defn route-exempted?
-  "Does a `siblingDisjointException` that `context` reads (a context or an ancestor set)
-  exempt the separated pair of the mark route `route` (`separation-routes`, `:mark?`)?
-  False for a route through a stated `disjoint` and for a route with no `:pair`."
-  [tax {:keys [pair mark?]} context]
-  (boolean (and mark? pair ((exemption tax context) (first pair) (second pair)))))
+  "Does a `siblingDisjointException` that `context` reads (a context or an ancestor set),
+  or that the read `exempt?` (`(fn [x y])`, `believed-exemption`) names, exempt the
+  separated pair of the mark route `route` (`separation-routes`, `:mark?`)?  False for a
+  route through a stated `disjoint` and for a route with no `:pair`."
+  ([tax route context] (route-exempted? route (exemption tax context)))
+  ([{:keys [pair mark?]} exempt?]
+   (boolean (and mark? pair (exempt? (first pair) (second pair))))))
 
 (defn monotonic-route-witness
   "What a reader at `context` reads the separation route `route` (`separation-routes`)
-  through when the route answers a denial, or nil when the reader reads no denial off it.
-  Three conditions (docs/taxonomy.md, \"A separation answers a denial\"): every flat-cache
-  key of the route has a supporter the reader sees (`visible-supporters`) that
-  `supporter-class` reads believed, and a disjoint metatype's `[:member m y]` membership
-  reads `:monotonic`; no `siblingDisjointException` the reader sees exempts the pair
-  (`route-exempted?`); each subsumption the route climbs has a path whose every edge holds
-  at `:monotonic` (`reach-support` with `supporter-class`).  `supporter-class` is a live
-  `handle -> defeat-class` read, nil for OUT.  The witness is `{:keys :pair :supports
-  :edges}`."
-  [tax {:keys [keys links pair] :as route} context supporter-class]
-  (let [mono? #(= :monotonic (supporter-class %))]
-    (when-not (route-exempted? tax route context)
-      (when-let [sups (reduce (fn [acc k]
-                                (if-let [h (first (filter (if (= :member (first k)) mono? supporter-class)
-                                                          (sort (visible-supporters tax k context))))]
-                                  (conj acc h)
-                                  (reduced nil)))
-                              [] (nm/sort-by-content-key nm/print-key compare keys))]
-        (when-let [edges (reduce (fn [acc [sub super]]
-                                   (let [path (reach-support tax :genl sub super context
-                                                             supporter-class [:monotonic])]
-                                     (if (and path (every? #(mono? (first %)) path))
-                                       (into acc path)
-                                       (reduced nil))))
-                                 [] links)]
-          {:keys keys :pair pair :supports sups :edges edges})))))
+  through when the route answers a denial (docs/taxonomy.md, \"A separation answers a
+  denial\"), as `{:keys :pair :supports :edges}`, or nil: a believed supporter the reader
+  sees per key (`:monotonic` for a `[:member m y]`), no exemption (`route-exempted?`), and
+  a `:monotonic` path per subsumption climbed (`reach-support`).  `supporter-class` is a
+  live `handle -> defeat-class` read, nil for OUT.  `exempt?` is as for
+  `disjointness-test`, by default the exceptions `context` reads (`exemption`)."
+  ([tax route context supporter-class]
+   (monotonic-route-witness tax route context supporter-class (exemption tax context)))
+  ([tax {:keys [keys links pair] :as route} context supporter-class exempt?]
+   (let [mono? #(= :monotonic (supporter-class %))]
+     (when-not (route-exempted? route exempt?)
+       (when-let [sups (reduce (fn [acc k]
+                                 (if-let [h (first (filter (if (= :member (first k)) mono? supporter-class)
+                                                           (sort (visible-supporters tax k context))))]
+                                   (conj acc h)
+                                   (reduced nil)))
+                               [] (nm/sort-by-content-key nm/print-key compare keys))]
+         (when-let [edges (reduce (fn [acc [sub super]]
+                                    (let [path (reach-support tax :genl sub super context
+                                                              supporter-class [:monotonic])]
+                                      (if (and path (every? #(mono? (first %)) path))
+                                        (into acc path)
+                                        (reduced nil))))
+                                  [] links)]
+           {:keys keys :pair pair :supports sups :edges edges}))))))
 
 (defn separation-routes-held
-  "`separation-routes` of `a` and `b`, as a vector held in the closure cache under the
-  `genl` generation and the separation inputs: the routes are read over the unscoped
-  closures and the declarations alone, so a reader asking one pair again before either
-  moves reads a map entry (`res/separation-denials`, `membership/cover-routes`)."
+  "`separation-routes` of `a` and `b` as a vector, held in the closure cache under the
+  `genl` generation and the separation inputs."
   [tax a b]
   (let [t   @tax
         lru (:closure-lru t)
@@ -5368,11 +5010,8 @@
 
 (defn pair-separated?
   "Does a declaration separate the type `a` from the type `b` over the unscoped closures,
-  with no `siblingDisjointException` read: `separation-test` with no reader and no
-  exemption, a superset over every reader, and symmetric.  Held in the closure cache
-  under the `genl` generation and the separation inputs, so the membership family's cover
-  arm (`membership/term-nogoods`) tests a held type against a part once per value and
-  reads a map entry after."
+  with no `siblingDisjointException` read?  A superset over every reader, symmetric, and
+  held in the closure cache under the `genl` generation and the separation inputs."
   [tax a b]
   (let [t   @tax
         lru (:closure-lru t)
@@ -5384,15 +5023,9 @@
                                               (apply [b])))))))
 
 (defn separating-pairs
-  "Every **ordered** pair `[x y]`, `x` ≠ `y`, that a visible declaration separates —
-  the declared pairs in both directions, plus each disjoint metatype's members against
-  each other.
-
-  `separating-partners` with neither side given, and it answers the same question for
-  the goal that gives nothing away: `(disjoint ?x ?y)` is `specs(x) × specs(y)` over
-  these.  Bounded by the declaration set by construction, which is what keeps a
-  two-variable goal — a shape a user types by accident — from being a walk over the
-  vocabulary squared."
+  "Every ordered pair `[x y]`, `x` ≠ `y`, that a visible declaration separates through
+  the four arms of `disjointness-test`: `separating-partners` with neither side given, so
+  `(disjoint ?x ?y)` is `specs(x) × specs(y)` over these."
   [tax context]
   (let [scoped? (scoped-context? context)
         t       @tax
@@ -5414,8 +5047,6 @@
                       (not (genl?-global tax y x))
                       (not (exempt? x y)))]
        [x y])
-     ;; each sibling-disjoint parent contributes its proper specializations against each
-     ;; other, minus the genl-related pairs and the exempted pairs the clique spares
      (for [c  (:sibling-disjoint t)
            :when (vis? [:sib-disjoint c])
            :let  [ss (disj (if scoped? (specs tax c context) (specs-global tax c)) c)]
@@ -5426,8 +5057,6 @@
                       (not (genl?-global tax y x))
                       (not (exempt? x y)))]
        [x y])
-     ;; each partition contributes its parts against each other, under the same two
-     ;; guards — the metatype arm's member set, read off a `partition` declaration
      (for [[whole ps kind] (:partitions t)
            :when (vis? [:cover [whole ps] kind])
            x  ps
@@ -5439,26 +5068,19 @@
        [x y]))))
 
 (defn disjoint?
-  "Are types a and b provably disjoint?  True when some supertype of a and some different
-  supertype of b are separated: by a declared `(disjoint x y)`, by both being members of one
-  disjoint metatype, by both being non-genl-related proper specializations of one
-  `(sibling_disjoint C)` parent (genl-relatedness read globally), or by both being parts of
-  one `partition` declaration.  Disjointness is inherited downward through `genl`.  The
-  context arity scopes the two `genls` closures, a `(disjoint x y)` pair's supporters and the
-  metatype arm's mark and memberships.  `context` may be an ancestor set: the closures and
-  declarations read are those some supporter states in the set, with no belief callback
-  (`genls-asserted-in`).  Monotone in the visibility of declarations and edges, except a
-  `siblingDisjointException`, which spares its pair at a reader that sees it.  An unscoped
-  read sees every exception.  See docs/taxonomy.md, \"Disjointness\"."
+  "Are types `a` and `b` provably disjoint: is some supertype of `a` separated from a
+  different supertype of `b` by a declaration `disjointness-test` reads?  `context` scopes
+  the closures and the declarations.  An ancestor set reads what some supporter states in
+  the set, with no belief callback (`genls-asserted-in`).  See docs/taxonomy.md,
+  \"Disjointness\"."
   ([tax a b] ((disjointness-test tax a nil) b))
   ([tax a b context] ((disjointness-test tax a context) b)))
 
 ;; ---- disjointness witnesses: what a clash's joint visibility rests on ----
 
 (defn- requirement
-  "The context choices a supporting-context set imposes on a witness — nil when it
-  imposes none (a supporter with no recorded context is seen from everywhere, so
-  the ingredient never constrains the reader)."
+  "The context choices a supporting-context set imposes on a witness, or nil when it
+  imposes none: a supporter with no recorded context is seen from everywhere."
   [cs]
   (when-not (contains? cs nil) (not-empty cs)))
 
@@ -5531,9 +5153,7 @@
                       (not (genl?-global tax x y)) (not (genl?-global tax y x)))  ; genl-related overlap, never disjoint
            w (leg-witnesses rel [[a x] [b y]] [] (keep req [[:metatype m] [:member m x] [:member m y]]))]
        w)
-     ;; the sibling-disjoint arm: `x` and `y` are non-genl-related proper specializations
-     ;; of a marked parent `c`, so the derivation rests on the paths up to each separated
-     ;; type, the paths making each a specialization of `c`, and the mark itself.
+     ;; the sibling arm also climbs from `x` and `y` to the parent `c`
      (for [c (:sibling-disjoint t)
            :let  [mreq (req [:sib-disjoint c])]
            x as, y bs
@@ -5542,9 +5162,7 @@
                       (not (genl?-global tax x y)) (not (genl?-global tax y x)))
            w (leg-witnesses rel [[a x] [b y] [x c] [y c]] [] (when mreq [mreq]))]
        w)
-     ;; the cover arm: `(partition W P1 P2 …)` and `(separating W P1 P2 …)` separate their parts,
-     ;; so the derivation rests on the paths up to two distinct parts and the declaration;
-     ;; the parts vector is the one `cover-key` normalized
+     ;; the cover arm; `ps` is the vector `cover-key` sorted
      (for [[whole ps kind] (:partitions t)
            :let  [creq (req [:cover [whole ps] kind])
                   psx  (set ps)]
@@ -5567,7 +5185,8 @@
   (del-supported! tax [:compound-rewrite target] handle))
 
 (defn compound-rewrites?
-  "Coarse global presence of active compound bindings, not reader-local authority."
+  "Does any context hold an active compound rewrite binding?  The answer is global and
+  says nothing of what a reader sees."
   [tax]
   (boolean (seq (:compound-targets @tax))))
 
@@ -5582,9 +5201,8 @@
 
 (defn- keyed-entry-believed?
   "Does `context` believe a supporter of flat-cache entry `k`, each supporter read as
-  visible from every context?  A permuting mark is read from every context, so only a
-  `defeat` or an `except` the reader sees takes it away there (docs/canonicalization.md,
-  \"A mark a reader does not believe\")."
+  visible from every context?  See docs/canonicalization.md, \"A mark a reader does not
+  believe\"."
   [tax k context]
   (let [t @tax]
     (or (not (supporter-filter-active? t))
@@ -5593,12 +5211,9 @@
 
 (defn has-prop?
   "Does `pred` carry property `kind` — anywhere, or (with `context`) declared from
-  a context the reader can see?
-
-  `:symmetric` and `:commutative` are read from every context, as the store sorts a fact
-  stated in a context that sees no statement of the mark.  With a context they answer whether
-  that context believes a statement (`keyed-entry-believed?`), which a `defeat` or an
-  `except` it sees takes away."
+  a context the reader can see?  `:symmetric` and `:commutative` are read from every
+  context: with a context they answer whether it believes a statement
+  (`keyed-entry-believed?`; docs/contexts.md, \"Where a relation property is read from\")."
   ([tax kind pred] (contains? (get (:props @tax) kind) pred))
   ([tax kind pred context]
    (let [t @tax]
@@ -5619,18 +5234,16 @@
 (defn mention-marks
   "The two kinds of head that make a position a mention (a term named as syntax), as
   `{:quoting #{…} :modal #{…}}`, read once per walk.  `:quoting` is `sx/quoting-functors`
-  (`Quote`, `Quasiquote`); `:modal` is the `modal_predicate` marks, read globally
-  (docs/belief.md).  Both are opaque to identity congruence and follow a `rewriteOf`
-  spelling rename.  See docs/taxonomy.md, \"Predicate metadata reads\"."
+  (`Quote`, `Quasiquote`); `:modal` is the `modal_predicate` marks, read globally.  See
+  docs/taxonomy.md, \"Predicate metadata reads\"."
   [tax]
   {:quoting sx/quoting-functors :modal (props tax :modal)})
 
 (defn props-over
   "`p` and every super-predicate of it carrying property `kind`, anywhere or (with
   `context`) declared from a context the reader can see, walking only the `genl` edges
-  visible from it.  Empty when none does.  For the properties a violation is convicted
-  against, not for the generative ones (`transitive`, `symmetric`, `reflexive`,
-  `transitiveInArg`).  See docs/taxonomy.md, \"Predicate metadata reads\"."
+  visible from it; empty when none does.  See docs/taxonomy.md, \"Predicate metadata
+  reads\"."
   ([tax kind p] (props-over tax kind p nil))
   ([tax kind p context]
    (let [marked (get-in @tax [:props kind])]
@@ -5642,9 +5255,8 @@
 
 (defn props-over-among
   "`props-over` with no context, read off the `kind` `:props` set's cut of `p`'s global
-  closure (`genls-global-among`) rather than the closure: `memo` is a volatile map the
-  caller keeps for one `:props` value over one still taxonomy, so a caller asking it of many predicates
-  pays the edges once rather than a closure per predicate."
+  closure (`genls-global-among`).  `memo` is a volatile map the caller keeps for one
+  `:props` value over one still taxonomy."
   [tax kind p memo]
   (let [marked (get-in @tax [:props kind])]
     (if (empty? marked)
@@ -5653,18 +5265,13 @@
 
 (def closure-relations
   "The two relations whose transitive closure the engine caches and answers itself,
-  `genl` and `genlCx`.  They are held out of the generic `:transitive` prop machinery, so a
-  `(transitive genl)` fact stays queryable but inert.  `provers/transitive-predicates` and
-  `inherit/virtual-relations` are both this set, and `special`'s mark ingestion reads it as
-  the skip-set.  Read off the declarations (`:edge` storage kind)."
+  `genl` and `genlCx`: the `:edge` storage kind's terms (docs/predicates.md)."
   (set (keys (pr/by-storage :edge))))
 
 (def arg-declaration-props
   "Per argument-constraint kind, the `:props` set its subject is marked under:
-  `(arg parentOf 1 person)` marks `parentOf` as declaring `arg`.  The set is global, so a
-  filter built on it is a superset of what any context sees.  Read off the declarations: the
-  family is `predicates/:argument-constraint` and the keyword is each spelling's `:prop`
-  storage target.  See docs/taxonomy.md, \"Predicate metadata reads\"."
+  `(arg parentOf 1 person)` marks `parentOf` as declaring `arg`.  The set is global.  See
+  docs/predicates.md and docs/taxonomy.md, \"Predicate metadata reads\"."
   (into (sorted-map)
         (map (juxt identity pr/prop-kind))
         (pr/family :argument-constraint)))
@@ -5672,27 +5279,17 @@
 (def functional-family-marks
   "The spellings of the functional mark, each with its written shape: `:mark` for
   `(functional P)`, `:mark-in-arg` for `(functionalInArg P n)`.  The marked predicate is
-  argument 1 of either.  Read back from `predicates/mark-families`, where a third spelling
-  is added.  The spellings store apart (`:functional` prop, `:functional-in-arg` table), so
-  they share a family and argument 1 and no storage."
+  argument 1 of either (docs/predicates.md)."
   (pr/by-family :functional))
 
-;; The supporters behind a flat-cache entry, read back, for a consumer that justifies
-;; something on a declaration.  Every stored supporter is returned, believed or not, so a
-;; derivation revives when its supporter does.
 (defn- cache-supporters [tax k] (into #{} (keys (supporters-of @tax k))))
 (defn prop-supporters
-  "The **handles** of the sentexes declaring property `kind` of `pred`, as a set —
-  every one of them, defeated members included, which is what lets a derivation resting
-  on one revive by itself when that supporter does.
-
-  Handles, not sentexes: the callers put these straight into a justification's
-  antecedents, and a set has no order for such a list to inherit."
+  "The handles of the sentexes declaring property `kind` of `pred`, as a set, defeated
+  members included, so a justification resting on them revives with its supporter."
   [tax kind pred] (cache-supporters tax [:prop kind pred]))
 
 (defn prop-supporter-contexts
-  "`prop-supporters` with the context each was stated in, as `{handle context}` — for a
-  caller that names only the statements its reader sees."
+  "`prop-supporters` with the context each was stated in, as `{handle context}`."
   [tax kind pred] (supporters-of @tax [:prop kind pred]))
 
 (defn add-inverse
@@ -5716,8 +5313,7 @@
 (defn declared-arity
   "The arity `pred` is declared with, or nil: anywhere, or (with `context`) declared from
   a context the reader can see.  Nil when the visible declarations give two different
-  arities.  Cached because the arity check runs on every assertion (docs/taxonomy.md,
-  \"Predicate metadata reads\")."
+  arities (docs/taxonomy.md, \"Predicate metadata reads\")."
   ([tax pred] (declared-arity tax pred nil))
   ([tax pred context]
    (let [ns'  (get-in @tax [:arity pred])
@@ -5733,20 +5329,15 @@
   (del-supported! tax [:functional-in-arg pred n] handle))
 
 (defn functional-in-arg-supporters
-  "The **handles** of the sentexes declaring `(functionalInArg pred n)`, as a set.
-
-  The `functionalInArg` twin of `prop-supporters`, and it keys on the *pair*: a merge
-  derived under `(functionalInArg P 3)` rests on the declarations naming position 3, not
-  on every `functionalInArg` declaration `P` happens to carry.  Defeated members
-  included, for the reason `prop-supporters` gives."
+  "`prop-supporters` for the declarations of `(functionalInArg pred n)`: those naming
+  position `n`, not every `functionalInArg` declaration of `pred`."
   [tax pred n] (cache-supporters tax [:functional-in-arg pred n]))
 
 (defn functional-in-arg-over
   "`[pred n]` pairs: `p` and every super-predicate of it carrying a
   `(functionalInArg pred n)` declaration, anywhere or (with `context`) declared from a
-  context the reader can see.  Empty when none does.  `props-over`'s shape, walking up for
-  its reason.  Storage is `arity`'s table; `::prop-kind` is not extended.  Does not collapse
-  to a single `n`."
+  context the reader can see; empty when none does.  See docs/taxonomy.md, \"Predicate
+  metadata reads\"."
   ([tax p] (functional-in-arg-over tax p nil))
   ([tax p context]
    (let [table (get @tax :functional-in-arg {})]
@@ -5764,8 +5355,7 @@
 
 (defn functional-in-arg-predicates
   "Every predicate carrying any `functionalInArg` mark, at any position, as a set: one map
-  read, no closure walk.  For callers with no probe predicate
-  (`special/equate-under-context-edge`)."
+  read, no closure walk."
   [tax] (set (keys (get @tax :functional-in-arg {}))))
 
 (defn add-commuting
@@ -5782,10 +5372,8 @@
   [tax pred group] (cache-supporters tax [:commuting pred group]))
 
 (defn commuting-groups
-  "The commutativity group descriptors declared of `pred` itself, as a set; empty for all
-  but a handful of predicates.  The exact functor, and global: a commutativity mark
-  canonicalizes (`res/kb-sentex`, `res/spelling-planner`) and a `genl` edge below it does not
-  make the sub-predicate commutative.  One map read."
+  "The commutativity group descriptors declared of `pred` itself, as a set, read off the
+  exact functor and globally (docs/taxonomy.md, \"Predicate metadata reads\")."
   [tax pred] (get (:commuting @tax) pred #{}))
 
 (defn add-meet
@@ -5796,9 +5384,8 @@
 (defn del-meet! [tax f order handle] (del-supported! tax [:meet f order] handle))
 
 (defn meet-orders
-  "The orders `f` is declared the meet of, as a set; empty for nearly every function.
-  The exact functor, and global, for `commuting-groups`' reasons: the mark decides the
-  stored key of an application of `f`, which every reader shares."
+  "The orders `f` is declared the meet of, as a set, read off the exact functor and
+  globally, as `commuting-groups` is."
   [tax f] (get (:meet @tax) f #{}))
 
 (defn meet-functions
@@ -5819,8 +5406,8 @@
 (defn del-distinct! [tax f n handle] (del-supported! tax [:distinct f n] handle))
 
 (defn distinct-positions
-  "The positions `f` is declared distinct from, as a set; empty for nearly every function.
-  The exact functor, and global, for `commuting-groups`' reasons."
+  "The positions `f` is declared distinct from, as a set, read off the exact functor and
+  globally, as `commuting-groups` is."
   [tax f] (get (:distinct @tax) f #{}))
 
 (defn distinct-supporters
@@ -5829,42 +5416,30 @@
   [tax f n] (cache-supporters tax [:distinct f n]))
 
 (defn commuting-predicates-among
-  "The members of `specs` carrying any commutativity group, as a set, or nil when none do:
-  `commuting-groups` mirrored for a caller holding a spec closure.  Iterates the table's
-  entries, so a miss allocates nothing."
+  "The members of `specs` carrying any commutativity group, as a set, or nil when none do."
   [tax specs]
   (let [table (get @tax :commuting {})]
     (when (seq table)
       (not-empty (into #{} (comp (map key) (filter #(contains? specs %))) table)))))
 
 (defn commuting-declared?
-  "Does any predicate carry a commutativity group?  The table-wide presence check a caller
-  reads before it builds the spec closure `commuting-predicates-among` is asked over."
+  "Does any predicate carry a commutativity group?"
   [tax]
   (boolean (seq (get @tax :commuting))))
 
 (defn functional-family-declared?
-  "Does the taxonomy carry a functional-family mark of either spelling: the global,
-  unscoped presence check every merge entry point of that family reads before it reads any
-  extent?  Two set-emptiness reads; see `functional-family-marks`."
+  "Does the taxonomy carry a functional-family mark of either spelling, anywhere?"
   [tax]
   (boolean (or (seq (props tax :functional))
                (seq (functional-in-arg-predicates tax)))))
 
 (defn inverses-of
-  "**Every** predicate declared inverse to `p`, as a set — anywhere, or (with `context`)
-  the ones declared from a context the reader can see.  Empty when none is.
-
-  Nearly every predicate has none, so a caller probing per partner does one map read and
-  no work; the set has more than one member only where a KB declared `(inverse P Q)` and
-  `(inverse P R)`, which nothing refuses.  This is the reader a *step relation* wants —
-  a hop somebody recorded on any declared partner is a hop, and answering off one of them
-  would leave the others silently off the graph."
+  "Every predicate declared inverse to `p`, as a set: anywhere, or (with `context`) the
+  ones declared from a context the reader can see.  Empty when none is."
   ([tax p] (get-in @tax [:inverse p] #{}))
   ([tax p context]
    (let [qs (get-in @tax [:inverse p] #{})]
-     ;; the empty case first: a transitive walk asks this per node, and reaching `closure-of`
-     ;; before finding no partner would charge every walk a genlCx closure lookup per hop
+     ;; the empty case first: a transitive walk asks this per node
      (if (or (empty? qs) (not (or (scoped-context? context) (own-reading? context))))
        qs
        (into #{} (filter #(cache-entry-visible? tax (inverse-key p %) context)) qs)))))
@@ -5889,8 +5464,6 @@
        (into #{} (mapcat inv) ps)))))
 
 ;; ---- negates: two relations that never hold of the same arguments --------
-;; `(negates P Q)` is a symmetric pair in the `:negates` adjacency (`index-symmetric`),
-;; keyed `[:negates #{P Q}]`; readers walk up from a tuple's functor, as `props-over` does.
 
 (defn negates?
   "Does the taxonomy hold a `negates` declaration?  One map read."
@@ -5913,10 +5486,9 @@
        (into #{} (filter #(cache-entry-visible? tax (negates-key p %) context)) qs)))))
 
 (defn negates-over
-  "`[P R]` for each predicate `P` at or above `q` and each `R` declared to negate `P`: a
-  tuple of `q` is a tuple of `P`, so no tuple of `R`'s spec subtree holds of its
-  arguments.  Over the unscoped closure, or (with `context`) the edges and declarations
-  the reader sees.  One map read on a KB with no declaration."
+  "`[P R]` for each predicate `P` at or above `q` and each `R` declared to negate `P`:
+  over the unscoped closure, or (with `context`) the edges and declarations the reader
+  sees."
   ([tax q] (negates-over tax q nil))
   ([tax q context]
    (let [table (:negates @tax)]
@@ -5930,11 +5502,7 @@
              (if (some? context) (genls tax q context) (genls-global tax q)))))))
 
 ;; ---- genlInverse: binary genl with the arguments swapped ----------------
-;; `(genlInverse P Q)` says a `(P x y)` tuple is a `(Q y x)` tuple, and `(inverse P Q)`
-;; is read as the two edges `P → Q` and `Q → P`.  Either kind is a swap edge.  The edges are
-;; flat-cache entries and never edges of the `genl` relation.  The signed closure reads
-;; them, keeping a parity bit that a swap edge flips, so an odd-parity predicate is read
-;; with its arguments swapped.
+;; See docs/inference.md, "`genlInverse`: the fan with the arguments swapped".
 
 (defn genl-inverse-key
   "The flat-cache key a `(genlInverse p q)` declaration installs."
@@ -5987,11 +5555,15 @@
 (defn- swap-edge-supporters
   "The `[handle ctx]` supporters of the swap edge `p → q` a reader at `context` uses: the
   `(genlInverse p q)` declaration's and the `inverse` declaration's between `p` and `q`
-  (`visible-flat-supporters`)."
+  (`visible-flat-supporters`), without the ones the reading in force reads OUT
+  (`drop-out-supporters`).  A flat-cache key records no believed context set, so outside
+  an exception filter no other read drops an OUT supporter."
   [tax p q context]
   (let [t @tax]
-    (into (visible-flat-supporters tax t (genl-inverse-key p q) context)
-          (visible-flat-supporters tax t (inverse-key p q) context))))
+    (drop-out-supporters t nil
+                         (into (visible-flat-supporters tax t (genl-inverse-key p q) context)
+                               (visible-flat-supporters tax t (inverse-key p q) context))
+                         (constantly true))))
 
 (defn- signed-walk
   "`[straight swapped]` from `p` over `[predicate parity]` states: `close` takes a
@@ -6017,9 +5589,7 @@
   clock: a new clock value drops the slot's entries of the old one.  Read afresh when the
   taxonomy holds no memo.  The key carries the reading (`*network-belief*`, `*search*`),
   and a value that read a route question still open is not held (`caches/held-if-settled`).
-
-  Public so a reader above this namespace can hold a value it derives from the taxonomy
-  and the store for the same stretch, under a slot of its own (`res/arg-constraints`)."
+  A reader above this namespace holds a value under a slot of its own (`res/arg-constraints`)."
   [tax slot k read]
   (if-let [memo (:closure-memo @tax)]
     (let [clock (observe/change-clock (:clock @tax))
@@ -6126,12 +5696,10 @@
 
 (defn inverses-over
   "The partners a denial of `p` reads: each `Q` an `(inverse P' Q)` declares for a `P'`
-  at or above `p`.  `(not (Q y x))` is `(not (P' x y))`, and a denial of `P'` denies `p`.
-  With `context` and `supporter-class` (`contrapositive-closure`'s), `P'` ranges over
-  the straight half of `contrapositive-closure` and the declaration needs a visible
-  supporter `supporter-class` reads `:monotonic`, since a `:default` declaration does not
-  contrapose.  Without them, the unscoped superset over every `genl` edge and declaration,
-  for a trigger."
+  at or above `p`.  With `context` and `supporter-class` (`contrapositive-closure`'s),
+  `P'` ranges over the straight half of `contrapositive-closure` and the declaration needs
+  a visible supporter `supporter-class` reads `:monotonic`.  Without them, the unscoped
+  superset over every `genl` edge and declaration, for a trigger."
   ([tax p]
    (if (empty? (get @tax :inverse))
      #{}
@@ -6153,11 +5721,7 @@
   [tax p q context supporter-class]
   (let [cands (swap-edge-supporters tax p q context)]
     (when (seq cands)
-      (most-general-of
-       tax (if supporter-class
-             (let [top (top-supporter-class cands supporter-class)]
-               (filterv (fn [[h _]] (= top (or (supporter-class h) :default))) cands))
-             cands)))))
+      (most-general-of tax (if supporter-class (at-top-class cands supporter-class) cands)))))
 
 (defn signed-reach-support
   "A witness for `sub` reaching `super` through the signed closure with parity `swapped?`
@@ -6202,9 +5766,6 @@
                    [(reach-support tax :genl last-node super context supporter-class)])))))))
 
 ;; ---- what the taxonomy holds, declared ----------------------------------
-;; The closures (global and scoped) are one weighted LRU bounded by the terms it holds
-;; (`closure-memo-limit`, through the cache profile).  The visibility index is bounded by
-;; the context census, never by the read count.
 
 (caches/register-cache
  {:cache    :taxonomy-closures
@@ -6289,6 +5850,14 @@
   :retired-by {:edge :K :declared :K :edge-belief :K :recover :W :caches-cleared :W}
   :computed :read :imaged? false :at [[:taxonomy :supporters]]
   :note "`{:by-key {k {handle ctx}} :by-handle {handle #{k}}}` over the supporter families; a writer drops the entries its post moves, the settle's reconcile fills what it reads, and past the bound it is cleared"})
+
+(caches/register-derived
+ {:id :T13 :label "Statement kinds" :kind :cache :keyed-by :functor :reads [:T1]
+  :holds-content? false
+  :retired-by {:edge :K :edge-belief :K :recover :R :image-install :R}
+  :computed :read :imaged? false :at [[:taxonomy :genl-kind]]
+  :value (fn [kb] @(caches/value-at kb [:taxonomy :genl-kind]))
+  :note "per functor, the kind its `genl` ancestors give its statements for the existence checks (`statement-kind`): a `genl` edge entering or leaving the active set with a non-nil parent kind retires the child and its active subtypes (`drop-statement-kinds`), and the entry fills at the first read"})
 
 (caches/register-derived
  {:id :T3 :label "Equality partition" :kind :index :keyed-by :term :reads [:records :M1]

@@ -120,7 +120,7 @@
 
 (def ^:private selector-libs
   ["scripts/lib/failed-selectors.sh" "scripts/lib/ns-timings.sh"
-   "scripts/lib/suite-marks.sh" "scripts/lib/revision.sh"])
+   "scripts/lib/suite-marks.sh" "scripts/lib/revision.sh" "scripts/lib/ui.sh"])
 
 (defn- annotate
   "Run bash `script` in a scratch tree holding copies of `selector-libs` and the test file

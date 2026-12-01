@@ -296,10 +296,10 @@ page that holds it.
     `exceptWhen` or `set/defaultRule`, keeps the strength it was written at, and its
     conclusion is an ordinary belief at its antecedents' class, never a loser;
     `core.txt`'s `injective_predicate`, `surjective_predicate` and `bijective_predicate` rules are the case. Each firing
-    of any other rule whose conclusion is a forced-monotonic literal or its denial is
-    stored and held void, `core/violations` reads a `:forced-conclusion` entry for it, and
-    `why-not` on its conclusion names the antecedent predicates that are not
-    forced-monotonic. A declaration stated in any context puts its predicate on `forced(C)`
+    whose conclusion is a forced-monotonic literal or its denial, of any other rule or
+    through a matched stored literal outside the set, is stored and held void, `core/violations` reads a `:forced-conclusion` entry for it, and
+    `why-not` on its conclusion names the antecedent and matched-literal predicates that
+    are not forced-monotonic. A declaration stated in any context puts its predicate on `forced(C)`
     at the contexts `C` that see it and believe it and at no other, so the verdict, the
     denial's defeat and the forced-monotonic rule all follow the reader; the reader decides
     a declaration's own defeat over the baseline set alone (`exc/forced-state`). A

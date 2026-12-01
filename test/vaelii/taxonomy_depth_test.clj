@@ -1,26 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.taxonomy-depth-test
-  "The `genl` / `genlCx` **depth potential** — the topological ranking that lets
-  `reachable?` reject most pairs in O(1) — and what a deferred batch does to it.
-
-  The potential is derived state with one invariant, over the **condensation**:
-  `edge x→y ⇒ depth[x] > depth[y]`, except inside a strongly connected component,
-  where the two are equal and mutual reachability is read off `:scc` instead.  Every
-  test here checks reads against the invariant rather than against particular depth
-  numbers, because the numbers legitimately differ between an incremental build
-  (`raise-depth` / `local-lift`, which only ever grow a depth) and a from-scratch one
-  (`repair-depths`, which computes each component's exact height).  What must never
-  differ is the answers.
-
-  Three costs are in tension and each has its own test:
-
-    * repairing per edge is O(that edge's descendants) — quadratic when edges arrive
-      child-first, which is why a batch defers it;
-    * a `:loose?` relation makes every read an unpruned walk, and `wff` runs one per
-      taxonomy edge asserted — which is why deferring must not simply go loose;
-    * `local-lift` is the middle: O(1) plus the source's in-degree, sound for the
-      parent-before-child order a hierarchy usually arrives in."
+  "The `genl` / `genlCx` depth potential over the condensation, eager, deferred and
+  repaired.  Every test checks reads against the invariant, not depth numbers, since an
+  incremental build and `repair-depths` rank the same graph with different numbers.  See
+  docs/taxonomy.md, \"What a batch does to the depth potential\"."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.taxonomy :as tax]
@@ -88,9 +72,6 @@
         (is (not (loose? t :genl)) "the repair clears the loose mark")))))
 
 (deftest parent-first-arrival-never-goes-loose
-  ;; The whole point of `local-lift`: a hierarchy loaded the way hierarchies are
-  ;; written keeps a sound potential *during* the batch, so reads stay pruned.  A
-  ;; blanket `:loose?` would have made every `wff` cycle check walk unpruned instead.
   (let [t (build (chain-edges 40 :parent-first) true)]
     (is (not (loose? t :genl)))
     (is (sound? t :genl) "sound without any repair having run"))
@@ -106,9 +87,6 @@
       (is (= (into #{} (map ty) (range 0 41)) (tax/genls-global t (ty 40)))))))
 
 (deftest genlCx-gets-the-same-treatment-as-genl
-  ;; Both relations run through one `activate`, so the deferral covers both — and
-  ;; `genlCx` is the one that matters most for a corpus load, whose topology file
-  ;; is written depth-sorted, i.e. exactly parent-first.
   (let [edges (map (fn [i] [(ctx i) (ctx (dec i)) i]) (range 1 41))
         build-ctx (fn [es defer?]
                     (let [t (tax/create-taxonomy)]
@@ -141,8 +119,6 @@
         (is (sound? t :genlCx))))))
 
 (deftest deferred-and-eager-agree-whatever-the-arrival-order
-  ;; Belief must not depend on arrival order.  Depth *numbers* may; the relation the
-  ;; potential prunes must not.
   (let [n     30
         base  (chain-edges n :parent-first)
         pairs (for [a (range 0 (inc n)) b (range 0 (inc n))] [(ty a) (ty b)])
@@ -169,10 +145,6 @@
       (is (sound? t :genl)))))
 
 (deftest an-insert-onto-a-loose-relation-does-not-build-on-the-stale-potential
-  ;; `activate` reads `:loose?`, not just the dynamic var: an eager insert arriving
-  ;; while the potential is unrepaired must not run `raise-depth` on a stale base
-  ;; (its termination argument rests on a cycle check made *with* that base), and
-  ;; must not silently re-enable pruning.
   (let [t      (build (chain-edges 20 :child-first) true)
         before (:depth (rel t :genl))]
     (is (loose? t :genl))
@@ -189,11 +161,6 @@
     (is (tax/genl?-global t (ty 20) 'droot_t))))
 
 (deftest a-cycle-closed-while-loose-is-condensed-where-it-closes
-  ;; The loose short-circuit governs the **acyclic** repair and nothing else.  `:scc` is
-  ;; not a pruning — `tax/placement-rep` collapses a mutually-visible group of contexts
-  ;; to one name through it — and a firing seeded by the closing edge reads it before
-  ;; the batch settles, so a component discovered only by `restore-depths` puts one
-  ;; claim in two contexts that see each other.
   (let [t (tax/create-taxonomy)]
     (binding [tax/*defer-depths?* true]
       (tax/add-genlCx t (ctx 1) (ctx 2) 1)
@@ -212,12 +179,7 @@
         (is (= before (:scc (rel t :genlCx))))))))
 
 (deftest a-cycle-is-ranked-as-one-component
-  ;; `wff` refuses a cyclic `genl` or `genlCx` edge, but the *taxonomy* must hold one
-  ;; anyway: a recovered or foreign store replays whatever is stored, past the checks.
-  ;; The pass condenses, so it terminates **and** leaves a sound potential —
-  ;; the members level with each other, everything else strictly ranked around them —
-  ;; and the depth-pruned reads stay exact, which the old raw-graph pass could not
-  ;; promise.
+  ;; The edges go in raw, past `wff`, as a recovered or foreign store replays them.
   (let [t (tax/create-taxonomy)]
     (binding [tax/*defer-depths?* true]
       (tax/add-genl t 'ca_t 'cb_t 1)
@@ -245,15 +207,6 @@
       (is (not (tax/genl?-global t 'ce_t 'ca_t))))))
 
 (deftest a-belief-move-remakes-a-component
-  ;; `refresh-beliefs` is the one path that changes the active edge set with no sentex
-  ;; added or removed, and it moves a component both ways: an edge leaving one splits
-  ;; it, an edge revived into a cycle closes a new one.  The two are not symmetric.  A
-  ;; split is answered where it happens — the component's own members are all that can
-  ;; have changed — so the relation stays ranked.  A merge is a question about the
-  ;; whole graph, so `activate` condenses the whole relation on the spot: the relation
-  ;; is never loose across it and `:scc` holds the merged component the moment the
-  ;; edge is active, which is what a forward placement reading it inside the same
-  ;; assert needs.
   (let [t   (tax/create-taxonomy)
         scc #(:scc (rel t :genlCx))]
     (tax/add-genlCx t 'CxCyA 'CxCyB 1)
@@ -283,21 +236,14 @@
 ;; ---- a lift out of a component ------------------------------------------
 
 (defn- within?
-  "Run `f` on a daemon thread and wait `ms` for it; true if it finished.  The one
-  operation here that can fail by **not returning at all** is bounded rather than
-  trusted, because a suite that hangs reports nothing — and the thread is a daemon so
-  the JVM can still exit out from under a runaway one."
+  "Run `f` on a daemon thread and wait `ms` for it; true if it finished.  A lift that
+  never terminates hangs the suite, so the test bounds it."
   [ms f]
   (let [th (doto (Thread. ^Runnable f) (.setDaemon true) (.start))]
     (.join th (long ms))
     (not (.isAlive th))))
 
 (deftest an-edge-out-of-a-cycle-lifts-the-whole-component
-  ;; The potential ranks the **condensation**, so a lift is a claim about a component
-  ;; rather than about a node: raising one member alone would leave it above its own
-  ;; mates, each of which then forces the next one round the cycle, and the lift never
-  ;; comes back.  The whole component moves together, which both terminates and stays
-  ;; sound.
   (let [t (tax/create-taxonomy)]
     (tax/add-genlCx t 'CxLfA 'CxLfB 1)
     (tax/add-genlCx t 'CxLfB 'CxLfA 2)
@@ -316,11 +262,6 @@
       (is (not (tax/sees? t 'CxLfZ 'CxLfA))))))
 
 (deftest a-deletion-that-cannot-split-a-component-leaves-it-alone
-  ;; A component's strong connectivity is a property of its own induced subgraph, so an
-  ;; edge with an endpoint outside it is not a member of that subgraph and cannot break
-  ;; it.  Neither the component nor the ranking is touched, which is what keeps the
-  ;; cost of a deletion the size of what it removed rather than the size of the
-  ;; relation.
   (let [t   (tax/create-taxonomy)
         scc #(:scc (rel t :genlCx))]
     (tax/add-genlCx t 'CxDsA 'CxDsB 1)
@@ -339,11 +280,8 @@
       (is (not (tax/sees? t 'CxDsA 'CxDsTop))))))
 
 (deftest a-split-ranks-the-pieces-against-each-other-without-going-loose
-  ;; The measured case: a three-context ring, one edge of it retracted.  What is left
-  ;; is a chain, and the chain has to be ranked — the members were level as one
-  ;; component and a level pair reads as mutually reachable.  The repair is scoped to
-  ;; the component that split, so the relation keeps its pruning and every unrelated
-  ;; context is untouched.
+  ;; A three-context ring with one edge retracted leaves a chain whose members were
+  ;; level, and a level pair in one component reads as mutually reachable.
   (let [t   (tax/create-taxonomy)
         scc #(:scc (rel t :genlCx))]
     (tax/add-genlCx t 'CxSpA 'CxSpB 1)
@@ -406,9 +344,6 @@
     (is (v/genl? kb a_t c_t))))
 
 (tu/deftest-kb an-aborted-batch-still-repairs-the-depth-potential
-  ;; The settle that would have repaired never runs — a cancelled load is exactly this
-  ;; shape — so the macro repairs on the way out.  Left loose, every later `genl?` and
-  ;; `sees?` would walk unpruned for the life of the KB.
   (tu/with-terms [p_t q_t r_t s_t]
     (is (thrown? clojure.lang.ExceptionInfo
                  (v/with-deferred-settle kb
@@ -422,8 +357,6 @@
     (is (v/genl? kb p_t s_t) "and everything the batch did land is still reachable")))
 
 (tu/deftest-kb recover-rebuilds-a-sound-potential
-  ;; `recover` replays every stored edge, which is a bulk load and is deferred like
-  ;; one; the repair runs before anything reads the relation back.
   (tu/with-terms [w_t x_t y_t z_t]
     (v/with-deferred-settle kb
       (v/assert kb (list 'genl w_t x_t) 'CxUniverse)
@@ -437,15 +370,8 @@
           "the closure survives the rebuild"))))
 
 (deftest a-deferred-cycle-close-marks-loose-instead-of-repairing
-  ;; `*defer-cycle-scc?*` is recovery's replay flag: the first cycle-closing edge marks
-  ;; the relation `:loose?`, every edge after it skips the detection walk (the branch is
-  ;; `loose?` either way), and `restore-depths` computes `:scc` once for the whole batch
-  ;; — instead of `activate` repairing the whole relation per cycle-closing edge.  The
-  ;; chain arrives parent-first (each edge's sub is a fresh node), so `local-lift` keeps
-  ;; it sound and never loose until the closing edge, which is the only operation the
-  ;; flag changes.  Two further chords then land while the relation is already loose.
-  ;; The one deferred repair must reach the same condensation the eager per-edge repair
-  ;; builds, whichever path got there.
+  ;; The chain arrives parent-first, so `local-lift` keeps it sound until the closing
+  ;; edge, the only operation the flag changes; two chords then land while loose.
   (letfn [(chain! [t]
             (tax/add-genl t 'h1_t 'h0_t 1)
             (tax/add-genl t 'h2_t 'h1_t 2)
@@ -490,13 +416,8 @@
           (is (tax/genl?-global t 'h4_t 'h3_t) "the sub below reaches through the component"))))))
 
 (tu/deftest-kb recover-rebuilds-a-cyclic-context-potential
-  ;; The acyclic recover test above never reaches the cyclic branch of `activate`.  A
-  ;; `genlCx` cycle is refused at assert, and `genlCx` is forced-monotonic,
-  ;; so no belief race forms one either: it reaches the taxonomy only from a foreign
-  ;; store.  The closing edge is written by a second KB over the same store whose
-  ;; taxonomy was never built, so no check reads the other two.  Recovery defers the
-  ;; repair through `*defer-cycle-scc?*`, so `restore-depths` is what has to land the
-  ;; component, and a second recover must rebuild what the first did.
+  ;; A `genlCx` cycle reaches the taxonomy only from a foreign store, so a second KB
+  ;; whose taxonomy was never built writes the closing edge past the check.
   (v/assert kb '(genlCx CxCycLo CxCycMid) 'CxUniverse)
   (v/assert kb '(genlCx CxCycMid CxCycHi) 'CxUniverse)      ; mid sees hi
   (let [raw (v/open-kb (assoc (tu/scratch-space) :recover? false))]

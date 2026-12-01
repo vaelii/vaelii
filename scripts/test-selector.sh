@@ -36,7 +36,10 @@
 #   VAELII_FULL_KB_DIR=<store> bash scripts/test-selector.sh :full-kb
 #   bash scripts/test-selector.sh :red [<namespace> …]
 #
-# Arguments after the selector pass through to `lein test`.
+# Arguments after the selector pass through to `lein test`, except `--tty` / `--no-tty`,
+# which the aliases add from leiningen's `System/console` (lein-shell pipes this script's
+# stdout).  On a terminal the run prints a title rule, a live row (scripts/lib/suite-marks.sh)
+# and a verdict, and the full report stays in the log; off one it streams the report.
 #
 # Exit: `lein test`'s own status.  Under `:red`: 0 when every red test fails, 1 when
 # one passes, 2 when the run printed no totals line or a test printed no verdict.
@@ -54,6 +57,14 @@ cd "$ROOT" || exit 1
   exit 2
 }
 SELECTOR="$1"; shift
+ARGS=()
+for a in "$@"; do
+  case "$a" in --tty) SUITE_TTY=1 ;; --no-tty) SUITE_TTY=0 ;; *) ARGS+=("$a") ;; esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+# shellcheck source=scripts/lib/suite-marks.sh
+. "$ROOT/scripts/lib/suite-marks.sh"
+LIVE=0; (( IS_TTY )) && [[ "$PROGRESS" == marks ]] && LIVE=1
 
 TEST_ROOT="logs/test"
 LOG="$TEST_ROOT/${SELECTOR#:}-run-$$.log"
@@ -67,15 +78,27 @@ revision_header "test $SELECTOR" >"$LOG"
 # green as `tee` is reports nothing.  This is the mistake test-parallel.sh names
 # in its header and reads an exit marker to avoid.  The verdict lines stay in the log
 # and off the terminal.
-lein test "$SELECTOR" "$@" 2>&1 | tee -a "$LOG" | grep -v '^TESTVERDICT'
-rc=${PIPESTATUS[0]}
+if (( LIVE )); then
+  RUN_NS_COUNT=$(selected_ns_count "$SELECTOR")
+  (( $# )) && RUN_NS_COUNT=$#                       # the namespaces named on the line
+  suite_title "test $SELECTOR" "$RUN_NS_COUNT of $NS_COUNT namespaces · $(revision_brief)"
+  suite_note "log $LOG"
+  RUN_START=$SECONDS
+  lein test "$SELECTOR" "$@" 2>&1 | tee -a "$LOG" | ns_progress
+  rc=${PIPESTATUS[0]}
+  suite_row "$([[ $rc -eq 0 || "$SELECTOR" == :red ]] && echo 1 || echo 0)" "$SELECTOR" "$LOG" \
+    "$((SECONDS - RUN_START))" "$(revision_hash)"
+else
+  lein test "$SELECTOR" "$@" 2>&1 | tee -a "$LOG" | grep -v '^TESTVERDICT'
+  rc=${PIPESTATUS[0]}
+fi
 
 ln -sfn "$(basename "$LOG")" "$TEST_ROOT/${SELECTOR#:}-latest" 2>/dev/null || true
 runlog_prune "$TEST_ROOT" "${TEST_KEEP_RUNS:-40}"
 
 # The totals out of the log, which is where clojure.test wrote them — this file
 # counts nothing of its own, so there is no second count to disagree.
-body=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG")
+body=$(ui_strip "$LOG")
 ran=$(printf '%s' "$body" | grep -E '^Ran [0-9]+ tests containing' | tail -1)
 bad=$(printf '%s' "$body" | grep -E '^[0-9]+ failures, [0-9]+ errors' | tail -1)
 
@@ -89,12 +112,17 @@ if [[ "$SELECTOR" == :red ]]; then
     echo "test-red: ${nverdicts} verdict line(s) for ${tests:-no} test(s) run; no verdict." >&2
     rc=2
   elif [[ $npassing -gt 0 ]]; then
-    echo
-    echo "test-red: ${npassing} of ${tests} red test(s) pass; drop the mark in the change that made each pass:"
-    printf '%s\n' "$passing" | sed 's/^/  lein test :only /'
+    if (( LIVE )); then
+      suite_verdict 0 "${npassing} of ${tests} red test(s) pass" "drop the mark in the change that made each pass"
+    else
+      echo
+      echo "test-red: ${npassing} of ${tests} red test(s) pass; drop the mark in the change that made each pass:"
+    fi
+    while IFS= read -r t; do printf '  %slein test :only %s%s\n' "$U_ACC" "$t" "$U_OFF"; done <<<"$passing"
     rc=1
   else
-    echo "test-red: all ${tests} red test(s) fail."
+    if (( LIVE )); then suite_verdict 1 "all ${tests} red test(s) fail"
+    else echo "test-red: all ${tests} red test(s) fail."; fi
     rc=0
   fi
   [[ $rc -eq 2 ]] || runlog_record test "$SELECTOR" "$([[ $rc -eq 0 ]] && echo passed || echo failed)" \
@@ -108,6 +136,10 @@ fi
 if [[ -n "$ran" && -n "$bad" ]]; then
   if [[ $rc -eq 0 && "$bad" == "0 failures, 0 errors"* ]]; then state=passed; else state=failed; fi
   runlog_record test "$SELECTOR" "$state" "${ran#Ran } — $bad" "$LOG"
+fi
+if (( LIVE )); then
+  if [[ $rc -eq 0 ]]; then suite_verdict 1 "test $SELECTOR passed"
+  else suite_verdict 0 "test $SELECTOR failed" "$LOG"; fi
 fi
 exit "$rc"
 }

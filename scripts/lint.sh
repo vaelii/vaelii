@@ -2,13 +2,15 @@
 # scripts/lint.sh — unified static-analysis runner behind `lein lint`.
 #
 # Runs every check (NOT fail-fast, so one pass surfaces every problem), captures
-# each one's output + exit code, and prints a uniform report: one ✓/✗ line per
-# check, a short summary on success, the full captured detail only under a FAILED
-# check, and a dim [Ns] on the slow ones.  Exit non-zero iff any check failed.
+# each one's output + exit code, and prints a uniform report under a title rule
+# (scripts/lib/ui.sh): one ✓/✗ line per check, the seconds of each one taking 2 or
+# more, `<scope> · <verdict>` on success (`summary`), and the full captured detail only
+# under a FAILED check.  On a terminal a running check's row counts its seconds in place.
+# Exit non-zero iff any check failed.
 #
 # The checks run in three concurrent LANES; see the LANES block below for the
-# split and why it is lanes rather than one job per check.  Rows still print in
-# check order, so the report reads the same as a serial run.  LINT_SERIAL=1
+# split and why it is lanes rather than one job per check.  Rows print in the order
+# the checks started (`report`).  LINT_SERIAL=1
 # runs the lanes one after another, for a machine with no headroom for two JVMs.
 #
 #   - glossary    structural lint for docs/glossary.md (badges + order + links)
@@ -69,30 +71,32 @@ export PYTHONUTF8=1
 
 # shellcheck source=scripts/lib/runlog.sh
 . "$ROOT/scripts/lib/runlog.sh"
+# shellcheck source=scripts/lib/ui.sh
+. "$ROOT/scripts/lib/ui.sh"
 
 LINT_ROOT="logs/lint"
 LOG="$LINT_ROOT/run-$$.log"
 mkdir -p "$LINT_ROOT" || exit 1
 
+# `--tty` / `--no-tty` come first from the `lein lint` alias, which reads leiningen's
+# `System/console`: lein-shell pipes this script's stdout, so `-t 1` cannot say whether
+# a terminal is watching.  Run directly, `-t 1` answers.
+IS_TTY=0; [[ -t 1 ]] && IS_TTY=1
+case "${1:-}" in
+  --tty)    IS_TTY=1; shift ;;
+  --no-tty) IS_TTY=0; shift ;;
+esac
+
 # Read the inherited VERBOSE env (or a -v arg) before normalizing it to 0/1 —
 # don't reset to 0 first, that would clobber `VERBOSE=1 lein lint`.
 if [[ "${1:-}" == "-v" || "${VERBOSE:-0}" == "1" ]]; then VERBOSE=1; else VERBOSE=0; fi
 
-# Colour: VAELII_COLOR=always|never forces; otherwise on for a capable terminal
-# (NO_COLOR / CI off).  `lein lint` pipes our stdout, so key off TERM as well as
-# `-t 1`, since TERM survives that pipe.
-color=0
-case "$(printf '%s' "${VAELII_COLOR:-}" | tr '[:upper:]' '[:lower:]')" in
-  always) color=1 ;;
-  never)  color=0 ;;
-  *) [[ -z "${NO_COLOR:-}" && -z "${CI:-}" \
-        && ( -t 1 || ( -n "${TERM:-}" && "${TERM:-}" != dumb ) ) ]] && color=1 ;;
-esac
-if [[ $color -eq 1 ]]; then
-  GREEN=$'\e[32m'; RED=$'\e[1;31m'; YELLOW=$'\e[33m'; DIM=$'\e[2m'; BOLD=$'\e[1m'; RST=$'\e[0m'
-else
-  GREEN=''; RED=''; YELLOW=''; DIM=''; BOLD=''; RST=''
-fi
+# Colour follows `ui_color_wanted` (scripts/lib/ui.sh).  LIVE repaints the row a check
+# is waiting on, so it wants a terminal and not merely colour.
+color=0; ui_color_wanted "$IS_TTY" && color=1
+ui_init "$color"
+LIVE=0; (( IS_TTY && color )) && LIVE=1
+COLS=$(ui_cols); (( COLS > 100 )) && COLS=100
 
 pass=0; fail=0; failed_labels=()
 # The `.XXXXXX` is mandatory, not decoration.  `-t` means two different things:
@@ -105,56 +109,111 @@ pass=0; fail=0; failed_labels=()
 DIR="$(mktemp -d -t vaelii-lint.XXXXXX)"
 trap 'rm -f "$DIR"/* 2>/dev/null; rmdir "$DIR" 2>/dev/null' EXIT
 
-# summary <label> <outfile> — a short one-line success summary, drawn from the
-# tool's own output where a figure carries info, else fixed text.
+# summary <label> <outfile> prints a passing check's row as `<scope>\t<verdict>\t<note>`,
+# read off the tool's own output: what the check read, counted, then what it found.  The
+# verdict is `clean` (no finding), `pass` (a test suite), `at budget` (every finding within
+# its ratchet's baseline).  A finding fails its row, so no passing row counts one.  The note is a
+# third figure, or empty.  kondo and cljfmt print no count, so their scope is the files
+# under the paths each is given, by the extensions each reads.
 summary() {
-  local label="$1" o="$2" s="" p7=""
+  local label="$1" o="$2" scope="" verdict="clean" note="" t
   case "$label" in
-    glossary)   s="$(grep -oE '\([0-9]+ entries\)' "$o" | head -1 | tr -d '()')" ;;
-    versions)   s="$(sed -n 's/^lint-versions: OK (\(.*\))$/\1/p' "$o" | head -1)" ;;
-    links)      s="all resolve" ;;
-    drift)      s="$(grep -oE '[0-9]+ errors, [0-9]+ warnings across [0-9]+ docs' "$o" | head -1)"
-                s="${s/across /(}"; s="${s/ docs/ docs)}" ;;
-    kondo)      s="$(grep -oE 'errors: [0-9]+, warnings: [0-9]+' "$o" | tail -1)" ;;
-    cljfmt)     s="all files formatted" ;;
-    shellcheck) s="scripts clean" ;;
-    reflect)    s="$(grep -oE 'no reflection warnings.*' "$o" | head -1)" ;;
-    unused)     s="$(grep -oE '[0-9]+ known.*' "$o" | head -1)" ;;
-    prose)      s="$(grep -oE '[0-9]+ of [0-9]+ allowed, [0-9]+ files remaining' "$o" | head -1)"
-                # check-prose.py prints the P1-P6 line first and the `prose P7:` line second
-                p7="$(sed -n 's/^prose P7: \([0-9]* of [0-9]* allowed, [0-9]* files remaining\)$/\1/p' "$o")"
-                [[ -n $p7 ]] && s="$s; P7 $p7" ;;
-    derived)    s="$(grep -oE '[0-9]+ stateful defs \([0-9]+ registered' "$o" | head -1)" ;;
-    doc-size)   s="$(grep -oE '[0-9]+ excess docstring lines, [0-9]+ comment lines' "$o" | head -1)" ;;
+    glossary)   scope="$(grep -oE '[0-9]+ entries' "$o" | head -1)" ;;
+    versions)   t="$(sed -n 's/^lint-versions: OK (\(.*\))$/\1/p' "$o" | head -1)"
+                scope="$(grep -oE '[a-z][a-z0-9-]* [0-9][0-9A-Za-z.-]*' <<<"$t" | wc -l | tr -d ' ') versions"
+                note="$(grep -oE '^vaelii [^ ]+' <<<"$t")" ;;
+    links)      scope="$(grep -oE 'All [0-9]+ local markdown links and [0-9]+' "$o" \
+                         | awk '{ print $2 + $7 " links" }')" ;;
+    drift)      scope="$(grep -oE 'across [0-9]+ docs' "$o" | tail -1 | sed 's/^across //')" ;;
+    conflicts)  scope="$(grep -oE '[0-9]+ tracked files' "$o" | sed 's/ tracked//')" ;;
+    kondo)      scope="$(find src test bench -type f \( -name '*.clj' -o -name '*.cljc' -o -name '*.cljs' \
+                         -o -name '*.edn' \) | wc -l | tr -d ' ') files" ;;
+    cljfmt)     scope="$(find src test -type f \( -name '*.clj' -o -name '*.cljc' -o -name '*.cljs' \
+                         -o -name '*.cljx' -o -name '*.bb' \) | wc -l | tr -d ' ') files" ;;
+    shellcheck) scope="$(grep -oE '[0-9]+ scripts' "$o" | head -1)" ;;
+    reflect)    scope="$(grep -oE '[0-9]+ namespaces' "$o" | head -1)" ;;
+    unused)     scope="$(grep -oE '[0-9]+ public vars' "$o" | head -1)"; verdict="at budget"
+                note="$(grep -oE '^[0-9]+ known' "$o" | head -1)" ;;
+    prose)      scope="$(grep -oE '[0-9]+ files read' "$o" | sed 's/ read//')"; verdict="at budget"
+                note="$(grep -oE '[0-9]+ of [0-9]+ allowed' "$o" | awk '{ s += $1 } END { if (NR) print s " allowed" }')" ;;
+    derived)    scope="$(grep -oE '[0-9]+ stateful defs' "$o" | head -1)" ;;
+    doc-size)   t="$(grep -oE '[0-9]+ excess docstring lines, [0-9]+ comment lines in [0-9]+ files' "$o" | head -1)"
+                scope="$(grep -oE '[0-9]+ files' <<<"$t")"; verdict="at budget"
+                note="$(awk '{ print $1 " docstring + " $5 " comment lines" }' <<<"$t")" ;;
+    perf-owed)  scope="$(grep -oE '^Ran [0-9]+ tests' "$o" | sed 's/^Ran //')"; verdict="pass" ;;
   esac
-  echo "${s:-ok}"
+  printf '%s\t%s\t%s\n' "$scope" "$verdict" "$note"
 }
 
-# print_status <label> <rc> <outfile> <seconds> — render one result row.
-print_status() {
-  local label="$1" rc="$2" o="$3" t="$4" tstr=""
-  (( t >= 2 )) && tstr=" ${DIM}[${t}s]${RST}"
-  if [[ $rc -eq 0 ]]; then
-    printf '%s✓%s %s%s\n' "$GREEN" "$RST" "$(summary "$label" "$o")" "$tstr"
-    pass=$((pass + 1))
-    [[ $VERBOSE -eq 1 ]] && sed 's/^/        /' "$o"
-  else
-    printf '%s✗%s FAILED%s\n' "$RED" "$RST" "$tstr"
-    # cljfmt's failure detail is the whole reformat diff, and `lein fix` is what
-    # applies it — so the diff is noise in a report you read to decide what to do,
-    # and on a big rewrite it buries every other check's finding.  Keep cljfmt's
-    # own file list and count, drop the diff, unless VERBOSE asked for all of
-    # it.  Every other check's detail IS the
-    # finding, so it prints in full.
-    if [[ "$label" == cljfmt && $VERBOSE -eq 0 ]]; then
-      grep -E 'has incorrect formatting|[0-9]+ file\(s\) formatted incorrectly' "$o" \
-        | sed 's/^/        /'
-    else
-      sed 's/^/        /' "$o"
-    fi
-    [[ "$label" == cljfmt ]] && printf "        %s→ run \`lein fix\`%s\n" "$DIM" "$RST"
-    fail=$((fail + 1)); failed_labels+=("$label")
+# row_text <label> <outfile> renders `summary`'s three fields: the scope in a column, its
+# numbers bright, then the verdict in its colour and the note.
+row_text() {
+  local scope verdict note col="$U_OK"
+  IFS=$'\t' read -r scope verdict note < <(summary "$1" "$2")
+  [[ "$verdict" == "at budget" ]] && col="$U_INK"
+  printf '%s %s·%s %s%s%s' "$(ui_nums "$(ui_pad "$scope" 18)")" "$U_MUTED" "$U_OFF" "$col" "$verdict" "$U_OFF"
+  [[ -n "$note" ]] && printf ' %s·%s %s' "$U_MUTED" "$U_OFF" "$(ui_nums "$note")"
+  return 0
+}
+
+# emit <line> — one report line, to the console and to the run's log.  The console alone
+# gets what `report` repaints while a check runs, so the log holds whole rows only:
+# vaelii-top and `lein gate` read a row as two spaces, the label, then ✓ or ✗.
+emit() { printf '%s\n' "$1"; printf '%s\n' "$1" >>"$LOG"; }
+
+# row_head <label> — the row up to its mark: the two-space indent and the label column.
+row_head() { printf '  %s%-11s%s ' "$U_INK" "$1" "$U_OFF"; }
+
+# row_tail <label> <rc> <outfile> <seconds> prints a finished row after its head: the mark,
+# the check's seconds in a right-aligned column (blank under 2), and its summary.
+row_tail() {
+  local tstr="    "
+  (( $4 >= 2 )) && tstr=$(printf '%s%4s%s' "$U_MUTED" "$(ui_dur "$4")" "$U_OFF")
+  if [[ $2 -eq 0 ]]; then printf '%s✓%s %s  %s' "$U_OK" "$U_OFF" "$tstr" "$(row_text "$1" "$3")"
+  else printf '%s✗%s %s  %sFAILED%s' "$U_ERR" "$U_OFF" "$tstr" "$U_BOLD$U_ERR" "$U_OFF"; fi
+}
+
+# finished_tail <label> prints `row_tail` for a check that has reported.  The text is
+# rendered once into "$DIR/<label>.tail", because a live report repaints a finished row on
+# every tick until the rows above it finish.
+finished_tail() {
+  local f="$DIR/$1.tail" rc t
+  if [[ ! -s "$f" ]]; then
+    read -r rc <"$DIR/$1.rc"; read -r t <"$DIR/$1.t"
+    row_tail "$1" "$rc" "$DIR/$1.out" "$t" >"$f"
   fi
+  cat "$f"
+}
+
+# print_status <label> prints a reported check's row for good, counts it, and prints the
+# detail under it: a failure's captured output, or a pass's under VERBOSE.  Off a live
+# terminal `report` has already printed the row head to the console.
+print_status() {
+  local label="$1" o="$DIR/$1.out" rc tail
+  read -r rc <"$DIR/$label.rc"
+  tail="$(finished_tail "$label")"
+  if [[ $rc -eq 0 ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); failed_labels+=("$label"); fi
+  if (( LIVE )); then printf '\r\033[K%s%s\n' "$(row_head "$label")" "$tail"
+  else printf '%s\n' "$tail"; fi
+  printf '%s%s\n' "$(row_head "$label")" "$tail" >>"$LOG"
+  if [[ $rc -eq 0 ]]; then
+    [[ $VERBOSE -eq 1 ]] && while IFS= read -r line; do emit "        $line"; done <"$o"
+    return 0
+  fi
+  # cljfmt's failure detail is the whole reformat diff, and `lein fix` is what
+  # applies it — so the diff is noise in a report you read to decide what to do,
+  # and on a big rewrite it buries every other check's finding.  Keep cljfmt's
+  # own file list and count, drop the diff, unless VERBOSE asked for all of
+  # it.  Every other check's detail IS the
+  # finding, so it prints in full.
+  if [[ "$label" == cljfmt && $VERBOSE -eq 0 ]]; then
+    while IFS= read -r line; do emit "        $line"; done \
+      < <(grep -E 'has incorrect formatting|[0-9]+ file\(s\) formatted incorrectly' "$o")
+  else
+    while IFS= read -r line; do emit "        $line"; done <"$o"
+  fi
+  [[ "$label" == cljfmt ]] && emit "        ${U_ACC}→ run \`lein fix\`${U_OFF}"
+  return 0
 }
 
 # tool_hint <bin> — one-line install pointer for a lint dep beyond java/lein.
@@ -169,11 +228,13 @@ tool_hint() {
 
 # check <label> -- <cmd...> — run a check into "$DIR/<label>.{out,rc,t}".  <cmd...>
 # starts with the binary it needs, so a missing one is detected here once.  This
-# runs inside a lane, off the report's thread; `report_row` renders the result.
+# runs inside a lane, off the report's thread; `report` renders the result.
+# `.s0` holds the clock the check started at, which a live row counts up from.
 check() {
   local label="$1"; shift
   [[ "${1:-}" == "--" ]] && shift
   local bin="$1" hint start=$SECONDS rc
+  printf '%s\n' "$start" >"$DIR/$label.s0"
   if ! command -v "$bin" >/dev/null 2>&1; then
     hint="$(tool_hint "$bin")"
     { printf '%s not found on PATH.\n' "$bin"
@@ -184,31 +245,62 @@ check() {
   fi
   "$@" >"$DIR/$label.out" 2>&1
   rc=$?
-  # The clock lands BEFORE the exit code: `report_row` waits on `.rc` and then
+  # The clock lands BEFORE the exit code: `report` waits on `.rc` and then
   # reads `.t`, so writing them the other way round races an empty duration.
   printf '%s\n' "$((SECONDS - start))" >"$DIR/$label.t"
   printf '%s\n' "$rc" >"$DIR/$label.rc"
 }
 
-# report_row <label> — print one check row, waiting for its lane to get there.
-# The label prints first, so an outstanding check is the one named at the end of
-# the report while it runs — the same feedback a serial run gave.
-report_row() {
-  local label="$1" pid alive
-  printf '  %-11s ' "$label"
-  while [[ ! -s "$DIR/$label.rc" ]]; do
+# live_row <label> <tick> prints a started check's row for the live repaint: the finished
+# row once the check has reported, else a spinner and the seconds it has run.
+live_row() {
+  local s0
+  if [[ -s "$DIR/$1.rc" ]]; then printf '%s%s' "$(row_head "$1")" "$(finished_tail "$1")"; return; fi
+  read -r s0 <"$DIR/$1.s0"
+  printf '%s%s%s%s %s%4s  running%s' "$(row_head "$1")" "$U_ACC" "${UI_SPIN[$2 % 10]}" "$U_OFF" \
+    "$U_MUTED" "$(ui_dur $((SECONDS - s0)))" "$U_OFF"
+}
+
+# report prints one row per check, in the order the checks started, and returns once every
+# check has reported.  Checks first seen in the same poll take CHECKS' order.  A row commits
+# when it and every row above it have reported: it prints for good, with its detail under
+# it.  On a live terminal the rows below the last committed one repaint in place every
+# 0.2s.  Off one, the next row's head prints as soon as its check starts.
+report() {
+  local order=() seen=" " c i next=0 headed=-1 k=0 alive pid
+  while (( next < ${#CHECKS[@]} )); do
     alive=0
     for pid in "${LANE_PIDS[@]}"; do kill -0 "$pid" 2>/dev/null && alive=1; done
-    if [[ $alive -eq 0 && ! -s "$DIR/$label.rc" ]]; then
-      # Every lane is gone and this check never reported: one died (OOM-killed,
-      # or a signal).  Say that rather than wait on a file nothing will write.
-      printf 'lint: the lane running %s exited before it reported.\n' "$label" \
-        >"$DIR/$label.out"
-      printf '0\n' >"$DIR/$label.t"; printf '127\n' >"$DIR/$label.rc"
+    for c in "${CHECKS[@]}"; do
+      if (( ! alive )) && [[ ! -s "$DIR/$c.rc" ]]; then
+        # Every lane is gone and this check never reported: one died (OOM-killed, or a
+        # signal).  Say that rather than wait on a file nothing will write.
+        printf 'lint: the lane running %s exited before it reported.\n' "$c" >"$DIR/$c.out"
+        printf '0\n' >"$DIR/$c.t"; printf '127\n' >"$DIR/$c.rc"
+      fi
+      [[ "$seen" == *" $c "* ]] && continue
+      [[ -s "$DIR/$c.s0" || -s "$DIR/$c.rc" ]] || continue
+      order+=("$c"); seen+="$c "
+    done
+    if (( next < ${#order[@]} )) && [[ -s "$DIR/${order[next]}.rc" ]]; then
+      (( LIVE )) && ui_frame_erase
+      while (( next < ${#order[@]} )) && [[ -s "$DIR/${order[next]}.rc" ]]; do
+        (( LIVE || headed == next )) || printf '%s' "$(row_head "${order[next]}")"
+        print_status "${order[next]}"
+        [[ "${order[next]}" == kondo ]] && kondo_version_note
+        next=$((next + 1))
+      done
     fi
-    sleep 0.2
+    if (( LIVE )); then
+      ui_frame_start
+      for ((i = next; i < ${#order[@]}; i++)); do ui_paint "$(live_row "${order[i]}" "$k")"; done
+      ui_frame_end
+    elif (( next < ${#order[@]} && headed != next )); then
+      printf '%s' "$(row_head "${order[next]}")"; headed=$next
+    fi
+    (( next < ${#CHECKS[@]} )) && sleep 0.2
+    k=$((k + 1))
   done
-  print_status "$label" "$(cat "$DIR/$label.rc")" "$DIR/$label.out" "$(cat "$DIR/$label.t")"
 }
 
 # kondo_version_note — say so when the local clj-kondo is not the one CI uses.
@@ -234,16 +326,12 @@ kondo_version_note() {
   have="$(clj-kondo --version 2>/dev/null \
             | grep -oE '[0-9]{4}\.[0-9]{2}\.[0-9]{2}' | head -1)"
   [[ -n "$ci_ver" && -n "$have" && "$ci_ver" != "$have" ]] || return 0
-  printf '  %-11s %s! local %s, CI uses %s — CI can fail on what this passes%s\n' \
-         '' "$YELLOW" "$have" "$ci_ver" "$RST"
-  printf '  %-11s %s  brew upgrade borkdude/brew/clj-kondo, or install-clj-kondo --version %s%s\n' \
-         '' "$DIM" "$ci_ver" "$RST"
+  emit "$(printf '  %-11s %s! local %s, CI uses %s — CI can fail on what this passes%s' \
+         '' "$U_WARN" "$have" "$ci_ver" "$U_OFF")"
+  emit "$(printf '  %-11s %s  brew upgrade borkdude/brew/clj-kondo, or install-clj-kondo --version %s%s' \
+         '' "$U_MUTED" "$ci_ver" "$U_OFF")"
 }
 
-# The check rows and the verdict, as a function, so the whole report can go through
-# one `tee` below.  `${PIPESTATUS[0]}` is what keeps the exit status this
-# script's own: a pipeline reports the LAST command's status, which would make
-# every lint run as green as `tee` is.
 # LANES.  The checks are split across three lanes that run at once, each lane
 # sequential.  Not one job per check, for two reasons:
 #
@@ -253,11 +341,12 @@ kondo_version_note() {
 #   - the two JVMs (cljfmt, and the compile pass behind reflect) share a lane, so
 #     lint holds one JVM at a time beside whatever suite the machine is running.
 #
-# The split is by cost, so the lanes finish together:
+# The split is by cost, so the lanes finish together (seconds measured with the box at a
+# load average of 25):
 #
-#   A  cljfmt, reflect                              ~30s
-#   B  kondo, unused                                ~25s
-#   C  the other ten                                ~30s
+#   A  cljfmt, reflect, shellcheck                  ~53s
+#   B  kondo, unused                                ~57s
+#   C  the other nine                               ~55s
 #
 # Wall clock is the longest lane's, where a serial run's was the sum.  A lane that
 # outgrows the other two is the signal to rebalance.
@@ -266,6 +355,10 @@ lane_a() {
   # JVM, which project.clj's :jvm-opts does not reach (the note there).
   check cljfmt     -- env LEIN_JVM_OPTS=-XX:+TieredCompilation lein cljfmt check
   check reflect    -- bash scripts/check-reflection.sh
+  # The script list is that script's, not this one's, and `lein lint-shellcheck` runs the
+  # same file — one list, so it cannot be complete for one caller and short for the
+  # other. It also checks itself against the tree, both directions.
+  check shellcheck -- bash scripts/lint-shellcheck.sh
 }
 
 lane_b() {
@@ -289,23 +382,19 @@ lane_c() {
   check links      -- python3 scripts/check-doc-links.py --public-docs
   check drift      -- python3 scripts/check-doc-drift.py
   check conflicts  -- bash scripts/lint-conflict-markers.sh
-  # The script list is that script's, not this one's, and `lein lint-shellcheck` runs the
-  # same file — one list, so it cannot be complete for one caller and short for the
-  # other. It also checks itself against the tree, both directions.
-  check shellcheck -- bash scripts/lint-shellcheck.sh
   check prose      -- prose_check
   check derived    -- python3 scripts/check-derived-state.py
   check doc-size   -- python3 scripts/check-doc-size.py
   check perf-owed  -- python3 scripts/test_perf_owed.py
 }
 
-# The order the report reads in, which is NOT a lane's order: rows print here,
-# each waiting for its own lane to reach it.
+# Every check `report` waits for.  Checks it first sees in the same poll print in
+# this order.
 readonly -a CHECKS=(glossary versions links drift conflicts
                     kondo cljfmt shellcheck reflect unused prose derived doc-size perf-owed)
 
 lint_run() {
-  printf '%slint%s\n' "$BOLD" "$RST"
+  emit "$(ui_rule "$COLS" lint "${#CHECKS[@]} checks · 3 lanes · $(revision_brief)")"
 
   LANE_PIDS=()
   if [[ "${LINT_SERIAL:-0}" == "1" ]]; then
@@ -317,38 +406,39 @@ lint_run() {
     lane_c & LANE_PIDS+=($!)
   fi
 
-  local label
-  for label in "${CHECKS[@]}"; do
-    report_row "$label"
-    [[ "$label" == kondo ]] && kondo_version_note
-  done
+  (( LIVE )) && printf '\033[?25l'
+  report
+  (( LIVE )) && printf '\033[?25h'
   wait "${LANE_PIDS[@]}" 2>/dev/null
 
+  # The verdict line opens `lint: <pass>/<total>`, which `lein gate`, vaelii-top and the
+  # ledger row below read; the wall time follows it after ` · `.
   total=$((pass + fail))
   if [[ $fail -eq 0 ]]; then
-    printf '%slint: %d/%d clean%s\n' "$GREEN" "$pass" "$total" "$RST"
+    VERDICT=$(printf 'lint: %d/%d clean' "$pass" "$total")
+    emit "$U_BOLD$U_OK$VERDICT$U_OFF$U_MUTED · $(ui_dur $((SECONDS - LINT_T0)))$U_OFF"
     return 0
   fi
-  printf '%slint: %d/%d — %s FAILED%s\n' "$RED" "$pass" "$total" "${failed_labels[*]}" "$RST"
+  VERDICT=$(printf 'lint: %d/%d — %s FAILED' "$pass" "$total" "${failed_labels[*]}")
+  emit "$U_BOLD$U_ERR$VERDICT$U_OFF$U_MUTED · $(ui_dur $((SECONDS - LINT_T0)))$U_OFF"
   return 1
 }
 
+# A live row is restored however the run ends, ^C included.
+(( LIVE )) && trap 'printf "\033[?25h"; rm -f "$DIR"/* 2>/dev/null; rmdir "$DIR" 2>/dev/null' EXIT
+
 runlog_start
 revision_header lint >"$LOG"
-lint_run 2>&1 | tee -a "$LOG"
-rc=${PIPESTATUS[0]}
+LINT_T0=$SECONDS
+lint_run
+rc=$?
 
 # `latest` is a convenience and never a source of truth — a concurrent lint
 # repoints it, which is gate.sh's note about its own.
 ln -sfn "$(basename "$LOG")" "$LINT_ROOT/latest" 2>/dev/null || true
 runlog_prune "$LINT_ROOT" "${LINT_KEEP_RUNS:-40}"
 
-# The summary comes back OUT of the log rather than out of a variable: `lint_run`
-# ran in a pipeline, so its `$pass` and `$fail` were a subshell's.  The verdict
-# line it printed is the same fact, and reading it here is gate.sh's rule — one
-# list, read where it was written, so the two cannot drift.
-verdict=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" | grep -E '^lint: ' | tail -1)
 [[ $rc -eq 0 ]] && state=passed || state=failed
-runlog_record lint - "$state" "${verdict#lint: }" "$LOG"
+runlog_record lint - "$state" "${VERDICT#lint: }" "$LOG"
 exit "$rc"
 }

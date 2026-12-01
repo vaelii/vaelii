@@ -239,14 +239,17 @@
   "The twins owed to the facts an `except` moved an equality's or a merge mark's
   visibility over, and the argument-type derivations it moved, as new handles to chain
   from (`special/drain-except-moves!`), then its `:rejoin` facts, chained alone.  The
-  derivations it hides are removed here.  The supersessions the sweep found wait on
-  `:except-moves` for `settle-finish`; the violations are reported here.  A rebuild clears
+  derivations it hides, and the inferred time slices its targets no longer support
+  (`special/existence-belief-moved`), are removed here.  The supersessions the sweep found
+  wait on `:except-moves` for `settle-finish`; the violations are reported here.  A rebuild clears
   the queue, since it reconciles every supersession from the stored twins."
   [kb]
   (if *rebuilding?*
     (do (special/clear-except-moves! kb) [])
     (if-let [mig (special/drain-except-moves! kb *sweep?*)]
       (do (some->> (:removed mig) (integrate/apply-removals! kb))
+          (some->> (special/existence-belief-moved kb (:targets mig))
+                   :removed (integrate/apply-removals! kb))
           (violations/report kb (:violations mig))
           (into (special/minted-seeds kb (:new mig)) (:rejoin mig)))
       [])))
@@ -254,8 +257,10 @@
 (defn- context-move-seeds
   "The chaining seeds the pass's `genlCx` moves owe (`special/drain-context-moves!`): the
   facts they make matchable and the twins and mints their sweeps wrote.  The supersessions
-  the sweeps found are reconciled and the violations reported here."
-  [kb {:keys [seeds mig]}]
+  the sweeps found are reconciled, the violations reported and the existence derivations
+  the moves withdrew removed (`special/existence-under-moves`) here."
+  [kb {:keys [seeds mig moves]}]
+  (some->> (special/existence-under-moves kb moves) (integrate/apply-removals! kb))
   (when (seq (:superseded mig))
     (special/refresh-supersessions kb (:superseded mig)))
   (violations/report kb (:violations mig))
@@ -664,9 +669,9 @@
   "Is `t` a withdrawal marker whose re-derivations a settle chains narrowly rather than
   over the rule's extent: an `except`'s move, chained from the moved target's consequence
   closure (`special/drain-except-moves!`), a separation or `nonempty` move, re-joined over
-  the types it moved (`typed-rejoins`), or a merge's class queued for a rule whose only
-  re-check condition is `different`, which the merge can withdraw and never release
-  (`special/recheck-equality-edge`)?"
+  the types it moved (`typed-rejoins`), or an equality class a merge or a split queued for a
+  rule whose only re-check condition is `different`, whose firings and refusals naming the
+  class are re-decided (`special/recheck-equality-edge`)?"
   [t]
   (boolean (and (map? t) (or (::special/except-closure t) (::special/separation t)
                              (::special/nonempty t) (::special/merged t)))))
@@ -708,16 +713,45 @@
   [kb queued]
   (keep (fn [[rh _]] (when (special/arrival-releasable-rule? kb rh) rh)) queued))
 
+(defn- closed-extent-moved?
+  "Can a sentence of `ts` move a member into or out of the predicate `P` of a
+  closed-extent negative `(not (P …))` of the stored rule `rsx` without naming the
+  member?  Two sentences can: a `genl` or `genlInverse` edge whose upper end reaches `P`
+  (`rules/signed-reach`, global), and a closed-extent grant on `P`.  A fact on `P` or below it, and a denial, name
+  the arguments `recheck/released-refusals` matches the negative's against."
+  [kb rsx ts]
+  (when-let [ps (not-empty (into #{} (map #(nm/functor (second %)))
+                                 (chain/redecided-negative-antecedents kb rsx)))]
+    (let [tx (reasoning/taxonomy kb)]
+      (some (fn [s]
+              (and (seq? s)
+                   (case (first s)
+                     (genl genlInverse)
+                     (let [up (nth s 2 nil)]
+                       (and (symbol? up)
+                            (or (contains? ps up) (some ps (rules/signed-reach tx :up up)))))
+                     (closed_extent_predicate closedExtentForArg) (contains? ps (second s))
+                     false)))
+            ts))))
+
 (defn- released-narrowly?
-  "Does a settle release every firing of the rule at `rh` that a queued sentence unblocks,
-  from the blocked set and the refusal record alone?  True for a stored rule whose only
-  re-check conditions are `exceptWhen` exceptions and `unknown` antecedents, the block
-  literals `recheck/exception-candidates` and `recheck/released-refusals` narrow by."
-  [kb rh]
+  "Does a settle release every firing of the rule at `rh` that a queued sentence of `ts`
+  unblocks, from the blocked set and the refusal record alone?  True for a stored rule
+  whose re-check conditions are all of four kinds, the kinds `recheck/exception-candidates`
+  and `recheck/released-refusals` narrow by.  The kinds are `exceptWhen` exceptions,
+  `unknown` antecedents, and closed-extent negatives no sentence of `ts` moves a member of
+  unnamed (`closed-extent-moved?`).  The fourth is `different` antecedents whose moved terms
+  (`special/sentence-moved-terms`) each sentence of `ts` that can flip
+  (`rules/flips-different?`) names."
+  [kb rh ts]
   (when-let [rsx (p/get-sentex (:records kb) rh)]
-    (and (not (rules/has-different? rsx))
+    (and (or (not (rules/has-different? rsx))
+             (let [tx (reasoning/taxonomy kb)]
+               (not-any? #(and (seq? %) (rules/flips-different? tx %)
+                               (empty? (special/sentence-moved-terms kb %)))
+                         ts)))
          (not (rules/has-aggregate? rsx))
-         (empty? (chain/closed-extent-antecedents kb (:antecedent rsx))))))
+         (not (closed-extent-moved? kb rsx ts)))))
 
 (defn rechain-owed
   "The rules of the re-check queue `queued` a teardown re-chains over their extent
@@ -732,7 +766,7 @@
                                       (and (not-any? #(and (recheck/withdrawal-marker? %)
                                                            (not (narrow-marker? %)))
                                                      ts)
-                                           (released-narrowly? kb rh))))
+                                           (released-narrowly? kb rh ts))))
                      rh)))
         queued))
 
@@ -764,8 +798,9 @@
   ;; `distinct`: each genlCx move of a pass seeds the facts its readers see, and on a
   ;; loaded ontology those are the same facts for every move
   (let [live (into [] (comp (distinct)
-                            (filter (fn [h] (and (p/get-sentex (:records kb) h)
-                                                 (jtms/in? (reasoning/tms kb) h)))))
+                            (filter (fn [d] (let [h (if (special/bound-rejoin? d) (second d) d)]
+                                              (and (p/get-sentex (:records kb) h)
+                                                   (jtms/in? (reasoning/tms kb) h))))))
                    seeds)]
     (when (seq live)
       (with-open [r (progress/start ::rechain-seeds "settle: re-chain the revived data (derivations)" nil)]
@@ -967,6 +1002,8 @@
         queued  (drain-recheck! kb)
         ;; the targets whose own-context belief a defeat moved with no relabel
         dmoves  (if *rebuilding?* {} (withdrawal-moves kb (defeat-moves kb (set @region))))
+        _       (some->> (special/existence-belief-moved kb (into (set (:back dmoves)) (:gone dmoves)))
+                         :removed (integrate/apply-removals! kb))
         remerge (cond-> remerge
                   (special/note-defeat-moved-slots! kb (into (set (:back dmoves)) (:gone dmoves)))
                   (into (class-moved-merge-seeds kb region (:merge asked))))
@@ -1182,10 +1219,12 @@
       {:id :no-preserving-declaration :cost :index :arms #{#'chain/place-inherited!}
        :idle? (fn [kb _] (empty? (inherit/preserved-pairs kb)))}
       {:id :no-defeat-read :cost :index
-       :arms #{#'post-defeat-moves! #'defeat-moves #'withdrawal-moves}
+       :arms #{#'post-defeat-moves! #'defeat-moves #'withdrawal-moves
+               #'special/existence-belief-moved #'integrate/apply-removals!}
        :idle? (fn [kb _] (not (exc/placed-reads? kb)))}
       {:id :no-removed-defeat :cost :index
-       :arms #{#'defeat-moves #'withdrawal-moves #'revived-mark-seeds #'revived-edge-seeds}
+       :arms #{#'defeat-moves #'withdrawal-moves #'revived-mark-seeds #'revived-edge-seeds
+               #'special/existence-belief-moved #'integrate/apply-removals!}
        :idle? (fn [kb _] (empty? (removed-moves kb (jtms/touched-in (reasoning/tms kb)))))}
       {:id :no-mint :cost :index :arms #{#'subsumed-blocks #'drop-surplus-placements!}
        :idle? (fn [kb _] (zero? (reads/stored-mint-count-global (:index kb))))}

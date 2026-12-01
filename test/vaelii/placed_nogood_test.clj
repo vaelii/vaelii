@@ -392,6 +392,24 @@
           (is (= before (purring)))
           (is (seq before)))))))
 
+(tu/deftest-kb an-except-reading-copy-keeps-its-class-at-the-reader-that-hides-the-equality
+  (tu/with-terms [gq mono_t other_t Alpha Beta CxUp CxLow]
+    (let [M {:strength :monotonic}]
+      (doseq [t [gq mono_t other_t]] (v/assert kb (list 'genl t 'thing) 'CxUniverse M))
+      (v/assert kb (list 'genlCx CxUp 'CxUniverse) 'CxUniverse M)
+      (v/assert kb (list 'genlCx CxLow CxUp) 'CxUniverse M)
+      (v/assert kb (list 'disjoint mono_t other_t) 'CxUniverse M)
+      (v/assert kb (list gq Beta) CxUp M)
+      (v/assert kb (list 'except (list 'sentexHandle (v/assert kb (list 'rewriteOf Alpha Beta) CxUp M)))
+                CxLow M)
+      (v/assert kb (list 'set/forwardRule (list 'implies (list gq '?x) (list mono_t '?x))) CxLow M)
+      (let [d (v/assert kb (list other_t Beta) CxLow)
+            x (v/handle-of kb (list mono_t Beta) CxLow)]
+        (testing "CxLow, below CxUp, excepts (rewriteOf Alpha Beta) and reads (gq Beta) through its copy"
+          (is (some? x))
+          (is (= {:defeat d} (exc/verdict-at-reader kb #{x d} CxLow)))
+          (is (not (v/believed? kb d CxLow))))))))
+
 (defn- swept-after
   "`[placed fired]` once `ops` run in order on a fresh KB after `(pp Rex)` is stored in CxA:
   the stored `contradicts` and `defeat` sentexes and the stored `(rr Rex)`, by role.
@@ -1511,10 +1529,9 @@
   (let [tax  (reasoning/taxonomy kb)
         tms  (reasoning/tms kb)
         cls  (res/holding-class kb)
-        exc? (tax/sib-exceptions? tax)
         ctx  #(:context (v/sentex kb %))]
     (into #{}
-          (for [{:keys [keys links excluded-at strict-links strict-keys pairs] :as route} routes
+          (for [{:keys [keys links excluded-at strict-links strict-keys]} routes
                 sups (reduce (fn [acc k]
                                (for [xs acc
                                      h  (sort (filter #(jtms/in? tms %) (tax/visible-supporters tax k nil)))]
@@ -1526,9 +1543,6 @@
                                                        (into (mapv ctx members) (map second) sups) nil
                                                        (when (seq strict-links) (set strict-links)))]
                 pctx ps
-                :when (not (and exc? (tax/route-exempted? tax route pctx)))
-                :when (not (and exc? (seq pairs)
-                                (some #(tax/route-exempted? tax {:pair % :mark? true} pctx) pairs)))
                 :when (every? (fn [[sub super]]
                                 (= :monotonic (tax/reach-strength tax :genl sub super pctx cls)))
                               strict-links)

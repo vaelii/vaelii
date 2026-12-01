@@ -79,7 +79,11 @@ if [[ -n "$hits" && ${#ALLOW[@]} -gt 0 ]]; then
 fi
 
 if [[ -z "$hits" ]]; then
-  echo "no reflection warnings (src+bench)"
+  if [[ -n "${REFLECTION_LOG:-}" ]]; then        # the suite's logs: one header per namespace run
+    echo "no reflection warnings in $(grep -E '^lein test [^:]' "$log" | sort -u | wc -l | tr -d ' ') test namespaces"
+  else
+    echo "no reflection warnings in $(grep -c '^Checking namespace ' "$log") namespaces (src+bench)"
+  fi
   exit 0
 fi
 

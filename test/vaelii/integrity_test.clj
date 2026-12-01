@@ -1,8 +1,8 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.integrity-test
-  "The bounded public KB-integrity sweep: declared specified-population obligations and
-  query-only definition clashes over a caller-owned finite ground term set."
+  "The bounded public KB-integrity sweep: its bounds and refusals, and each finding
+  category's pass."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.budget :as budget]
@@ -630,8 +630,6 @@
              (sans-meter (v/kb-integrity kb #{} 'CxUniverse {:categories type-specified})))))))
 
 (tu/deftest-kb type-all-specified-is-not-implied-by-a-partition
-  ;; A partition constrains the world: every gadget IS red or blue.  typeAllSpecified
-  ;; constrains what the KB knows: every gadget must be believed red or believed blue.
   (tu/with-terms [colour_kind red_kind blue_kind gadget GadgetOne GadgetTwo GadgetThree]
     (classifier-world kb {:colour_kind colour_kind :red_kind red_kind :blue_kind blue_kind
                           :gadget gadget :GadgetOne GadgetOne :GadgetTwo GadgetTwo
@@ -699,8 +697,6 @@
   (v/assert kb (list 'arg pred 2 t2) 'CxUniverse))
 
 (tu/deftest-kb a-genl-edge-that-widens-an-argument-type-is-reported
-  ;; The shape the sweep exists to find: every animal parentage would be an
-  ;; originatorOf tuple, and originatorOf admits only persons.
   (tu/with-terms [animal person parentOf originatorOf Fido Rex]
     (v/assert kb (list 'genl person animal) 'CxUniverse)
     (declare-binary! kb parentOf animal animal)
@@ -715,21 +711,23 @@
       (is (= before (state-snapshot kb)) "the audit stores, believes and files nothing"))))
 
 (tu/deftest-kb a-genl-edge-that-narrows-or-keeps-an-argument-type-is-not-reported
-  (tu/with-terms [animal person fatherOf parentOf siblingOf relatedTo]
-    (declare-types! kb animal person)
+  (tu/with-terms [animal person female fatherOf motherOf parentOf siblingOf relatedTo]
+    (declare-types! kb animal person female)
     (v/assert kb (list 'genl person animal) 'CxUniverse)
     (declare-binary! kb fatherOf person person)
+    (declare-binary! kb motherOf person person)
+    (v/assert kb (list 'arg motherOf 1 female) 'CxUniverse)
+    (v/assert kb (list 'arg motherOf 2 female) 'CxUniverse)
     (declare-binary! kb parentOf animal animal)
     (declare-binary! kb siblingOf animal animal)
     (declare-binary! kb relatedTo animal animal)
     (v/assert kb (list 'genl fatherOf parentOf) 'CxUniverse)   ; narrower ⊆ wider
+    (v/assert kb (list 'genl motherOf parentOf) 'CxUniverse)   ; one of two types ⊆ wider
     (v/assert kb (list 'genl siblingOf relatedTo) 'CxUniverse) ; the same type
     (is (= {:status :audited :candidate-count 0}
            (sans-meter (v/kb-integrity kb #{} 'CxUniverse))))))
 
 (tu/deftest-kb a-spec-that-declares-nothing-at-a-position-widens-nothing-there
-  ;; With no declaration of its own, the spec's position is typed by the genl's
-  ;; constraint alone, so there is no declared domain for the edge to widen.
   (tu/with-terms [animal person parentOf originatorOf]
     (v/assert kb (list 'binary_predicate parentOf) 'CxUniverse)
     (v/assert kb (list 'arg parentOf 1 animal) 'CxUniverse)
@@ -945,6 +943,16 @@
       (is (= :truncated (:status (run {:max-work needed})))
           "every category at the same budget spends it in the census passes ahead"))))
 
+(tu/deftest-kb a-type-with-no-genl-edge-is-suggested-under-a-cover-over-thing
+  (tu/with-terms [first_part second_part loose_kind]
+    (v/assert kb (list 'partition 'thing first_part second_part) 'CxUniverse)
+    (v/assert kb (list 'unary_predicate loose_kind) 'CxUniverse)
+    (v/assert kb (list 'disjoint loose_kind first_part) 'CxUniverse)
+    (is (= [{:term loose_kind :genl second_part}]
+           (map #(select-keys % [:term :genl])
+                (:implicit-genl (v/kb-integrity kb #{loose_kind} 'CxUniverse
+                                                {:categories #{:implicit-genl}})))))))
+
 (tu/deftest-kb a-stated-or-derivable-genl-is-not-suggested
   (tu/with-terms [tangible_like intangible_like spatiotemporal_like temporal_like
                   atemporal_like novel_kind abstract_kind]
@@ -956,20 +964,25 @@
     (is (nil? (:implicit-genl (v/kb-integrity kb #{novel_kind abstract_kind}
                                               'CxUniverse))))))
 
-(tu/deftest-kb a-type-left-with-two-candidate-parts-is-not-suggested
-  (tu/with-terms [first_part second_part third_part loose_kind narrowed_kind disjoint_kind]
+(tu/deftest-kb a-type-left-with-two-candidate-parts-or-none-is-not-suggested
+  (tu/with-terms [first_part second_part third_part loose_kind narrowed_kind disjoint_kind
+                  empty_kind]
     (v/assert kb (list 'partition 'thing first_part second_part third_part) 'CxUniverse)
-    (doseq [k [loose_kind narrowed_kind disjoint_kind]]
+    (doseq [k [loose_kind narrowed_kind disjoint_kind empty_kind]]
       (v/assert kb (list 'genl k 'thing) 'CxUniverse))
     (v/assert kb (list 'disjoint narrowed_kind first_part) 'CxUniverse)
     (v/assert kb (list 'disjoint disjoint_kind first_part) 'CxUniverse)
     (v/assert kb (list 'disjoint disjoint_kind second_part) 'CxUniverse)
-    (let [report (v/kb-integrity kb #{loose_kind narrowed_kind disjoint_kind first_part}
+    (doseq [part [first_part second_part third_part]]
+      (v/assert kb (list 'disjoint empty_kind part) 'CxUniverse))
+    (let [report (v/kb-integrity kb #{loose_kind narrowed_kind disjoint_kind empty_kind
+                                      first_part}
                                  'CxUniverse)]
       (is (= [{:term disjoint_kind :genl third_part}]
              (map #(select-keys % [:term :genl]) (:implicit-genl report)))
           "disjoint from no part, or from one part of three, leaves two candidates and
-           no suggestion; a part itself is never a suggestion")
+           no suggestion; disjoint from all three leaves none; a part itself is never a
+           suggestion")
       (is (= [[first_part [(list 'disjoint disjoint_kind first_part)]]
               [second_part [(list 'disjoint disjoint_kind second_part)]]]
              (sort-by (comp nm/print-key first)
@@ -1236,8 +1249,6 @@
       (is (= before (state-snapshot kb)) "a suggestion asserts nothing"))))
 
 (tu/deftest-kb a-default-sweep-skips-the-review-only-categories
-  ;; The four review-only passes run when `:categories` names them, so a smell alone never
-  ;; turns a sweep without `:categories` into `:gap`.
   (tu/with-terms [temporal_like aspatial_like acausal_like point_kind interval_kind]
     (declare-types! kb temporal_like aspatial_like acausal_like point_kind interval_kind)
     (doseq [k [point_kind interval_kind], g [temporal_like aspatial_like acausal_like]]
@@ -1352,9 +1363,19 @@
     (is (nil? (:derivable-stated-edge
                (v/kb-integrity kb #{} 'CxUniverse {:categories #{:derivable-stated-edge}}))))))
 
+(tu/deftest-kb a-rule-derived-edge-is-never-a-derivable-stated-edge
+  (tu/with-terms [low_kind mid_kind top_kind flagged_kind]
+    (v/assert kb (list 'genl low_kind mid_kind) 'CxUniverse)
+    (v/assert kb (list 'genl mid_kind top_kind) 'CxUniverse)
+    (v/assert-rule kb [(list flagged_kind '?t)] (list 'genl '?t top_kind) 'CxUniverse
+                   {:direction :forward})
+    (v/assert kb (list flagged_kind low_kind) 'CxUniverse)
+    (is (some? (v/handle-of kb (list 'genl low_kind top_kind) 'CxUniverse))
+        "the rule concludes the shortcut edge the chain also derives")
+    (is (nil? (:derivable-stated-edge
+               (v/kb-integrity kb #{} 'CxUniverse {:categories #{:derivable-stated-edge}}))))))
+
 (tu/deftest-kb an-acknowledged-derivable-edge-carries-its-reason
-  ;; Handbook ch. 14 asks that a stated edge a cover also installs say which exception of
-  ;; state it once applies; the record is that note, and the sweep reads it.
   ;; Core.txt declares disjoint symmetric.  This KB holds the interface rules alone, so
   ;; the test states the mark the reader canonicalizes both spellings under.
   (tu/with-terms [whole_kind left_part right_part]
@@ -1376,7 +1397,11 @@
           "each finding its stated sentence names carries the reason, in either argument
            order of a disjoint")
       (doseq [h hs] (v/retract! kb h))
-      (is (= {'genl nil 'disjoint nil} (run)) "retracting the record removes the reason"))))
+      (is (= {'genl nil 'disjoint nil} (run)) "retracting the record removes the reason")
+      (v/assert kb (list 'acknowledgedFinding :derivable-stated-edge
+                         (list 'genl left_part whole_kind) reason)
+                'CxUniverse)
+      (is (= {'genl nil 'disjoint nil} (run)) "a subject not written (Quote S) names no finding"))))
 
 (tu/deftest-kb derivable-stated-edge-findings-respect-context-visibility
   (tu/with-terms [low_kind mid_kind top_kind CxHidden]
@@ -1543,10 +1568,6 @@
          each type their positions")))
 
 (tu/deftest-kb a-position-typed-where-the-relation-is-declared-is-not-reported
-  ;; An arity mark can sit in CxUniverse while the declarations typing the positions sit
-  ;; in a context below it, as an engine-placed arity class does.  The audit reads those
-  ;; declarations from the context that states them, and still reports a position that
-  ;; context leaves untyped, or one a context that cannot see them reads.
   (tu/with-terms [CxLow CxSide lowRel halfRel low_kind]
     (v/assert kb (list 'genlCx CxLow 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'genlCx CxSide 'CxUniverse) 'CxUniverse)
@@ -1598,9 +1619,11 @@
         (:open-sibling-pair (v/kb-integrity kb #{} context {:categories #{:open-sibling-pair}}))))
 
 (tu/deftest-kb two-direct-specs-nothing-decides-are-an-open-sibling-pair
-  (tu/with-terms [whole_kind a_kind b_kind c_kind d_kind e_kind Fido]
+  (tu/with-terms [whole_kind a_kind b_kind c_kind d_kind e_kind Fido likesRel]
     (doseq [k [a_kind b_kind c_kind d_kind]]
       (v/assert kb (list 'genl k whole_kind) 'CxUniverse))
+    (v/assert kb (list 'binary_predicate likesRel) 'CxUniverse)
+    (v/assert kb (list 'genl likesRel whole_kind) 'CxUniverse)
     (v/assert kb (list 'disjoint a_kind b_kind) 'CxUniverse)
     (v/assert kb (list 'orthogonal a_kind c_kind) 'CxUniverse)
     (v/assert kb (list b_kind Fido) 'CxUniverse)
@@ -1613,7 +1636,8 @@
               :pairs  (in-order [[b_kind d_kind] [c_kind d_kind]])}
              (open-pairs-of kb whole_kind 'CxUniverse))
           "a disjoint, an orthogonal, a shared instance and a shared subtype each decide a
-           pair, and the two left open are reported in print order"))))
+           pair, a relation is no sibling, and the two left open are reported in print
+           order"))))
 
 (tu/deftest-kb open-sibling-pair-is-review-only-and-reads-what-the-context-sees
   (tu/with-terms [whole_kind a_kind b_kind CxHidden]
@@ -1649,19 +1673,21 @@
          (v/kb-integrity kb #{} context {:categories #{:undecided-relation-property}}))))
 
 (tu/deftest-kb a-binary-predicate-no-property-mark-decides-is-undecided
-  (tu/with-terms [openRel transRel declinedRel inverseRel partnerRel posRel ternaryRel]
+  (tu/with-terms [openRel transRel declinedRel inverseRel partnerRel posRel ternaryRel SumFn]
     (doseq [p [openRel transRel declinedRel inverseRel partnerRel posRel]]
       (v/assert kb (list 'binary_predicate p) 'CxUniverse))
     (v/assert kb (list 'arity ternaryRel 3) 'CxUniverse)
+    (v/assert kb (list 'binary_function SumFn) 'CxUniverse)
+    (v/assert kb (list 'function SumFn) 'CxUniverse)
     (v/assert kb (list 'transitive transRel) 'CxUniverse)
     (v/assert kb (list 'not (list 'symmetric declinedRel)) 'CxUniverse)
     (v/assert kb (list 'inverse inverseRel partnerRel) 'CxUniverse)
     (v/assert kb (list 'functionalInArg posRel 2) 'CxUniverse)
     (is (= #{openRel inverseRel partnerRel posRel}
            (set (undecided-among kb [openRel transRel declinedRel inverseRel partnerRel posRel
-                                     ternaryRel] 'CxUniverse)))
+                                     ternaryRel SumFn] 'CxUniverse)))
         "a mark and a stated denial each decide; an inverse on either side and a functional
-         position decide nothing; a ternary relation is not read")))
+         position decide nothing; a ternary relation and a binary function are not read")))
 
 (tu/deftest-kb undecided-relation-property-is-review-only-and-reads-what-the-context-sees
   (tu/with-terms [markedRel CxHidden]
@@ -1781,15 +1807,18 @@
            (set (map #(nth % 2) (rule-macros kb)))))))
 
 (tu/deftest-kb a-subsumption-rule-is-reported-as-genl
-  (tu/with-terms [bird_kind warm_blooded_kind fatherX parentX]
+  (tu/with-terms [bird_kind warm_blooded_kind fatherX parentX variadicX]
     (v/assert kb (list 'binary_predicate fatherX) 'CxUniverse)
     (v/assert kb (list 'binary_predicate parentX) 'CxUniverse)
+    (v/assert kb (list 'variable_arity variadicX) 'CxUniverse)
     (v/assert kb (list 'set/forwardRule (list 'implies (list bird_kind '?x)
                                               (list warm_blooded_kind '?x)))
               'CxUniverse)
     (v/assert kb (list 'implies (list fatherX '?x '?y) (list parentX '?x '?y)) 'CxUniverse)
+    (v/assert kb (list 'implies (list variadicX '?x '?y) (list parentX '?x '?y)) 'CxUniverse)
     (is (= #{(list 'genl bird_kind warm_blooded_kind) (list 'genl fatherX parentX)}
-           (set (map #(nth % 2) (rule-macros kb)))))))
+           (set (map #(nth % 2) (rule-macros kb))))
+        "a genl edge holds at every arity, so a variable-arity predicate is not reported")))
 
 (defn- intersection-of
   "An `(intersection C . types)` declaration as `[C #{types}]`, since the sweep may name
@@ -1819,6 +1848,14 @@
              [all_kind #{swimmer_kind diver_kind third_kind}]
              [canX #{ableX mayX}]}
            (set (keep #(intersection-of (nth % 2)) (rule-macros kb)))))))
+
+(tu/deftest-kb a-conjunction-naming-its-consequent-is-not-an-intersection
+  (tu/with-terms [swimmer_kind both_kind]
+    (v/assert kb (list 'set/forwardRule
+                       (list 'implies (list 'and (list swimmer_kind '?x) (list both_kind '?x))
+                             (list both_kind '?x)))
+              'CxUniverse)
+    (is (empty? (keep #(intersection-of (nth % 2)) (rule-macros kb))))))
 
 (tu/deftest-kb a-conjunction-over-crossed-arguments-is-not-an-intersection
   (tu/with-terms [ableX mayX canX]
@@ -2066,8 +2103,6 @@
            (map #(nth % 2) (rule-macros kb))))))
 
 (tu/deftest-kb a-unary-premise-rule-is-never-reported-as-arg
-  ;; A unary predicate gives a type, so (P ?x) => (C ?x) is the genl shape: the arg row
-  ;; applies only to a P of two or more places.
   (tu/with-terms [container hollow]
     (v/assert kb (list 'unary_predicate container) 'CxUniverse)
     (v/assert kb (list 'implies (list container '?x) (list hollow '?x)) 'CxUniverse)
@@ -2191,8 +2226,6 @@
       (is (= before (state-snapshot kb)) "the audit stores, believes and files nothing"))))
 
 (tu/deftest-kb a-genl-node-below-a-bound-predicate-is-reported
-  ;; `arity` is part of a predicate's own definition, as `arg` is: a length the node
-  ;; would read through `genl` from a bound supertype does not declare the node.
   (tu/with-terms [placed_kind below_kind relP relQ]
     (v/assert kb (list 'unary_predicate placed_kind) 'CxUniverse)
     (v/assert kb (list 'genl below_kind placed_kind) 'CxUniverse)
@@ -2372,6 +2405,12 @@
            (undeclared-terms kb #{Ann Dover owner_kind ownsX})))
     (v/assert kb (list owner_kind Ann) 'CxUniverse)
     (is (= [{:term Dover}] (undeclared-terms kb #{Ann Dover})))))
+
+(tu/deftest-kb a-length-inherited-through-genl-declares-nothing
+  (tu/with-terms [parentRel childRel]
+    (v/assert kb (list 'arity parentRel 2) 'CxUniverse)
+    (v/assert kb (list 'genl childRel parentRel) 'CxUniverse)
+    (is (= [{:term childRel :arity 2}] (undeclared-terms kb #{childRel parentRel})))))
 
 (tu/deftest-kb a-term-only-a-comment-names-is-undeclared
   (tu/with-terms [noted_kind]
@@ -2623,9 +2662,6 @@
             (is (= excepted? (:excepted (first (concat live review)))))))))))
 
 (tu/deftest-kb an-acknowledged-rule-clash-is-review-only
-  ;; The subject names the pair as (RulePairFn (Quote R1) (Quote R2)), each rule quoted on
-  ;; its own, in either order and under any variable names: the pair is matched by the
-  ;; rules' canonical form.
   (tu/with-terms [bird_kind penguin_kind flies swims]
     (v/assert-rule kb [(list bird_kind '?x)] (list flies '?x) 'CxUniverse {:direction :forward})
     (v/assert-rule kb [(list penguin_kind '?x)] (list 'not (list flies '?x)) 'CxUniverse
@@ -2713,6 +2749,40 @@
       (is (= 2 (count census)))
       (is (= (set census) (set (map #(dissoc % :inert) found)))
           "kb-quality's :clashes reading is the same pairing, unsplit"))))
+
+(tu/deftest-kb a-self-tuple-under-an-asymmetric-predicate-is-not-a-rule-clash
+  (tu/with-terms [outranks chief_kind boss_kind bossOf juniorTo]
+    (v/assert kb (list 'asymmetric outranks) 'CxUniverse)
+    (v/assert-rule kb [(list chief_kind '?x)] (list outranks '?x '?x) 'CxUniverse
+                   {:direction :forward})
+    (v/assert-rule kb [(list boss_kind '?y)] (list outranks '?y '?y) 'CxUniverse
+                   {:direction :forward})
+    (is (empty? (about [outranks] (:rule-clash (clash-sweep kb #{:rule-clash})))))
+    (v/assert-rule kb [(list bossOf '?x '?y)] (list outranks '?x '?y) 'CxUniverse
+                   {:direction :forward})
+    (v/assert-rule kb [(list juniorTo '?x '?y)] (list outranks '?y '?x) 'CxUniverse
+                   {:direction :forward})
+    (is (= [:asymmetric] (mapv :kind (about [juniorTo] (:rule-clash (clash-sweep kb #{:rule-clash})))))
+        "a tuple concluded both ways round is one")))
+
+(tu/deftest-kb a-consequent-predicate-arg-type-is-a-stated-type-and-still-pairs
+  (tu/with-terms [cat dog feline canine purrs yelps]
+    (v/assert kb (list 'genl feline 'thing) 'CxUniverse)
+    (v/assert kb (list 'genl canine 'thing) 'CxUniverse)
+    (v/assert kb (list 'genl cat feline) 'CxUniverse)
+    (v/assert kb (list 'genl dog canine) 'CxUniverse)
+    (v/assert kb (list 'disjoint feline canine) 'CxUniverse)
+    (v/assert kb (list 'arg cat 1 feline) 'CxUniverse)
+    (v/assert-rule kb [(list purrs '?x)] (list cat '?x) 'CxUniverse {:direction :forward})
+    (v/assert-rule kb [(list yelps '?x)] (list dog '?x) 'CxUniverse {:direction :forward})
+    (is (= [:disjoint] (mapv :kind (about [cat] (:rule-clash (clash-sweep kb #{:rule-clash}))))))))
+
+(tu/deftest-kb a-variable-consequent-functor-is-not-paired
+  (tu/with-terms [grants denies]
+    (v/assert-rule kb [(list grants '?p '?x)] (list '?p '?x) 'CxUniverse {:direction :forward})
+    (v/assert-rule kb [(list denies '?p '?x)] (list 'not (list '?p '?x)) 'CxUniverse
+                   {:direction :forward})
+    (is (empty? (about [grants denies] (:rule-clash (clash-sweep kb #{:rule-clash})))))))
 
 (tu/deftest-kb a-partition-alone-separates-two-rule-conclusions
   ;; The `partition` is the KB's only separation, so the presence check that admits unary
@@ -2833,7 +2903,11 @@
                       (:stranded (:declarations (v/kb-quality kb {:limit 1000}))))
              (stranded kb [parentOf]))
           "kb-quality's :declarations lists the same entries")
-      (is (= before (state-snapshot kb)) "the audit stores, believes and files nothing"))))
+      (is (= before (state-snapshot kb)) "the audit stores, believes and files nothing"))
+    (v/assert kb (list 'except (list 'sentexHandle (v/handle-of kb (list 'arg parentOf 3 a_type)
+                                                                'CxUniverse)))
+              'CxUniverse)
+    (is (= [] (stranded kb [parentOf])) "a declaration excepted where it is stored is not read")))
 
 (tu/deftest-kb stranded-declaration-reads-the-declarations-a-context-sees
   (tu/with-terms [CxHidden parentOf a_type]

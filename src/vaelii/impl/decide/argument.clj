@@ -60,12 +60,17 @@
 
 (defn- member-of
   "The term `x` of a stored fact `sx` whose sentence is the membership `(T x)` of a symbol,
-  else nil."
+  else nil.  A registered declaration functor has the same two-element shape and names a
+  predicate, a type or a context rather than a member, so a functor the grammar writes as a
+  sentence (`predicates/shape-of` non-nil) is not a membership.  A type is a `collection`
+  with no shape, and an ordinary predicate or type has no entry at all, so both still yield
+  their argument."
   [sx]
   (let [s (:sentence sx)]
     (when (and (nil? (:antecedent sx)) (seq? s) (= 2 (count s)))
       (let [[t x] s]
-        (when (and (symbol? t) (not= 'not t) (not (sx/variable? t))
+        (when (and (symbol? t) (not (sx/variable? t))
+                   (nil? (predicates/shape-of t))
                    (symbol? x) (not (sx/variable? x)))
           x)))))
 

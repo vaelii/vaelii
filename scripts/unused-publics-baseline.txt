@@ -1,5 +1,6 @@
 # Public vars with no static reference anywhere in src, test or bench.
-# Written by scripts/check-unused-publics.py; refreshed with --update, in its own commit.
+# Written by scripts/check-unused-publics.py; refreshed with --update in the commit whose
+# change adds, calls or deletes the var.  An entry the scan no longer finds fails the check.
 #
 # Every line is a claim, and the tag is what makes it checkable later. Two kinds of
 # claim live here and they are not equally durable:
@@ -27,6 +28,9 @@ vaelii.foreign-contract-test/versionless-dump-reader  # REACHED quoted-symbol re
 vaelii.impl.asp.clingo/classify-both  # REACHED requiring-resolve, impl/asp/solver.clj
 vaelii.impl.asp.solve-context/classify  # REACHED quoted-symbol registry, impl/imperative.clj
 vaelii.impl.asp.solve-context/label  # REACHED quoted-symbol registry, impl/imperative.clj
+vaelii.impl.disk.mmap/map-ints  # REACHED resolve in impl/disk/index_snapshot.clj
+vaelii.impl.disk.mmap/map-longs  # REACHED resolve in impl/disk/index_snapshot.clj
+vaelii.impl.disk.mmap/shared-arena  # REACHED resolve in impl/disk/index_snapshot.clj
 vaelii.impl.handle-set/collector  # REACHED out of tree — the vaelii-postgres and vaelii-sqlite record stores' cursor walks build their handle set with it
 vaelii.impl.point-order/tightest-start-bound-prover  # REACHED quoted-symbol registry, impl/provers.clj reasoner-vars
 vaelii.koinii.channel/writer-order  # REACHED doc affordance — a docstring-only def of koinii's D7 consistency model (value unread), discoverable via (doc)

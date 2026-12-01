@@ -608,6 +608,18 @@
                                         (catch clojure.lang.ExceptionInfo e e)))))
                 "assert-inert refuses a reference no stored sentex answers")))))))
 
+(deftest an-except-whose-argument-is-no-handle-is-written-as-stored
+  (tu/with-terms [dog Rex CxText]
+    (tu/with-cleared-kb [kb tu/fresh]
+      (v/assert kb (list 'genlCx CxText 'CxUniverse) 'CxUniverse)
+      (let [h (v/assert kb (list dog Rex) 'CxUniverse)
+            [e] (v/bulk-assert-facts! kb [(list 'except h)] CxText)
+            m (v/assert kb (list 'except (v/sentex-handle e)) CxText)]
+        (is (= [(list 'except h) (list 'except (list 'ist CxText (list 'except h)))]
+               (mapv :form (first (text/premise-entries
+                                   kb (map #(p/get-sentex (:records kb) %) [e m])))))
+            "bulk-assert-facts! leaves well-formedness to its caller, so it stores the except assert refuses")))))
+
 (deftest a-set-inert-rule-is-refused-not-indexable-and-a-nested-or-malformed-wrapper-shape
   ;; an inert sentex has no strength, so the two wrappers never nest
   (tu/with-terms [bird flies Tweety CxText]

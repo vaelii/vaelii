@@ -29,6 +29,11 @@
 #   scripts/test-parallel.sh :all            # the ^:slow tests too
 #   scripts/test-parallel.sh --jobs 4        # a fixed shard count
 #   scripts/test-parallel.sh :all --jobs 6
+#
+# On a terminal it prints a title rule, a live row per shard and a coloured verdict
+# (scripts/lib/ui.sh).  Off one, its stdout is the plain lines `lein gate`, deep.yml and
+# the ledger read: the `running N namespaces` banner, `Ran N tests containing M
+# assertions.` and `N failures, M errors.`.
 { # one brace group, read whole before it runs: scripts/lint-shellcheck.sh says why
 set -uo pipefail
 
@@ -49,6 +54,10 @@ cd "$(dirname "$0")/.." || exit 1
 # the per-namespace clock each shard's output passes through
 # shellcheck source=scripts/lib/ns-timings.sh
 . scripts/lib/ns-timings.sh
+# shellcheck source=scripts/lib/ui.sh
+. scripts/lib/ui.sh
+# shellcheck source=scripts/lib/shard-rows.sh
+. scripts/lib/shard-rows.sh
 
 # Logs and scratch are **per run**; the timings are **per checkout**.  `gate.sh` hands
 # this a fresh `logs/gate/run-<pid>` so two `lein gate` runs in one working tree cannot read
@@ -62,8 +71,14 @@ CI_WEIGHTS=scripts/ci-test-weights-memory.tsv
 
 selector=":default"
 jobs=""
+# `--tty` / `--no-tty` come from the `lein test-parallel` alias, which reads leiningen's
+# `System/console`: lein-shell pipes this script's stdout, so `-t 1` cannot say whether a
+# terminal is watching.
+IS_TTY=0; [[ -t 1 ]] && IS_TTY=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --tty)    IS_TTY=1; shift ;;
+    --no-tty) IS_TTY=0; shift ;;
     :*)       selector="$1"; shift ;;
     --jobs)   [[ $# -ge 2 ]] || { echo "test-parallel: --jobs needs a value" >&2; exit 2; }
               jobs="$2"; shift 2 ;;
@@ -74,17 +89,35 @@ done
 
 [[ "$selector" == ":all" ]] && CI_WEIGHTS=scripts/ci-test-weights-all.tsv
 
+color=0; ui_color_wanted "$IS_TTY" && color=1
+ui_init "$color"
+LIVE=0; (( IS_TTY && color )) && LIVE=1
+COLS=$(ui_cols); (( COLS > 110 )) && COLS=110
+
 durable=0
 case "${VAELII_TEST_BACKEND:-memory}" in disk-*) durable=1 ;; esac
 
 # A sharded suite holds one of the box's gate slots while its shards run (scripts/lib/slots.sh).
 # Under `lein gate`, gate.sh holds it and exports GATE_SLOT; any other run takes its own here,
 # before the shard count below reads the box.
+own_slot=0
 if [[ -z "${GATE_SLOT:-}" ]]; then
   slot_cmd=(lein test-parallel "$selector"); [[ -n "$jobs" ]] && slot_cmd+=(--jobs "$jobs")
   gate_slot_take "${slot_cmd[@]}" || exit $?
-  trap gate_slot_release EXIT
+  own_slot=1
 fi
+# Every exit, ^C included, shows the cursor the live frame (`ui_watch`) hides and releases
+# a slot and `mem-admit` this run took.
+# shellcheck disable=SC2329  # runs from the EXIT trap
+on_exit() {
+  (( LIVE )) && printf '\033[?25h'
+  (( own_slot )) && gate_slot_release
+  memory_admit_release
+  return 0
+}
+trap on_exit EXIT
+# From the memory read below until the shards' JVMs run (scripts/lib/slots.sh).
+memory_admit_take lein test-parallel "$selector" || exit $?
 
 # The box's free slots, within one suite's bounds (scripts/lib/slots.sh): an idle REPL or
 # server counts as a running JVM, and one shard takes the suite past 50 minutes.
@@ -93,7 +126,7 @@ fi
 admits=$(memory_slots "$(running_vaelii_jvms)")
 bound=$(memory_bound "$jobs" "$admits")
 if (( bound < jobs )); then
-  echo "test-parallel: memory admits $admits more test JVM(s) of $(( $(test_jvm_kib) / 1048576 )) GiB (scripts/lib/slots.sh); running $bound shard(s), not $jobs" >&2
+  echo "${U_WARN}test-parallel: memory admits $admits more test JVM(s) of $(( $(test_jvm_kib) / 1048576 )) GiB (scripts/lib/slots.sh); running $bound shard(s), not $jobs${U_OFF}" >&2
   jobs=$bound
 fi
 
@@ -184,7 +217,12 @@ awk -v jobs="$jobs" -v timings="$TIMINGS" -v ci="$CI_WEIGHTS" '
   }
 ' <(printf '%s\n' "${namespaces[@]}") > "$assign_out"
 
-echo "running $n namespaces at $selector across $jobs shard(s) — $(revision_line) — logs in $OUT"
+if (( LIVE )); then
+  printf '%s\n' "$(ui_rule "$COLS" test-parallel "$n namespaces · $selector · $jobs shard(s) · $(revision_brief)")"
+  printf '   %slogs in %s%s\n' "$U_MUTED" "$OUT" "$U_OFF"
+else
+  echo "running $n namespaces at $selector across $jobs shard(s) — $(revision_line) — logs in $OUT"
+fi
 # The same facts into the run directory, for a reader watching this run go.  The
 # shard logs carry the revision header but not the selector or the shard count,
 # and a bare `lein test-parallel` writes no other file here — `gate.sh` captures
@@ -196,6 +234,27 @@ echo "running $n namespaces at $selector across $jobs shard(s) — $(revision_li
   printf 'selector\t%s\nshards\t%d\nnamespaces\t%d\n' "$selector" "$jobs" "$n"
   awk -F'\t' -v jobs="$jobs" '{ c[$1]++ } END { for (b = 1; b <= jobs; b++) printf "shard-%d\t%d\n", b, c[b] }' "$assign_out"
 } > "$OUT/test.plan" 2>/dev/null || true
+
+# ---- the live frame ---------------------------------------------------------
+# shards_frame paints a row per shard and a total under them: the namespaces finished, the
+# time, the slowest shard's estimate of the time left and the tests failing so far.
+# shellcheck disable=SC2329  # runs through ui_watch's "$@"
+shards_frame() {
+  local b log dn=0 bad=0 v
+  FRAME_TICK=$((FRAME_TICK + 1))
+  for ((b = 1; b <= jobs; b++)); do
+    log="$OUT/test.shard-$b.log"
+    [[ -f "$log" ]] || continue
+    [[ -z "${SHARD_END[b]:-}" ]] && shard_done "$OUT" "$b" && SHARD_END[b]=$SECONDS
+    ui_paint "$(shard_row "$OUT" "$b" "$t0" "${SHARD_END[b]:-$SECONDS}")"
+    v=$(wc -l 2>/dev/null <"$OUT/test.timing-$b.tsv"); dn=$((dn + ${v:-0}))
+  done
+  bad=$(cat "$OUT"/test.shard-*.log 2>/dev/null | grep -aoE '^lein test :only [^ ]+' | sort -u | wc -l | tr -d ' ')
+  v="$dn/$n namespaces · $(ui_dur $((SECONDS - t0)))"
+  (( bad > 0 )) && v+=" · $bad failing"
+  ui_paint "  $(ui_nums "$v")"
+}
+FRAME_TICK=0
 
 # ---- run --------------------------------------------------------------------
 t0=$SECONDS
@@ -227,9 +286,19 @@ for ((b = 1; b <= jobs; b++)); do
   ) &
   pids+=("$!")
 done
+memory_admit_settle "${pids[@]}"
 
+if (( LIVE )); then
+  SHARD_END=()
+  ui_watch "$(IFS=,; echo "${pids[*]}")" shards_frame
+fi
 for p in "${pids[@]}"; do wait "$p"; done
 elapsed=$((SECONDS - t0))
+if (( LIVE )); then
+  for ((b = 1; b <= jobs; b++)); do
+    [[ -f "$OUT/test.shard-$b.log" ]] && printf '%s\n' "$(shard_row "$OUT" "$b" "$t0" "${SHARD_END[b]:-$SECONDS}")"
+  done
+fi
 
 # ---- timings for the next run ----------------------------------------------
 # This run's figures go into the previous ones as a moving average (`ns_timings_average`);
@@ -257,13 +326,20 @@ for log in "${shard_logs[@]}"; do
   done < <(grep '^[0-9]* failures, [0-9]* errors' "$log")
 done
 
-echo
-printf 'Ran %d tests containing %d assertions.\n' "$tests" "$assertions"
-printf '%d failures, %d errors.\n' "$failures" "$errors"
-printf 'across %d shard(s) in %ds\n' "${#shard_logs[@]}" "$elapsed"
+verdict_col="$U_OK"; [[ $bad -ne 0 || $failures -ne 0 || $errors -ne 0 ]] && verdict_col="$U_ERR"
+if (( LIVE )); then
+  printf '%s\n' "$(ui_rule "$COLS" "" "$(ui_dur "$elapsed")")"
+  printf '%s\n' "$(ui_nums "Ran $tests tests containing $assertions assertions." "$U_INK")"
+  printf '%s\n' "$(ui_nums "$failures failures, $errors errors." "$verdict_col")"
+else
+  echo
+  printf 'Ran %d tests containing %d assertions.\n' "$tests" "$assertions"
+  printf '%d failures, %d errors.\n' "$failures" "$errors"
+  printf 'across %d shard(s) in %ds\n' "${#shard_logs[@]}" "$elapsed"
+fi
 
 if [[ ${#missing[@]} -gt 0 ]]; then
-  printf 'shard(s) produced no exit marker (killed?): %s\n' "${missing[*]}" >&2
+  printf '%sshard(s) produced no exit marker (killed?): %s%s\n' "$U_ERR" "${missing[*]}" "$U_OFF" >&2
 fi
 
 # The ledger row.  The selector is the `variant` column and not part of the kind,
@@ -284,9 +360,17 @@ fi
 
 if [[ $bad -ne 0 || $failures -ne 0 || $errors -ne 0 ]]; then
   echo
-  echo "failing tests:"
-  grep -h -A3 '^\(FAIL\|ERROR\) in' "${shard_logs[@]}" 2>/dev/null | head -n 120
+  echo "${U_BOLD}${U_ERR}failing tests:${U_OFF}"
+  grep -h -A3 '^\(FAIL\|ERROR\) in' "${shard_logs[@]}" 2>/dev/null | head -n 120 \
+    | sed -E "s/^(FAIL|ERROR) in/${U_ERR}&${U_OFF}/"
+  if (( LIVE )); then
+    echo
+    grep -haoE '^lein test :only [^ ]+' "${shard_logs[@]}" 2>/dev/null | sort -u \
+      | sed "s/^/  ${U_ACC}/; s/\$/${U_OFF}/"
+  fi
+  (( LIVE )) && printf '%s✗ test-parallel failed%s\n' "$U_BOLD$U_ERR" "$U_OFF"
   exit 1
 fi
+(( LIVE )) && printf '%s✓ test-parallel passed%s\n' "$U_BOLD$U_OK" "$U_OFF"
 exit 0
 }

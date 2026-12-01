@@ -115,6 +115,28 @@
       (is (holds-ask (list 'not (list 'merged_pr (list 'PullRequestFn Repo 7))) CxDesk))
       (is (holds-ask (list 'not (list 'ready_pr (list 'PullRequestFn Repo 7))) CxDesk)))))
 
+(defn- status-verdicts
+  [kb k ctx]
+  {:open   (:verdict (v/argue kb (list 'open_pr k) ctx))
+   :merged (:verdict (v/argue kb (list 'merged_pr k) ctx))
+   :closed (:verdict (v/argue kb (list 'closed_pr k) ctx))})
+
+(tu/deftest-kb the-status-partition-answers-unknown-before-the-pull-request-exists
+  (tu/with-terms [CxDesk Repo]
+    (desk! kb CxDesk)
+    (v/assert kb (list 'forge_repository Repo) CxDesk)
+    (let [k      (list 'PullRequestFn Repo 1)
+          before (list 'CxTimeFn CxDesk '(MonthFn 2023 6))
+          after  (list 'CxTimeFn CxDesk '(MonthFn 2024 6))]
+      (v/assert kb (list 'startDate k '(MonthFn 2024 1)) CxDesk)
+      (v/assert kb (list 'draft_pr k) after)
+      (is (= {:open :unknown :merged :unknown :closed :unknown}
+             (status-verdicts kb k before))
+          "the request exists from 2024, so no status holds in 2023")
+      (is (= {:open :true :merged :false :closed :false}
+             (status-verdicts kb k after))
+          "a draft in 2024 is open, and neither merged nor closed"))))
+
 (tu/deftest-kb a-merge-only-role-keeps-its-push-exception
   (tu/with-terms [CxDesk Repo Merger]
     (desk! kb CxDesk)

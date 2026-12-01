@@ -11,7 +11,10 @@
             [vaelii.impl.kb :as kb]
             [vaelii.impl.naming :as nm]
             [vaelii.impl.nat-read :as nat-read]
+            [vaelii.impl.point-order :as po]
+            [vaelii.impl.predicates :as pr]
             [vaelii.impl.protocols :as p]
+            [vaelii.impl.provers :as provers]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
@@ -138,28 +141,234 @@
   ([kb pred head context]
    (nat-read/visible-result-targets kb pred head context)))
 
-(defn- result-declarations
-  "`{T [handle …]}` of the believed `(<pred> f T)` facts, read globally as `result-targets`
-  reads them."
-  [kb pred f]
+(defn- lifted-copy?
+  "Is the sentex `h` only a lift's copy: no premise, and every justification of it a lift's
+  (`eternal_predicate`, `decontextualized_predicate`)?"
+  [tms h]
+  (and (not (jtms/premise? tms h))
+       (every? #(contains? '#{eternal_predicate decontextualized_predicate}
+                           (:informant (jtms/justification tms %)))
+               (jtms/supports tms h))))
+
+(defn- declarations
+  "`{T {context [handle …]}}` of the `(<pred> head T)` facts stored in any context, each
+  believed at the context it is stored in (`res/believed-at?`), keeping the declaration
+  handles the mint justifies each result type by.  A lift's copy (`lifted-copy?`) places
+  nothing of its own, since the fact it copies places in its own context."
+  [kb pred head]
   (when (pos? (reads/stored-count-with-functor (:index kb) pred))
-    (reduce (fn [m sx] (update m (nth (:sentence sx) 2) (fnil conj []) (:id sx)))
-            {} (kb/sentexes-matching kb (list pred f '?t) '?ctx))))
+    (reduce (fn [m {:keys [id context sentence]}]
+              (let [t (nth sentence 2)]
+                (if (and (symbol? t) (not (lifted-copy? (reasoning/tms kb) id))
+                         (res/believed-at? kb id context))
+                  (update-in m [t context] (fnil conj []) id)
+                  m)))
+            {}
+            (kb/sentexes-matching kb (list pred head '?t) '?ctx))))
+
+(defn existence-bound-facts
+  "`[handle kind term]` of each believed fact bounding the existence of `value` visible
+  from `context`: `:start` for a `startDate` (a `birthDate` through its `genl` edge), `:end`
+  for an `endDate`, and `:time` for a `timeOf`, `term` ground.  Only a premise states a
+  `timeOf`: the rule that a time is its own time concludes one for a value that is itself
+  a time, and that conclusion bounds no existence.  `cached?` false fills no literal-cache
+  entry.  The result placement and `checks/existence-violation` both read this."
+  ([kb value context] (existence-bound-facts kb value context true))
+  ([kb value context cached?]
+   (let [tms  (reasoning/tms kb)
+         read (fn [pred kind premise?]
+                (for [[h b] (res/matches-visible kb (list pred value '?t) context cached?)
+                      :let  [t (get b '?t)]
+                      :when (and (sx/ground-term? t) (or (not premise?) (jtms/premise? tms h)))]
+                  [h kind t]))]
+     (vec (concat (read 'startDate :start false) (read 'endDate :end false)
+                  (read 'timeOf :time true))))))
+
+(defn existence-factors
+  "The times bounding `k`'s existence read from `context` (`existence-bound-facts`), in
+  content order: each stated `timeOf`, an `(IntervalAfterFn (StartFn s))` from each start
+  and an `(IntervalBeforeFn (EndFn e))` to each end.  A start bounds at its term's start
+  and an end at its term's end.  The result placement and `checks/existence-violation`
+  both read this."
+  [kb k context]
+  (->> (existence-bound-facts kb k context)
+       (map (fn [[_ kind t]]
+              (case kind
+                :start (list 'IntervalAfterFn (list 'StartFn t))
+                :end   (list 'IntervalBeforeFn (list 'EndFn t))
+                :time  t)))
+       (remove #{'Forever})
+       distinct
+       (nm/sort-by-content-key identity)))
+
+(defn existence-predicate?
+  "Is `pred` one `existence-bound-facts` reads, `startDate`, `endDate` or `timeOf`, or below
+  one through the `genl` edges visible from `context`?"
+  [kb pred context]
+  (and (symbol? pred)
+       (boolean (some #(or (= pred %) (tax/genl? (reasoning/taxonomy kb) pred % context))
+                      pr/existence-bound-predicates))))
+
+(defn bounded-values
+  "The object constants a believed `startDate`, `endDate` or `timeOf` in any context bounds
+  at the time `t`: the values whose existence `t` enters."
+  [kb t]
+  (into #{} (comp (mapcat #(res/matches-visible kb (list % '?k t) '?ctx))
+                  (keep #(get (nth % 1) '?k))
+                  (filter nat-read/reified-object-symbol?))
+        pr/existence-bound-predicates))
+
+(defn result-functions-below
+  "The functions of the `(result F T)` declarations stored in the context `c` or a context
+  below it: those whose view a `genlCx` edge from `c` moves.  None for CxUniverse, which no
+  edge leaves."
+  [kb c]
+  (when (and (symbol? c) (not (tax/root-context? c)))
+    (->> (reads/as-stored-with-args-in (:index kb) 'result {}
+                                       (set (tax/context-down (reasoning/taxonomy kb) c)))
+         (keep #(some-> (p/get-sentex (:records kb) %) :sentence second))
+         (filter symbol?)
+         distinct)))
+
+(defn- part-terms
+  "The stated parts of the time `t` visible from `context`, as ground terms other than
+  `t` itself, in content order.  A piece of an intermittent time is stated with `partOf`
+  or its sub-relation `subtimeOf`.  Only a premise is a piece: a `partOf` the relation's
+  transitivity or a rule derives is a part of a piece, not the piece."
+  [kb t context]
+  (let [tms (reasoning/tms kb)]
+    (->> (res/matches-visible kb (list 'partOf '?p t) context)
+         (filter (fn [[h _]] (jtms/premise? tms h)))
+         (keep #(get (nth % 1) '?p))
+         (filter sx/ground-term?)
+         (remove #{t})
+         distinct
+         (nm/sort-by-content-key identity))))
+
+(defn- intermittent-time?
+  "Is `t` believed an `intermittent_time` visible from `context`?"
+  [kb t context]
+  (and (symbol? t)
+       (pos? (reads/stored-count-with-functor (:index kb) 'intermittent_time))
+       (seq (res/matches-visible kb (list 'intermittent_time t) context))))
+
+(defn- at-or-before?
+  "Does the point order show the node `p` before `q` (`strict?`) or at or before it
+  (`po/path`), reading the facts `context` sees?"
+  [kb strict? p q context]
+  (binding [po/*context* context]
+    (some? (po/path kb strict? p q))))
+
+(defn- time-within?
+  "Do the start and end points of the time `a` lie inside a reading of the time `b`
+  under `subintervalOf`?  Reads the bounds `context` sees."
+  [kb a b context]
+  (boolean
+   (some (fn [[as ae]]
+           (some (fn [[bs be]]
+                   (and (not= as ae) (not= bs be)
+                        (at-or-before? kb false bs as context)
+                        (at-or-before? kb false ae be context)))
+                 (po/readings b)))
+         (po/readings a))))
+
+(defn- time-before?
+  "Does every moment of a reading of the time `a` lie before a reading of the time `b`
+  starts?  An extent ends at or before the start, a moment strictly before it.  Reads the
+  bounds `context` sees."
+  [kb a b context]
+  (boolean
+   (some (fn [[as ae]]
+           (some (fn [[bs _]] (at-or-before? kb (= as ae) ae bs context)) (po/readings b)))
+         (po/readings a))))
+
+(defn- intersect-times
+  "The meet of the times `a` and `b` read from `context`: the narrower when one lies
+  within the other, nil when the calendar or the point order shows that they share no
+  time, else `(TimeIntersectionFn a b)` in content order.  The narrower term is a piece
+  the producer orders against the slices; a meet of two overlapping pieces is not."
+  [kb a b context]
+  (cond
+    (= 'Forever a) b
+    (= 'Forever b) a
+    (= a b) a
+    (or (dt/disjoint? a b) (time-before? kb a b context) (time-before? kb b a context)) nil
+    :else
+    (let [ab (time-within? kb a b context)
+          ba (time-within? kb b a context)]
+      (cond
+        (and ab ba) (first (nm/sort-by-content-key identity [a b]))
+        ab a
+        ba b
+        :else (apply list 'TimeIntersectionFn (nm/sort-by-content-key identity [a b]))))))
+
+(defn meet-pieces
+  "The unbroken pieces of the meet of the times `factors`, read from `context`: the
+  pairwise meet of the factors' pieces (`intersect-times`), with no piece where two share
+  no time.  A `TimeIntersectionFn` factor gives the meet of its arguments' pieces.  An
+  `intermittent_time` gives its stated parts (`part-terms`), each decomposed in turn, or
+  itself when it states none.  Any other time is one piece.  `[Forever]` for no factor.
+  No piece means the factors share no moment.  The result placement and
+  `checks/existence-violation` both read this."
+  [kb factors context]
+  (letfn [(pieces [t]
+            (cond
+              (and (seq? t) (= 'TimeIntersectionFn (first t))) (meet (rest t))
+              (intermittent-time? kb t context)
+              (if-let [parts (seq (part-terms kb t context))]
+                (vec (distinct (mapcat pieces parts)))
+                [t])
+              :else [t]))
+          (meet [ts]
+            (reduce (fn [acc t]
+                      (vec (distinct (for [a acc, b (pieces t)
+                                           :let  [m (intersect-times kb a b context)]
+                                           :when m]
+                                       m))))
+                    ['Forever] ts))]
+    (po/with-memo (meet factors))))
+
+(defn- time-variant?
+  "Is `type` believed a `time_varying_relation` visible from `context`?  A time-varying
+  result type's membership is bounded by the state the type names, not by the value's
+  existence, so the result placement does not extend it over the value's existence."
+  [kb type context]
+  (boolean (and (symbol? type)
+                (seq (res/matches-visible kb (list 'time_varying_relation type) context)))))
+
+(defn- result-placements
+  "The contexts a `(result F T)` declaration stated in `context` places `k`'s membership
+  in.  For an existence-bounded `T`, each is one unbroken piece (`meet-pieces`) of the
+  meet of `context`'s times and `k`'s existence (`existence-factors`), both read from
+  `context`.  For a time-varying `T`, the membership is bounded by the state `T` names,
+  not by `k`'s existence, so only `context`'s times place it and a `Forever` placement is
+  dropped: a time-varying fact is not placed at all times.  A piece is placed as
+  `(CxTimeFn monad piece)`, or in the monad of `context` itself when it is `Forever`.  None
+  when the meet is empty."
+  [kb k context type]
+  (let [monad   (provers/monad-of kb context)
+        varying (time-variant? kb type context)
+        pieces  (meet-pieces kb (if varying
+                                  (provers/cx-time-of kb context context)
+                                  (concat (provers/cx-time-of kb context context)
+                                          (existence-factors kb k context)))
+                             context)]
+    (mapv #(if (= 'Forever %) monad (list 'CxTimeFn monad %))
+          (if varying (remove #{'Forever} pieces) pieces))))
 
 (defn- hold-on!
-  "Store `sentence` in CxUniverse under `opts` and justify it by `[map-h d]` under
-  `informant` for each handle `d` of `decls`, so it leaves when the map or the last
-  declaration does.  A row stated before keeps its premise mark; any other is stored at
-  the class the justifications confer, and the premise mark the store placed is dropped."
-  [kb sentence opts informant map-h decls]
-  (let [univ    nat-read/universal-context
-        tms     (reasoning/tms kb)
-        before  (kb/find-sentex-handle kb sentence univ)
+  "Store `sentence` in `place` under `opts` and justify it by `[map-h d]` under `informant`
+  for each handle `d` of `decls`, so it leaves when the map or the last declaration does.
+  A row stated before in `place` keeps its premise mark; any other is stored at the class
+  the justifications confer, and the premise mark the store placed is dropped."
+  [kb place sentence opts informant map-h decls]
+  (let [tms     (reasoning/tms kb)
+        before  (kb/find-sentex-handle kb sentence place)
         stated? (and before (jtms/premise? tms before))
         mono?   #(= :monotonic (jtms/defeat-class tms %))
         h       (if stated?
                   before
-                  (wiring/assert-sentence kb sentence univ
+                  (wiring/assert-sentence kb sentence place
                                           (if (and map-h (seq decls))
                                             (assoc opts :strength (if (and (mono? map-h) (some mono? decls))
                                                                     :monotonic
@@ -390,33 +599,31 @@
                          (concat (at 1 (map #(second (:sentence %)) rows))
                                  (formula-rows kb terms)))))))
 
-(defn- minted-for
-  "The sentences `mint-nat!` writes about the constant `k` it minted for expression `E`,
-  re-derived from the declarations the mint read: `(T k)` per believed `(result F T)` and
-  `(genl k T)` per `(genlResult F T)`, `F` being `E`'s function.  Empty for a `cx/`
-  constant, whose mint writes only its map."
-  [kb k E]
-  (if (nat-read/reified-context-symbol? k)
-    #{}
-    (into #{}
-          (when (any-result-declarations? kb)
-            (let [head (first E)]
-              (concat (map #(list % k) (result-types kb head))
-                      (map #(list 'genl k %) (genl-result-types kb head))))))))
+(def ^:private placement-informants
+  "The informants `hold-on!` justifies a placed result row under."
+  #{'result 'genlResult})
 
 (defn- nat-bookkeeping-of?
-  "Is `sx` one of constant `k`'s bookkeeping sentexes: its `natFormula` map, or a sentence
-  `minted` (a delay of `minted-for`) holds?  The delay is forced only for a sentex that is
-  not the map."
-  [k minted sx]
-  (let [s (:sentence sx)]
-    (or (and (= 'natFormula (nm/functor s)) (= k (first (nm/args s))))
-        (and (= nat-read/universal-context (:context sx)) (contains? @minted s)))))
-
-(defn- minted-delay
-  "A delay of `minted-for` over the expression `k` denotes, empty when it denotes none."
-  [kb k]
-  (delay (if-let [E (nat-expression kb k)] (minted-for kb k E) #{})))
+  "Is `sx` one of constant `k`'s bookkeeping sentexes: its `natFormula` map, or a row the
+  mint placed for `k` (`hold-result-rows!`) in whichever context the placement wrote it
+  to?  A placed row is `(T k)` or `(genl k T)` with a justification under `result` or
+  `genlResult` that has a map of `k` among its antecedents.  A `cx/` constant's mint
+  places no row."
+  [kb k sx]
+  (let [s    (:sentence sx)
+        args (nm/args s)]
+    (or (and (= 'natFormula (nm/functor s)) (= k (first args)))
+        (and (= k (first args))
+             (or (= 'genl (nm/functor s)) (nil? (next args)))
+             (let [tms  (reasoning/tms kb)
+                   recs (:records kb)
+                   map? #(when-let [a (p/get-sentex recs %)]
+                           (let [as (:sentence a)]
+                             (and (= 'natFormula (nm/functor as)) (= k (second as)))))]
+               (boolean
+                (some #(and (contains? placement-informants (:informant %))
+                            (some map? (:antecedents %)))
+                      (keep #(jtms/justification tms %) (jtms/supports tms (:id sx))))))))))
 
 (defn- entailed-from?
   "Is `sx` a record the argument-type entailment derives from sources `own-source?`
@@ -454,16 +661,15 @@
   its bookkeeping (`nat-bookkeeping-of?`), a projection of its map (`projected-from?`),
   for a context a `genlCx` edge the structural producer computed
   (`nat-read/computed-genlCx-edge?`), or a record the argument-type entailment derives
-  from `k`'s own sentexes alone (`entailed-from?`), read transitively over `sentexes`.
-  `E` is the expression `k` maps to, and `sentexes` the term-index answer for `k`."
-  [kb k E sentexes]
-  (let [minted (delay (minted-for kb k E))
-        by-id  (delay (into {} (map (juxt :id identity)) sentexes))
+  from `k`'s own sentexes alone (`entailed-from?`), read transitively over `sentexes`, the
+  term-index answer for `k`."
+  [kb k sentexes]
+  (let [by-id  (delay (into {} (map (juxt :id identity)) sentexes))
         map?   (fn [h] (when-let [m (get @by-id h)]
                          (let [s (:sentence m)] (and (= 'natFormula (nm/functor s)) (= k (second s))))))
         ctx?   (nat-read/reified-context-symbol? k)]
     (letfn [(own? [seen sx]
-              (or (nat-bookkeeping-of? k minted sx)
+              (or (nat-bookkeeping-of? kb k sx)
                   (projected-from? kb map? sx)
                   (and ctx? (nat-read/computed-genlCx-edge? kb sx))
                   (entailed-from? kb
@@ -482,8 +688,8 @@
     (when-not (and ctx? (pos? (long (reads/stored-count-in-context (:index kb) k))))
       (let [all  (kb/find-sentexes kb k)
             live (filterv #(jtms/in? (reasoning/tms kb) (:id %)) all)]
-        (when-let [E (denoted-expression kb (own-maps k live))]
-          {:all all :own? (own-sentex-test kb k E all)})))))
+        (when (denoted-expression kb (own-maps k live))
+          {:all all :own? (own-sentex-test kb k all)})))))
 
 (defn- every-own?
   "Is every sentex of `reading` (`own-reading`) its constant's own, or a handle
@@ -528,21 +734,20 @@
 
 (defn bookkeeping-handles
   "The handles of constant `k`'s bookkeeping sentexes, stored, believed or not: its
-  `natFormula` map and what `minted-for` says the mint wrote.  A `cx/` constant's is its
+  `natFormula` map and the rows the mint placed for it.  A `cx/` constant's is its
   map alone; the computed `genlCx` edges go by the dependency-directed sweep.  Realized
   before it returns, because the caller retracts what it lists and the bookkeeping test
   reads `k`'s map (docs/nat.md, Rename and remove)."
   [kb k]
-  (let [minted (minted-delay kb k)]
-    (into [] (comp (filter #(nat-bookkeeping-of? k minted %))
-                   (map :id)
-                   (distinct))
-          (kb/find-sentexes kb k))))
+  (into [] (comp (filter #(nat-bookkeeping-of? kb k %))
+                 (map :id)
+                 (distinct))
+        (kb/find-sentexes kb k)))
 
 (defn bookkeeping-of?
   "Is the sentex `sx` one of constant `k`'s bookkeeping sentexes (`bookkeeping-handles`)?"
   [kb k sx]
-  (nat-bookkeeping-of? k (minted-delay kb k) sx))
+  (nat-bookkeeping-of? kb k sx))
 
 ;; ---- write-mode reify: mint + result-type materialization ----------------
 
@@ -610,26 +815,42 @@
   ([kb sentexes extra]
    (orphans-in-cycle kb (into (constants-named-by sentexes) extra))))
 
-(defn- hold-result-types!
-  "Materialize the types the `result` and `genlResult` declarations of `head` give the
-  `nat/` constant `k`: `(T k)` and `(genl k T)`, each justified by `k`'s map `mh` and its
-  declaration (`hold-on!`), stored under `opts`."
-  [kb k head mh opts]
-  (let [rs (result-declarations kb 'result head)]
-    (doseq [t (result-types kb head)]
-      (hold-on! kb (list t k) opts 'result mh (get rs t))))
-  (let [gs (result-declarations kb 'genlResult head)]
-    (doseq [t (genl-result-types kb head)]
-      (hold-on! kb (list 'genl k t) opts 'genlResult mh (get gs t)))))
+(defn- result-rows
+  "`{[informant sentence place] [declaration …]}`: the result types the believed
+  declarations of `E`'s function give the `nat/` constant `k`, wherever each is stored
+  (`declarations`).  A `(result F T)` stated in a context gives `(T k)` at each of that
+  context's placements (`result-placements`), and a `(genlResult F T)` gives `(genl k T)` in
+  CxUniverse.  So the rows are a function of the stored declarations, whichever context
+  wrote the application."
+  [kb k E]
+  (let [head  (first E)
+        add   (fn [m row ds] (update m row (fnil into []) ds))
+        rows  (reduce-kv (fn [m t by-ctx]
+                           (reduce-kv (fn [m c ds]
+                                        (reduce #(add %1 ['result (list t k) %2] ds)
+                                                m (result-placements kb k c t)))
+                                      m by-ctx))
+                         {} (declarations kb 'result head))]
+    (reduce-kv (fn [m t by-ctx]
+                 (add m ['genlResult (list 'genl k t) nat-read/universal-context]
+                      (mapcat val by-ctx)))
+               rows (declarations kb 'genlResult head))))
+
+(defn- hold-result-rows!
+  "Store each row of `rows` (`result-rows`) at its placement under `opts`, justified by the
+  map handle `mh` and each of its declarations (`hold-on!`), in content order."
+  [kb mh rows opts]
+  (doseq [[[informant s place] ds] (nm/sort-by-content-key #(nm/print-key (key %)) compare rows)]
+    (hold-on! kb place s opts informant mh (vec (distinct ds)))))
 
 (defn mint-nat!
   "Mint the reified constant `K` for the ground NAT expression `E` in reify namespace `ns`
   (`cx/` for a context slot, `nat/` for an argument) and return it.  Asserts `(natFormula
-  K E)` in CxUniverse at `:monotonic` and, for a `nat/` constant, the materialized result
-  types, each justified by the map and its declaration (`hold-on!`), then queues `K` for the correspondence derivations (`nat-read/note-values`,
-  the projection among them).  The result types chain as `chain?` says; the map chains
-  only when a `resultArg` of `E`'s function is declared (docs/defenses.md, The mint's
-  natFormula fact does not chain)."
+  K E)` in CxUniverse at `:monotonic` and, for a `nat/` constant, the result types the
+  declarations give it (`result-rows`), each justified by the map and its declaration.  It
+  then queues `K` for the correspondence derivations (`nat-read/note-values`).  The result
+  types chain as `chain?` says; the map chains only when a `resultArg` of `E`'s function is
+  declared (docs/defenses.md)."
   ([kb E] (mint-nat! kb E nat-read/nat-namespace true))
   ([kb E ns chain?]
    (let [head (first E)
@@ -643,7 +864,7 @@
                                         (assoc opts :chain? (and chain? (not ctx?)
                                                                  (boolean (seq (result-arg-declared kb head))))))]
          (when-not ctx?
-           (hold-result-types! kb k head mh opts))))
+           (hold-result-rows! kb mh (result-rows kb k E) opts))))
      ;; after the result types, which the projection is arg-checked against
      (when-not ctx? (nat-read/note-values kb [(list 'natFormula k E)] true))
      k)))
@@ -866,51 +1087,41 @@
       (let [{:keys [shown terms]} @edge-joins]
         (collisions-among kb (formula-rows-joined kb shown terms))))))
 
-(defn- reconcile-declared-result!
-  "Materialize a `(result F T)` or `(genlResult F T)` that arrived *after* constants were
-  minted for `F`: each one gets the `(T K)` or `(genl K T)` the mint writes when the
-  declaration comes first, justified as the mint justifies it (`hold-on!`).  A no-op for any other
-  sentence, and for a function nothing has been minted for.  A late `resultArg` reaches
-  the `natFormula` facts through `special/entail-existing`."
-  [kb sentence]
-  (when (and (contains? '#{result genlResult} (first sentence))
-             (= 3 (count sentence)))
-    (let [[p f t] sentence]
-      (when (and (symbol? f) (symbol? t) (nat-read/reifiable-function? kb f))
-        (let [decls (get (result-declarations kb p f) t)]
-          (doseq [[E k] (minted-applications kb f)]
-            (hold-on! kb (if (= 'genlResult p) (list 'genl k t) (list t k)) {:strength :monotonic}
-                      p (kb/find-sentex-handle kb (list 'natFormula k E) nat-read/universal-context)
-                      decls)))))))
+;; ---- re-placing the result types a declaration, a bound or a time moves ----
 
-(defn- reconcile-stated-map!
-  "Materialize the result types of a `nat/` constant `K` whose `(natFormula K E)` map is
-  asserted rather than minted, as a text KB's reload asserts a mint's map.  `K` gets the
-  `(T K)` and `(genl K T)` the mint writes (`hold-result-types!`), justified by the stored
-  map.  So a map stated after `E`'s function's `result` declaration holds the
-  justifications a mint or a late declaration (`reconcile-declared-result!`) leaves.  Only
-  a mint's own map is read: one whose `K` is the constant `E` names (`constant-for`).  A
-  no-op for any other sentence or map, and for an `E` whose function is not a reifiable
-  function."
-  [kb sentence]
-  (when (and (= 'natFormula (first sentence)) (= 3 (count sentence)))
-    (let [k (second sentence)]
-      (when (nat-read/reified-object-symbol? k)
-        (doseq [{mh :id [_ _ E] :sentence} (own-maps k (kb/find-sentexes kb k))
-                :when (and (seq? E)
-                           (= k (constant-for nat-read/nat-namespace E))
-                           (nat-read/reifiable-function? kb (first E)))]
-          (hold-result-types! kb k (first E) mh {:strength :monotonic}))))))
-
-(defn reconcile-nats!
-  "The reified-constant maintenance a just-asserted `sentence` owes beside the collision
-  repair (`collision-merges`): a result declaration reaching the constants minted before
-  it, and a stated map reaching the result declarations stored before it.
-  `nat-maintenance/reconcile-assert` calls it behind `any-reified-constants?`, and queues
-  the correspondence derivations itself."
-  [kb sentence]
-  (reconcile-declared-result! kb sentence)
-  (reconcile-stated-map! kb sentence))
+(defn re-place-result-types!
+  "Reconcile the derived result types of the object constant `k` with the declarations and
+  placements stored now (`result-rows`).  It stores each row at each of its placements, then
+  drops each `result` or `genlResult` justification by `k`'s map whose declaration places
+  its row elsewhere.  It adds before it drops, so a store that throws leaves the old rows.
+  A stated row keeps its premise mark.  Only a constant its own expression names
+  (`constant-for`) is reconciled.  Returns the network removals of the dropped
+  justifications, for the caller to apply, or nil when none was dropped."
+  [kb k]
+  (let [tms (reasoning/tms kb)
+        E   (nat-expression kb k)
+        mh  (when (and (seq? E) (symbol? (first E)) (= k (constant-for nat-read/nat-namespace E)))
+              (kb/find-sentex-handle kb (list 'natFormula k E) nat-read/universal-context))]
+    (when mh
+      (let [at     #(if (sequential? %) (or (existing-context kb %) %) %)
+            stored #(reduce-kv (fn [m [i s place] ds] (update m [i s (at place)] (fnil into []) ds))
+                               {} %)
+            held   (stored (result-rows kb k E))
+            _      (hold-result-rows! kb mh held {:strength :monotonic})
+            ;; read again, since the store minted the `cx/` constant of a new placement
+            rows   (stored held)
+            stale  (vec (for [sx    (kb/find-sentexes kb k)
+                              jid   (jtms/supports tms (:id sx))
+                              :let  [{:keys [informant antecedents]} (jtms/justification tms jid)]
+                              :when (and (contains? '#{result genlResult} informant)
+                                         (some #{mh} antecedents)
+                                         (not-any? (set (remove #{mh} antecedents))
+                                                   (get rows [informant (:sentence sx) (:context sx)])))]
+                          jid))]
+        (reduce (fn [acc jid]
+                  (p/delete-justification! (:records kb) jid)
+                  (merge-with into acc (jtms/drop-justification! tms jid)))
+                nil (distinct stale))))))
 
 ;; ---- a reifiable mark moving: the reads `chain/reconcile-reified!` runs on --
 ;; docs/nat.md, A reifiable mark moving.
@@ -964,9 +1175,9 @@
             ks   (into [] (comp (keep maps) (remove seen) (filter #(= % (rep %))) (distinct)) sxs)
             uses (if (= t root)
                    (root-uses sxs)
-                   (let [own? (if-let [E (denoted-expression
-                                          kb (own-maps t (filter #(jtms/in? (reasoning/tms kb) (:id %)) sxs)))]
-                                (own-sentex-test kb t E sxs)
+                   (let [own? (if (denoted-expression
+                                   kb (own-maps t (filter #(jtms/in? (reasoning/tms kb) (:id %)) sxs)))
+                                (own-sentex-test kb t sxs)
                                 (constantly false))]
                      (into [] (remove #(or (quoting-row? %) (own? %))) sxs)))]
         (when uses
@@ -974,14 +1185,13 @@
 
 (defn stranded-uses
   "The stored uses, believed or not, of object constant `k` once no stored `natFormula`
-  maps it, `E` being the expression its departed map held: every sentex naming `k` that
-  is neither a quoting predicate's row nor `k`'s own (`own-sentex-test`), and every use
+  maps it: every sentex naming `k` that is neither a quoting predicate's row nor `k`'s own (`own-sentex-test`), and every use
   of a constant whose stored map's expression names `k`, at any nesting (`region-from`).
   Nil while a map of `k` is stored, since `respell-region` reaches those uses."
-  [kb k E]
+  [kb k]
   (region-from kb k (fn [sxs]
                       (when (empty? (own-maps k sxs))
-                        (let [own? (own-sentex-test kb k E sxs)]
+                        (let [own? (own-sentex-test kb k sxs)]
                           (into [] (remove #(or (quoting-row? %) (own? %))) sxs))))))
 
 (defn respell-region

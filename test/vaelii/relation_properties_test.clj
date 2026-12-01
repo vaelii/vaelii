@@ -289,8 +289,8 @@
 (tu/deftest-kb a-converse-pair-is-decided-at-the-joint-reader-and-nowhere-above-it
   ;; One direction in `CxA`, the other in `CxB`, and `CxJ` below both: `CxJ` reads the
   ;; nogood and takes the `:default` member OUT, and `CxA` reads no converse, whatever
-  ;; the order the facts and the reader's edges arrive in.  CxUniverse lifts the mark to
-  ;; CxUniverse, so every context reads it.
+  ;; the order the facts and the reader's edges arrive in.  The mark is
+  ;; decontextualized, so every context reads it.
   (tu/with-terms [atOrAbove CxA CxB CxJ]
     (v/assert kb (list 'genlCx CxA U) U)
     (v/assert kb (list 'genlCx CxB U) U)
@@ -385,11 +385,9 @@
 
 (tu/deftest-kb a-merge-mark-in-a-sibling-merges-from-every-context-in-either-order
   ;; `anti_symmetric`, `functional` and `functionalInArg` are decontextualized, so a mark
-  ;; stated in CxStory
-  ;; is lifted into CxUniverse and read from every context.  A merge is placed where its
-  ;; mark is visible, so the copy derives the merge as well as the statement does
-  ;; (`special/copy-merges`): the mark stated after the facts merged below CxStory
-  ;; alone, where stated before them it merged at CxUniverse.
+  ;; stated in CxStory is lifted into CxUniverse and read from every context.  The copy
+  ;; derives the merge as the statement does (`special/copy-merges`), so the merge lands
+  ;; at CxUniverse whether the mark arrives before or after the facts.
   (tu/with-terms [CxFam CxStory]
     (v/assert kb (list 'genlCx CxFam U) U)
     (v/assert kb (list 'genlCx CxStory U) U)
@@ -595,7 +593,7 @@
 ;;; ── the property lattice, shipped in CxUniverse ───────────────────────────
 
 (tu/deftest-kb asymmetric-classifies-as-irreflexive-and-antisymmetric
-  ;; The shipped genl edges on the bare marks (issue #14's original spelling): every
+  ;; The shipped genl edges on the bare marks: every
   ;; asymmetric predicate is classified irreflexive and antisymmetric.  Crucially this is
   ;; a query CLASSIFICATION, not the :irreflexive PROPERTY — a genl-inherited membership
   ;; sets no mark, so an asymmetric predicate still admits its self tuple.
@@ -638,6 +636,18 @@
       (is (v/ask? kb (list 'symmetric sameAgeAs) U))
       (is (v/ask? kb (list 'transitive sameAgeAs) U))
       (is (v/ask? kb (list 'reflexive sameAgeAs) U)))))
+
+(tu/deftest-kb a-second-arity-class-is-stored-and-is-a-hard-clash
+  ;; each class membership is an arity binding and forced-monotonic, so neither loses
+  (doseq [strength [:default :monotonic]]
+    (tu/with-terms [relatesTo]
+      (let [h1 (v/assert kb (list 'binary_predicate relatesTo) U {:strength strength})
+            h2 (v/assert kb (list 'ternary_predicate relatesTo) U {:strength strength})]
+        (is (every? #(v/believed? kb %) [h1 h2]) (str strength))
+        (is (= [:disjoint] (for [c (v/conflicts kb) :when (= #{h1 h2} (:nogood c))] (:kind c))))
+        (testing "and try-assert refuses a third"
+          (is (thrown-with-msg? Exception #"disjointness violated"
+                                (v/try-assert kb (list 'quaternary_predicate relatesTo) U))))))))
 
 ;;; ── negates: two relations hold of no argument list together ─────────────────
 

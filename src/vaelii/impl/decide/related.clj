@@ -186,10 +186,10 @@
 
 (defn- orthogonals-under
   "`{h [a b]}` of the stored `orthogonal`s with an argument at or below one of the types
-  `ends` over the unscoped `genl` closure: those a separation over `ends` can contradict
-  or exempt.  Reads the stored ones whole, each argument by one walk up to the first of
-  `ends` over one memo (`tax/genls-global-meets?`), or those naming a specialization of
-  `ends`, whichever is fewer."
+  `ends` over the unscoped `genl` closure: those a separation over `ends` can contradict.
+  Reads the stored ones whole, each argument by one walk up to the first of `ends` over
+  one memo (`tax/genls-global-meets?`), or those naming a specialization of `ends`,
+  whichever is fewer."
   [kb w ends]
   (when (seq ends)
     (let [idx  (:index kb)
@@ -308,9 +308,7 @@
   cover pairs it is a side of, read off the stored other side it names (`pairs-of`), and a
   `genl` edge or a cover arriving or leaving queues the `disjoint`s of `:related-dj` its
   edges can relate (`spanned`).  A fact stating an
-  `orthogonal` enters `:related-orth` likewise when it is contradicted somewhere, and a
-  `siblingDisjointException` either way queues the contradicted `orthogonal`s with an
-  argument at or below one of its own: its exemption moves where they are placed.  A
+  `orthogonal` enters `:related-orth` likewise when it is contradicted somewhere.  A
   `(contradicts …)` leaving queues its members for the settle to place again
   (`take-moved!`): a `genlCx` edge under the placement can have left with it.  Reads
   nothing for any other fact."
@@ -347,16 +345,13 @@
       :else
       (let [ab (orthogonal-args w sx)]
         (when (or ab (and (not stored?) (contains? (:related-orth @cands) h)))
-          (let [sib (when (= 'siblingDisjointException f)
-                      (keys (orthogonals-under kb w ab)))]
-            (swap! cands
-                   (fn [c]
-                     (let [c (if stored?
-                               (if (and (::genl-seen c) (contradicted-somewhere? w ab))
-                                 (-> c (update :related-orth (fnil conj #{}) h) (noted [h]))
-                                 c)
-                               (-> c (update :related-orth #(some-> % (disj h))) (noted [h])))]
-                       (noted c (filter #(contains? (:related-orth c) %) sib)))))))))))
+          (swap! cands
+                 (fn [c]
+                   (if stored?
+                     (if (and (::genl-seen c) (contradicted-somewhere? w ab))
+                       (-> c (update :related-orth (fnil conj #{}) h) (noted [h]))
+                       c)
+                     (-> c (update :related-orth #(some-> % (disj h))) (noted [h]))))))))))
 
 (defn- related-synced?
   "Is `c`'s `:related-dj` and `:related-orth` read under the `genl` generation as it
@@ -550,22 +545,24 @@
 (defn exempt-at?
   "Does a reader with ancestor set `up` read no conviction of the `orthogonal` nogood
   `members` (`convictions`, `cls` a handle's class)?  It reads none when each conviction
-  is a separation that a `siblingDisjointException` the reader sees exempts
-  (`tax/route-exempted?`, as `membership/exempt-at?` reads), or whose supporters or climbs
-  the reader does not see.  A `genl` edge between the pair, or one type named twice, is
-  exempt nowhere.  False for any other nogood, and while no exception is stored."
-  [kb w cls members up]
+  is a separation that a `siblingDisjointException` the reader believes and sees exempts
+  (`tax/believed-exemption`, `hidden?` as `membership/exempt-at?` reads it), or whose
+  supporters or climbs the reader does not see.  A `genl` edge between the pair, or one
+  type named twice, is exempt nowhere.  False for any other nogood, and while no exception
+  is stored."
+  [kb w cls members up hidden?]
   (let [tax (:tax w)]
     (boolean
      (when (tax/sib-exceptions? tax)
        (when-let [h (let [os (:related-orth @(reasoning/nogood-candidates kb))]
                       (some #(when (contains? os %) %) members))]
          (let [rs    (keep (fn [[ms r]] (when (= ms members) r)) (convictions kb w cls h))
+               ex    (tax/believed-exemption tax up hidden?)
                seen? (fn [{:keys [links choices]}]
                        (and (every? (fn [[s t]] (contains? (tax/genls-asserted-in tax s up) t)) links)
                             (some (fn [ch] (every? #(contains? up (second %)) ch)) choices)))]
            (and (seq rs)
-                (every? #(and (:keys %) (or (tax/route-exempted? tax % up) (not (seen? %)))) rs))))))))
+                (every? #(and (:keys %) (or (tax/route-exempted? % ex) (not (seen? %)))) rs))))))))
 
 (def family
   "The related-types family's entry in `decide/registry`.  It keeps no stored declaration

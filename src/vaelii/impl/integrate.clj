@@ -48,6 +48,24 @@
   ([] (removal-sink true))
   ([want?] (when want? (or *removed-sink* (volatile! [])))))
 
+;; `apply-removals!` and `sentex-removed!` call each other, so the later one is declared.
+(declare apply-removals!)
+
+(def ^:dynamic *rechecking-existence*
+  "True while `special/recheck-existence` runs, so a removal its drops trigger does not
+  re-enter it.  The outer call already visits every affected fact."
+  false)
+
+(defn recheck-existence!
+  "Run `special/recheck-existence` over `sentence` and apply the removals its drops make,
+  unless a re-check is already running (`*rechecking-existence*`).  A firing calls this
+  for its new conclusion, as `sentex-added` does for an asserted sentex."
+  [kb sentence]
+  (when-not *rechecking-existence*
+    (binding [*rechecking-existence* true]
+      (when-let [r (:removed (special/recheck-existence kb sentence))]
+        (apply-removals! kb r)))))
+
 (defn sentex-added
   "Reflect a sentex that just landed as a premise into the caches through the
   special-predicate table, and queue the exception re-check its arrival may flip. Returns
@@ -57,6 +75,7 @@
   [kb sentex handle]
   (let [result (special/integrate-sentex kb sentex handle)]
     (special/recheck-on-sentence kb (sx/sentence-of sentex))
+    (recheck-existence! kb (sx/sentence-of sentex))
     result))
 
 (defn sentex-removed!
@@ -73,8 +92,11 @@
   ;; deleted, so extracting it afterward would depend on the local binding outliving
   ;; storage.  Binding here makes the before/after contract structural.
   (let [except-target (kb/except-target (sx/sentence-of sentex))]
-    ;; the removal record, for a caller scoping its own follow-up work to what left
     (when-let [sink *removed-sink*] (vswap! sink conj sentex))
+    (when (and (not *rechecking-existence*)
+               (reads/stores-any? (:index kb) sx/defeat-functor))
+      (when-let [r (special/drop-existence-defeat! kb (:id sentex) (:context sentex))]
+        (apply-removals! kb r)))
     ;; the sentence the inherited-clash discovery reads for a handle with no record
     (discovery/note-removed! kb sentex)
     (special/disintegrate-sentex! kb sentex)
@@ -109,7 +131,8 @@
     ;; visibility state.
     (when except-target
       (special/reconcile-belief-change kb #{except-target}))
-    (special/recheck-on-sentence kb (sx/sentence-of sentex))))
+    (special/recheck-on-sentence kb (sx/sentence-of sentex))
+    (recheck-existence! kb (sx/sentence-of sentex))))
 
 ;; ## The spellings a permuting mark folded
 ;;

@@ -70,8 +70,8 @@
 (def ^:private ^:const F-TAX-CTX    23)
 (def ^:private ^:const F-ABIND      24)
 (def ^:private ^:const F-ABIND-CTX  25)
-;; The name sets, their members held as ids in the shared dictionary: the keys a handle
-;; installs `[:tax-installs h]`, its term field the handle itself (`raw-term?`); the slot
+;; The name sets, their members held as ids in the shared dictionary: `[:tax-installs h]` and
+;; `[:exception-keys h]`, each with the handle as its term field (`raw-term?`); the slot
 ;; predicate set `[:argument-slot pos term]`, its position in `pos`; one family per `[tag name]`
 ;; set; and every one-key set `[tag]` under one family, its term the tag.
 (def ^:private ^:const F-TAX-INST   26)
@@ -82,8 +82,8 @@
 (def ^:private ^:const F-ABKINDS    31)
 (def ^:private ^:const F-SHAPELEN   32)
 (def ^:private ^:const F-SINGLE     33)
-;; The shape, calendar, `natFormula` argument, consequent head and application argument
-;; tries, each node several names (`kv`'s list), interned whole as the length bindings' are.
+;; The shape, calendar, `natFormula` argument, consequent head, application argument and
+;; named-supporter tries: each node is several names (`kv`'s list), interned whole.
 (def ^:private ^:const F-SHAPE      34)
 (def ^:private ^:const F-SHAPE-CTX  35)
 (def ^:private ^:const F-CAL        38)
@@ -94,11 +94,14 @@
 (def ^:private ^:const F-RULE-H-CTX 44)
 (def ^:private ^:const F-APPARG     45)
 (def ^:private ^:const F-APPARG-CTX 46)
+(def ^:private ^:const F-TAXN       48)
+(def ^:private ^:const F-TAXN-CTX   49)
 ;; Name sets keyed by functor `[tag f]` (opposed bodies, months) or `[tag [f pos]]` (symbols).
 (def ^:private ^:const F-OFUNC      36)
 (def ^:private ^:const F-OBETWEEN   37)
 (def ^:private ^:const F-CALMONTHS  40)
 (def ^:private ^:const F-APPSYMS    47)
+(def ^:private ^:const F-EXC-KEYS   50)
 
 (def ^:private watched-key (bit-shift-left (long F-WATCHED) 56))  ; the watched-rule set, a single posting
 
@@ -272,6 +275,7 @@
    :mint-in              [:leaf-only F-MINT-IN]
    :self-tuple           [:ctx-trie F-SELF F-SELF-CTX false]
    :tax-support          [:node-trie F-TAX F-TAX-CTX]
+   :tax-named            [:node-trie F-TAXN F-TAXN-CTX]
    :arity-binding        [:node-trie F-ABIND F-ABIND-CTX]
    :shape-tuple          [:node-trie F-SHAPE F-SHAPE-CTX]
    :calendar             [:node-trie F-CAL F-CAL-CTX]
@@ -282,6 +286,7 @@
    :term-index           [:flat F-TERM]
    :exception-index      [:exception F-EXC-P]
    :tax-installs         [:by-handle F-TAX-INST]
+   :exception-keys       [:by-handle F-EXC-KEYS]
    :argument-slot        [:slot F-SLOT]
    :unary-slot           [:names F-USLOT]
    :unary-kept           [:names F-UKEPT]
@@ -357,8 +362,9 @@
 
 (def ^:private raw-term-families
   "True where the packed key's term field is not a token id, so a snapshot's remap leaves
-  it alone: the watched-rule set's key, and a handle's installed keys."
-  (doto (boolean-array 256) (aset (int F-WATCHED) true) (aset (int F-TAX-INST) true)))
+  it alone: the watched-rule set's key, and the two families keyed by a handle."
+  (doto (boolean-array 256)
+    (aset (int F-WATCHED) true) (aset (int F-TAX-INST) true) (aset (int F-EXC-KEYS) true)))
 
 (defn- token-members?
   "Does packed key `pk` hold token ids (a node's contexts, a set's names) rather than
@@ -433,7 +439,10 @@
       44 [:rule-consequent-head :children (node)]
       45 (nleaf :application-argument)
       46 [:application-argument :children (node)]
-      47 [:application-symbols term])))
+      47 [:application-symbols term]
+      48 (nleaf :tax-named)
+      49 [:tax-named :children (node)]
+      50 [:exception-keys (bit-and pk 0xffffffff)])))
 
 ;; ---- the mapped tail ----------------------------------------------------
 ;; A snapshot's roots are three columns: the packed keys sorted ascending (`mkeys`), the
@@ -623,7 +632,8 @@
                      ^:unsynchronized-mutable mkeys      ; LongBuffer | nil
                      ^:unsynchronized-mutable moff       ; IntBuffer  | nil
                      ^:unsynchronized-mutable mhandles   ; IntBuffer  | nil
-                     ^:unsynchronized-mutable ^int mn]   ; mapped key count
+                     ^:unsynchronized-mutable ^int mn    ; mapped key count
+                     ^:unsynchronized-mutable marena]    ; the image release (`release-once`), or nil
   PMappedRoots
   (-find-key [_ pk]
     (let [pk (long pk)
@@ -718,9 +728,17 @@
   ;; A `LongBuffer` and two `IntBuffer`s over the image, plus the key count they are
   ;; sized by.  The routed map is emptied: the columns answer every routed read until a
   ;; write thaws them back into it.
-  (snapshot-install! [_ {ks :keys, offsets :offsets, handles :handles, n :n}]
+  (snapshot-install! [_ {ks :keys, offsets :offsets, handles :handles, n :n, arena :arena}]
     (.clear m)
     (set! mkeys ks) (set! moff offsets) (set! mhandles handles) (set! mn (int n))
+    (set! marena arena)
+    nil)
+
+  (snapshot-close! [_]
+    (when marena
+      (.close ^java.lang.AutoCloseable marena)   ; logs a failure itself (`index-snapshot/release-once`)
+      (set! marena nil))
+    (set! mkeys nil) (set! moff nil) (set! mhandles nil) (set! mn (int 0))
     nil)
 
   p/KvBackend

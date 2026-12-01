@@ -348,6 +348,8 @@
          ;; negation as failure: `(unknown S)` and `(thereExists <vars> S)` wrap a
          ;; query, and a head `(exists <vars> C)` wraps the consequent it quantifies
          (sx/unknown? form)      (applied-literals role (second form))
+         (sx/stored-sentence? form) (applied-literals role (second form))
+         (sx/monotonic-read? form) (applied-literals role (second form))
          (sx/there-exists? form) (applied-literals role (nth form 2))
          (sx/head-exists? form)  (applied-literals role (sx/head-exists-body form))
 

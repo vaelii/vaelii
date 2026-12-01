@@ -86,14 +86,13 @@
   [dict]
   (dense-roots-types/->DenseRoots dict (tok/token-dict) (Long2ObjectOpenHashMap.)
                                   (mem/->MemoryKvBackend (atom {}))
-                                  nil nil nil 0))
+                                  nil nil nil 0 nil))
 
 (defn fallback-entries
   "The entries the routed families do **not** claim: the counters keyed by a predicate,
   functor, rule key or kind, and the one `:mint-in` node's children.  All are
   **vocabulary-scaled**, which is what lets a snapshot write them as one nippy blob and
-  load them resident without the blob tracking the fact count (`disk/index_snapshot.clj`,
-  \"The residency split\")."
+  load them resident without the blob tracking the fact count (docs/indexing.md §8)."
   [^DenseRoots b] (p/kv-entries (.-fallback b)))
 
 (defn load-fallback! [^DenseRoots b entries] (p/kv-load (.-fallback b) entries) nil)

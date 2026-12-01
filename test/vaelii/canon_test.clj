@@ -1,14 +1,9 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.canon-test
-  "Sentex canonicalization: the structural connectives (not / implies / and) are
-  decomposed into the record and kept out of both indexes; numbers and strings are
-  not term-indexed; rules identical up to variable names collapse to one handle; a
-  conjunctive consequent polycanonicalizes into one rule per conjunct; an
-  `exceptWhen` exception is split off into a separate belief-following meta-sentex
-  that names the rule by handle and aligns its query to the rule's canonical
-  variables; and a spec-type fact in a spec context triggers a general rule (genl +
-  genlCx together)."
+  "Sentex canonicalization (docs/canonicalization.md): the connectives in the record, one
+  handle per canonical rule, the conjunctive-consequent split, the `exceptWhen`
+  meta-sentex, and the symmetric, commuting and comparison folds."
   (:require [clojure.set :as set]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
@@ -271,15 +266,24 @@
         (is (seq   (v/sentexes-matching kb (list 'not (list flies pengu)) 'CxU)))
         (is (empty? (v/conflicts kb)))))))
 
+(tu/deftest-kb a-wrapper-combination-the-record-cannot-hold-is-refused
+  (tu/with-terms [p q]
+    (let [r (list 'implies (list p '?x) (list q '?x))]
+      (doseq [[label s] [["two directions" (list 'set/forwardRule (list 'set/backwardRule r))]
+                         ["two heads" (list 'set/assumptionRule (list 'set/hardConstraint r))]
+                         ["a head under a direction" (list 'set/forwardRule (list 'set/softConstraint r))]]]
+        (testing label
+          (is (= :not-well-formed
+                 (:type (ex-data (try (v/assert kb s 'CxU) nil
+                                      (catch clojure.lang.ExceptionInfo e e))))))
+          (is (seq (v/check kb s 'CxU)))))
+      (testing "a wrapper repeated is accepted"
+        (is (= (v/assert kb (list 'set/forwardRule r) 'CxU)
+               (v/assert kb (list 'set/forwardRule (list 'set/forwardRule r)) 'CxU)))))))
+
 (tu/deftest-kb slot-resolution-reaches-conclusions-already-derived
-  ;; The two spellings of one rule may arrive with the facts *between* them, so the
-  ;; rule fires before the slots resolve.  The record slot resolves by content either
-  ;; way; this asserts that the justifications already fired through the rule
-  ;; move with it (`jtms/restrength-informant`): a firing bakes the rule's
-  ;; contribution in as the justification's `:strength`, and a defeasible→strict
-  ;; resolution that left it there would keep exactly the arrival order the slot join
-  ;; removes — a conclusion at `:default` in one order losing to a monotonic rival it
-  ;; ties with in the other.
+  ;; the rule fires between its two spellings, so the justifications already fired move
+  ;; with the resolved slot (`jtms/restrength-informant`)
   (let [run (fn [spell-first spell-second]
               (let [bird (tu/tmp-type) flies (tu/tmp-pred) tweety (tu/tmp-ind)
                     rule (list 'set/forwardRule (list 'implies (list bird '?x) (list flies '?x)))]
@@ -330,14 +334,8 @@
         (is (= :default (:strength d)))))))
 
 (tu/deftest-kb a-rules-own-defeat-class-is-the-one-its-assertion-states
-  ;; Two different questions read two different slots, and the rule entry point must not
-  ;; answer the first with a constant.  `:strength` is the rule's *own* class, and comes
-  ;; from `opts` as it does at the fact entry point; what a firing confers is `:defeasible`'s to
-  ;; say (`chain/rule-fields-of`), so storing a rule known-true leaves its conclusions
-  ;; where they were.  Nothing in the engine defeats a rule (docs/nmtms.md states the
-  ;; absence), so the slot is one that reads back rather than one that moves belief —
-  ;; which is why `defeat-class` is asserted below beside the record: it is the read a
-  ;; caller has, and the whole of what the flag buys them.
+  ;; `:strength` is the rule's own class; what a firing confers is `:defeasible`'s
+  ;; (`chain/rule-fields-of`)
   (let [bird (tu/tmp-type) flies (tu/tmp-pred) chirps (tu/tmp-pred) tweety (tu/tmp-ind)
         h (v/assert-rule kb [(list bird '?x)] (list flies '?x) 'CxU
                          {:direction :forward :strength :monotonic})]
@@ -502,11 +500,7 @@
           (is (= 1 (count (v/sentexes-matching kb (list sib '?p '?q) 'CxU)))))))))
 
 (tu/deftest-kb the-bulk-path-dedups-a-symmetric-mirror-against-a-stored-fact
-  ;; `bulk-assert-facts!` skips the dedup trie-walk, but a symmetric functor keeps it: the
-  ;; caller who writes `(sib b a)` cannot know it is the mirror of a stored `(sib a b)`
-  ;; without the `(symmetric P)` read the fast path is avoiding.  Stored raw it was a second
-  ;; record for one proposition — `count-with-functor` 2, both spellings retractable apart —
-  ;; which broke the "identical to loading one-by-one" contract (vaelii#61).
+  ;; `bulk-assert-facts!` skips the dedup trie-walk, except for a symmetric functor
   (let [sib (tu/tmp-pred) a (tu/tmp-ind) b (tu/tmp-ind)]
     (v/assert kb (list 'symmetric sib) 'CxU)
     (let [h (v/assert kb (list sib a b) 'CxU)]
@@ -816,7 +810,7 @@
                                                                        (list flies '?b)))))
                            'CxU))))))
 
-;; ---- regression: the whole starter still reasons ------------------------
+;; ---- the whole starter reasons over canonicalized sentexes ---------------
 
 (tu/deftest-kb ^:slow starter-reasons-under-canonicalized-sentexes
   (do

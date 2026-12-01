@@ -137,6 +137,22 @@
     (is (= [] (svg/faults cleared)))
     (is (= cleared (svg/clear-labels cleared)) "a clear label stays where it is")))
 
+(defn- label-overlaps
+  "The faults naming two edge labels' boxes that share an area."
+  [scene]
+  (filter #(re-find #"^edge label .+ overlaps edge label " %) (svg/faults scene)))
+
+(deftest a-label-another-label-covers-moves-clear-of-it
+  ;; #299: two edges out of one row put their labels at the first place beside their own
+  ;; midpoint, and two midpoints a box apart pick the same place.
+  (let [laid    (svg/layered (at-layer '[top 0] '[a 1] '[b 1])
+                             [{:from 'a :to 'top :label "not believed"}
+                              {:from 'b :to 'top :label "not believed"}]
+                             {:level 76 :gap 20})
+        cleared (svg/clear-labels laid)]
+    (is (seq (label-overlaps laid)) "two labels beside one line overlap")
+    (is (empty? (label-overlaps cleared)) "the pass puts each label in a place of its own")))
+
 (deftest edges-into-one-box-meet-it-at-separate-points
   (let [placed (svg/layered (at-layer '[top 0] '[a 1] '[b 1] '[c 1]) (edges '[a top] '[b top] '[c top])
                             {:level 76 :gap 20})]

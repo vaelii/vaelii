@@ -857,14 +857,17 @@
 
 (defn- reorder-pair
   "Order the contexts `a` and `b` again both ways when both are context NATs of one
-  function: what an edge between them leaving belief owes, and a `contextsOrderedBothWays`
-  or an equality naming them arriving, leaving belief or removed.  Returns true when a
+  function at one arity.  An edge between them leaving belief, or a
+  `contextsOrderedBothWays` or equality naming them arriving, leaving belief or removed,
+  owes the reorder.  A pair of two arities reads no position of one expression in the
+  other, as the `product-key` groups skip it, and orders nothing.  Returns true when a
   justification was added or dropped."
   [kb a b]
   (when-let [ea (context-nat-of kb a)]
     (when-let [eb (context-nat-of kb b)]
       (let [f (first (second ea))]
-        (when (and (= f (first (second eb))) (not= a b))
+        (when (and (= f (first (second eb))) (not= a b)
+                   (= (count (second ea)) (count (second eb))))
           (reconcile-pairs kb f (constantly [[ea eb] [eb ea]])))))))
 
 (defn- reconcile-arrival

@@ -321,10 +321,9 @@
 ;; ---- what reads the separation a cover makes -----------------------------
 
 (tu/deftest-kb a-cover-separated-clash-is-weighed-like-any-other
-  ;; The separation a `partition` makes is the fourth spelling of disjointness, and a KB
-  ;; declaring no other is the case that says whether every reader knows about it.  The
-  ;; settle's presence check takes four set-emptiness reads for this reason: a check that
-  ;; skipped a cover would leave the pair stored and never weighed, while `disjoint?` goes on answering true.
+  ;; A KB whose only separation is a `partition` tests that the settle's presence check
+  ;; reads the cover table: a check that skipped it would leave the pair stored and never
+  ;; weighed while `disjoint?` answers true.
   (testing "two defeasible memberships are a dilemma, as they are under (disjoint A B)"
     (tu/with-kb [kb]
       (tu/with-terms [animal dog cat Rex]
@@ -363,10 +362,8 @@
             (is (v/ask? kb (list rock Rex) 'CxUniverse))))))))
 
 (tu/deftest-kb a-cover-separated-clash-has-a-witness-and-so-a-standing-reading
-  ;; `exposed-clashes` answers about every jointly-visible pair, decided or not, and it
-  ;; reads the derivation enumeration to say which contexts see one.  An enumeration with
-  ;; no cover arm returns nothing for a cover-separated pair, which a caller reads as *not
-  ;; disjoint* — the one answer `disjoint?` is already giving the other way.
+  ;; `exposed-clashes` reads `tax/disjointness-witnesses` to say which contexts see a pair,
+  ;; so a cover-separated pair needs a witness from the cover arm.
   (tu/with-terms [animal dog cat Rex]
     (v/assert kb (list 'partition animal dog cat) 'CxUniverse)
     (is (seq (tax/disjointness-witnesses (reasoning/taxonomy kb) dog cat))

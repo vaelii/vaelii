@@ -145,8 +145,7 @@
 
 (defn- widening-findings
   "Audit every visible predicate `genl` edge out of a predicate that declares its own
-  argument types, one edge at a time, stopping after the first finding beyond
-  `remaining` proves that the result bound truncated the sweep."
+  argument types, one edge at a time (`bounded-findings`)."
   [kb context remaining]
   (let [tx    (reasoning/taxonomy kb)
         preds (declared-predicates kb context)]
@@ -177,11 +176,7 @@
 (defn- unrooted-type?
   "Is `term` a type `context` sees declared `unary_predicate` that reaches `thing` by no
   `genl` path, read from `context` and from each of `term`'s defining contexts
-  (`defining/defining-contexts`, the homes `typeAllSpecified`'s eligibility reads)?  A
-  type declared everywhere, as `(decontextualized_predicate unary_predicate)` makes every
-  type declaration, keeps its `genl` edges in the context that defines it, so that
-  context, not the reader's, says whether it is rooted.  `thing` itself is the root,
-  never unrooted."
+  (`term-defining-contexts`)?  `thing` itself is never unrooted."
   [kb tx term context]
   (and (not= 'thing term)
        (do (budget/spend!)
@@ -194,9 +189,7 @@
                  (remove #{context} (term-defining-contexts kb term)))))
 
 (defn- not-under-thing-findings
-  "Audit each ground symbol of `candidate-terms` in print order, one term at a time,
-  stopping after the first finding beyond `remaining` proves that the result bound
-  truncated the sweep."
+  "Audit each ground symbol of `candidate-terms` in print order (`bounded-findings`)."
   [kb candidate-terms context remaining]
   (let [tx    (reasoning/taxonomy kb)
         terms (->> candidate-terms
@@ -226,9 +219,7 @@
 
 (defn- visible-covers
   "The covering declarations `context` sees over `term`'s visible supertypes and over
-  `thing`, as distinct `[whole parts]`: `thing` is read beside the closure because every
-  type is a specialization of it, so a type the closure has not yet placed under `thing`
-  is still covered by what covers `thing`."
+  `thing`, as distinct `[whole parts]`."
   [tx term context]
   (->> (concat (tax/covers-over tx term context) (tax/covers-over tx 'thing context))
        distinct
@@ -244,19 +235,16 @@
 
 (defn- suggestible-type?
   "Is `term` a type as `context` reads it: not a `kb/relation?`, and either the subtype
-  of some visible `genl` edge or declared with arity one.  An individual, and a relation
-  whose `genl` edges are predicate specializations, are never suggested a type edge."
+  of some visible `genl` edge or declared with arity one."
   [kb tx term context]
   (and (not (do (budget/spend!) (kb/relation? kb term context)))
        (or (do (budget/spend!) (seq (tax/direct-genls tx term context)))
            (= 1 (do (budget/spend!) (kb/relation-arity kb term))))))
 
 (defn- cover-suggestion
-  "The suggestion one visible cover `[whole parts]` forces on `term`, or nil: when the
-  disjointness test separates `term` from every part but one, every instance of `term`
-  is an instance of the remaining part, so `(genl term part)` holds; it is a finding
-  only when the `genl` closure does not already hold it.  A term separated from every
-  part is empty and forced under none; one left two parts or more is forced under none."
+  "The suggestion one visible cover `[whole parts]` forces on `term`, or nil: the one part
+  the disjointness test does not separate `term` from, when the `genl` closure does not
+  already place `term` under it."
   [kb tx term [whole parts] context]
   (when-not (or (= term whole) (some #{term} parts))
     (let [excluded (filterv (fn [part]
@@ -280,8 +268,7 @@
 
 (defn- implicit-genl-findings
   "Audit each ground candidate that `suggestible-type?` accepts as a type in `context`,
-  in print order, against each visible cover over it, one cover at a time, stopping after
-  the first finding beyond `remaining` proves that the result bound truncated the sweep."
+  in print order, against each visible cover over it (`bounded-findings`)."
   [kb candidate-terms context remaining]
   (let [tx    (reasoning/taxonomy kb)
         terms (->> candidate-terms
@@ -338,9 +325,7 @@
 
 (defn- implicit-arity-class-findings
   "Audit each ground symbol candidate, in print order, against the visible
-  `predicateTypeByArity` and `functionTypeByArity` facts, one term at a time, stopping
-  after the first finding beyond `remaining` proves that the result bound truncated the
-  sweep."
+  `predicateTypeByArity` and `functionTypeByArity` facts (`bounded-findings`)."
   [kb candidate-terms context remaining]
   (let [table (arity-class-table kb context)]
     (bounded-findings :implicit-arity-class (for [term    (->> candidate-terms
@@ -432,9 +417,8 @@
           (cond-> {:term term} n (assoc :arity n)))))))
 
 (defn- undeclared-term-findings
-  "Audit each ground symbol of `candidate-terms` in print order, one term at a time
-  (`undeclared-term`), stopping after the first finding beyond `remaining` proves that the
-  result bound truncated the sweep."
+  "Audit each ground symbol of `candidate-terms` in print order (`undeclared-term`,
+  `bounded-findings`)."
   [kb candidate-terms context remaining]
   (let [tx    (reasoning/taxonomy kb)
         terms (->> candidate-terms
@@ -446,8 +430,7 @@
 
 (defn- stated-records
   "The believed sentexes stating the flat-cache entries `ks` that `context` sees, as
-  `{:handle :sentence :context}` maps in content order — the shape `conflicts` names a
-  clash's grounds in, so a reader can drop one by its handle."
+  `{:handle :sentence :context}` maps in content order."
   [kb tx ks context]
   (let [tms  (reasoning/tms kb)
         recs (:records kb)]
@@ -463,8 +446,7 @@
 (defn- visible-orthogonals
   "Every `(f a b)` over two ground symbols believed at `context`, `f` being
   `orthogonal` or a predicate the `genl` edges `context` sees place under it
-  (`siblingDisjointException`), as `[a b record]` in content order: the one open read of
-  this pass, a census of declarations, which are few, rather than of any extent."
+  (`siblingDisjointException`), as `[a b record]` in content order."
   [kb context]
   (let [tms  (reasoning/tms kb)
         recs (:records kb)]
@@ -484,11 +466,8 @@
 
 (defn- orthogonal-separation
   "The finding for one visible orthogonal declaration over `a` and `b`, or nil: the stated
-  separations `context` sees over the pair with no exception exempting any of them — an
-  explicit `disjoint`, a `partition` or `separating` declaration, a `sibling_disjoint` parent or
-  a `disjoint_metatype` — over `a` and `b` or over a supertype of each.  A
-  `siblingDisjointException` lifts the marks among these, so `disjoint?` reads the pair
-  apart and cannot show them."
+  separations `context` sees over the pair or over a supertype of each, read with no
+  exemption (`tax/separating-keys`)."
   [kb tx [a b orthogonal] context]
   (budget/spend!)
   (let [ks (tax/separating-keys tx a b context (constantly false))]
@@ -498,16 +477,13 @@
           {:orthogonal orthogonal :separated-by separated-by})))))
 
 (defn- orthogonal-over-separation-findings
-  "Audit every visible `orthogonal` declaration, one at a time, stopping after the first
-  finding beyond `remaining` proves that the result bound truncated the sweep."
+  "Audit every visible `orthogonal` declaration, one at a time (`bounded-findings`)."
   [kb context remaining]
   (let [tx    (reasoning/taxonomy kb)
         decls (visible-orthogonals kb context)]
     (with-open [r (progress/start ::orthogonal-over-separation
                                   "integrity: check the orthogonal declarations" (count decls))]
       (bounded-findings :orthogonal-over-separation (keep #(orthogonal-separation kb tx % context) (progress/each r decls)) remaining))))
-
-;; ---- shared by the ontology-engineering passes below ----
 
 ;; ---- rigidity-correspondence: a function and its predicate of different kinds ----
 
@@ -537,9 +513,7 @@
 
 (defn- rigidity-correspondence-findings
   "Report each visible `functionCorrespondingPredicate` pair whose function and predicate
-  are both believed of some `rigidity_kind` member and not of the same ones.  A pair with
-  an unclassified side is not reported: `(typeAllSpecified rigidity_kind relation)`
-  reports the unclassified relation itself."
+  are both believed of some `rigidity_kind` member and not of the same ones."
   [kb context remaining]
   (let [kinds (do (budget/spend!)
                   (into [] (comp (keep #(get % '?k)) (distinct))
@@ -552,6 +526,8 @@
            :when (and (seq fk) (seq pk) (not= fk pk))]
        {:function f :predicate p :function-kinds fk :predicate-kinds pk})
      remaining)))
+
+;; ---- shared by the ontology-engineering passes below ----
 
 (defn- handle-records
   "The believed sentexes among `handles`, as `{:handle :sentence :context}` maps in
@@ -569,9 +545,7 @@
 
 (defn- stated-pairs
   "Every believed **premise** `(functor a b)` over two distinct ground symbols that
-  `context` sees, as `[a b record]` in content order: the one open read of a pass over
-  stated declarations, a census of declarations rather than of any extent.  A sentence a
-  rule derived is no premise and is not read."
+  `context` sees, as `[a b record]` in content order."
   [kb functor context]
   (let [tms  (reasoning/tms kb)
         recs (:records kb)]
@@ -590,9 +564,8 @@
          (sort-by (fn [[_ _ r]] [(:sentence r) (:context r)]) nm/compare-form))))
 
 (def ^:private acknowledgement
-  "The predicate a reviewer states of a finding to record that someone looked and why it
-  stays: `(acknowledgedFinding category subject reason)`.  The sweep reads this record
-  alone; `declined_rule_macro` is core.txt sugar a forward rule turns into one."
+  "The predicate a reviewer states of a finding: `(acknowledgedFinding category subject
+  reason)`."
   'acknowledgedFinding)
 
 (defn- acknowledgements
@@ -608,12 +581,8 @@
        (sort-by (fn [[subject r]] [(nm/print-key subject) r]))))
 
 (defn- canonical-subject
-  "`subject` as the KB would store the sentence in `context` (`kb/canonical-sentence`),
-  for comparing an acknowledgment's subject with a finding's sentence.  An
-  acknowledgment writes its sentence `(Quote S)`, and the store does not enter a quoted
-  form (docs/canonicalization.md, \"Held as written\"), so the reader takes S out of the
-  quote and sorts a symmetric or commuting functor's arguments itself.  A subject that
-  is not a list, or that the canonicalizer refuses, is compared as written."
+  "`subject` as the KB would store the sentence in `context` (`kb/canonical-sentence`), or
+  as written when it is not a list or the canonicalizer refuses it."
   [kb subject context]
   (if (seq? subject)
     (try (kb/canonical-sentence kb subject context)
@@ -622,10 +591,7 @@
 
 (defn- canonical-acknowledgements
   "`acknowledgements` of `category` in `context` whose subject is a quoted sentence
-  `(Quote S)`, each as S read through `canonical-subject` in the same context, so a
-  finding's sentence compared under `canonical-subject` matches an acknowledgment
-  written in any of its spellings.  A subject not written `(Quote S)` names no finding
-  of a category whose subject is a sentence."
+  `(Quote S)`, each as S read through `canonical-subject` in the same context."
   [kb category context]
   (into [] (keep (fn [[subject r]]
                    (when (sx/quote-form? subject)
@@ -727,8 +693,6 @@
   (let [tx        (reasoning/taxonomy kb)
         genls     (stated-pairs kb 'genl context)
         disjoints (stated-pairs kb 'disjoint context)
-        ;; both sides read through `canonical-subject` in the audit context, so the
-        ;; symmetric `disjoint` names its pair in either argument order
         acks      (canonical-acknowledgements kb :derivable-stated-edge context)
         ack       (fn [f] (let [s (canonical-subject kb (:sentence (:stated f)) context)]
                             (if-let [r (some (fn [[subject r]] (when (= s subject) r)) acks)]
@@ -971,17 +935,11 @@
 
 (defn- declaring-contexts
   "The contexts other than `context` that see it and store a declaration typing a
-  position of `pred`: an `arg`-family declaration on `pred` (`res/arg-constraint-kinds`),
-  or a supporter of a `genl` edge out of it, which types a unary predicate's position and
-  imports a super-predicate's declarations.  An edge's supporters are the engine's own
-  (`tax/genl-edge-supporters`): a stated `(genl pred super)`, and each `covering`,
-  `separating` or `partition` declaration naming `pred` as a part
-  (`tax/installed-edges`), so a part whose one edge is such a declaration's is declared
-  where that declaration is stated.  In name order.
-
-  The edges out of `pred` are read globally (`tax/direct-genls-global`) because the
-  contexts this looks for sit below `context` and state what `context` does not see; the
-  supporters' contexts are then narrowed to the ones that see `context`."
+  position of `pred`, in name order: an `arg`-family declaration on `pred`
+  (`res/arg-constraint-kinds`), or a supporter of a `genl` edge out of it
+  (`tax/genl-edge-supporters`, which counts a `covering`, `separating` or `partition`
+  naming `pred` as a part).  The edges are read globally, since these contexts sit below
+  `context` and state what it does not see."
   [kb pred context]
   (let [tx     (reasoning/taxonomy kb)
         down   (if (tax/root-context? context) (constantly true) (set (tax/context-down tx context)))
@@ -999,11 +957,8 @@
 (defn- missing-positions
   "The finding for one predicate of declared arity `arity`, or nil: each position
   `untyped-positions` reports from `context` that some context declaring the predicate
-  (`declaring-contexts`) also leaves untyped.  A relation declared in a context below the
-  audit context has its arity class placed in CxUniverse (`chain/place-arity-class!`,
-  the starter's unary batch) while its declarations stay where they are written, so the
-  audit reads them from there; a position typed in every such context is not missing.
-  With no such context, what `context` sees is the whole answer."
+  (`declaring-contexts`) also leaves untyped, or that `context` alone reports when no
+  such context exists."
   [kb tx pred arity context]
   (budget/spend!)
   (let [missing (untyped-positions kb tx pred arity context)
@@ -1031,9 +986,8 @@
 
 (def ^:private relation-property-marks
   "The marks that decide a binary predicate's algebra, each read as `(mark P)` or its
-  stated `(not (mark P))`: handbook ch. 19's marks and their complements in core.txt's
-  lattice.  An `inverse` or a `functionalInArg` relates `P` to another predicate or to a
-  position and decides none of these."
+  stated `(not (mark P))`: the marks and their complements in core.txt's
+  lattice."
   '[transitive anti_transitive symmetric asymmetric anti_symmetric reflexive irreflexive
     functional])
 
@@ -1090,15 +1044,9 @@
   `:meta` stands for a ground term of the rule (a predicate, a relation, a fixed filler);
   every other shape variable stands for a variable of the rule, one for one.
   `:declaration` builds the suggested declaration from the bindings of the meta symbols.
-  `:defeasible` is the rule class the macro's conclusions carry.
-
-  `arg` is the one shape whose antecedent's arity is not `n`: its consequent is always a
-  single argument typed, so it matches only where `n` is 1, and its antecedent is the
-  rule's own single premise, of two or more places.  A unary premise gives a type, so
-  `(P ?x) ⇒ (C ?x)` is the `genl` shape, never `arg`. `ante-arity`, the
-  rule's lone antecedent's arity when it has exactly one, is read for that shape alone; a
-  rule with more than one antecedent never matches it regardless, by the antecedent-count
-  check `shape-bindings` already makes."
+  `:defeasible` is the rule class the macro's conclusions carry.  `ante-arity`, the arity
+  of the rule's lone antecedent when it has exactly one, is read for the `arg` shape
+  alone, whose antecedent arity is not `n`."
   [n ante-arity]
   (let [os (positions-vars n)]
     (concat
@@ -1151,13 +1099,10 @@
           :meta        '#{?mP}
           :defeasible  false
           :declaration (fn [b] (list 'commutativeInArgs (b '?mP) (inc i) (inc j)))}))
-     ;; A unary P gives a type, so (P ?x) ⇒ (C ?x) is the genl shape and never arg: arg
-     ;; is only for a P of two or more places, whose positions require a type.
+     ;; a unary P gives a type, so (P ?x) ⇒ (C ?x) is the genl shape and never arg
      (when (and (= 1 n) ante-arity (<= 2 ante-arity))
        (let [ps (positions-vars ante-arity)]
          (for [i (range ante-arity)]
-           ;; (P ?o1 … ?on) ⇒ (C ?oi): the other arguments free, so arg types one of
-           ;; P's own positions the way (arg P i C) would
            {:macro       'arg
             :antecedent  [(list* '?mP ps)]
             :consequent  (list '?mC (nth ps i))
@@ -1271,9 +1216,7 @@
 
 (defn- macro-holds?
   "The conditions beside the shape under which the macro `m` bound by `b` says exactly
-  what the rule `rsx` says, read from the rule's context.  A relation mark is read from
-  every context, so the rule must be visible from the context marks are lifted into;
-  `genl` and the two preservation declarations are read where they are stated."
+  what the rule `rsx` says (docs/integrity.md, \"What a rule-macro finding means\")."
   [kb rsx {m :macro :as shape} b n]
   (let [ctx (:context rsx)
         tx  (reasoning/taxonomy kb)
@@ -1322,8 +1265,7 @@
 (defn- macro-candidate?
   "May the stored rule `rsx` at handle `h` be read as a macro's spelling: a believed
   premise, visible from `context`, run by a chainer to derive its head, with no
-  `exceptWhen`, `unknown`, aggregate or other re-checked condition?  A rule a generator
-  generated is a conclusion, not a premise, and is skipped."
+  `exceptWhen`, `unknown`, aggregate or other re-checked condition?"
   [kb context h rsx]
   (let [tms (reasoning/tms kb)]
     (and (rules/rule? rsx)
@@ -1371,9 +1313,8 @@
 
 (defn- acknowledged-declaration
   "The reason of the first of the `canonical-acknowledgements` `acks` read from the rule
-  `rsx`'s context that names the rule-macro suggestion `decl`, or nil.  `decl` is
-  compared as `canonical-subject` reads it in the rule's context, so `(inverse P Q)`
-  and `(inverse Q P)` under the symmetric `inverse` name one suggestion."
+  `rsx`'s context that names the rule-macro suggestion `decl`, or nil, `decl` read through
+  `canonical-subject` in the rule's context."
   [kb rsx acks decl]
   (let [d (canonical-subject kb decl (:context rsx))]
     (some (fn [[subject r]] (when (= d subject) r)) acks)))
@@ -1418,8 +1359,7 @@
 
 (defn- rule-macro-findings
   "Audit every stored rule `macro-candidate?` accepts from `context`, in print order of
-  its sentence, one rule at a time, stopping after the first finding beyond `remaining`
-  proves that the result bound truncated the sweep.  The rules are read off the rule
+  its sentence, one rule at a time (`bounded-findings`).  The rules are read off the rule
   extent (`reads/as-stored-rules-in`), the census `chain/rule-firing-report` takes.
   Without `review?` the findings no acknowledgment names, under `:rule-macro`; with it the
   acknowledged ones, under the review-only `:rule-macro-review`."
@@ -1454,9 +1394,7 @@
 ;; ---- undeclared-arity and genl-arity-mismatch: the genl nodes and edges ----
 
 (defn- genl-edges
-  "The `[spec genl]` pair of each `genl` edge `context` sees, one work unit each: the one
-  open read of the undeclared-arity and genl-arity-mismatch passes, a census of the edges
-  rather than of any extent."
+  "The `[spec genl]` pair of each `genl` edge `context` sees, one work unit each."
   [kb context]
   (map (fn [[_ b]]
          (budget/spend!)
@@ -1480,17 +1418,13 @@
 
 (defn- undeclared-arity?
   "Is `term` known to have no exact length of its own (`arity/own-length`) and released by
-  no `variable_arity` binding (`arity/released?`), each read the same at every context?  A
-  length `term` would read through `genl` from a bound predicate above it does not
-  declare `term`: arity is part of a predicate's own definition, as `arg` is."
+  no `variable_arity` binding (`arity/released?`), each read the same at every context?"
   [kb term]
   (budget/spend!)
   (not (or (arity/released? kb term) (:exact (arity/own-length kb term)))))
 
 (defn- undeclared-arity-findings
-  "Audit each `genl` node `context` sees, in print order, one term at a time, stopping
-  after the first finding beyond `remaining` proves that the result bound truncated the
-  sweep."
+  "Audit each `genl` node `context` sees, in print order (`bounded-findings`)."
   [kb context remaining]
   (let [nodes (genl-nodes kb context)]
     (with-open [r (progress/start ::undeclared-arity "integrity: find the genl nodes with no arity"
@@ -1502,8 +1436,7 @@
 (defn- arity-mismatch
   "The finding for the edge `(genl spec super)` when each end is known to have a length of
   its own (`arity/own-length`) and `super`'s admits not every length `spec`'s admits
-  (`arity/admits-length?`), else nil.  An end with no known length is an undeclared-arity
-  finding, not this one."
+  (`arity/admits-length?`), else nil."
   [kb [spec super]]
   (budget/spend!)
   (let [s (arity/own-length kb spec)
@@ -1513,8 +1446,7 @@
 
 (defn- genl-arity-mismatch-findings
   "Audit each `genl` edge `context` sees between two ground symbols, in print order of
-  the edge, one edge at a time, stopping after the first finding beyond `remaining`
-  proves that the result bound truncated the sweep."
+  the edge (`bounded-findings`)."
   [kb context remaining]
   (let [edges (->> (genl-edges kb context)
                    (filter #(every? ground-symbol? %))
@@ -1554,8 +1486,7 @@
       {:function f :rules (vec (by-f f))})))
 
 (defn- uncorresponded-function-findings
-  "Report each function `uncorresponded-units` names, stopping after the first finding
-  beyond `remaining` proves that the result bound truncated the sweep."
+  "Report each function `uncorresponded-units` names (`bounded-findings`)."
   [kb context remaining]
   (bounded-findings :uncorresponded-function (uncorresponded-units kb context) remaining))
 
@@ -1565,18 +1496,10 @@
   "The type nodes `context` sees, the root and how many nodes reach it, and the two readers
   the counting used: `:candidate?`, which excludes a `kb/relation?` name, and `:reaches?`,
   whether a node reaches a given type.  A nil `context` reads every node through the
-  unscoped closures, for `taxonomy-coverage`: a report on the whole taxonomy has no
-  vantage to read from.
-
-  The root is *found*, not assumed — `thing` is this engine's and a converted corpus
-  brings its own — so whatever type the most nodes reach is the root, ties broken by print
-  order.  Reachability is **reflexive**, as `genls` is: the root reaches itself, so
-  `:rooted` counts it.  A name with no stored arity stays a candidate rather than hiding a
-  disconnected type island.
-
-  Each node's up-closure is read to find the root, so a chain of V types costs Θ(V²)
-  where it has V−1 edges.  `progress!` is called with `{:done 0 :total n}` once the nodes
-  are known."
+  unscoped closures, for `taxonomy-coverage`.  The root is the type the most nodes reach,
+  ties broken by print order, and `:rooted` counts the root itself (docs/integrity.md,
+  \"What a taxonomy-island finding means\").  `progress!` is called with
+  `{:done 0 :total n}` once the nodes are known."
   [kb context progress!]
   (let [taxo       (reasoning/taxonomy kb)
         ;; Memoized: the reach walk asks this once per node AND once per ancestor of every
@@ -1605,14 +1528,10 @@
                    (if context (tax/genl? taxo t r context) (tax/genl?-global taxo t r)))}))
 
 (defn taxonomy-coverage
-  "Two numbers, not one: how many type names carry a `genl` edge at all, and how many
-  reach the root — `{:names :edged :root :rooted :islands}`, read from every context.
-  `:islands` is the edged types that do not reach the root, the `:taxonomy-island`
-  findings counted, and **the gap between the two numbers is the finding**.
-
-  `type-names` is the denominator's vocabulary: every type-shaped name, which by
-  `docs/naming.md` includes a bare lowercase word (`likes` is a legal predicate *and* a
-  legal type name), filtered as the nodes are.  `progress!` is `taxonomy-reach`'s."
+  "`{:names :edged :root :rooted :islands}`, read from every context: how many type names
+  carry a `genl` edge, how many reach the root, and `:islands`, the edged types that do
+  not (docs/quality.md, \"Taxonomy coverage is two numbers\").  `type-names` is every
+  type-shaped name, filtered as the nodes are; `progress!` is `taxonomy-reach`'s."
   [kb type-names progress!]
   (let [{:keys [candidate? nodes root rooted]} (taxonomy-reach kb nil progress!)
         named (into #{} (filter candidate?) type-names)]
@@ -1636,24 +1555,6 @@
      remaining)))
 
 ;; ---- stranded-declaration: an argument constraint past its predicate's arity ----
-;;
-;; `assert` stores `(arg parentOf 3 person)` whatever binds `parentOf`'s length.  A length
-;; bound by any of the routes `arity/relation-length` reads leaves the declaration
-;; constraining a position the predicate does not have, whichever arrived first, and
-;; `try-assert` refuses the second of the two (docs/taxonomy.md).
-;;
-;; A `variable_arity` predicate is the case where the length is not the last word, and the
-;; entry point's arm releases it: such a predicate reads a tuple of any length from its
-;; declared arity upward, so a position past that length is one its tuples really do
-;; reach.  Nothing of its is a finding, however high the position, because nothing of its
-;; is stranded.
-;;
-;; **A sweep rather than a settle-ledger entry.**  A wrong-length *fact* is a claim each
-;; reader believes or withdraws (`vaelii.impl.decide`).  A stranded declaration is inert:
-;; it constrains nothing, refuses nothing and mints nothing, and it reads the same an hour
-;; later as at the moment it went stale.  There is no newly to report, so paying per write
-;; buys nothing a sweep does not give for free — and a per-declaration ledger entry would
-;; compete for the 1,000 slots `violations` keeps and log a `:warn` line each.
 
 (def ^:private declaration-functors
   "The argument constraints, in the order this walks them.  A vector rather than the
@@ -1676,29 +1577,13 @@
   order.  `:typed-thing` lists, in the same order, the declarations that type a position
   `thing`, each `{:handle :sentence :context :facts}` with `:facts` its predicate's stored
   extent: a declaration typing `thing` mints nothing (`arity/mint-target?`), so the
-  remedy is a narrower type in the declaration.  With a `context`, only the declarations
-  it sees are walked; with nil, every stored one.
-
-  **Enumerated, not probed per predicate.**  Declarations are vocabulary and vocabulary is
-  small, so reading all of them and asking each about its own predicate is cheaper than
-  asking each predicate what declares it, and it does not grow with the spec subtree
-  underneath.  What it does grow with is the hierarchy *above*: `arity/relation-length` is
-  a binding read for a predicate carrying a length of its own and a walk of the supers for
-  one that inherits its length, so the walk is `O(declarations × super-predicates)`.
-
-  Belief-filtered: a stored, disbelieved declaration constrains nothing for a reason that
-  has nothing to do with its position, and listing it would name the wrong defect.
-
-  `:message` is the one `checks` wrote when it convicted, **carried rather than
-  re-derived**: a caller reading this map and a caller reading `check`'s answer are told
-  the same thing in the same words, and there is no second wording to drift from it.
-
-  One membership reader per context met: a reader memoizes for the life of one caller, so
-  building one per declaration pays the retrieval every time and throws the memo away
-  unread.  `progress!` is called with `{:done 0 :total n}` once the declarations are
-  known."
+  remedy is a narrower type in the declaration.  With a `context`, only the believed
+  declarations it sees are walked; with nil, every believed one.  `:message` is the one
+  `checks/arg-position-violation` wrote.  `progress!` is called with `{:done 0 :total n}`
+  once the declarations are known."
   [kb context progress!]
   (let [taxo   (reasoning/taxonomy kb)
+        ;; one membership reader per context met: a reader memoizes for its caller's life
         reader (let [cache (volatile! {})]
                  (fn [ctx]
                    (or (get @cache ctx)
@@ -1755,19 +1640,6 @@
                     remaining))
 
 ;; ---- rule-clash: two rules whose conclusions would contradict if both fired ----
-;;
-;; Static analysis of the rules: one record read per rule, and a unification per candidate
-;; pair the consequent index brings together.  Nothing is derived, nothing believed and no
-;; fact consulted, so a pair is a contradiction the rules *admit* rather than one that has
-;; formed — a formed one is in `(contradictions kb)`.
-;;
-;; Read **as stored**: a rule the KB currently disbelieves is still a rule somebody wrote.
-;; The declarations the pairing consults — `genl`, `disjoint`, `functional`, `asymmetric`,
-;; `genlCx` — follow belief, because a separation nobody believes separates nothing.
-;;
-;; A rule whose consequent functor is a **variable** is outside the pairing: it concludes
-;; whatever binds, so it would clash with every other rule, which is a page of findings
-;; about one rule.
 ;;
 ;; The rule rows below are public because `vaelii.impl.quality`'s subsumption reading
 ;; pairs the same rows, read once for both.
@@ -1869,8 +1741,8 @@
 (defn- pair-contexts
   "The contexts the census judges a pair in: the **maximal common descendants** of the two
   rules' contexts, in print order, since a clash is a clash where both halves are visible
-  (docs/nmtms.md, \"Which contexts can contradict each other\").  Asking only whether one
-  sees the other would exempt every sibling pair.  Empty when no context sees both."
+  (docs/nmtms.md, \"Which contexts can contradict each other\").  Empty when no context
+  sees both."
   [kb a b]
   (sort-by nm/print-key
            ;; `into #{}` and not the set literal: two rules in one context is the ordinary
@@ -1880,16 +1752,9 @@
 
 (defn- functional-marks-by-position
   "`{1 #{pred …} 2 #{pred …}}` — the predicates carrying a functional-family mark on each
-  position of a **binary** tuple, at or above `f`.
-
-  `(functional P)` joins position 2, being `(functionalInArg P 2)` written the arity-2
-  way.  A mark at position 3 or beyond appears in neither: it constrains a slot a binary
-  literal does not have, and pairing two conclusions on a constraint neither is subject
-  to would be a report about nothing.
-
-  Split by position because the pairwise test is not symmetric in the two: the mark names
-  the constrained slot, so position 2 unifies argument 1 and compares argument 2, and
-  position 1 does the mirror.  One read of the table serves both."
+  position of a **binary** tuple, at or above `f`: `(functional P)` joins position 2, and
+  a mark at position 3 or beyond joins neither.  Split by position because position 2
+  unifies argument 1 and compares argument 2, and position 1 does the mirror."
   [tax f context]
   (let [inarg (tax/functional-in-arg-over tax f context)
         at    (fn [n] (into #{} (comp (filter #(= n (second %))) (map first)) inarg))]
@@ -1897,31 +1762,12 @@
      2 (into (at 2) (tax/props-over tax :functional f context))}))
 
 (defn- marks-over
-  "The predicates a `kind` mark reaches at or above `f`, as one set — **the one place the
-  clash detector spells a mark's reach**, read by all three of the sites that need it.
-
-  For `:asymmetric` that is `tax/props-over` and nothing more.  For `:functional` it is
-  both spellings and **both positions a binary tuple has**, which is
-  `functional-marks-by-position` unioned.
-
-  A mark names the *constrained* slot and the rest of the tuple is its determinant, so on
-  a binary conclusion position 2 is the familiar reading — subject in argument 1, value in
-  argument 2 — and position 1 is its mirror, the subject in argument 2.  Only position 3
-  and up are genuinely out of reach here, constraining a slot these literals do not have.
-
-  Unioned rather than kept apart because this answers *candidate* questions: which pairs
-  are formed and which groups a rule row joins.  An over-approximated candidate merely fails
-  `consequent-clash` and yields nothing, where a missing one is never asked at all.  The
-  pairwise test is the caller that has to know which position it is looking at, and it
-  reads the split map directly.
-
-  **Three callers, which is why this is a function and not three expressions.**  The
-  reach is asked at the candidate filter (`marked-groups`, does the KB declare any and
-  which group does a binary conclusion join), at the lookup (`clash-partners`, which groups does this rule's
-  functor reach) and at the pairwise test (`consequent-clash`, do these two share one).
-  #56 was found and half-fixed twice before that was noticed: widening the pairwise test
-  alone left the candidate filter answering nil, and widening the filter too left the
-  lookup finding no group.  A mark family reaches a pass through every one of its reads or through none."
+  "The predicates a `kind` mark reaches at or above `f`, as one set: `tax/props-over` for
+  `:asymmetric`, and for `:functional` both spellings at both positions of a binary tuple
+  (`functional-marks-by-position` unioned).  The candidate filter (`marked-groups`) and
+  the lookup (`clash-partners`) read a mark's reach here, and the pairwise test
+  (`consequent-clash`) here or in the split map, so a spelling reaches all three or none.
+  An extra candidate the union admits fails `consequent-clash` and yields nothing."
   [tax kind f context]
   (if (= :functional kind)
     (let [by-pos (functional-marks-by-position tax f context)]
@@ -1929,15 +1775,9 @@
     (tax/props-over tax kind f context)))
 
 (defn- marks-declared?
-  "Does the KB declare any `kind` mark at all?  `marked-groups` runs this O(1) check
-  first, and the check reads the same two `:props` sets `marks-over` reads.
-
-  The `:functional` arm is `tax/functional-family-declared?` rather than the `or` written
-  out here, because that question — does the taxonomy hold a functional mark of *either*
-  spelling — is asked by every entry point of the family (`special`'s three `equate-*` lanes as
-  well as this pass), and spelling it per caller is what #52, #54 and #56 each were: one
-  reader of a two-spelling family that had only learned one.  A third spelling joins the
-  family there and reaches all of them."
+  "Does the KB declare any `kind` mark at all?  The `:functional` arm is
+  `tax/functional-family-declared?`, the one reading of both spellings that every reader
+  of the family shares (`special`'s three `equate-*` lanes and this pass)."
   [tax kind]
   (if (= :functional kind)
     (tax/functional-family-declared? tax)
@@ -1945,28 +1785,10 @@
 
 (defn- consequent-clash
   "How `a`'s consequent and `b`'s would clash if both rules fired — `[kind σ]`, or nil.
-  `b`'s variables are renamed apart from `a`'s, so σ is over both.
-
-  Four kinds, asked in a fixed order so a pair that answers to two — a predicate declared
-  both `functional` and `asymmetric` — lands under one of them rather than under whichever
-  a map iterated to first:
-
-  - **`:negation`** — one concludes `S` and the other `(not T)` where `S` entails `T`.
-    The genl fan runs one way here: `(dog X)` contradicts `(not (animal X))` and
-    `(animal X)` does not contradict `(not (dog X))`.
-  - **`:disjoint`** — two unary type conclusions about one term whose types a `disjoint`,
-    `sibling_disjoint` or `disjoint_metatype` declaration separates.
-  - **`:functional`** — two conclusions filling one functional slot for one subject with
-    values that are not the same term.  The mark is read **up** the predicate hierarchy,
-    so two `fatherOf` conclusions clash against `(functional parentOf)`, and it is read
-    in **both** spellings, since `(functionalInArg parentOf 2)` says the same thing about
-    the same slot.  Read per **position**: the mark names the constrained slot, so a
-    position-2 mark unifies the subjects and compares the values and a position-1 mark
-    mirrors that, and only position 3 and up is out of reach — a slot these two literals
-    do not have.
-  - **`:asymmetric`** — one tuple concluded both ways round, under a predicate declared
-    `asymmetric` anywhere above either.  A self tuple `(P a a)` is not one: the ontology
-    admits it, so a σ identifying the two arguments is no clash."
+  `b`'s variables are renamed apart from `a`'s, so σ is over both.  The kinds are asked
+  in the order `:negation`, `:disjoint`, `:functional`, `:asymmetric`, so a pair that
+  answers to two lands under the first (docs/integrity.md, \"What a rule-clash finding
+  means\")."
   [kb a b context]
   (let [tax (reasoning/taxonomy kb)
         fa  (:functor a)
@@ -2031,10 +1853,7 @@
         '[unary binary ternary quaternary quinary]))
 
 (defn- separated-antecedents?
-  "Do two of these literals claim one term is of two types a declaration separates?  The
-  one thing the joint-satisfiability test reads a declaration for, and it reads the same
-  one the consequent side does.
-
+  "Do two of these literals claim one term is of two types a declaration separates?
   `(arity ?p n)` claims ?p is of the relation-wide exact class of that length
   (`relation-wide-arity-classes`), so a floor class the KB separates from it — core.txt's
   `(disjoint at_least_binary unary)` — rules out `(at_least_binary ?p)` beside
@@ -2119,8 +1938,7 @@
 
 (defn- functional-slot-conflicted?
   "Do distinct unmergeable fillers or incompatible numeric bounds make a declared
-  functional slot impossible to fill? Reads declarations and literals only, not facts
-  or inference. Unmarked slots impose no restriction; see docs/integrity.md."
+  functional slot impossible to fill?  An unmarked slot imposes no restriction."
   [kb lits context]
   (let [tax (reasoning/taxonomy kb)]
     (boolean
@@ -2143,9 +1961,7 @@
   places, and a term `literal-arity-claim` binds to exactly n places, with n at most k,
   admits no application of that length.  The floor rules core.txt states over `arityMin`
   read that way beside every rule that concludes an exact class.  The floor rules over
-  `arity` itself are `functional-slot-conflicted?`'s, the arity table being functional.
-
-  A declaration read, as `functional-slot-conflicted?` is beside it."
+  `arity` itself are `functional-slot-conflicted?`'s, the arity table being functional."
   [kb lits context]
   (let [tax   (reasoning/taxonomy kb)
         exact (reduce (fn [m l]
@@ -2166,10 +1982,7 @@
   `arity` arguments to: `arg`, and the covering `args` / `argAndRest` at every position
   of the literal they reach.  Read through `res/arg-constraints`, the one reading of
   every spelling, so a declaration the entry point honors is one this honors; up the
-  predicate hierarchy, so a super-predicate's declaration types a
-  sub-predicate's tuple.  A declaration read, not an inference: nothing is derived and no
-  fact is consulted, the same standing `separated-antecedents?` and `functional-slot-conflicted?`
-  have beside it."
+  predicate hierarchy, so a super-predicate's declaration types a sub-predicate's tuple."
   [kb pred arity context]
   (for [{:keys [from to type kind]} (res/arg-constraints kb pred context)
         :when (= :instance kind)
@@ -2234,8 +2047,7 @@
     instance-type declarations on the application's arguments (`application-demands`).
 
   True when one term holds two disjoint types and at least one of them is `:declared`.
-  `genlArg` and `genlResult` are not read: each bounds a subtype rather than a membership.
-  See docs/quality.md, \"Contradictions in waiting\"."
+  `genlArg` and `genlResult` are not read: each bounds a subtype rather than a membership."
   [kb antes heads context]
   (let [tax     (reasoning/taxonomy kb)
         demands (reduce
@@ -2315,10 +2127,7 @@
         (:antecedent v)))
 
 (defn- exception-names-other?
-  "Does `context` see an `exceptWhen` of `a` naming a predicate `b` is about? That is the form a stated
-  exception has — \"birds fly, unless penguins\" beside \"penguins do not fly\" — and it is
-  why such a pair is reported as `:excepted` rather than hidden: a reader wants to see
-  which clashes are already handled, not to be told there are none."
+  "Does `context` see an `exceptWhen` of `a` naming a predicate `b` is about?"
   [kb a b context]
   (when (reads/watched-rule? (:index kb) (:handle a))
     (when-let [cs (seq (provers/rule-exceptions kb (:handle a) context))]
@@ -2329,10 +2138,7 @@
                        cs))))))
 
 (defn- readable-unifier
-  "σ in the two rules' own variable names, the **second** rule's carrying a trailing `'`.
-
-  Both authors are free to write `?x`, and a map holding two of them says nothing; primed,
-  `{?x' ?x}` reads as what it is — the second rule's `?x` is the first's."
+  "σ in the two rules' own variable names, the **second** rule's carrying a trailing `'`."
   [sigma a b]
   (let [back (into (or (:varmap a) {})
                    (map (fn [[v r]]
@@ -2344,16 +2150,8 @@
           sigma)))
 
 (defn- marked-groups
-  "`marked predicate -> the binary-conclusion rule rows under it`, for one property.  nil
-  when the KB declares none, which is the presence check that keeps the pairing off a KB with
-  nothing to say — one map read.
-
-  **`:functional` reads both spellings, here as well as in `consequent-clash`**.
-  This is the candidate filter that decides which pairs are ever *formed*: a filter
-  reading `:props` alone answers nil for a KB whose sole mark is `(functionalInArg P 2)`,
-  and the pairwise test then has no candidate pair to run on.  The reach is
-  `marks-over`, which is where the two spellings and the position-2 filter are
-  stated once; `:asymmetric` has one spelling and keeps the plain read."
+  "`marked predicate -> the binary-conclusion rule rows under it`, for one property, read
+  through `marks-over`; nil when the KB declares none (`marks-declared?`)."
   [tax kind rows]
   (when (marks-declared? tax kind)
     (reduce (fn [m v]
@@ -2455,12 +2253,7 @@
   antecedents could shallowly hold at once, as findings in content order:
   `{:rules [h1 h2] :kind :unifier :context :sentences :excepted}`, one per maximal common
   descendant of the two rules' contexts the pair clashes in.  `progress!` is called as
-  `clash-units` says.
-
-  **Static analysis of the rules**, which is what makes it a different question from
-  `(contradictions kb)`: nothing here is derived, nothing believed and nothing asked of the
-  KB's facts.  A pair is a clash the rules *admit*, and whether it ever forms depends on
-  content nobody has asserted yet."
+  `clash-units` says."
   [kb rows progress!]
   (map peek (clash-units kb rows #(pair-contexts kb %1 %2) progress!)))
 
@@ -2480,11 +2273,7 @@
 
 (def ^:private rule-pair-functor
   "The function a `:rule-clash` acknowledgment's subject names the pair under:
-  `(RulePairFn (Quote r1) (Quote r2))`.  Each rule is quoted on its own, and a quoted term
-  is opaque, so the two orders' being one pair is a fact about `RulePairFn`, outside both
-  quotes, which core.txt states as `(commutative RulePairFn)`.  The subject position is a
-  mention, which the store keeps as written, so `acknowledged-pair` reads the two rules as
-  a bag of `rule-identity` values."
+  `(RulePairFn (Quote r1) (Quote r2))`."
   'RulePairFn)
 
 (defn- acknowledged-pair
@@ -2509,16 +2298,11 @@
   pairs no `exceptWhen` handles and no `acknowledgedFinding` names under `:rule-clash`, and
   under `:rule-clash-review` (when `review?`) the pairs either rule of which is a
   `set/inertRule`, marked `:inert true`, the `:excepted` ones, and the acknowledged ones,
-  marked with the reason as `:acknowledged`.  An inert rule chains in neither engine, so
-  its pair is a clash the rules would admit if the rule were switched on, a suggestion
-  rather than a violation; an excepted pair is one the author already handled, and an
-  acknowledged one is a pair a reviewer looked at and keeps.
-
-  The rules are read off the rule extent in the union of the `contexts`' ancestor sets
-  (`reads/as-stored-rules-in`), as `rule-macro-findings` reads them, and paired once.  A
+  marked with the reason as `:acknowledged`.  The rules are read off the rule extent in the
+  union of the `contexts`' ancestor sets (`reads/as-stored-rules-in`) and paired once.  A
   pair is judged in each of `contexts` that sees both its rules, in print order, reported
   with that context as `:context`, and an acknowledgment is read from there.  The findings
-  are those of the one-context sweeps together, and the rules they share are paired once."
+  are those of the one-context sweeps together."
   [kb contexts remaining review?]
   (let [acks-in (memoize (fn [ctx]
                            (into []

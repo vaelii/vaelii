@@ -28,9 +28,8 @@
 ;; #{h}}}`, and its denials by type under `::denials`.  The kept terms under a type are
 ;; read off the index (`reads/as-stored-unary-kept-terms`, `reads/as-stored-unary-denied-terms`,
 ;; `listed-under`).  `::sep` holds, per kept term, the pairs of its types the unscoped taxonomy separates with no exception read,
-;; `{x {[ta tb] how}}`, `how` `:spared` when a stored `siblingDisjointException` exempts the pair and
-;; `:sep` otherwise.  `::reach` holds, per kept term, its types a separation reaches, `{x #{t}}`.
-;; A pair is tested when its second type arrives at the term, and again when `tax/separation-inputs` or a `genl` edge moves over one of its types
+;; `{x #{[ta tb]}}`.  `::reach` holds, per kept term, its types a separation reaches, `{x #{t}}`.
+;; A pair is tested when its second type arrives at the term, and again when a separating declaration or a `genl` edge moves over one of its types
 ;; (`sync-memberships`), which reads no membership.  A term holding a separated pair, or a
 ;; membership beside a denial its nogoods convict, is live under `::live-mem`, and its
 ;; memberships and denials there are the family's candidates under `:membership`.
@@ -82,24 +81,18 @@
 
 (defn- separation-tests
   "`(fn [a])` → nil when no separation reaches the type `a` over the unscoped taxonomy
-  (`tax/separation-test`), else `(fn [b])` → how it separates `a` and `b`: nil when it
-  does not with no exception read, `:spared` when it does and a stored
-  `siblingDisjointException` exempts the pair, `:sep` otherwise.  An exception exempts the pair only at a reader
-  that sees it, so a reader may read a `:spared` pair separated.  The unscoped test is
-  symmetric, so `a`'s test alone decides each pair.  Each type's test is built once per
-  call, so a sync over many terms holding one type reads its separation frame once."
+  (`tax/separation-test`), else `(fn [b])` → whether it separates `a` and `b` with no
+  exception read: a reader reads an exception's exemption (`exempt-at?`).  The unscoped
+  test is symmetric, so `a`'s test alone decides each pair.  Each type's test is built
+  once per call, so a sync over many terms holding one type reads its separation frame
+  once."
   [tax]
-  (let [exc?  (tax/sib-exceptions? tax)
-        built (volatile! {})]
+  (let [built (volatile! {})]
     (fn [a]
       (let [m @built]
         (if (contains? m a)
           (get m a)
-          (let [f (when-let [strict (tax/separation-test tax a nil (constantly false))]
-                    (let [exempt (when exc? (tax/disjointness-test tax a nil))]
-                      (fn [b]
-                        (when (strict b)
-                          (if (and exempt (not (exempt b))) :spared :sep)))))]
+          (let [f (tax/separation-test tax a nil (constantly false))]
             (vswap! built assoc a f)
             f))))))
 
@@ -117,7 +110,7 @@
   "`c` with type `t` of term `x` dropped from `::reach`, and the separated pairs of `x`
   holding `t` dropped."
   [c x t]
-  (let [left  (into {} (remove #(some #{t} (key %))) (get-in c [::sep x]))
+  (let [left  (into #{} (remove #(some #{t} %)) (get-in c [::sep x]))
         reach (disj (get-in c [::reach x] #{}) t)
         c     (if (seq reach) (assoc-in c [::reach x] reach) (update c ::reach dissoc x))]
     (if (seq left) (assoc-in c [::sep x] left) (update c ::sep dissoc x))))
@@ -140,8 +133,8 @@
   ([test c x t bs]
    (if-let [f (test t)]
      (reduce (fn [c b]
-               (if-let [how (and (not= b t) (test b) (f b))]
-                 (assoc-in c [::sep x (pair-of t b)] how)
+               (if (and (not= b t) (test b) (f b))
+                 (update-in c [::sep x] (fnil conj #{}) (pair-of t b))
                  c))
              (update-in c [::reach x] (fnil conj #{}) t) bs)
      c)))
@@ -200,14 +193,13 @@
 (defn- term-nogoods
   "The membership nogoods of term `x` (`::mem`), each `{:members #{h} :kind k}`: two
   memberships of a pair of types a separation holds apart (`::sep`, a superset over every
-  reader), `:disjoint`, marked `:spared? true` for a pair a stored exception exempts;
-  a membership beside a denial of a strict supertype of its type, `:supertype`; and a
+  reader), `:disjoint`; a membership beside a denial of a strict supertype of its type, `:supertype`; and a
   membership under a cover's whole with, for each part, a denier of it, `:cover`, one
   nogood per choice of deniers, less a member set the `:disjoint` or `:supertype` arm
   already holds.  A denier of a part is a denial of the part or of a supertype of it, or a
   membership of another type a declaration separates from the part
   (`tax/pair-separated?`, unscoped and with no exception read): the separation's denial
-  (`res/separation-denials`), whose soundness rule and exemptions the placement reads
+  (`res/separation-denials`), whose soundness rule the placement reads
   (`routes`, `chain/route-placements`).  Read through the unscoped closures `w`
   (`decide/unscoped-closures`), and through its `::separated?` (`pair-separations`) when
   a sync placed it there."
@@ -225,11 +217,10 @@
                     :when (not= s q)
                     h (get types s), d ds]
                 {:members #{h d} :kind :supertype})
-        dis   (for [[[a b] how] (get-in c [::sep x])
+        dis   (for [[a b] (get-in c [::sep x])
                     h1 (get-in c [::types x a])
                     h2 (get-in c [::types x b])]
-                (cond-> {:members #{h1 h2} :kind :disjoint}
-                  (= :spared how) (assoc :spared? true)))
+                {:members #{h1 h2} :kind :disjoint})
         held  (into #{} (map :members) (concat dis sups))]
     (concat
      dis
@@ -336,13 +327,14 @@
 
 (defn- membership-synced?
   "Is `c`'s membership index read under the taxonomy as it stands: the declarations
-  (`tax/separation-inputs`), each table the identical value, and the `genl` generation?
+  (`tax/separation-inputs`, exceptions left out), each table the identical value, and the
+  `genl` generation?
   A table equal and not identical answers false, and `sync-memberships` takes the
   taxonomy's (docs/nmtms.md, \"How a settle finds the clashes\")."
   [tax c]
   (let [seen (::sep-inputs c)]
     (and (some? seen) (some? (::reach c))
-         (let [st (tax/separation-inputs tax)]
+         (let [st (tax/separation-inputs tax false)]
            (and (= (count st) (count seen)) (every? true? (map identical? st seen))))
          (= (tax/relation-gen tax :genl) (::genl-seen c)))))
 
@@ -372,7 +364,7 @@
   is not a full one.  On a full test every term holding nogoods is placed again too."
   [kb w c]
   (let [tax    (:tax w)
-        st     (tax/separation-inputs tax)
+        st     (tax/separation-inputs tax false)
         old    (::sep-inputs c)
         g      (tax/relation-gen tax :genl)
         seen   (::genl-seen c)
@@ -644,8 +636,7 @@
   subsumption a link and a `:strict-links` (a `:default` edge does not contrapose,
   docs/inference.md), and each route a declaration separates another held type from it
   through (`tax/separation-routes`): the route's keys and links join the cover's, its
-  links are `:strict-links`, its `[:member m y]` keys are `:strict-keys`, and a mark
-  route's separated pair is in `:pairs`, which `chain/route-placements` reads.  The climbs
+  links are `:strict-links`, and its `[:member m y]` keys are `:strict-keys`.  The climbs
   from `s` to the whole and from a separated held type to its side of the pair are
   `:climbs` (`routes`).  A route is left out when a denier reads a type `y` at or above the
   whole that `w`'s `(route-covered? s whole y)` accepts and `:held-climb?` holds every
@@ -677,8 +668,7 @@
                                        above? (cov (second (:pair r)))]]
                              (cond-> {:keys   (:keys r) :links (:links r)
                                       :climbs cl
-                                      :strict (filterv #(= :member (first %)) (:keys r))
-                                      :pair   (when (:mark? r) (:pair r))}
+                                      :strict (filterv #(= :member (first %)) (:keys r))}
                                above?                                    (assoc :subsumed? true)
                                (and (not above?) (not-every? held? cl)) (assoc :live? true))))))]
            :when (every? seq per)
@@ -691,8 +681,7 @@
                                (cons [s whole] (mapcat :links combo)))}
            (seq strict)                  (assoc :strict-links strict)
            (seq cl)                      (assoc :climbs cl)
-           (some (comp seq :strict) combo) (assoc :strict-keys (into #{} (mapcat :strict) combo))
-           (some :pair combo)            (assoc :pairs (into [] (keep :pair) combo))))))))
+           (some (comp seq :strict) combo) (assoc :strict-keys (into #{} (mapcat :strict) combo))))))))
 
 (defn routes
   "Each way the declarations convict the membership nogood `ng`, over the unscoped closures
@@ -727,43 +716,46 @@
       nil)))
 
 (defn- cover-convicted-at?
-  "Does a reader with ancestor set `up` read a cover refuted by the held types `pos` and
-  the denied types `neg` of one term: a held type `s` under a cover's whole each of whose
-  parts a denial of it or of a supertype of it covers, or another held type `tax/disjoint?`
-  over `up` separates from it, the exceptions the reader sees applied."
-  [tax pos neg up]
+  "Does a reader read a cover refuted by the held types `pos` and the denied types `neg`
+  of one term?  It does for a held type `s` under a cover's whole when each part is
+  covered by a denial of it or of a supertype of it, or by another held type the reader
+  separates from it (`apart?`)."
+  [tax pos neg apart?]
   (boolean
    (some (fn [s]
            (some (fn [[_ parts]]
                    (every? (fn [p]
                              (or (some #(or (= p %) (tax/genl?-global tax p %)) neg)
-                                 (some #(and (not= % s) (tax/disjoint? tax % p up)) pos)))
+                                 (some #(and (not= % s) (apart? % p)) pos)))
                            parts))
                  (distinct (tax/covers-over tax s nil))))
          pos)))
 
 (defn exempt-at?
   "Does a reader with ancestor set `up` read no separation of the membership nogood
-  `members` while the KB stores a `siblingDisjointException`: two memberships of one term
-  whose types `tax/disjoint?` over `up` does not separate, or two or more memberships of
-  one term refuting a cover through a separation the reader reads no cover refutation of
-  (`cover-convicted-at?`).  An exception the reader sees removes a separation its
-  placement reads, the one read below a placement that seeing more takes away
-  (docs/taxonomy.md).  False for any other nogood."
-  [tax recs members up]
+  `members` while the KB stores a `siblingDisjointException`?  It reads none of two
+  memberships of one term whose types `tax/disjointness-test` over `up` does not separate.
+  It reads none of two or more memberships of one term refuting a cover where it reads no
+  cover refutation (`cover-convicted-at?`).  An exception exempts a pair only where the
+  reader believes and sees it (`tax/believed-exemption`); `hidden?` names the handles the
+  reader does not believe or see, or is nil (docs/taxonomy.md).  False for any other
+  nogood."
+  [tax recs members up hidden?]
   (boolean
    (and (tax/sib-exceptions? tax)
         (when-let [[_ pos neg] (member-types recs members)]
-          (cond
-            (and (empty? neg) (= 2 (count pos) (count members))
-                 (tax/pair-separated? tax (first pos) (second pos)))
-            (let [[a b] (seq pos)]
-              (not (or (tax/disjoint? tax a b up) (tax/disjoint? tax b a up))))
+          (let [ex     (tax/believed-exemption tax up hidden?)
+                apart? (fn [a b] ((tax/disjointness-test tax a up ex) b))]
+            (cond
+              (and (empty? neg) (= 2 (count pos) (count members))
+                   (tax/pair-separated? tax (first pos) (second pos)))
+              (let [[a b] (seq pos)]
+                (not (or (apart? a b) (apart? b a))))
 
-            (< 1 (count pos))
-            (not (cover-convicted-at? tax pos neg up))
+              (< 1 (count pos))
+              (not (cover-convicted-at? tax pos neg apart?))
 
-            :else false)))))
+              :else false))))))
 
 (def family
   "The membership family's entry in `decide/registry`.  Recover keeps the entries of the
@@ -809,4 +801,4 @@
        [:nogood-candidates ::edge-moved]
        [:nogood-candidates ::edge-lows]]
   :bound "the stored memberships and denials of each term holding two memberships, or a membership and a denial"
-  :note "the unary members, each kept term's memberships and denials by type and its separated type pairs, read off a term's unary predicate set at its first write and at recover, and the kept terms under a type off the index; synced at a read by `tax/separation-inputs` and the relation moves (J5)"})
+  :note "the unary members, each kept term's memberships and denials by type and its separated type pairs, read off a term's unary predicate set at its first write and at recover, and the kept terms under a type off the index; synced at a read by the separating declarations of `tax/separation-inputs` and the relation moves (J5)"})

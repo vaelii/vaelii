@@ -199,6 +199,20 @@
   `functionalInArg` stores `[pred n]` pairs.  Keep `:family` and `:storage` separate."
   #{:functional :argument-constraint})
 
+(def existence-bound-predicates
+  "The predicates whose facts bound a value's existence (`nat/existence-bound-facts`).
+  `taxonomy` reads this list and `existence-marks` to classify a statement by its functor
+  (`tax/statement-kind`); the two lists live here because `nat` and `checks` require
+  `taxonomy` and it cannot require them back."
+  '[startDate endDate timeOf])
+
+(def existence-marks
+  "The functors whose statements `checks/existence-bounded-positions` reads: a predicate's
+  `unary_predicate`, `time_invariant_relation`, `time_varying_relation` and
+  `eternal_predicate` memberships, and a relation's `existenceBoundedInArg` positions."
+  '[unary_predicate time_invariant_relation time_varying_relation eternal_predicate
+    existenceBoundedInArg])
+
 ;; ---- entry constructors --------------------------------------------------
 ;;
 ;; Written rather than spelled out, for the reason `special/prop-entry` is: an entry a
@@ -663,6 +677,18 @@
                       " provers/admits-position?, the one decision checks/arg-position-problem"
                       " refuses against, so the query and the refusal cannot disagree.")}
                 "provers/AdmitsArgnumProver — the position query over a relation's arity")]
+     ['storedTupleLength
+      (enforced {:shape {:args [:predicate :integer]} :storage [:none] :checked false
+                 :family nil :facets #{:answers}
+                 :stops-short
+                 {:retriggers
+                  (str "never stored, so no sentence of it arrives to post a re-check;"
+                       " a fact that is its length's first or last re-joins and re-checks the"
+                       " rules reading it (provers/support-answers-reading).")}
+                 :notes "computed from the index's per-length fact counts, never stored."}
+                (str "provers/StoredLengthProver answers it from reads/as-stored-shape-lengths;"
+                     " provers/support-answers-reading names it for a length's first or last"
+                     " fact, which re-joins and re-checks the rules reading it"))]
      ['functionalInArg (enforced
                         {:shape   {:args [:predicate :position]}
                          :storage [:pred-position :functional-in-arg]
@@ -837,6 +863,10 @@
      ['modal_predicate (enforced (prop :modal)
                                  (str "taxonomy prop :modal — the check BeliefProjectionProver reads to decide"
                                       " which predicates project their sentence into the agent's context"))]
+     ['calculus_predicate (enforced (collection :facets #{:answers}
+                                                :notes "computed from the registered calculi, never stored.")
+                                    (str "qcn-kb/CalculusProver answers it from each registered calculus's"
+                                         " :predicates; core/settle-registered! re-checks the rules reading it"))]
 
      ;; ---- the NAT function kinds -----------------------------------------
      ['reifiable_function       (enforced (prop :reifiable   :arg :function)
@@ -849,6 +879,10 @@
      ['contextArgGenlCx        (enforced (wff-only [:function :position])
                                          (str "context-nat producer — every F-context is a genlCx spec of the"
                                               " context at the declared arg, materializing genlCx"))]
+     ['non_eternal_time_slice_context
+      (enforced (wff-only [:context])
+                (str "time — a time_slice_context whose time is not Forever; the engine infers it"
+                     " of an existence-bounded fact with no stated time, and a stated Forever clashes"))]
      ['contextArgFold
       (enforced {:shape {:args [:function :position :function]} :storage [:none] :checked false
                  :facets #{} :family nil}
@@ -1249,6 +1283,13 @@
                                 :notes structure-predicate)]
      ['unknown     (enforced (operator {:args [:sentence]})
                              "provers/UnknownProver — negation as failure over a ground or closed argument")]
+     ['stored      (enforced (operator {:args [:sentence]})
+                             "provers/StoredSentenceProver — a believed stored sentex the asking context sees, on the argument's own predicate")]
+     ['monotonic   (enforced (operator {:args [:sentence]}
+                                       :notes (str "a read of the genl closure over the edges held at"
+                                                   " :monotonic; takes one genl literal and is answered"
+                                                   " by provers/MonotonicReadProver."))
+                             "provers/MonotonicReadProver — tax/contrapositive-closure, the genl closure over :monotonic edges")]
      ['thereExists (enforced (operator {:args [:term :sentence]})
                              "provers/ThereExistsProver — a ground existential, binding its variable(s) against the body and projecting the binder out")]
      ['forall      (enforced (operator {:args [:term :sentence]}
@@ -1349,13 +1390,10 @@
 
     ;; ---- bounded and unbounded arity ---------------------------------------
     ;; The bounded/unbounded split of relation and arityMax are stated so the KB says
-    ;; what the arity check enforces; the check itself reads fixed_arity, variable_arity
-    ;; and arityMin.
+    ;; what the arity check enforces; the check itself reads fixed_arity, the six
+    ;; variable-arity classes and arityMin.
     (map (fn [[t why]] [t (inert (collection :notes why) why)])
          '[[bounded_arity "documentary: a relation with an upper bound on its arguments; with unbounded_arity it partitions relation. Nothing reads it by name."]
-           [unbounded_arity "documentary: a relation taking any number of arguments beyond its required ones. Nothing reads it by name."]
-           [unbounded_arity_predicate "documentary: unbounded_arity intersected with predicate. Nothing reads it by name."]
-           [unbounded_arity_function "documentary: unbounded_arity intersected with function. Nothing reads it by name."]
            [arityMax "documentary: the upper bound of a bounded_arity relation; the arity check does not read it."]])
 
     ;; ---- the top of the ontology -----------------------------------------
@@ -1410,7 +1448,7 @@
            [spatiality_type "ontology, not grammar: the at_least_metatype holding spatial and aspatial. The orthogonalMetatypes and partitionedByType rules read its memberships as any membership is; no engine check names it."]
            [temporality_type "ontology, not grammar: the at_least_metatype holding temporal and atemporal. The orthogonalMetatypes and partitionedByType rules read its memberships as any membership is; no engine check names it."]
            [arity_type "ontology, not grammar: the at_least_metatype of the relation-level arity types, e.g. binary and variable_arity. The typeOrthogonal rule reads its memberships as any membership is; no engine check names it."]
-           [time_invariant_relation "ontology, not grammar: a relation no instance of which could lose it and still exist (OntoClean +R), one part of the rigidity partition of relation. No engine check names it."]
+           [time_invariant_relation "ontology, not grammar: a relation no instance of which could lose it and still exist (OntoClean +R), one part of the rigidity partition of relation. checks/existence-bounded-positions reads a unary predicate's membership in it, which bounds each fact of the predicate by its argument's existence (docs/time.md)."]
            [time_agnostic_relation "ontology, not grammar: a relation some instances of which could lose it and still exist and some not (OntoClean -R), one part of the rigidity partition of relation. No engine check names it."]
            [time_varying_relation "ontology, not grammar: a relation every instance of which could lose it and still exist (OntoClean ~R), preserved down genl by transitiveInArgInverse. No engine check names it."]
            [possibly_time_invariant_relation "ontology, not grammar: time_invariant_relation and time_agnostic_relation together, preserved up genl by transitiveInArg. No engine check names it."]
@@ -1550,6 +1588,24 @@
                  :notes (str "the function specialization of variable_arity; it shares the"
                              " relation-wide taxonomy. No function WFF reader consumes it."))
                 "generic taxonomy classification under variable_arity and function")]
+     ['unbounded_arity
+      (enforced (collection
+                 :clash-checks {:declaration :arity}
+                 :notes (str "the relation-wide unbounded-arity binding; it releases an exact"
+                             " length and floors the relation at its arityMin."))
+                "sentex/arity-binding — a :var binding, read by arity/relation-length")]
+     ['unbounded_arity_predicate
+      (enforced (collection
+                 :clash-checks {:declaration :arity}
+                 :notes (str "the predicate specialization of unbounded_arity; the inert-tuple"
+                             " test reads it as a variable-arity membership."))
+                "sentex/arity-binding — a :var binding, read by arity/relation-length")]
+     ['unbounded_arity_function
+      (enforced (collection
+                 :clash-checks {:declaration :arity}
+                 :notes (str "the function specialization of unbounded_arity; it shares the"
+                             " relation-wide taxonomy. No function WFF reader consumes it."))
+                "sentex/arity-binding — a :var binding, read by arity/relation-length")]
      ['at_least_binary
       (enforced (collection :notes (str "derived by core.txt rules from arity or arityMin greater"
                                         " than one, and through (genl binary at_least_binary)."))
@@ -1761,7 +1817,7 @@
                               " ordinary sentexes, queried like any fact"))]
      ['definitional_predicate
       (enforced (collection :notes (str "a predicate whose sentences about a term make up that term's"
-                                        " definitional block (handbook/06-definitional-block.md)."
+                                        " definitional block."
                                         " Its believed CxUniverse members are vocabulary/audit's"
                                         " population, beside the syncategorematic constants."))
                 (str "vocabulary/audit — its believed CxUniverse members are the population the"
@@ -1864,6 +1920,15 @@
                              " relation a time_indexed_relation.")}
                 (str "a core.txt arg declaration: a relation with a temporal index argument"
                      " is a time_indexed_relation, so at_least_binary and time-invariant"))]
+     ['existenceBoundedInArg
+      (enforced {:shape {:args [:relation :position]} :storage [:none] :checked false
+                 :family nil :facets #{}
+                 :notes (str "read by checks/existence-bounded-positions, which answers the"
+                             " positions whose argument's existence bounds a tuple of the"
+                             " relation. A change re-evaluates because core.txt declares the"
+                             " mark forced-monotonic.")}
+                (str "checks/existence-bounded-positions — the position whose argument's"
+                     " existence bounds a tuple of the relation"))]
      ['partitionedByType
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}
@@ -2194,12 +2259,13 @@
                 (str "read by provers/determinateness: a member is a proxy_term the"
                      " different prover and the predAllSpecified audit read as determinate"))]
      ['proxy_term
-      (enforced (collection :notes (str "the determinacy category placeholder_term and"
+      (enforced (collection :facets #{:answers}
+                            :notes (str "the determinacy category placeholder_term and"
                                         " indeterminate_term partition: every reified"
                                         " constant is a built-in member."))
-                (str "read by provers/determinateness for checks/functional-merges?: a"
-                     " member merges onto the one determinate constant of a functional slot"
-                     " on any evidence, and its collision forms no nogood"))]])))
+                (str "read by provers/determinateness for checks/functional-merges? and by"
+                     " ProxyTermProver: a member merges onto the one determinate constant of"
+                     " a functional slot on any evidence, and its collision forms no nogood"))]])))
 
 (def ^:private lane-facets
   "The facets `facet-contract` marks as lanes a mark family moves through together."

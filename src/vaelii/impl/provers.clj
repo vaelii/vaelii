@@ -325,20 +325,23 @@
   "`[context time natFormula-handle]` of the slice `c`: the arguments of a `(CxTimeFn
   context time)` application written in place, with no handle, or named by a believed
   `(natFormula c (CxTimeFn …))` in CxUniverse, or under `nat-read/*stated-maps?*` a
-  stated one; nil when `c` is not a slice."
-  [kb c]
-  (let [parts #(when (and (sequential? %) (= 'CxTimeFn (first %)) (= 3 (count %))) (vec (rest %)))]
-    (or (parts c)
-        (when (symbol? c)
-          (if nat-read/*stated-maps?*
-            (some (fn [h] (some-> (parts (nat-read/stated-map-expression kb c h)) (conj h)))
-                  (sort (reads/as-stored-with-args (:index kb) 'natFormula {1 c})))
-            (some (fn [[h b]] (some-> (parts (get b '?e)) (conj h)))
-                  (res/matches-visible kb (list 'natFormula c '?e) sx/root-context)))))))
+  stated one; nil when `c` is not a slice.  `cached?` false reads the literal cache
+  neither on the way in nor on the way out, so an internal check fills none of it."
+  ([kb c] (slice-parts kb c true))
+  ([kb c cached?]
+   (let [parts #(when (and (sequential? %) (= 'CxTimeFn (first %)) (= 3 (count %))) (vec (rest %)))]
+     (or (parts c)
+         (when (symbol? c)
+           (if nat-read/*stated-maps?*
+             (some (fn [h] (some-> (parts (nat-read/stated-map-expression kb c h)) (conj h)))
+                   (sort (reads/as-stored-with-args (:index kb) 'natFormula {1 c})))
+             (some (fn [[h b]] (some-> (parts (get b '?e)) (conj h)))
+                   (res/matches-visible kb (list 'natFormula c '?e) sx/root-context cached?))))))))
 
-(defn- monad-of
-  "The monad of the context `c`: the context a slice slices, followed to its own monad;
-  else `c`."
+(defn monad-of
+  "The monad of the context `c`: the context at the root of the `CxTimeFn` chain its
+  `natFormula` map names, else `c`.  Reads only the map, so a context that states a time
+  without a `CxTimeFn` spelling is its own monad."
   [kb c]
   (loop [c c seen #{}]
     (let [[m] (slice-parts kb c)]
@@ -346,17 +349,64 @@
         (recur m (conj seen c))
         c))))
 
-(defn- time-of
-  "The time the context `c` covers: `Forever` for a context that is not a slice, a slice's
-  own time where it slices a context that is not one, and `(TimeIntersectionFn outer t)`
-  for a slice at `t` of a slice covering `outer`."
-  [kb c]
-  (letfn [(walk [c seen]
-            (when-let [[inner t] (when-not (contains? seen c) (slice-parts kb c))]
-              (if-let [outer (walk inner (conj seen c))]
-                (list 'TimeIntersectionFn outer t)
-                t)))]
-    (or (walk c #{}) 'Forever)))
+(defn- stated-cx-times
+  "The times a believed `(cxTimeOf c ?t)` visible from `context` names, in content order."
+  [kb c context cached?]
+  (->> (res/matches-visible kb (list 'cxTimeOf c '?t) context cached?)
+       (keep (fn [[_ b]] (get b '?t)))
+       (filter sx/ground-term?)
+       distinct
+       (nm/sort-by-content-key identity)))
+
+(defn- slice-time
+  "The time the slice `c` covers from its `natFormula` map and the times the context it
+  slices states, or nil when `c` is not a slice.  A slice's own time is its time where
+  the context it slices states none.  Where that context states a time, the slice's time
+  is the meet of the two: `Forever` is the identity, and the narrower of two calendar
+  times is the meet.  Reading a stated time here is what refuses a slice at a time the
+  context does not cover (`checks/empty-meet-problem`)."
+  [kb c context cached?]
+  (letfn [(meet [a b]
+            (cond
+              (nil? a) b
+              (nil? b) a
+              (= 'Forever a) b
+              (= 'Forever b) a
+              (= a b) a
+              (datetime/subinterval? b a) b
+              (datetime/subinterval? a b) a
+              :else (list 'TimeIntersectionFn a b)))
+          (stated [c]
+            (reduce meet nil (remove #{'Forever} (stated-cx-times kb c context cached?))))
+          (walk [c seen]
+            (when-let [[inner t] (when-not (contains? seen c) (slice-parts kb c cached?))]
+              (meet (or (walk inner (conj seen c)) (stated inner)) t)))]
+    (walk c #{})))
+
+(defn context-time-parts
+  "The time the context `c` covers, as the reader `context` sees it, split by source:
+  `{:stated [time …] :map time-or-nil}`.  `:stated` holds the believed `(cxTimeOf c ?t)`
+  facts visible from `context`, in content order; `:map` holds the slice time from `c`'s
+  `natFormula` map, or nil when `c` is not a slice.  A context with an empty `:stated`
+  and a nil `:map` states no time.  `cached?` false fills no literal-cache
+  entry, for a caller reading inside a write.  See docs/time.md."
+  ([kb c context] (context-time-parts kb c context true))
+  ([kb c context cached?]
+   {:stated (stated-cx-times kb c context cached?)
+    :map    (slice-time kb c context cached?)}))
+
+(defn cx-time-of
+  "The times the context `c` covers, as the reader `context` sees them: the believed
+  `(cxTimeOf c ?t)` facts visible from `context` and the slice time from its `natFormula`
+  map, or no time when neither names one.  A context that states no time covers an
+  unknown time, not `Forever`.  A stated time that differs from a slice's map time is
+  answered beside it, so the two are a contradiction."
+  [kb c context]
+  (let [{:keys [stated] :as parts} (context-time-parts kb c context)]
+    (->> (cons (:map parts) stated)
+         (remove nil?)
+         distinct
+         (nm/sort-by-content-key identity))))
 
 (defrecord GenlMonadProver []
   Prover
@@ -1126,8 +1176,8 @@
 
 (def formula-heads
   "The heads whose application is a formula whatever its operands: the connectives, the
-  rule and exception frames, and the quantifiers."
-  '#{not and or implies exceptWhen ist unknown thereExists forall exists})
+  rule and exception frames, the quantifiers, and the `stored` and `monotonic` reads."
+  '#{not and or implies exceptWhen ist unknown thereExists forall exists stored monotonic})
 
 (defn shape-kinds
   "The most specific expression kinds of the form `x` that its spelling decides, as a
@@ -1509,6 +1559,17 @@
   (let [tx (reasoning/taxonomy kb)]
     (distinct (map #(tax/spelling-representative tx % visible?)
                    (sort (scoped-equiv-class kb visible? term))))))
+
+(defrecord ProxyTermProver []
+  Prover
+  (applicable? [_ _ goal _]
+    (and (sequential? goal) (= 'proxy_term (first goal)) (= 2 (count goal))
+         (ground? (second goal))))
+  (est-bindings [_ _ _ _] 1)                    ; ground test: it holds or it does not
+  (cost         [_ _ _ _] :lookup)
+  (completeness [_ _ _ _] 100)
+  (solve [_ kb goal context]
+    (if (proxy-term? kb (second goal) context) [{}] [])))
 
 (defrecord EqualityProver []
   Prover
@@ -1909,6 +1970,36 @@
       [[{} hs]]
       [])))
 
+(defn- stored-length-answers
+  "The bindings answering `(storedTupleLength P n)` from the lengths the index stores a
+  positive fact of `P` at (`reads/as-stored-shape-lengths`), in length order; none when
+  `P` is not a constant symbol."
+  [kb goal]
+  (let [[_ p n] goal]
+    (if (and (symbol? p) (not (sx/variable? p)))
+      (let [ls (reads/as-stored-shape-lengths (:index kb) p)]
+        (if (sx/variable? n)
+          (map #(hash-map n %) (sort ls))
+          (if (contains? ls n) [{}] [])))
+      [])))
+
+(defrecord StoredLengthProver []
+  Prover
+  (applicable?  [_ _ goal _]
+    (and (sequential? goal) (= 3 (count goal)) (= 'storedTupleLength (first goal))))
+  (est-bindings [_ kb goal _]
+    (let [[_ p n] goal]
+      (cond (sx/variable? p) deferred-est
+            (sx/variable? n) (count (reads/as-stored-shape-lengths (:index kb) p))
+            :else            1)))
+  (cost         [_ _ _ _] :lookup)
+  (completeness [_ _ _ _] 100)
+  (solve [_ kb goal _] (stored-length-answers kb goal))
+  SupportingProver
+  (support-functors [_] #{'storedTupleLength})
+  (support-sources  [_] #{})
+  (solve-with-support [_ kb goal _] (map #(vector % #{}) (stored-length-answers kb goal))))
+
 ;; ---- result types: what a function application is ------------------------------
 
 (defn- result-type-goal?
@@ -2267,7 +2358,7 @@
   "The measure-comparison predicates `QuantityProver` answers — check-only over two
   ground measures, never stored (declared in `measure.txt`, computed here)."
   '#{sameQuantity quantityLessThan quantityGreaterThan
-     quantityLessThanOrEqual quantityGreaterThanOrEqual})
+     quantityLessThanOrEqual quantityGreaterThanOrEqual measuresAgree})
 
 (def ^:dynamic *quantity-tolerance*
   "Absolute tolerance for measure equality.  Cross-unit normalization multiplies a
@@ -2466,13 +2557,14 @@
   "Does comparison `pred` hold between two measures `[key lo hi]` (`measure-with-support`)?
   The interval reading is **necessary** (definite): the comparison holds only when it
   holds of every point of each interval, which collapses to ordinary number comparison for
-  a point (`lo = hi`).  A **key mismatch is never comparable** — a dimension, or a base
-  unit, the two do not share — and the guard yields nil (⇒ the goal fails); it never
-  throws."
+  a point (`lo = hi`).  `measuresAgree` is the one possible reading: the two intervals
+  meet.  A **key mismatch is never comparable** — a dimension, or a base unit, the two do
+  not share — and the guard yields nil (⇒ the goal fails); it never throws."
   [pred [d1 lo1 hi1] [d2 lo2 hi2]]
   (when (= d1 d2)
     (case pred
       sameQuantity               (and (q= lo1 lo2) (q= hi1 hi2))
+      measuresAgree              (and (q<= lo1 hi2) (q<= lo2 hi1))
       quantityLessThan           (q< hi1 lo2)
       quantityGreaterThan        (q> lo1 hi2)
       quantityLessThanOrEqual    (q<= hi1 lo2)
@@ -2490,9 +2582,9 @@
   [kb a b context]
   (boolean
    (when (and (measure? a) (measure? b))
-     (let [[k1 lo1 hi1] (first (measure-with-support kb a context))
-           [k2 lo2 hi2] (first (measure-with-support kb b context))]
-       (and (= k1 k2) (q<= lo1 hi2) (q<= lo2 hi1))))))
+     (measures-hold? 'measuresAgree
+                     (first (measure-with-support kb a context))
+                     (first (measure-with-support kb b context))))))
 
 (defrecord QuantityProver []                     ; measure comparison over the unit table
   Prover
@@ -2623,6 +2715,43 @@
       [{}]
       [])))
 
+(defrecord StoredSentenceProver []
+  Prover
+  (applicable?  [_ _ goal _] (sx/stored-sentence? goal))
+  (est-bindings [_ kb goal _] (est-by-functor kb (second goal)))
+  (cost         [_ _ _ _] :lookup)
+  (completeness [_ _ _ _] 100) ; `stored` is not assertible, and the store is all it reads
+  (solve [_ kb goal context]
+    (if-not (sequential? (second goal))
+      []
+      (let [own (rules/stored-read-key (second goal))]
+        (for [[h b] (res/matches-visible kb (second goal) context)
+              :when (or (nil? own)
+                        (= own (rules/antecedent-key (:sentence (p/get-sentex (:records kb) h)))))]
+          b)))))
+
+(defrecord MonotonicReadProver []
+  Prover
+  (applicable?  [_ _ goal _] (sx/monotonic-read? goal))
+  (est-bindings [_ kb goal _] (est-by-functor kb (second goal)))
+  (cost         [_ _ _ _] :compute)
+  (completeness [_ _ _ _] 100)
+  (solve [_ kb goal context]
+    (if-not (sequential? (second goal))
+      []
+      (let [[_ a b] (second goal)
+            tx      (reasoning/taxonomy kb)
+            cls     (res/holding-class kb)
+            up      #(first (tax/contrapositive-closure tx % context cls))
+            ground  sx/ground-term?]
+        (cond
+          (and (ground a) (ground b))       (if (contains? (up a) b) [{}] [])
+          (and (ground a) (sx/variable? b)) (for [y (sort nm/compare-form (up a))] {b y})
+          (and (sx/variable? a) (ground b)) (for [x (sort nm/compare-form (tax/specs tx b context))
+                                                  :when (contains? (up x) b)]
+                                              {a x})
+          :else                             [])))))
+
 (defn closed-extent?
   "Is `pred`'s believed extent declared **complete** as read from `context` — is
   `(closed_extent_predicate pred)` visible up its `genlCx` ancestor set?  See
@@ -2691,20 +2820,11 @@
     ;; the desugared nested NAF, handed back to the registry (docs/naf.md)
     (solve-goal-with kb (registry kb) (sx/desugar-forall-literal goal) context)))
 
-(defn- monad-context?
-  "Is `c` a `context` at level 6 that is neither a slice (`slice-parts`) nor a
-  `time_slice_context` at level 6?"
-  [kb c context]
-  (and (nil? (slice-parts kb c))
-       (conjunction-derivable? kb [(list 'context c)] {} context)
-       (not (conjunction-derivable? kb [(list 'time_slice_context c)] {} context))))
-
 (defrecord ContextPartsProver []
   Prover
   (applicable? [_ _ goal _]
     (and (sequential? goal) (ground? (second goal))
          (case (first goal)
-           monad_context        (= 2 (count goal))
            (cxMonadOf cxTimeOf) (= 3 (count goal))
            false)))
   (est-bindings [_ _ _ _] 1)
@@ -2712,9 +2832,8 @@
   (completeness [_ _ _ _] 100)
   (solve [_ kb goal context]
     (let [[p c v] goal]
-      (case p
-        monad_context (if (monad-context? kb c context) [{}] [])
-        (if-let [b (res/unify v (if (= 'cxMonadOf p) (monad-of kb c) (time-of kb c)) {})] [b] [])))))
+      (keep #(res/unify v % {})
+            (if (= 'cxMonadOf p) [(monad-of kb c)] (cx-time-of kb c context))))))
 
 (def ^:private slice-orders
   "The time orders `SliceOrderProver` answers, each with the type both its times take:
@@ -3855,9 +3974,10 @@
   [(->TransitivityProver) (->GenlMonadProver) (->ContextPartsProver) (->SliceOrderProver) (->ForeverProver)
    (->DisjointnessProver) (->CommonGenlProver)
    (->TransitivePredicateProver) (->TransitiveInArgProver) (->SymmetricProver) (->InverseProver) (->ReflexiveProver)
-   (->EvaluableProver) (->ExpressionKindProver) (->NonemptyProver) (->ResultTypeProver) (->ArgPositionProver) (->DifferentProver) (->EqualityProver) (->EvaluateProver) (->QuantityProver)
+   (->EvaluableProver) (->ExpressionKindProver) (->NonemptyProver) (->StoredLengthProver) (->ResultTypeProver) (->ArgPositionProver) (->DifferentProver) (->ProxyTermProver) (->EqualityProver) (->EvaluateProver) (->QuantityProver)
    (->AdmitsArgnumProver)
    (->UnknownProver) (->ThereExistsProver) (->ForallProver) (->ClosedExtentProver)
+   (->StoredSentenceProver) (->MonotonicReadProver)
    (->DefnSufficientProver) (->DefnNecessaryNegationProver) (->DisjointnessNegationProver)
    (->NegatesProver)
    (->StructureProver)
@@ -4113,15 +4233,46 @@
               (contains? (tax/specs-global (reasoning/taxonomy kb) 'relation) t)
               (quoted-head? kb (second s))))))
 
+(defn- length-read?
+  "Does a stored rule, in any context, carry an antecedent on `storedTupleLength`?  Every
+  context, because `special/rules-taking` re-joins the rules stated in any.  The rule index
+  read once and held as `:length?` in the `:engine-rules` atom until `kb/note-engine-rule-moved!`
+  or `kb/forget-engine-rules!` drops it; a fill installs only over the generation it read."
+  [kb]
+  (let [read #(boolean (seq (reads/as-stored-rules-by-antecedent-global
+                             (:index kb) 'storedTupleLength)))]
+    (if-let [a (reasoning/engine-rules kb)]
+      (loop []
+        (let [held @a]
+          (if (contains? held :length?)
+            (:length? held)
+            (let [r? (read)]
+              (if (compare-and-set! a held (assoc held :length? r?)) r? (recur))))))
+      (read))))
+
+(defn stored-length-moved?
+  "Does the positive fact `s` arriving or leaving move what a registered
+  `StoredLengthProver` answers to a rule?  It moves the answer when a stored rule reads
+  `storedTupleLength` (`length-read?`) and at most one fact of `s`'s functor is stored at
+  its length, in any context.  That fact is then the length's first or its last left.  The count reads every context
+  because `storedTupleLength` is defined over them all, and is not read while no rule
+  reads the predicate."
+  [kb s]
+  (and (seq? s) (symbol? (first s)) (not (sx/variable? (first s)))
+       (not= sx/not-functor (first s))
+       (some #(instance? StoredLengthProver %) (:provers (support-summary kb)))
+       (length-read? kb)
+       (<= (reads/stored-count-shape-tuples-global (:index kb) (first s) (dec (count s))) 1)))
+
 (defn support-answers-reading
   "The functors answered by the registered `SupportingProver`s that read `src`, or nil
-  when none reads it: the answers the datum `s`, on `src`, can move.  A supporter reads
-  a `genl` path up to the goal's predicate, so an edge `s` installs
-  (`tax/installed-edges`) moves only the answers at or above the edge's upper end,
-  read globally because the re-join reads every context.  The test walks down from the
-  answers (`tax/genls-global-among`), so its cost does not grow with the depth of the
-  edge's upper end.  A membership that can move a relation's kind
-  (`relation-membership?`) moves `relation-moved-answers` whatever its functor."
+  when none reads it: the answers the datum `s`, on `src`, can move.  A supporter reads a
+  `genl` path up to the goal's predicate, so an edge `s` installs (`tax/installed-edges`)
+  moves only the answers at or above its upper end.  Those are read globally, because the
+  re-join reads every context.  The read walks down from the answers
+  (`tax/genls-global-among`), so its cost does not grow with the upper end's depth.  A membership that can move a relation's
+  kind (`relation-membership?`) moves `relation-moved-answers` whatever its functor, and a
+  length's first or last fact (`stored-length-moved?`) moves `storedTupleLength`."
   [kb src s]
   (let [read (when-let [answers (get (:reading (support-summary kb)) src)]
                (if (contains? tax/edge-installing-functors src)
@@ -4129,9 +4280,10 @@
                    (not-empty (into #{} (mapcat (fn [[_ super]] (tax/genls-global-among tx super answers)))
                                     (tax/installed-edges s))))
                  answers))]
-    (if-let [moved (when (relation-membership? kb s) (relation-moved-answers kb))]
-      (into (or read #{}) moved)
-      read)))
+    (cond-> (if-let [moved (when (relation-membership? kb s) (relation-moved-answers kb))]
+              (into (or read #{}) moved)
+              read)
+      (stored-length-moved? kb s) (-> (or #{}) (conj 'storedTupleLength)))))
 
 (defn support-delta-source?
   "Does the datum `s`, on `src`, move a `SupportingProver`'s answers only as a supporter

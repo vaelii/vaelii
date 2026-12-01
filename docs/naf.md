@@ -324,10 +324,10 @@ the guard defeat is stored in CxR resting on it.
 **A guard defeat removes one firing, not the sentence.** A justification `j` of F is
 covered at a reader R when a justification of a guard defeat of F that is in force at R,
 with every antecedent but F believed there, names `j`'s rule and every antecedent
-of `j`, carries `j`'s bindings, and names no firing of that rule with those bindings over
-more antecedents than `j` (`exc/guard-owners`). A firing over a subset of a second firing's
-antecedents therefore owns neither the second firing's guard justification nor the right
-to drop it. The read walk (`exc/defeat-hidden-fn`) drops the covered justifications from its
+of `j`, carries `j`'s bindings and subsumptions, and names no firing of that rule with
+those bindings over more antecedents than `j` (`exc/guard-owners`). A firing over a subset
+of a second firing's antecedents therefore owns neither the second firing's guard
+justification nor the right to drop it. The read walk (`exc/defeat-hidden-fn`) drops the covered justifications from its
 fixpoint, so F stays believed at R through a premise or a second justification no guard
 blocks there. A guard defeat reads F at its label (the exemption a placed nogood's own
 `defeat` takes), so it does not hide itself. `chain` reads no defeat.

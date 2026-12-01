@@ -6,7 +6,7 @@
   arms do, where a test reaches them; this holds the lists to `pass-work`'s body, so an arm
   added to the pass fails here before any write reaches it (docs/nmtms.md, \"A settle that
   owes nothing\")."
-  (:require [clojure.repl :as repl]
+  (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [vaelii.impl.settle :as settle]))
 
@@ -23,9 +23,26 @@
               (remove #(= 'clojure.core (ns-name (:ns (meta %))))))
         (tree-seq coll? seq form)))
 
+(defn- definition
+  "The top-level `defn` or `defn-` form that defines `v`, read from its namespace's
+  classpath resource.  `clojure.repl/source-fn` reads from the var's `:line`, and cloverage
+  rewrites that to a `:require` entry's line when it instruments the namespace in sequence,
+  so the coverage job would read the wrong form."
+  [v]
+  (let [{:keys [file name ns]} (meta v)]
+    (binding [*ns* ns *read-eval* false]
+      (with-open [r (java.io.PushbackReader. (io/reader (io/resource file)))]
+        (loop []
+          (let [f (read {:eof ::eof :read-cond :allow} r)]
+            (cond
+              (= ::eof f) (throw (ex-info (str file " defines no " name)
+                                          {:file file :name name}))
+              (and (seq? f) (= name (second f))) f
+              :else (recur))))))))
+
 (deftest every-pass-call-names-a-row
   (let [ns    (the-ns 'vaelii.impl.settle)
-        body  (binding [*ns* ns] (read-string (repl/source-fn 'vaelii.impl.settle/pass-work)))
+        body  (definition #'settle/pass-work)
         made  (calls ns body)
         named (into @#'settle/pass-reads (mapcat :arms) @#'settle/idle-conditions)]
     (testing "a call of `pass-work` no row names: add it to the rows it reads, or to `pass-reads`"

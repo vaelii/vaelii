@@ -68,6 +68,11 @@ stored expression**, exactly as `(QuantityFn 5 Meter)` does in an object NAT
 time term's shape to decide containment: reifying it away would collapse `"2000"` into an
 opaque atom and lose the very structure the ordering needs.
 
+A consequence is that a NAT's arguments are not type-checked. `(arg CxTimeFn 2 time)`
+declares a slice's time, but `(CxTimeFn CxStory CxStory)` is stored, because the mint
+leaves the arguments alone and `assert` reads the argument types of the sentence's own
+predicate, not those of a function in a context slot.
+
 Reifying the outer function is what keeps **"a context slot is a bare symbol"** true
 everywhere — the trie index, `sentexes-in-context`, `matches-visible`, the `genlCx` graph
 nodes all key on a symbol, and none of them changes. The alternative, a compound in the

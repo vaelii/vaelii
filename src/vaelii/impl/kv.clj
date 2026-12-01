@@ -1,77 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.kv
-  "The key-value substrate the index rests on, and the one `IndexStore`
-  implementation written over it.
-
-  The index — the trie, the secondary roots, the rule indexes, the exception
-  re-check index, and the inverted term index — is *all* sets and counters keyed
-  by structured vectors.  `KvIndexStore` encodes that structure once, in terms of a
-  small `KvBackend` protocol; a backend is then just an adapter that says how a
-  scalar, a counter, and a set live in some store.  An in-memory map
-  (`vaelii.impl.memory`) and an on-disk WAL (`vaelii.impl.disk.kv`) are two such
-  adapters; a SQL or overlay backend is another.
-
-  ## The count-aware trie
-
-  A sentex is indexed by its trie path.  Every node, identified by its path
-  prefix, is exactly three keys:
-
-    count-key  [:trie :count prefix]  ->  integer: how many sentexes live at the leaves
-                                     under this prefix (selectivity without walking).
-    set-key    [:trie :children prefix]  ->  a SET: the next possible token labels (the
-                                     node's child edges).
-    leaf-key   [:trie :handles prefix]  ->  a SET: the handles of the sentexes whose path
-                                     ends exactly here.
-
-  **Child edges and leaf handles are separate keys because the trie is ragged.**
-  Paths differ in length with arity, so one sentex's *full* path can be a proper
-  prefix of another's: `(rel A B)` in `CxCee` keys as `[rel A B CxCee]`,
-  and `(rel A B CxCee X)` in `CxDee` keys as `[rel A B CxCee X
-  CxDee]` — the first path is an interior node of the second.  Storing both
-  handles and child tokens in one set therefore mixed them, and a caller could not
-  tell them apart by type (a handle is an integer, and so is the token `1970`).  Two
-  keys make the distinction structural: `lookup` reads only the leaf key at its
-  terminus, so it can never return a token as a handle, and `children` reads only
-  the child set, so `plan`'s fan-out divisor can never count a handle as a branch.
-
-  Alongside the trie sit eleven smaller count tries whose last level is the context — the
-  argument roots, the predicate extent, the two rule indexes, the rule extent, the
-  opposed bodies, the self tuples, the arity bindings, the taxonomy's supporters and the
-  mint family's two
-  (\"The count tries that end in the context\" below) — and three flat sets whose
-  cardinality is their own size: the context root, the exception re-check index and the
-  inverted term index.  One more flat set, the **term-name set**
-  `[:term-names]`, holds the term index's *names* rather than handles, so the
-  vocabulary can be listed and counted in O(terms) instead of a walk over every record.
-
-  Contract: lookup expects a *full* path (sentence tokens + a context slot; the
-  context may itself be a variable).  A short pattern terminates on an interior
-  node, whose leaf key is empty, so it yields nothing rather than that node's child
-  labels dressed up as handles.
-
-  ## The `KvBackend`
-
-  Logical keys are structured vectors and set members are bare values; a backend
-  turns those into whatever its store wants (an in-memory map uses them directly; the
-  on-disk backend nippy-frames them into its log).  The required ops are
-  `kv-batch` (the whole index write for one sentex lands as one unit — one batched
-  write) and `kv-intersect` (the multi-column narrowing `sentexes-with-args` needs, one
-  set intersection rather than N fetch-and-filter reads).  A batch op is a vector
-  `[op key & args]` with `op` one of `:put`, `:delete`, `:increment`,
-  `:decrement`, `:add-to-set`, `:remove-from-set`; `kv-batch`
-  returns one reply per op in order (only `:increment`/`:decrement` replies — the post-op
-  counter value — are read; the rest are placeholders that keep the vector aligned).
-
-  **`kv-member?` is a membership test, not a fetch**, and it is its own op because on
-  several backends those cost different orders.  `exception-rule?` is the membership
-  check `chain/rule-fields-of` takes once per candidate rule per new datum, so answering it
-  by materializing the stored rule set and testing the result makes forward chaining a
-  product of two KB-sized quantities.  A flat-map backend hands the stored set back by
-  reference and hides the distinction entirely; a dense one holds the set as an
-  `IntPostings`, where 1e5 membership calls against a set of 1,000 rules cost 15,926 ms
-  built-then-tested against 87 ms on the flat map — so the op exists to let each backend
-  answer with the probe it already has (a hash lookup, a binary search, a bitmap test)."
+  "`KvIndexStore` is the `IndexStore` written over the `p/KvBackend` substrate.  This
+  namespace holds every index family's key shapes (`index-families` is the registry), the
+  one batch that posts a sentex to all of them, and the reads.  The ops of a batch fold
+  through `apply-op`.  See docs/indexing.md."
   (:require [clojure.set :as set]
             [taoensso.trove :as trove]
             [vaelii.impl.datetime :as dt]
@@ -84,25 +17,19 @@
             [vaelii.impl.sentex :as sx]))
 
 (def index-layout-version
-  "Which key shapes this build's index is written in.  The key families below are the index's
-  portable form, so a dump of them is readable only by a build that agrees on them.  An index
-  written in another layout reads as empty, which is fail-safe and undiagnosable, so the layout
-  is a number that is checked.  Bump it whenever a key shape changes: a new family, a renamed
-  tag, a different arity, or a different value type at an existing key.  Bump it too when the
-  test that files a body under one of two families changes.  The families are in
-  `index-families` and docs/indexing.md."
-  23)
+  "This number names the key shapes this build's index is written in (docs/indexing.md §7).
+  Bump it whenever
+  a key shape changes (a new family, a renamed tag, a different arity, a different value type
+  at an existing key), when the set of sentences a family files changes, or when the test
+  that files a body under one of two families changes."
+  26)
 
 (defn apply-op
   "Apply one `kv-batch` write op to map `m`, returning `[m' reply]`.  Only
   `:increment`/`:decrement` reply meaningfully (the post-op counter value); the rest reply nil.
   `:remove-from-set` drops the key when the set empties, so an absent key and an empty set are
-  indistinguishable.  `:decrement` floors at zero, per the `KvBackend` contract.
-
-  The op semantics live here and not in the backends: the in-memory backend
-  (`vaelii.impl.memory`) and the on-disk one (`vaelii.impl.disk.kv`) both fold through this, and
-  the disk one also replays its write-ahead log through it, where a frame is the op itself.  An
-  unrecognized op goes to `unknown-op!`, shared by every adapter."
+  indistinguishable.  `:decrement` floors at zero, per the `KvBackend` contract.  An
+  unrecognized op goes to `unknown-op!`."
   [m [op k a]]
   (case op
     :put  [(assoc m k a) nil]
@@ -117,25 +44,9 @@
 ;; ---- the family registry -------------------------------------------------
 
 (def index-families
-  "The index families, one row per key tag (the first element of every key the index
-  writes), as data.  `dense-kv`'s handle-posting test reads `:leaf`, the importer's records-only
-  test reads `:source`, and the root-set keys below read `:root`.  docs/indexing.md, \"The
-  index-family registry\", states what each field decides.
-
-  - `:shape`: `:trie`, `:count-trie` (`[tag :count|:children node]` and `[tag :handles (conj
-    node ctx)]`), `:set` or `:counter`.
-  - `:leaf`: `:handles` (int postings) or `:names` (terms, keys); nil for a counter.
-  - `:context-last?`: whether the key's last level is the context.
-  - `:children?`: whether a node lists the contexts below it.
-  - `:root`: the tag of the name set one level above the family's nodes, where one is stored.
-  - `:canon?`: whether a key term is `sx/canon`'d.
-  - `:source`: what the write posts from: `:sentex` (`index-sentex`), `:rule`
-    (`rules/index-rule`, `rules/index-exception`), `:justification` (`special/post-mint!`) or
-    `:taxonomy` (`taxonomy`'s `post!`).
-  - `:class`: what a KB without the family loses: `:access-path`, `:scan-recoverable` or
-    `:sole-witness`, with `:class-evidence` holding `:oracle` (test vars) and `:via` (the
-    families the other path reads), `:writes` (the writes that read the family, empty when none
-    does) or `:readers`."
+  "The registry holds one row per index family, keyed by its tag (the first element of every
+  key the index writes).  docs/indexing.md, \"The index-family registry\", states each field's
+  values and what it decides."
   (let [ctrie (fn [source m] (merge {:shape :count-trie :leaf :handles :context-last? true
                                      :children? true :canon? false :source source} m))
         name-set (fn [source m] (merge {:shape :set :leaf :names :context-last? false
@@ -202,6 +113,7 @@
                                                           :via [:rule-consequent]}})
      :exception-index (name-set :rule (merge {:leaf :handles}
                                              (sole "except's exceptWhen re-check on a fact or an edge")))
+     :exception-keys (name-set :rule (sole "special/retire-rule-recheck-keys!, at a rule's departure"))
      :tax-support (ctrie :taxonomy supporters)
      :tax-installs (name-set :taxonomy supporters)
      :tax-named (ctrie :sentex {:class :access-path
@@ -229,11 +141,7 @@
   "Does `k` name a handle set (int postings), by `index-families`' `:leaf`: one of a set
   family's keys, or a trie or count trie's `[tag :handles …]` key?  A child set, a counter
   and a name set do not.  `dense-kv` stores the sets it names as postings, and a
-  fork's index half names the base handles posted at them (`vaelii.impl.overlay.kv`).
-
-  A key this fails to recognize is stored boxed and answers every read identically, so
-  nothing behavioural can catch a spelling that drifts from the one this namespace writes;
-  `dense_routing_test` checks the stored representation instead."
+  fork's index half names the base handles posted at them (`vaelii.impl.overlay.kv`)."
   [k]
   (and (vector? k)
        (case (handle-tags (nth k 0 nil))
@@ -247,57 +155,17 @@
   (:root (index-families tag)))
 
 ;; ---- logical keys -------------------------------------------------------
-;; Structured vectors — a backend encodes them (used directly as map keys in memory;
-;; nippy-framed on disk).  The trie node's three keys share the [:trie …] prefix and
-;; differ only in the :count/:children/:handles tag; the roots and indexes take
-;; their own tags.
+;; docs/indexing.md's key table lists every shape.
 
 (defn- count-key [prefix] [:trie :count prefix])
 (defn- set-key   [prefix] [:trie :children prefix])
-;; leaf handles live under their own key, never mixed into the child-token set —
-;; see the ragged-path note in the namespace docstring.
 (defn- leaf-key  [prefix] [:trie :handles prefix])
 
-;; the context root — the trie is ordered [pred args… ctx], so it cannot count "context C",
-;; its deepest level, without fixing everything to its left.  A flat set.
 (defn- ctx-key  [c]     [:context-root c])
 
 ;; ---- the count tries that end in the context -----------------------------
-;; Seventeen families share one shape: a count trie whose last level is the context.  A
-;; `node` is the path above the context, and each node is three keys under the family's
-;; `tag` — its count (how many handles sit under it, in every context), its children (the
-;; contexts that state one) and, per child, the leaf holding that context's handles:
-;;
-;;   :argument-root     node [pred pos term]   `pred`'s facts with `term` at 1-based `pos`
-;;   :predicate-extent  node [pred]            `pred`'s facts, either polarity
-;;   :rule-antecedent   node [key]             the rules with an antecedent on `key`
-;;   :rule-consequent   node [key]             the rules whose consequent files under `key`
-;;   :rule-consequent-head node [key head]     those with a consequent argument headed by `head`
-;;   :rule-extent       node [kind]            every rule (`:rule`), and the rules by
-;;                                             engine: `:solve`, `:lazy`, `:one-justification`
-;;   :opposed           node [body]            the facts of a body stored in both
-;;                                             polarities, either polarity
-;;   :self-tuple        node [pred]            `pred`'s ground positive tuples `(pred a a)`
-;;   :shape-tuple       node [f n]             `f`'s positive facts of `n` arguments
-;;   :calendar          node [f frame y m]     `f`'s facts naming a time with a point in it
-;;   :nat-argument      node [f pos term]      the `(natFormula K (f …))` maps, `term` at `pos`
-;;   :application-argument node [f pos t] the facts using an `f` application, symbol `t` at `pos`
-;;   :arity-binding     node [pred kind value] the facts binding `pred`'s length
-;;                                             (`sx/arity-binding`): kind `:exact`,
-;;                                             `:min` or `:var`, value nil for `:var`
-;;   :tax-support       node k                 the supporters of taxonomy key `k`, which
-;;                                             the taxonomy writers post (below)
-;;   :tax-named         node [rel f]           the positive `(f (sentexHandle H))` facts,
-;;                                             `f` `except` or `defeat`, whose H installs
-;;                                             a key of relation `rel` (`key-relation`)
-;;   :mint              node [term]            the mints about `term`
-;;   :mint-in           node []                every mint
-;;
-;; So "what is stated under this node in the contexts a reader sees" reads the node's
-;; children, intersected with the reader's ancestor set, and the leaves it keeps.  A trie's
-;; root level, the one above a node any read asks for, is stored under its own tag
-;; (`index-families`' `:root`, such as `:rule-antecedent-keys` for the keys some stored rule
-;; takes), because its members are keys rather than contexts.
+;; A node is three keys under the family's tag: its count, its children (the contexts) and
+;; per child the leaf.  docs/indexing.md's key table lists each family's node.
 
 (defn- node-count-key [tag node]     [tag :count node])
 (defn- node-ctxs-key  [tag node]     [tag :children node])
@@ -316,74 +184,34 @@
       [(if (nm/between-predicates? b any?) :opposed-between :opposed-functor) f])))
 
 ;; ---- the argument family's keys ------------------------------------------
-;; The argument roots are the `:argument-root` trie, and the family adds two name sets
-;; beside it: the slot predicate set that keeps the predicate-AGNOSTIC reads answerable without
-;; a second copy of the postings, and the unary slice of that set a membership question
-;; reads.  `arg-slots` below canonicalizes the term on the way in and the argument reads
-;; (`sentexes-with-args`, the `reads` entry points) canonicalize on the way out, so a term reaching a key here is already
-;; `sx/canon`'d: a lazy seq and the `PersistentList` it is `=` to agree in any Clojure map
-;; but freeze to different nippy bytes, so a key built from an uncanonicalized term misses
-;; a durable backend's stored key and reports the fact absent
-;; (`index_edge_test/the-argument-root-canonicalizes-a-compound-term` is the test).
+;; A term reaching a key here is `sx/canon`'d: `arg-slots` canonicalizes on the way in and
+;; the argument reads on the way out (docs/storage.md, "The index is written once").
 
 (defn- arg-ctxs-key  [node] (node-ctxs-key :argument-root node))
 (defn- arg-leaf-key  [node ctx] (node-leaf-key :argument-root node ctx))
 
 (defn- slot-key
-  "The slot predicate set's key: the predicates present at `(pos, term)`.
-
-  This keeps the predicate-AGNOSTIC reads answerable without a second copy of the
-  postings — the coarse read is a union over a handful of scoped leaves rather than one
-  wide bucket.  Its members are predicates, so it is vocabulary-scaled."
+  "Returns the slot predicate set's key, which holds the predicates present at `(pos, term)`."
   [pos term]
   [:argument-slot pos term])
 
 (defn- unary-slot-key
-  "The unary slice of the slot predicate set: the predicates `term` is the LONE argument of.
-
-  `kb/types-of` — the retrieval every definitional check bottoms out on — asks what types
-  a term holds, and `slot-key` cannot answer it: `(T x)` and `(P x y)` both put `x` at
-  position 1, share the slot entry and share the trie node below it, so the only way to
-  tell them apart was to fetch every record at that node and read its arity.  A term at
-  argument 1 of n binary facts therefore cost n record fetches per membership question,
-  and every assert asks one.
-
-  A deliberate **superset**: the entry is written by every unary fact rather than
-  reference-counted on the first, so a predicate used at two arities with one term is
-  listed here whichever arity arrived first.  Over-answering costs one posting read that
-  the caller's arity filter drops; under-answering would lose a membership."
+  "Returns the unary predicate set's key, which holds a superset of the predicates `term` is
+  the lone argument of (docs/indexing.md, \"The unary predicate set\")."
   [term]
   [:unary-slot term])
 
-;; the key both index stores' non-trie writes carry, through `flat-family-adds` /
-;; `flat-family-retires` below, so the two stores key the term index identically.
 (defn term-key [term]  [:term-index (sx/canon term)])
-;; the term-name set — ONE set holding every name the term index is keyed by, so the
-;; vocabulary is listable and countable without walking the records.  Its own key
-;; family, because its members are terms rather than handles: a backend that packs the
-;; handle families into int postings routes `[:term-names]` to its ordinary set storage.
 (def ^:private term-names-key [(root-of :term-index)])
 
-;; The terms the unary predicate set lists two or more predicates of, which the membership
-;; family reads for the terms that can form a nogood.  Its members are terms.
 (def ^:private unary-multi-key [:unary-multi])
 
-;; The same terms by predicate: `[:unary-kept pred]` holds each term of `unary-multi-key`
-;; whose unary predicate set lists `pred`, and `unary-kept-types-key` every predicate whose set
-;; is not empty.  The membership family reads the terms under a type a separation or a
-;; `genl` edge moves there.  Their members are terms and predicates.
 (defn- unary-kept-key [pred] [:unary-kept pred])
 (def ^:private unary-kept-types-key [(root-of :unary-kept)])
 
-;; The terms denied a predicate: `[:unary-denied pred]` holds each term a stored `(not
-;; (pred term))` names, and `unary-denied-types-key` every predicate whose set is not
-;; empty.  The membership family reads the terms with a denial under a type a cover or a
-;; `genl` edge moves there.  Their members are terms and predicates.
 (defn- unary-denied-key [pred] [:unary-denied pred])
 (def ^:private unary-denied-types-key [(root-of :unary-denied)])
 
-;; The length set, the root level of `:shape-tuple`: per functor, the lengths its positive
-;; facts are stored at, so a length leaves with its node's last fact.
 (def ^:private shape-lengths-tag (root-of :shape-tuple))
 (defn- shape-lengths-key [f]   [shape-lengths-tag f])
 
@@ -393,20 +221,13 @@
 (def ^:private application-symbols-tag (root-of :application-argument))
 (defn- application-symbols-key [f pos] [application-symbols-tag [f pos]])
 
-;; The arity bindings' first two levels: `arity-bound-key` holds every predicate with a
-;; stored length binding, which the arity family's ancestor cut probes once per type it
-;; visits, and `[:arity-binding-kinds pred]` the `[kind value]` of each of `pred`'s
-;; `:arity-binding` nodes.  Their members are predicates and pairs.
 (def ^:private arity-binding-kinds-tag (root-of :arity-binding))
 (defn- arity-binding-kinds-key [pred] [arity-binding-kinds-tag pred])
 (def ^:private arity-bound-key [(root-of arity-binding-kinds-tag)])
 
 (defn arg-slots
   "`[[pred pos term] ...]` - the argument-root nodes a fact enters, each term canonical.
-  Empty for a rule and for a non-fact, matching `root-keys`.
-
-  The canonicalization is here rather than in the key constructors so a term reaching a
-  key or a backend read is canonical whichever of the three name sets it is going into."
+  Empty for a rule and for a non-fact, matching `root-keys`."
   [sentex]
   (let [b (sx/body sentex)]
     (if (and (sequential? b) (seq b) (symbol? (first b)))
@@ -430,8 +251,7 @@
 (defn- application-argument-nodes
   "`#{[f pos t] ...}` - the `:application-argument` nodes a fact enters: one per symbol `t`
   at a 1-based `pos` of each application of a symbol `f` the fact uses
-  (`nm/used-applications`).  An attitude's payload is read as a use, since the index reads
-  no modal mark."
+  (`nm/used-applications`), an attitude's payload included."
   [sentence]
   (let [apps (nm/used-applications no-attitude sentence)]
     (if (empty? apps)
@@ -493,19 +313,12 @@
     (into [(ctx-key c)] (map (fn [[tag node]] (node-leaf-key tag node c))) (fact-nodes sentex))))
 
 (defn sentex-terms
-  "The distinct terms that make a sentex findable: its indexable content terms (see
-  sentex/index-terms — connective-free, no numbers/strings/variables) plus its
-  context."
+  "Returns the distinct terms the term index posts a sentex under: `sx/index-terms` plus
+  its context."
   [sentex]
   (conj (sx/index-terms sentex) (:context sentex)))
 
 ;; ---- the term-name set -------------------------------------------------
-;; Membership is *derived from the postings*, never counted separately: a name enters
-;; the set when the first sentex to mention it is indexed (its `[:term-index term]` posting
-;; is empty) and leaves when the last one is unindexed (its posting is exactly that
-;; handle).  Both are decided from the pre-write state, so each stays one extra read per
-;; name and the index write remains a single batch.  Only *symbols* are listed: a
-;; ground compound keys the term index too, but it is a sentence fragment, not a name.
 
 (defn term-names-retires
   "The write ops retiring the names in `terms` that `handle` is the last mention of —
@@ -521,19 +334,8 @@
         terms))
 
 ;; ---- the count tries' nodes, and the slot predicate set -------------------
-;; A fact enters one leaf per node through `root-keys`, and the node above that leaf
-;; here: the context joins the node's children and the node's count goes up.  A
-;; retraction reads the leaf and the children BEFORE the batch, so it decides from the
-;; pre-write state whether the leaf empties (the context leaves the children) and whether
-;; the node empties (its count key goes, which a map backend would otherwise keep as 0).
-;; The rule indexes take the same two halves in `family-apply!` (`post-node!` / `retire-node!`).
-;;
-;; The predicate-scoped argument roots answer `(P ?x B)` directly, but they cannot
-;; answer the predicate-AGNOSTIC public reads (`sentexes-with-arg` / `count-with-arg`,
-;; which `settle` uses for functional-predicate clash detection and the planner for
-;; selectivity).  Rather than keep a second copy of every posting, the slot predicate set holds
-;; the *predicates* present at a slot, so the coarse read is a union over a handful of
-;; nodes.  A predicate enters when its node is created and leaves when its node empties.
+;; A retraction reads the leaf and the children before the batch, so the pre-write state
+;; decides whether the leaf and the node empty (docs/indexing.md §2).
 
 (defn- unary-slot
   "`[pred term]` when `sentex` is a unary fact about an indexable term, else nil - the
@@ -605,14 +407,9 @@
   "Conj onto the transient `ops` the write ops entering a sentex's predicates in their slots,
   one per `[:argument-root [pred pos term]]` of `fnodes` (`fact-nodes`) whose node holds no
   context yet.  Read before the postings are written, so a predicate is entered by the fact
-  that creates its node.  Returns `ops`.
-
-  The unary predicate set takes no read: every unary fact writes its entry, since the guarding
-  node `[pred 1 term]` is also created by a binary fact of the same predicate about the same
-  term, and a skipped entry loses a membership.  An `:add-to-set` of a present member is a
-  no-op inside the batch.  A term joins `unary-multi-key` when the entry is its second
-  predicate, decided by two reads of the unary predicate set, and `unary-kept-key` under each
-  predicate it then holds (`kept-adds`)."
+  that creates its node.  Returns `ops`.  Every unary fact writes its unary predicate set
+  entry with no read, and the `[:unary-multi]` and `[:unary-kept …]` entries read that set
+  twice (docs/indexing.md, \"The unary predicate set\")."
   [ops backend sentex fnodes]
   (let [ops (reduce (fn [ops [tag node]]
                       (if (and (identical? :argument-root tag)
@@ -633,18 +430,9 @@
 
 (defn- slot-retires
   "Write ops retiring the predicates whose argument-root node `retires` (from
-  `node-retires`) says empties.
-
-  A **unary** fact retires the unary entry with its position-1 slot, and a fact of any
-  other arity leaves it alone: the extra op is owed by the sentexes that wrote one and by
-  no others, so a KB of binary facts pays nothing for a set it never enters.  The
-  entry therefore outlives the last unary fact wherever a *binary* one of the same
-  predicate is what empties the node — the ragged-arity case the naming invariant already
-  refuses — and that is the superset `unary-slot-key` describes: a stale entry costs one
-  posting read and the caller's arity filter drops it.  A term leaves `unary-multi-key`
-  with the entry that leaves it one predicate, read off the unary predicate set's size, and
-  leaves `unary-kept-key` under the predicate leaving and, with it, under the one left
-  (`kept-retires`)."
+  `node-retires`) says empties.  Only a unary fact retires a unary predicate set entry,
+  with its position-1 slot, and the `[:unary-multi]` and `[:unary-kept …]` entries it
+  leaves (docs/indexing.md, \"The unary predicate set\")."
   [backend sentex retires]
   (let [unary (unary-slot sentex)]
     (into [] (comp (filter #(and (:dies? %) (= :argument-root (:tag %))))
@@ -662,14 +450,13 @@
           retires)))
 
 (defn- ->count
-  "A trie counter as a long.  The `Long/parseLong` arm is for a backend that replies
-  in bytes; both in-memory backends store a boxed `Long` (`memory.clj`, `dense_kv.clj`),
-  and routing those through `(str)` and back allocated a String per counter read on the
-  default index — once per ground pattern token per frontier node, so on the path of
-  every `find-sentex-handle` and every `prefix-estimate` step of the planner."
+  "Reads a trie counter reply as a long: nil is 0, a number is itself, and any other reply
+  (a backend replying in bytes) is parsed from its string."
   [reply]
   (cond
     (nil? reply)    0
+    ;; both in-memory backends reply a boxed Long; a `str` round trip would allocate on
+    ;; every ground token of every `find-sentex-handle` and planner `prefix-estimate` step
     (number? reply) (long reply)
     :else           (Long/parseLong (str reply))))
 
@@ -736,21 +523,9 @@
     [[:remove-from-set (shape-lengths-key f) n]]))
 
 ;; ---- the bodies stored in both polarities -----------------------------------
-;; A body B is **opposed** while a `(not B)` and a `B` are both stored, in any contexts,
-;; and its **members** are the handles of both polarities.  Three keys hold the family:
-;; the body joins `opposed-bodies-key`, each member enters B's `:opposed` node under its
-;; context, and each member enters `[:opposed-in ctx]`, the members stated in `ctx` of
-;; every opposed body.  The last is a context-first leaf beside the context-last trie: a
-;; `genlCx` edge's placement pass reads the members stated in the contexts the edge
-;; newly exposes, and keyed context last that read would visit every opposed body.
-;;
-;; The writes read the trie before the write (`trie`, `{:count f :leaves f}`): a body
-;; joins on the first record of its second polarity, which enters the other polarity's
-;; records with it, and leaves on the last record of either polarity, which takes every
-;; member out.  A `[:false B]` prefix is exact, because the body is one token there; a
-;; positive prefix `(sx/key-stream B)` also counts a longer sentence that extends it, so
-;; the positive side is read as the leaves one level below it, and its count as the
-;; node's count less the denials.
+;; docs/indexing.md, "The bodies stored in both polarities", describes the family.  A
+;; positive prefix `(sx/key-stream B)` also counts a longer sentence extending it, so the
+;; positive side is read as the leaves one level below it.
 
 (defn- opposed-side
   "`[B denial?]` for a fact whose body `B` is a compound, else nil."
@@ -909,13 +684,9 @@
   'CxUniverse)
 
 (def mint-rules
-  "`{kind rule}`: per declaring kind, the `set/inertRule` that states its entailment, which
-  `core.txt` states and every mint of that kind is justified under
-  (`special/entail-arg-type`).  The kinds are those `special/entailing-declarations` names,
-  and `resultArg`, whose mint types a reified constant off its `natFormula` fact.  Each rule concludes the type from the declaration and a fact
-  holding the term at the declared position (`argN`), over a variable-arity fact pattern
-  `(?relation . ?args)`, so one rule covers every position and arity.  Neither engine runs
-  them; the engine computes the mints in code and names the rule (docs/argtypes.md)."
+  "Maps each declaring kind (`special/entailing-declarations`, and `resultArg`) to the
+  `set/inertRule` that `core.txt` states and every mint of that kind is justified under
+  (`special/entail-arg-type`).  Neither engine runs them (docs/argtypes.md)."
   '{arg             (set/inertRule (implies (and (arg ?relation ?position ?type) (?relation . ?args) (argN ?term ?position (?relation . ?args))) (?type ?term)))
     genlArg         (set/inertRule (implies (and (genlArg ?relation ?position ?type) (?relation . ?args) (argN ?term ?position (?relation . ?args))) (genl ?term ?type)))
     argArg          (set/inertRule (implies (and (argArg ?relation ?position ?typePosition) (?relation . ?args) (argN ?term ?position (?relation . ?args)) (argN ?type ?typePosition (?relation . ?args))) (?type ?term)))
@@ -972,19 +743,9 @@
   (when-let [k (mint-rule-kind s)] [[:remove-from-set mint-rules-key [k handle]]]))
 
 ;; ---- the non-trie write path ---------------------------------------------
-;; `KvIndexStore` and `ColumnarIndexStore` store the trie differently and store
-;; everything under it identically: the inverted term index, the context root, the
-;; predicate extent, the argument trie, the term-name set and the slot predicate set are
-;; `key -> set` and `key -> count` families over one backend.  The two builders below
-;; produce that half of a write — the ops and the per-family counts together.  Each store
-;; conjes its own trie ops, then the adds' ops, and hands the counts to the profile tally
-;; with its own `:levels` (and `:dead` on the retire).  One definition fixes three things across the
-;; two stores: which families a sentex enters, the order its ops land in, and the numbers
-;; the tally reports.  The order belongs to the definition because `assert_cost_test` asserts
-;; the per-family read/write counts one assert costs, on either store.  `:roots` counts
-;; the root postings, the count-trie nodes' ops, the opposed family's ops and the mint
-;; rules' ops together.  `trie` is the store's own trie reads (`trie-reads`), which only
-;; the opposed family takes.
+;; `KvIndexStore` and `ColumnarIndexStore` hold the trie differently and every other family
+;; identically, so both build that half of a write here.  `trie` is the store's own trie
+;; reads (`trie-reads`).
 
 (defn flat-family-adds
   "`{:ops ops :counts {:terms n :roots n :term-names n :slots n}}` — conjes onto the transient
@@ -992,11 +753,9 @@
   of ops each family took.  `:ops` is the transient `conj!` returned: the caller keeps
   using it, and seals it with `persistent!`.
 
-  The families conj straight onto `ops`, so no vector is built per family or per sentex;
-  the order is terms, roots, nodes, opposed, named, mint rules, term names, slots, and
-  `assert_cost_test` asserts the per-family counts.  Every read runs here, before the caller batches the ops, so
-  a name enters the term-name set and a predicate enters its argument slot exactly on the
-  first sentex to carry it."
+  The order is terms, roots, nodes, opposed, named, mint rules, term names, slots;
+  `:roots` counts the ops from the roots through the mint rules, and `assert_cost_test` asserts the
+  per-family counts on either store.  Every read runs here, before the caller batches."
   [ops backend trie sentex handle]
   (let [c       (:context sentex)
         fnodes  (fact-nodes sentex)                     ; derived from the sentex alone
@@ -1125,8 +884,7 @@
 
 (defn- slot-union
   "The union of `preds`' nodes at `(pos, term)`, in the contexts `ctxs` (every context
-  when nil).  A slot holds ONE predicate in the common case — a term occupies a given
-  position under one predicate — and that node's handles are handed straight back."
+  when nil).  One predicate's node is handed back as stored."
   [backend preds pos term ctxs]
   (case (count preds)
     0 #{}
@@ -1175,16 +933,10 @@
   (kv-batch backend ops))
 
 (def sealed-prefix
-  "The count prefix of the batch-seal counter: incremented as the **last** op of every
-  `index-sentex` batch and decremented as the last op of an unindex's cleanup batch,
-  so it equals the indexed-sentex count exactly when every batch landed whole.  The
-  durable open's coverage check compares it against the record count beside the root
-  counter `count-at []` reads: the WAL logs one frame per op, so a torn tail keeps a
-  batch's *prefix*, and the root counter is op 0 and survives every tear while this
-  counter is the op a tear loses first.  A namespaced keyword, so it collides with no
-  term path; only the count key is written, so no trie walk ever meets it.  Zero on a
-  store whose index arrived by `index-load` replay or was written before the counter
-  existed, and the check skips this counter's comparison there."
+  "The batch-seal counter lives at this count prefix.  Its increment is the last op of every
+  `index-sentex` batch and its decrement the last op of an unindex's cleanup batch
+  (docs/storage.md, the coverage check).  The prefix is a namespaced keyword, so it collides
+  with no term path, and only its count key is written, so no trie walk meets it."
   [::sealed])
 
 (defn- unindex-present!
@@ -1206,10 +958,8 @@
     (batch! backend
             (concat
              (mapcat (fn [prefix]
-                       ;; the node is empty: drop its counter *and* both of its
-                       ;; sets, or an orphaned [:trie :count prefix] leaves
-                       ;; plan/prefix-estimate costing off a phantom count forever;
-                       ;; then detach its edge from the parent's child set.
+                       ;; an emptied node loses its counter and both of its sets, and
+                       ;; its edge leaves the parent's child set
                        (cond-> [[:delete (count-key prefix)]
                                 [:delete (set-key prefix)]
                                 [:delete (leaf-key prefix)]]
@@ -1220,10 +970,7 @@
              (:ops flat)
              ;; the batch seal, last on purpose — `sealed-prefix` says why
              [[:decrement (count-key sealed-prefix)]]))
-    ;; the mirror of the assert tally in `index-sentex`, and the reason it is a separate
-    ;; one: `dead` is the only quantity here the sentex does not decide.  Every other
-    ;; number is a property of what is being retracted; how many trie nodes empty
-    ;; is a property of what is left behind it (`vaelii.impl.profile`).
+    ;; `dead`, the trie nodes that emptied, is the one number the sentex does not decide
     (when (prof/profiling?)
       (prof/record-index-retract sentex (assoc (:counts flat)
                                                :levels (inc n)
@@ -1427,15 +1174,8 @@
 
 (defrecord KvIndexStore [backend]
   p/IndexStore
-  ;; One batch, not three round trips: the trie levels, the inverted term index, and
-  ;; the secondary roots land together.  On the in-memory backends the batch applies
-  ;; in one swap, so a reader never sees a sentex half-indexed.  Durability is
-  ;; another matter: the disk WAL logs one frame per op, all in one write
-  ;; (`disk/kv.clj`, `apply-ops!`), so a crash that tears that write persists a
-  ;; *prefix* — e.g. an argument-root posting whose predicate never entered the slot
-  ;; predicate set, which under-answers the predicate-agnostic reads while the trie and the
-  ;; scoped reads see the fact.  The
-  ;; record/index boundary remains; `vaelii.impl.reindex` is the repair for both.
+  ;; Each sentex is one batch.  The in-memory backends apply it in one swap, and a torn
+  ;; disk write keeps a prefix of it (docs/storage.md, the coverage check).
   (index-sentex [_ sentex handle]
     (let [pth  (sx/path sentex)
           n    (count pth)
@@ -1454,28 +1194,14 @@
               (-> (:ops flat)
                   (conj! [:increment (count-key sealed-prefix)])
                   persistent!))
-      ;; what this assert cost the index, per family, when somebody is asking
-      ;; (`vaelii.impl.profile`).  The trie depth is this store's own number; the four
-      ;; family counts come back with the ops that produced them, so the tally cannot
-      ;; disagree with `ColumnarIndexStore`'s.
+      ;; the four family counts come back with their ops, so the tally agrees with
+      ;; `ColumnarIndexStore`'s
       (when (prof/profiling?)
         (prof/record-index-write sentex (assoc (:counts flat) :levels (inc n))))
       handle))
 
-  ;; **Runs only when the handle is at the leaf.**  The counters are decremented without
-  ;; looking, and a node whose count reaches zero is deleted with every handle at its
-  ;; leaf — so one stray unindex (a handle never indexed here, or indexed and already
-  ;; removed) would take live nodes, and the sentexes stored under them, out of the
-  ;; trie.  One membership probe on the leaf — a hash lookup on every backend, no
-  ;; protocol read tallied — makes a stray unindex a no-op instead.
-  ;;
-  ;; **And says so**, because the no-op is safe and not therefore right.  The caller is
-  ;; `integrate/sentex-removed!`, which deletes the record on the next line whether or
-  ;; not anything came out of the index: a genuine record/index divergence therefore
-  ;; leaves the trie handing out a handle whose record is gone, which shows up as a
-  ;; corrupted store several operations later and nowhere near here.  Silence made that
-  ;; indistinguishable from a caller retracting a handle twice.  `reindex` is the repair,
-  ;; and the log is what tells somebody to run it.
+  ;; Runs only when the handle is at the leaf, and logs `::unindex-absent` otherwise
+  ;; (docs/indexing.md, "The retraction is checked").
   (unindex-sentex! [_ sentex handle]
     (let [pth (sx/path sentex)]
       (if (kv-member? backend (leaf-key pth) handle)
@@ -1484,44 +1210,15 @@
                      :data {:handle handle :path pth :context (:context sentex)}})))
     handle)
 
-  ;; Every read below tallies the **family** that answered it (`vaelii.impl.profile`),
-  ;; one entry per protocol call: a deref and a `nil?` check when nobody is asking, and
-  ;; the one measurement that says whether a family a KB pays to maintain is ever read.
-  ;; What a call *cost* is a separate question — the trie's is the fan tally in `lookup`.
-  ;;
-  ;; The trie is two families to a reader even though it is one structure on disk, and
-  ;; the split is the whole reason the tally is worth reading: these three are the
-  ;; **cost model's** probes (`plan`'s selectivity and fan-out divisor), and `lookup`
-  ;; below is **retrieval**.  A run that reads the counts a hundred times per walk is
-  ;; using the trie to plan, not to fetch, and a family tally that added them together
-  ;; would report that as one number meaning neither.
+  ;; Every read below tallies the family that answered it (`vaelii.impl.profile`); the
+  ;; planner's probes tally `:trie-counts` and retrieval `:trie-lookup`.
   (count-at [_ prefix] (prof/record-read :trie-counts) (count-at* backend prefix))
 
   (children [_ prefix] (prof/record-read :trie-counts) (vec (kv-members backend (set-key prefix))))
 
-  ;; The terminus reads the *leaf* key, so an under-long pattern — which stops on an
-  ;; interior node — yields nothing instead of that node's child tokens, and a full
-  ;; path that also happens to be interior (ragged arity) yields its own handles
-  ;; without the child token sitting at the same prefix.
-  ;;
-  ;; **Structural walk.**  A positive-fact key linearizes nested compounds into arity
-  ;; markers (see `vaelii.impl.sentex`), so a query token is one of three:
-  ;;   * a variable — matches exactly one complete stored form.  If the child is an
-  ;;     atom it advances one level; if the child is a marker it **skips** the whole
-  ;;     subterm the marker's arity spans (`skip-one` / `skip-n`, recursing for nested
-  ;;     arity).  This is what lets `(p ?y b)` bind a whole compound of unknown depth.
-  ;;   * a marker `[::subterm k]` — matched exactly, like any token; the query's own
-  ;;     next k linearized forms then match the subterm's elements.
-  ;;   * anything else (an atom, or a whole list token in a `:false`/`:rule` key) —
-  ;;     matched exactly by `count-at`.
-  ;; Only child *sets* are read while walking; handles are read solely at the terminus,
-  ;; so the skip can never cross into a leaf handle or read a marker as one.  This is a
-  ;; superset filter — `res/unify` is the source of truth — and a markerless (flat)
-  ;; key, holding no marker for the skip to read, walks one level per token.
-  ;;
-  ;; With a `ctxs` set the last token, the context level, keeps only the children in
-  ;; `ctxs` (`seen-ctxs`, the argument roots' by-context read), so the walk reads no leaf
-  ;; stated where the reader cannot see.  A context is an atom, so no marker is in `ctxs`.
+  ;; A variable matches one whole stored form, skipping a subterm by its marker's arity;
+  ;; any other token is matched exactly.  Only the terminus reads a leaf, and with `ctxs`
+  ;; the context level keeps only the children in `ctxs` (docs/indexing.md §1).
   (lookup [this pattern] (p/lookup this pattern nil))
   (lookup [_ pattern ctxs]
     (prof/record-read :trie-lookup)
@@ -1539,19 +1236,13 @@
               (if (zero? n)
                 [prefix]
                 (reduce (fn [acc p] (into acc (skip-n p (dec n)))) [] (skip-one prefix))))]
-      ;; `visits` and `widest` describe the walk itself: one probe per frontier node per
-      ;; level, and how wide the frontier ever got.  A narrowing walk holds the frontier
-      ;; at one node and visits one per level; a walk that got stuck behind a variable
-      ;; visits that level's whole child set, which is the fan the secondary roots exist
-      ;; to avoid.  Two long ops per level whether or not anybody is counting; the tally
-      ;; itself is a deref when the instrument is off.
+      ;; `visits` counts one probe per frontier node per level, and `widest` the widest
+      ;; frontier: the fan tally `prof/record-fan` reads
       (loop [frontier [[]]                             ; node prefixes reached so far
              qs pattern
              visits 0
              widest 1]
         (if (empty? qs)
-          ;; one node reached — the walk that narrowed all the way — answers its leaf set
-          ;; as stored rather than copied into a new one
           (let [hs (if (== 1 (count frontier))
                      (set (kv-members backend (leaf-key (nth frontier 0))))
                      (into #{} (mapcat (fn [prefix] (kv-members backend (leaf-key prefix)))) frontier))]
@@ -1574,15 +1265,11 @@
                    (+ visits (count frontier))
                    (max widest (count frontier'))))))))
 
-  ;; The exact leaf — one hash read of the node the path names, no walk and no fan.
-  ;; Tallied as retrieval like `lookup` beside it, because that is what it is; it records
-  ;; no fan, having none to record.
+  ;; The exact leaf: one read of the node the path names, no walk and no fan.
   (leaf-at [_ path]
     (prof/record-read :trie-lookup)
     (prof/record-posting (kv-members backend (leaf-key (vec path)))))
 
-  ;; The predicate extent: every context's leaf, or the one leaf a predicate stated in one
-  ;; context has, handed back as stored.  The count is the node's own.
   (sentexes-with-functor [_ pred]
     (prof/record-read :predicate-extent)
     (prof/record-posting (node-handles backend :predicate-extent [pred] nil)))
@@ -1590,16 +1277,10 @@
     (prof/record-read :predicate-extent)
     (->count (kv-get backend (node-count-key :predicate-extent [pred]))))
 
-  ;; Multi-column narrowing. With the argument roots scoped by predicate, a named
-  ;; functor needs NO predicate-extent intersection: `(rel ?x B C)` reads the nodes
-  ;; `[rel 2 B]` and `[rel 3 C]`, a single bound argument is one node, and no bound
-  ;; argument is the predicate extent's node `[rel]`.  With `ctxs`, each node's contexts
-  ;; are intersected with the reader's ancestor set before a leaf is read, so no handle
-  ;; stored where the reader cannot see is returned.  A `nil` pred
-  ;; (a variable functor) has no scope to read, so it unions the slot predicate set's nodes per
-  ;; column and intersects the columns.  The result stays a superset of the
-  ;; positional-trie hits — it does not constrain numeric arguments — which the caller's
-  ;; `unify` filters exact.
+  ;; A named functor reads its argument nodes, or its predicate extent with no bound
+  ;; argument; a nil `pred` unions the slot predicate set's nodes per column.  The answer
+  ;; is a superset, which the caller's `unify` filters (docs/indexing.md, "Retrieval from
+  ;; the roots").
   (sentexes-with-args [this pred pos-terms] (p/sentexes-with-args this pred pos-terms nil))
   (sentexes-with-args [_ pred pos-terms ctxs]
     (prof/record-posting
@@ -1672,12 +1353,8 @@
                                 (bad-family! 'family-handles "a counter has no leaf" {:family f})))))
   (family-apply! [_ ops] (apply-family-ops! backend ops))
 
-  ;; the flat-map index *is* the portable projection, so both directions are the
-  ;; backend's own enumeration and install — no key is reshaped on the way through.
-  ;; minus the batch-seal counter: it describes the WAL's own health, not the
-  ;; records, so it is no part of the portable projection — a dump carries it to no
-  ;; store that can read it as anything, and the cross-backend parity of this seq is
-  ;; what `index-dump-test` asserts
+  ;; the backend's own entries, minus the batch-seal counter, which describes the WAL and
+  ;; not the records
   (index-entries [_]         (remove (fn [[k _]] (= k (count-key sealed-prefix)))
                                      (kv-entries backend)))
   (index-load    [_ entries] (kv-load    backend entries))

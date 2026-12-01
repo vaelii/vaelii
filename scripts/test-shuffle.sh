@@ -131,11 +131,9 @@ RUN_NS_COUNT=$(selected_ns_count "$SELECTOR")
 
 # the plan up front — an ordered shuffle is only reproducible if you can read what
 # it chose, and the seed beside it is how to choose it again
-echo "${BOLD}shuffling the suite across ${#CONFIGS[@]} configuration(s)${OFF}" \
-     "${DIM}$SELECTOR — $RUN_NS_COUNT of $NS_COUNT namespaces${OFF}"
-echo "${DIM}at $(revision_line)${OFF}"
-echo "${DIM}order: ${CONFIGS[*]}${OFF}"
-echo "${DIM}seed $SEED  (TEST_SHUFFLE_SEED=$SEED to replay this order)${OFF}"
+suite_title test-shuffle "${#CONFIGS[@]} configuration(s) · $SELECTOR · $RUN_NS_COUNT of $NS_COUNT namespaces · $(revision_brief)"
+suite_note "order: ${CONFIGS[*]}"
+suite_note "seed $SEED  (TEST_SHUFFLE_SEED=$SEED replays this order)"
 
 if [[ $DRY -eq 1 ]]; then
   echo
@@ -143,7 +141,7 @@ if [[ $DRY -eq 1 ]]; then
     # shellcheck disable=SC2207
     envv=( $(config_env "$cfg") )
     config_wants_disk "$cfg" && envv+=("JVM_OPTS=-Dvaelii.disk.dir=$OUT_DIR/$cfg.disk")
-    printf '  %s  %senv %s lein test %s%s\n' "$cfg" "$DIM" "${envv[*]}" "$SELECTOR" "$OFF"
+    printf '  %s%-16s%s %senv %s lein test %s%s\n' "$U_INK" "$cfg" "$U_OFF" "$DIM" "${envv[*]}" "$SELECTOR" "$OFF"
   done
   exit 0
 fi
@@ -154,7 +152,7 @@ fi
 require_primary "lein test-shuffle"
 
 mkdir -p "$OUT_DIR"
-echo "${DIM}logs in $OUT_DIR/${OFF}"
+suite_note "logs in $OUT_DIR/"
 echo
 
 # ^C stops the run in progress AND the script — the long form of why neither half
@@ -186,7 +184,7 @@ stop_child() {
 
 # shellcheck disable=SC2317,SC2329  # ditto — `trap on_interrupt INT TERM`
 on_interrupt() {
-  trap - INT TERM
+  trap '' INT TERM   # the stop ends in SIGKILL within 5 s; a signal now would cut it short
   echo
   echo "  ${RED}^C${OFF} ${DIM}stopping ${current_cfg:-the run}${OFF}"
   { stop_child; [[ -n "$child_pid" ]] && wait "$child_pid"; } 2>/dev/null
@@ -223,8 +221,9 @@ for cfg in "${CONFIGS[@]}"; do
 
   # the command verbatim so a run can be reproduced by copying the line, and the log
   # it is going to — printed BEFORE the run, so a suite still going is already tailable
-  echo "  ${DIM}env ${envv[*]} lein test $SELECTOR  # $log${OFF}"
-  echo "  ${DIM}loading a JVM and all $NS_COUNT test namespaces; the first namespace waits on that${OFF}"
+  suite_note "env ${envv[*]} lein test $SELECTOR  # $log"
+  [[ "$PROGRESS" == marks ]] \
+    || suite_note "loading a JVM and all $NS_COUNT test namespaces; the first namespace waits on that"
   start=$SECONDS
   revision_header "config $cfg" > "$log"
   RUN_START=$start
@@ -242,16 +241,13 @@ for cfg in "${CONFIGS[@]}"; do
   DONE_RUNS+=("$cfg")
   elapsed=$((SECONDS - start))
 
-  summary=$(run_summary "$log")
-  counts=$(run_counts "$log")
   rev=$(revision_hash)
   run_asserts=$(run_assertions "$log")
   [[ -n "$run_asserts" ]] && COUNT_PAIRS+=("$cfg:$run_asserts")
   REVS+=("$rev")
 
   if [[ $code -eq 0 ]]; then
-    printf '  %s %-16s %-52s %8s  %s\n' \
-      "$TICK" "$cfg" "${summary:-did not finish}${counts:+, $counts}" "$(hms $elapsed)" "$rev"
+    suite_row 1 "$cfg" "$log" "$elapsed" "$rev"
     # a passing durable run's store has served its purpose; leave a failing one for
     # inspection
     [[ -n "$diskdir" ]] && rm -rf "$diskdir"
@@ -260,15 +256,9 @@ for cfg in "${CONFIGS[@]}"; do
   fi
 
   # a failure ends the walk — "until one fails" is the whole contract
-  printf '  %s %-16s %-52s %8s  %s\n' \
-    "$CROSS" "$cfg" "${summary:-did not finish}${counts:+, $counts}" "$(hms $elapsed)" "$rev"
-  while read -r ns; do
-    [[ -z "$ns" ]] && continue
-    printf '      %s %s\n' "$CROSS" "$ns"
-  done < <(failing_namespaces "$log")
+  suite_row 0 "$cfg" "$log" "$elapsed" "$rev"
   echo
-  echo "${RED}${BOLD}stopped: $cfg failed${OFF}" \
-       "${DIM}(${#DONE_RUNS[@]} of ${#CONFIGS[@]} run, at $rev — $log)${OFF}"
+  suite_verdict 0 "stopped: $cfg failed" "${#DONE_RUNS[@]} of ${#CONFIGS[@]} run, at $rev · $log"
   exit 1
 done
 
@@ -280,21 +270,20 @@ echo
 if [[ ${#COUNT_PAIRS[@]} -gt 1 ]]; then
   if [[ $(printf '%s\n' "${REVS[@]}" | sort -u | wc -l) -le 1 ]]; then
     if ! delta_report=$(assertion_deltas_ok "${COUNT_PAIRS[@]}"); then
-      echo "${BOLD}assertion counts: a run did not run what the others ran${OFF}"
+      echo "${U_BOLD}${U_ERR}assertion counts: a run did not run what the others ran${OFF}"
       echo "$delta_report"
       echo "  ${DIM}Every run passed, so this is a test that did not run rather than one that"
       echo "  failed.  Find what the short run skipped — or, where an artifact really is"
       echo "  one implementation's, assert that configuration's own expectation.${OFF}"
       echo
-      echo "${RED}${BOLD}stopped: the counts differ${OFF}" \
-           "${DIM}(all ${#CONFIGS[@]} run, at $(revision_hash) — $OUT_DIR/)${OFF}"
+      suite_verdict 0 "stopped: the counts differ" "all ${#CONFIGS[@]} run, at $(revision_hash) · $OUT_DIR/"
       exit 1
     fi
   else
     echo "${DIM}assertion counts: not compared — the runs did not all compile one revision${OFF}"
   fi
 fi
-echo "${GREEN}${BOLD}all ${#CONFIGS[@]} configurations green${OFF}" \
-     "${DIM}at $(revision_hash) — seed $SEED ($OUT_DIR/), assertion counts equal${OFF}"
+suite_verdict 1 "all ${#CONFIGS[@]} configurations green at $(revision_hash)" \
+  "seed $SEED · assertion counts equal · $OUT_DIR/"
 exit 0
 }

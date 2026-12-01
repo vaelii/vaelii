@@ -356,6 +356,19 @@
           (is (rules/forward-sentex? s))
           (is (not (rules/backward-sentex? s))))))))
 
+(tu/deftest-kb the-rule-extent-files-a-rule-under-each-engine-kind-it-holds
+  (let [p (tu/tmp-type) q (tu/tmp-type) r (tu/tmp-type) ctx (tu/tmp-ctx)
+        ix    (:index kb)
+        rule  (fn [a c] (rules/rule-sentence [(list a '?x)] (list c '?x)))
+        lazy  (v/assert kb (list 'set/lazyForwardRule (rule p q)) ctx)
+        one   (v/assert kb (list 'set/oneJustificationRule (rule q r)) ctx)
+        kinds (fn [h] (set (filter #(contains? (set (reads/as-stored-rules-in-global ix %)) h)
+                                   [:rule :solve :lazy :one-justification])))]
+    (is (= #{:rule :lazy} (kinds lazy)))
+    (is (= #{:rule :one-justification} (kinds one)))
+    (v/retract! kb one)
+    (is (= #{} (kinds one)))))
+
 (tu/deftest-kb a-backward-only-rule-does-not-forward-fire
   ;; the antecedent index is now complete, so forward chaining must filter on the
   ;; recorded direction — otherwise a backward/inert rule would start firing.

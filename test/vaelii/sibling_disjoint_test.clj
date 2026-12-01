@@ -6,6 +6,8 @@
   same JTMS/ASP path as disjoint."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.decide :as decide]
+            [vaelii.impl.decide.membership :as membership]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.test-util :as tu]))
 
@@ -27,7 +29,7 @@
     (v/assert kb (list dog muffet) 'CxUniverse)
     (testing "two specializations of the marked parent are disjoint, no pair asserted"
       (is (v/disjoint? kb dog cat)))
-    (testing "a membership that violates it is refused where written"
+    (testing "a membership that violates it is stored in a clash"
       (is (tu/stored-in-clash? kb (list cat muffet) 'CxUniverse)))
     (testing "an individual holding only one is unaffected"
       (is (v/assert kb (list cat whiskers) 'CxUniverse)))))
@@ -44,7 +46,7 @@
     (testing "a subtype is not disjoint from its own supertype"
       (is (not (v/disjoint? kb sub_breed breed)))
       (is (not (v/disjoint? kb breed sub_breed))))
-    (testing "so one term can hold both — the mark refuses nothing here"
+    (testing "so one term can hold both"
       (v/assert kb (list breed rex) 'CxUniverse)
       (is (v/assert kb (list sub_breed rex) 'CxUniverse)))))
 
@@ -58,17 +60,14 @@
     (v/assert kb (list 'sibling_disjoint collection) 'CxUniverse)
     (testing "subtypes of separated siblings are themselves disjoint"
       (is (v/disjoint? kb sub_a sub_b)))
-    (testing "and a conflicting membership among the subtypes is refused"
+    (testing "and a conflicting membership among the subtypes is stored in a clash"
       (v/assert kb (list sub_a x) 'CxUniverse)
       (is (tu/stored-in-clash? kb (list sub_b x) 'CxUniverse)))))
 
 (deftest the-mark-reaches-back-over-memberships-stored-before-it
-  ;; Order independence, under the arbitrating policy (the one that lets a declaration
-  ;; reach back — the refusing default handles the reverse order at the entry point instead).
-  ;; With the mark asserted last, both memberships are stored and believed before
-  ;; anything separates them, so the settle's retroactive sweep — not the entry point — is what
-  ;; must convict the pair the mark newly separates.  A default/default clash is a
-  ;; represented dilemma.
+  ;; Both memberships are stored and believed before the mark.  The mark moves
+  ;; `tax/separation-inputs`, and the sync re-reads the pair (`membership/sync-memberships`).
+  ;; A default/default clash is a represented dilemma.
   (tu/with-kb [kb]
     (tu/with-terms [collection a b Muffet]
       (v/assert kb (list 'genl a collection) 'CxUniverse)
@@ -81,12 +80,11 @@
       (v/assert kb (list 'sibling_disjoint collection) 'CxUniverse)
       (testing "the mark arriving last separates the pair"
         (is (v/disjoint? kb a b)))
-      (testing "and the retroactive sweep convicts the pre-existing pair as a dilemma"
+      (testing "and the pre-existing pair stands as a dilemma"
         (is (= [:disjoint] (mapv :kind (v/contradictions kb))))))))
 
 (tu/deftest-kb retracting-the-mark-releases-every-pair-it-separated
-  ;; belief-following: the mark is one supporter of the whole induced clique, so dropping
-  ;; it stops constraining exactly as a defeated (disjoint a b) would
+  ;; the mark is the one supporter of every pair it separates
   (let [collection (tu/tmp-type) a (tu/tmp-type) b (tu/tmp-type) x (tu/tmp-ind)]
     (v/assert kb (list 'genl a collection) 'CxUniverse)
     (v/assert kb (list 'genl b collection) 'CxUniverse)
@@ -100,10 +98,7 @@
       (is (v/assert kb (list b x) 'CxUniverse)))))
 
 (tu/deftest-kb a-genl-edge-into-a-marked-clique-reads-no-closure-of-the-parent
-  ;; Whether a type sits under the marked parent is read off the type's own supertype
-  ;; closure.  The parent's spec closure holds the whole clique and is rebuilt after every
-  ;; `genl` edge, so reading it made each new member cost the clique (`lein perf`'s
-  ;; `sibling-disjoint-new-spec`).
+  ;; docs/taxonomy.md, "Disjointness", the `sibling_disjoint` entry
   (let [root (tu/tmp-type) benign (tu/tmp-type)
         spec (fn [i] (symbol (str root "_s" i)))
         add! (fn [i] (let [x (tu/tmp-ind)]
@@ -171,8 +166,8 @@
 ;;; ── siblingDisjointException: an exemption of one pair from the clique ──
 
 (tu/deftest-kb an-exception-exempts-one-pair-and-only-that-pair
-  ;; the exemption spares x,y while the mark still separates every other sibling —
-  ;; pair-locality — and is symmetric in its two arguments
+  ;; the exemption spares a,b, the mark separates every other pair, and the exception is
+  ;; symmetric
   (let [collection (tu/tmp-type) a (tu/tmp-type) b (tu/tmp-type) c (tu/tmp-type)
         pip (tu/tmp-ind)]
     (v/assert kb (list 'genl a collection) 'CxUniverse)
@@ -183,10 +178,10 @@
       (is (v/disjoint? kb a b))
       (is (v/disjoint? kb a c)))
     (v/assert kb (list 'siblingDisjointException a b) 'CxUniverse)
-    (testing "the exempted pair no longer separates — symmetric in either order"
+    (testing "the exempted pair is not separated, in either argument order"
       (is (not (v/disjoint? kb a b)))
       (is (not (v/disjoint? kb b a))))
-    (testing "pair-locality: the mark still separates the pairs it was not excused"
+    (testing "the mark separates every pair the exception does not name"
       (is (v/disjoint? kb a c))
       (is (v/disjoint? kb b c)))
     (testing "so one term may hold both exempted types"
@@ -194,6 +189,15 @@
       (is (v/assert kb (list b pip) 'CxUniverse)))
     (testing "but still not a non-exempted sibling"
       (is (tu/stored-in-clash? kb (list c pip) 'CxUniverse)))))
+
+(tu/deftest-kb a-description-names-no-partner-an-exception-exempts
+  ;; `describe` reads `tax/separating-partners` with no `disjoint?` test after it
+  (tu/with-terms [whole aa bb cc]
+    (doseq [s [aa bb cc]] (v/assert kb (list 'genl s whole) 'CxUniverse))
+    (v/assert kb (list 'sibling_disjoint whole) 'CxUniverse)
+    (v/assert kb (list 'siblingDisjointException aa bb) 'CxUniverse)
+    (is (= [[cc] [cc]]
+           (mapv #(:terms (% (v/describe kb aa 'CxUniverse))) [:disjoint :disjoint-maximal])))))
 
 (tu/deftest-kb the-exception-canonicalizes-both-orders-to-one-handle
   ;; symmetric — as core.txt declares it — so (siblingDisjointException a b) and (… b a)
@@ -265,13 +269,13 @@
     (is (false? (v/disjoint? kb alpha beta CxBelow)) "spared where it is stated")
     (is (true? (v/disjoint? kb alpha beta 'CxUniverse)) "separated above it")))
 
-(tu/deftest-kb an-exception-admits-a-membership-the-mark-would-refuse
+(tu/deftest-kb an-exception-admits-a-membership-the-mark-would-convict
   (let [collection (tu/tmp-type) a (tu/tmp-type) b (tu/tmp-type) x (tu/tmp-ind)]
     (v/assert kb (list 'genl a collection) 'CxUniverse)
     (v/assert kb (list 'genl b collection) 'CxUniverse)
     (v/assert kb (list 'sibling_disjoint collection) 'CxUniverse)
     (v/assert kb (list a x) 'CxUniverse)
-    (testing "without the exception the second membership is refused"
+    (testing "without the exception the second membership is stored in a clash"
       (is (tu/stored-in-clash? kb (list b x) 'CxUniverse)))
     (testing "with the exception standing it is admitted"
       (v/assert kb (list 'siblingDisjointException a b) 'CxUniverse)
@@ -279,9 +283,9 @@
       (is (empty? (v/violations kb))))))
 
 (tu/deftest-kb retracting-an-ab-initio-exception-re-arms-the-clash
-  ;; the exception is present before the memberships, so both are admitted and the pair
-  ;; never enters the clash set — there is no stored clash to carry forward.  Retracting
-  ;; the exception must still re-arm the pair, which is the settle's :sib-exc-dirty sweep.
+  ;; The exception stands before the memberships.  The nogood over the pair is placed
+  ;; whatever exception is stated, and the reader reads the exception's belief
+  ;; (`decide/exempt-at?`), so the retraction places nothing again.
   (let [collection (tu/tmp-type) a (tu/tmp-type) b (tu/tmp-type) x (tu/tmp-ind)]
     (v/assert kb (list 'genl a collection) 'CxUniverse)
     (v/assert kb (list 'genl b collection) 'CxUniverse)
@@ -294,21 +298,28 @@
     (v/retract! kb (v/handle-of kb (list 'siblingDisjointException a b) 'CxUniverse))
     (testing "retracting it re-separates the pair"
       (is (v/disjoint? kb a b)))
-    (testing "and the re-arm sweep decides the clash the ab-initio pair now forms"
+    (testing "and the pair stands as a dilemma"
       (is (= [:disjoint] (mapv :kind (v/contradictions kb))))
       (is (empty? (v/violations kb)) "decided, so not also filed as exposed"))
-    (testing "a fresh term can no longer hold both"
+    (testing "a fresh term holding both is stored in a clash"
       (let [y (tu/tmp-ind)]
         (v/assert kb (list a y) 'CxUniverse)
         (is (tu/stored-in-clash? kb (list b y) 'CxUniverse))))))
 
+(tu/deftest-kb an-exception-arriving-or-leaving-queues-no-membership-nogood-to-place-again
+  (tu/with-terms [collection a b X]
+    (doseq [s [(list 'genl a collection) (list 'genl b collection) (list 'sibling_disjoint collection)
+               (list a X) (list b X)]]
+      (v/assert kb s 'CxUniverse))
+    (let [e      (atom nil)
+          queued #(v/with-deferred-settle kb (%) (membership/moved? (decide/synced kb)))]
+      (is (= [false false]
+             [(queued #(reset! e (v/assert kb (list 'siblingDisjointException a b) 'CxUniverse)))
+              (queued #(v/retract! kb @e))])))))
+
 (tu/deftest-kb retracting-an-exception-over-a-nat-term-does-not-wedge-writes
-  ;; An exception may name a compound/NAT term — `(SomeFn someType)`, a PersistentList and
-  ;; not a symbol — on either side.  Retracting it posts the departed pair to
-  ;; `:sib-exc-dirty` for settle's re-arm sweep, which must order the pair by content
-  ;; (`nm/compare-form`) rather than by `compare`: a list is not `Comparable`, so a bare
-  ;; `sort` threw, and — escaping before the queue was cleared — every later write re-ran
-  ;; the sweep off the same queue and re-threw, wedging the KB for writes until restart.
+  ;; An exception may name a NAT, a list and not a `Comparable`, on either side.  Retracting
+  ;; one re-reads the pair it exempted, and a later write still settles.
   (let [collection (tu/tmp-type) a (tu/tmp-type) b (tu/tmp-type)
         fn-name (tu/tmp-type) nat (list fn-name a) x (tu/tmp-ind)]
     (v/assert kb (list 'genl a collection) 'CxUniverse)
@@ -318,13 +329,12 @@
     (testing "retracting an exception whose argument is a NAT does not throw"
       (let [h (v/handle-of kb (list 'siblingDisjointException nat b) 'CxUniverse)]
         (is (v/retract! kb h))))
-    (testing "and the KB is not wedged — an unrelated later write still settles"
+    (testing "and an unrelated later write still settles"
       (is (v/assert kb (list a x) 'CxUniverse)))))
 
-;; Order independence under the arbitrating policy, where the pair is weighed rather than
-;; refused at the entry point and a default/default clash is a represented dilemma.  Both
-;; directions must land on the same belief.  Two `deftest`s, not two `with-kb` arms of one:
-;; the arms share the fixture KB, so the second would read the first's contradictions.
+;; Both arrival orders of the exception land on one belief, and a default/default clash is
+;; a represented dilemma.  Two `deftest`s, not two `with-kb` arms of one: the arms share the
+;; fixture KB, so the second would read the first's contradictions.
 
 (deftest an-exception-retracted-after-standing-ab-initio-re-arms-the-dilemma
   (tu/with-kb [kb]
@@ -371,6 +381,126 @@
       (testing "the exception releases it"
         (is (not (v/disjoint? kb a b)))
         (is (empty? (v/contradictions kb)))))))
+
+(defn- kinds-naming
+  "The `:kind`s of the contradictions `cs` with a side whose argument is `x`."
+  [cs x]
+  (vec (for [c cs :when (some #(= x (second (:sentence %))) (:sides c))] (:kind c))))
+
+(defn- assert-separation
+  "Assert the separation `mark` over `aa` and `bb` under `whole` in CxUniverse: a
+  `sibling_disjoint` parent of both, or a `partition` of `whole` into the two."
+  [kb mark whole aa bb]
+  (doseq [d (if (= :sibling mark)
+              [(list 'genl aa whole) (list 'genl bb whole) (list 'sibling_disjoint whole)]
+              [(list 'partition whole aa bb)])]
+    (v/assert kb d 'CxUniverse {:strength :monotonic})))
+
+(defn- exposed-at
+  "The `:visible-from` contexts of the clash `exposed-clashes` reads over the term `x`, or
+  nil."
+  [kb x]
+  (some->> (v/exposed-clashes kb)
+           (some #(when (= x (get-in % [:detail :term])) %))
+           :detail :visible-from))
+
+(defn- denied-exception-reads
+  "Under the separation `mark` over `aa` and `bb` in CxUniverse, the writes `order` names:
+  two `:default` memberships of one term, a `:default` exception over the pair and its
+  `:monotonic` denial, in CxUniverse or, `below?`, in a context under it.  Returns
+  `[disjoint? exposed? contradictions at-CxUniverse at-denial]`, `disjoint?` and
+  `at-denial` read at the denial's context, read with the denial standing, then read again
+  after retracting it.  `exposed?` is whether `exposed-clashes` reads the clash at the
+  denial's context alone, nil when it reads none."
+  [kb mark below? order]
+  (tu/with-terms [whole aa bb Xy CxA]
+    (let [M    {:strength :monotonic}
+          cx   (if below? CxA 'CxUniverse)
+          exc  (list 'siblingDisjointException aa bb)
+          read (fn []
+                 [(v/disjoint? kb aa bb cx)
+                  (some->> (exposed-at kb Xy) (= #{cx}))
+                  (kinds-naming (v/contradictions kb) Xy)
+                  (kinds-naming (v/contradictions kb 'CxUniverse) Xy)
+                  (kinds-naming (v/contradictions kb cx) Xy)])]
+      (when below? (v/assert kb (list 'genlCx CxA 'CxUniverse) 'CxUniverse M))
+      (assert-separation kb mark whole aa bb)
+      (doseq [step order]
+        (case step
+          :members   (do (v/assert kb (list aa Xy) 'CxUniverse)
+                         (v/assert kb (list bb Xy) 'CxUniverse))
+          :exception (v/assert kb exc 'CxUniverse)
+          :denial    (v/assert kb (list 'not exc) cx M)))
+      (let [denied (read)]
+        (v/retract! kb (v/handle-of kb (list 'not exc) cx))
+        [denied (read)]))))
+
+(defn- defeated-then-exempt
+  "`denied-exception-reads` when the denial defeats the exception at the readers that see
+  it.  They read the two memberships as a dilemma, and `exposed-clashes` reads the clash at
+  the denial's context.  Retracting the denial leaves the exception believed, so the pair
+  is exempt again.  A denial `below?` CxUniverse leaves CxUniverse exempt."
+  [below?]
+  [(if below?
+     [true true [] [] [:disjoint]]
+     [true true [:disjoint] [:disjoint] [:disjoint]])
+   [false nil [] [] []]])
+
+(def ^:private exempt-on-arrival
+  "The order whose exception is believed when the memberships arrive.  Their nogood is
+  placed regardless, and the denial after them exposes it."
+  [:exception :members :denial])
+
+(tu/deftest-kb an-exception-exempts-its-pair-only-while-believed
+  (doseq [mark   [:sibling :partition]
+          below? [false true]
+          order  (remove #{exempt-on-arrival} (tu/permutations [:members :exception :denial]))]
+    (is (= (defeated-then-exempt below?) (denied-exception-reads kb mark below? order))
+        (str mark " " below? " " (vec order)))))
+
+(tu/deftest-kb a-denial-after-the-memberships-defeats-an-exception-stated-before-them
+  (doseq [mark [:sibling :partition] below? [false true]]
+    (is (= (defeated-then-exempt below?) (denied-exception-reads kb mark below? exempt-on-arrival))
+        (str mark " " below?))))
+
+(tu/deftest-kb an-orthogonal-clash-is-read-below-a-denial-of-the-exception-it-was-placed-beside
+  (doseq [exception-first? [true false]]
+    (tu/with-terms [whole aa bb CxA]
+      (let [M     {:strength :monotonic}
+            exc   (list 'siblingDisjointException aa bb)
+            orth  (list 'orthogonal aa bb)
+            kinds (fn [cx] (into #{} (comp (filter #(some (fn [s] (= aa (second (:sentence s)))) (:sides %)))
+                                           (map :kind))
+                                 (v/contradictions kb cx)))
+            read  #(mapv kinds [CxA 'CxUniverse])]
+        (v/assert kb (list 'genlCx CxA 'CxUniverse) 'CxUniverse M)
+        (doseq [s [(list 'genl aa whole) (list 'genl bb whole)]] (v/assert kb s 'CxUniverse M))
+        (v/assert kb (list 'sibling_disjoint whole) 'CxUniverse)
+        (doseq [s (if exception-first? [exc orth] [orth exc])] (v/assert kb s 'CxUniverse))
+        (let [exempt (read)
+              d      (v/assert kb (list 'not exc) CxA M)
+              denied (read)]
+          (v/retract! kb d)
+          (is (= [[#{} #{}] [#{:orthogonal} #{}] [#{} #{}]] [exempt denied (read)])
+              (str "exception " (if exception-first? "before" "after") " the orthogonal")))))))
+
+(tu/deftest-kb a-denial-below-one-membership-exposes-the-clash-only-where-both-are-seen
+  (doseq [mark [:sibling :partition] below? [false true]]
+    (tu/with-terms [whole aa bb Xy CxM CxN CxDenial CxBoth CxBelow]
+      (let [M   {:strength :monotonic}
+            exc (list 'siblingDisjointException aa bb)]
+        (doseq [[c up] (cond-> [[CxM 'CxUniverse] [CxN 'CxUniverse] [CxDenial CxM]
+                                [CxBoth CxM] [CxBoth CxN]]
+                         below? (into [[CxBelow CxBoth] [CxBelow CxDenial]]))]
+          (v/assert kb (list 'genlCx c up) 'CxUniverse M))
+        (assert-separation kb mark whole aa bb)
+        (v/assert kb (list aa Xy) CxM)
+        (v/assert kb (list bb Xy) CxN)
+        (v/assert kb exc 'CxUniverse)
+        (v/assert kb (list 'not exc) CxDenial M)
+        (is (= (when below? #{CxBelow}) (exposed-at kb Xy)) (str mark " " below?))
+        (v/retract! kb (v/handle-of kb (list 'not exc) CxDenial))
+        (is (nil? (exposed-at kb Xy)) (str mark " " below? " after the retraction"))))))
 
 (tu/deftest-kb the-exception-is-well-formedness-checked
   (let [a (tu/tmp-type) Fido (tu/tmp-ind)]

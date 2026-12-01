@@ -105,6 +105,7 @@ src/vaelii/impl/
   disk/tokens.clj   the durable token dictionary those id bodies decode through: append-only, ordered ahead of the records by `fsync` rather than fsynced per token
   disk/kv.clj       DiskKvBackend: the in-RAM index map durably behind a write-ahead log; compacts on a clean close, since opening it is a replay
   disk/index_snapshot.clj  the columnar index written once and mapped back: the CSR sections raw on disk, skeleton resident and leaf/root postings mmap'd, validated against the records and discarded to a reindex on any doubt
+  disk/mmap.clj     the JDK 22+ `Arena` that maps an image's sections, so `close!` unmaps them; JDK 21 keeps the `MappedByteBuffer` path
   disk/lock.clj     single-writer exclusive FileLock per directory
   disk/durability.clj  fsync scheduler + JVM shutdown hook
   disk/backend.clj  the durable-store selection boundary: per-directory store sharing + open/close
@@ -257,7 +258,7 @@ resources/
 
 ## Not glossed above
 
-The map covers 169 of the 196 namespaces under `src/`. The other 27 are listed here by
+The map covers 170 of the 197 namespaces under `src/`. The other 27 are listed here by
 name rather than left out, and the two lists together are every one of them — `lein
 lint`'s **E18** fails on a file in neither and on a count that disagrees with them, so
 the number above stays a measurement. Named here: the engine's write path (`integrate`,

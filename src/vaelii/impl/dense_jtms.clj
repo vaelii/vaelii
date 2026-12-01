@@ -1025,10 +1025,28 @@
     (dotimes [i (alength antes)] (.removeDependent cols (aget antes i) k))
     (when-not (== inf no-informant) (.removeDependent cols (int inf) k))))
 
+(defn- held-void?
+  "`jtms/held-void?`'s dense half: does `d` have a void justification with no block whose
+  antecedents, and rule when its informant is a rule handle, are all IN?"
+  [^DenseTms this ^RoaringBitmap in d]
+  (let [void    ^RoaringBitmap (.-f-void this)
+        blocked ^RoaringBitmap (.-blocked this)
+        js      (supports-of this d)
+        n       (alength js)]
+    (loop [k 0]
+      (if (== k n)
+        false
+        (let [jid (aget js k)]
+          (if (and (.contains void jid) (not (.contains blocked jid))
+                   (all-in? (j-antecedents this jid) in)
+                   (let [i (j-informant-int this jid)] (or (== i no-informant) (.contains in (int i)))))
+            true
+            (recur (unchecked-inc k))))))))
+
 (defn- sweep!
-  "Collect the datums in `suspects` that are no longer structurally derivable and are not
-  premises, tear them and every justification touching them out of the graph, and return the
-  removals for the caller to apply to its own stores. A survivor that lost a justification,
+  "Collect the datums in `suspects` that are no longer structurally derivable, are not
+  premises and are not `held-void?`.  Tear them and every justification touching them out
+  of the graph, and return the removals for the caller to apply to its own stores. A survivor that lost a justification,
   and each of `raised`, has its depth re-solved (`redepth!`). Nothing forces a node OUT, so
   this also collects an excepted conclusion. Region-local: the justifications come off the
   dead nodes' own adjacency, never a scan of `jids`."
@@ -1037,7 +1055,7 @@
         prem   ^RoaringBitmap (.-premises this)
         live   ^RoaringBitmap (.-jids this)
         cols   ^TmsColumns (.-cols this)
-        dead   (into [] (remove #(or (rb-has? prem %) (rb-has? ground %)))
+        dead   (into [] (remove #(or (rb-has? prem %) (rb-has? ground %) (held-void? this ground %)))
                      (rb-longs suspects))
         dead-jids (into #{}
                         (comp (mapcat (fn [d] (concat (supports-set cols d)

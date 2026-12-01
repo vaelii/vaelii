@@ -68,7 +68,7 @@ ints and keywords keep their type. The whole layout:
 | `[:rule-consequent-head :children [key head]]` | set | the contexts that state such a rule |
 | `[:rule-consequent-head :handles [key head ctx]]` | set | the handles of those rules stated in `ctx` |
 | `[:rule-antecedent-keys]` | set | every antecedent key some stored rule takes (keys, not handles) |
-| `[:rule-extent :count [kind]]` | integer | how many rules of `kind` are stored: `:rule` every rule, `:solve` the rules a solve reads, `:lazy` the lazy-forward rules |
+| `[:rule-extent :count [kind]]` | integer | how many rules of `kind` are stored: `:rule` every rule, `:solve` the rules a solve reads, `:lazy` the lazy-forward rules, `:one-justification` the rules whose `:engines` hold it |
 | `[:rule-extent :children [kind]]` | set | the contexts that state such a rule |
 | `[:rule-extent :handles [kind ctx]]` | set | the handles of those rules stated in `ctx` |
 | `[:opposed :count [body]]` | integer | how many facts of `body`, either polarity, are stored while both polarities are |
@@ -93,8 +93,9 @@ ints and keywords keep their type. The whole layout:
 | `[:tax-named :count [rel f]]` | integer | how many positive `(f (sentexHandle H))` facts, `f` `except` or `defeat`, are stored whose `H` installs a key of relation `rel` (`:genl`, `:genlCx` or `:flat`) |
 | `[:tax-named :children [rel f]]` | set | the contexts that state such a fact |
 | `[:tax-named :handles [rel f ctx]]` | set | the handles of those facts stated in `ctx` |
-| `[:exception-index pred]` | set | rules whose exception query mentions `pred` |
-| `[:exception-index :rules]` | set | every rule carrying an exception |
+| `[:exception-index pred]` | set | rules re-checked when a `pred` fact moves (§4) |
+| `[:exception-index :rules]` | set | every rule carrying a re-check condition (§4) |
+| `[:exception-keys h]` | set | the predicates rule `h` is posted under in `[:exception-index …]` (§4; predicates, not handles) |
 | `[:term-index term]` | set | sentexes containing `term` anywhere, any nesting |
 | `[:term-names]` | set | every symbol term the term index is keyed by — the vocabulary |
 | `[:mint :count [term]]` | integer | how many records a stored mint justification concludes about `term`, in every context |
@@ -113,8 +114,9 @@ family is a flat set whose cardinality is its own size, so a count cannot drift 
 extent.
 
 The count tries share one shape. A node is the path above the context — `[pred pos
-term]`, `[pred]`, `[key]`, `[kind]`, `[body]`, `[f n]`, `[pred kind value]`, a taxonomy key,
-`[term]`, `[]` — and holds three keys: its count, its children (the contexts
+term]`, `[pred]`, `[key]`, `[key head]`, `[kind]`, `[body]`, `[f n]`, `[f frame y m]`,
+`[f pos term]`, `[pred kind value]`, a taxonomy key, `[rel f]`, `[term]`, `[]` — and holds
+three keys: its count, its children (the contexts
 that state something under it) and, per child, the leaf of that context's handles. So
 "what is stated under this node in the contexts a reader sees" is the node's children
 intersected with the reader's ancestor set, then one leaf read per context kept
@@ -261,22 +263,14 @@ a **query pattern**, whose variables keep the caller's names. Either way α-rena
 builds *only* the key — never a stored `:sentence` or match bindings — so binding
 propagation is unchanged.
 
-Because the key is built from the canonical form, **two rules identical up to
-variable names, antecedent order, symmetric argument order, or comparison direction
-produce the same key and dedup to one handle** (find-or-create resolves the second to
-the first). Sorting symmetric arguments needs the taxonomy, so every store/lookup goes
+Because the key is built from the canonical form, sentences identical up to the
+variations [canonicalization.md](canonicalization.md) lists produce one key and dedup to
+one handle. Sorting symmetric arguments needs the taxonomy, so every store/lookup goes
 through `res/kb-sentex`; build a sentex another way and an asserted form and a
 queried form could key differently.
 
-Every node — identified by its path prefix — is **three** keys:
-
-```
-count-key  [:trie :count prefix]  ->  integer: how many sentexes live under this prefix
-set-key    [:trie :children prefix]  ->  a SET: the next token labels (the node's child edges)
-leaf-key   [:trie :handles prefix]  ->  a SET: the sentex handles ending exactly at this node
-```
-
-The count gives selectivity without walking; `lookup` walks a full pattern. A query
+Every node, identified by its path prefix, is the three `[:trie …]` keys of the table
+above. The count gives selectivity without walking; `lookup` walks a full pattern. A query
 variable matches exactly one complete stored form: at an **atom** child it advances
 one level (the child-set fan), at a **marker** child it *skips* the whole subterm the
 marker's arity spans (see *Structural subterms*). A marker in the pattern is matched
@@ -372,28 +366,11 @@ at open — section 7 below.
 The trie is ordered `[pred args… ctx]`, so it narrows only left-to-right: it can
 count "predicate P" or "P with arg1 X", but **not** "context C" (context is the
 deepest level, never a prefix) and not "X in argument position 2" without fixing
-everything to its left. One flat root and two count tries fill that in, plus
-the slot predicate set the predicate-agnostic reads union over:
-
-```
-[:context-root <context>]    -> #{handles}   every sentex asserted there (rules included)
-[:predicate-extent :count    [<pred>]]       -> n          facts whose functor is pred — any
-                                     arity, either polarity (a negative fact enters
-                                     its positive body's functor), in every context
-[:predicate-extent :children [<pred>]]       -> #{ctxs}    the contexts stating one
-[:predicate-extent :handles  [<pred> <ctx>]] -> #{handles} those stated in ctx
-[:argument-root :count    [<pred> <pos> <term>]]       -> n          pred's facts holding term
-                                     at 1-based pos, in every context
-[:argument-root :children [<pred> <pos> <term>]]       -> #{ctxs}    the contexts stating one
-[:argument-root :handles  [<pred> <pos> <term> <ctx>]] -> #{handles} those stated in ctx
-[:argument-slot <pos> <term>]        -> #{preds}    the predicates present at that slot —
-                                     entered when the predicate's node is created and
-                                     retired when it empties, so a predicate-agnostic
-                                     read is a union over a handful of nodes
-[:unary-slot <term>]                 -> #{preds}    the predicates term is the LONE
-                                     argument of — the same set narrowed to
-                                     arity 1, which is what a membership read asks for
-```
+everything to its left. One flat root (`:context-root`, rules included) and two count
+tries (`:predicate-extent`, `:argument-root`) fill that in, plus the slot predicate sets
+(`:argument-slot`, `:unary-slot`) the predicate-agnostic reads union over; the key table
+above gives their keys. A negative fact enters its positive body's functor in the
+predicate extent.
 
 The context root's cardinality is the set's own size. A rule contributes only its
 context; its predicates live in the rule indexes below.
@@ -439,9 +416,9 @@ it runs on every unary assert — and the types are the arity-1 facts whose lone
 that term. Position 1 does not separate them: `(dog Muffet)` and `(likes Muffet Tom)` both
 put `Muffet` at argument 1, share the `[:argument-slot 1 Muffet]` entry, and share the trie
 node below it, because the trie's next level is the *second argument* for one and the
-*context* for the other. So the read fetched the record behind every fact naming the term
-at argument 1 and kept the arity-1 ones: a densely described individual paid its whole
-description on every assert of a type for it, to find the handful of types it holds.
+*context* for the other. A read off them fetches the record behind every fact naming the
+term at argument 1 and keeps the arity-1 ones, so a densely described individual pays its
+whole description on every assert of a type for it.
 
 The set's members are predicates, so it is vocabulary-scaled beside the slot predicate set
 rather than a second copy of the postings, and `reads/as-stored-unary-with-arg-global`
@@ -774,8 +751,9 @@ answer it, since a positive fact's path carries no length.
 
 ### The arity bindings
 
-A stored fact binding a relation's length (`sx/arity-binding`: `(arity P n)`, an
-exact-arity class membership, a `variable_arity` membership or `(arityMin P m)`) enters
+A stored fact binds a relation's length: `(arity P n)`, an exact-arity class membership, a
+variable-arity class membership (`variable_arity`, its two specializations, or the three
+`unbounded_arity` kinds), or `(arityMin P m)` (`sx/arity-binding`). Each enters
 the count trie `:arity-binding` under the node `[P kind value]`, the context last. Two
 levels sit above the node: `[:arity-binding-kinds P]` lists the `[kind value]` of P's
 nodes, and `[:arity-bound]` every predicate holding one. The index write posts all three
@@ -848,20 +826,10 @@ declaration, whatever the count of facts using the function's applications (`lei
 ## 3. The rule index
 
 Rules are sentexes; they are additionally posted by predicate so chaining finds
-candidates without scanning. Each index is a count trie ending in the rule's context,
-keyed by each distinct antecedent key or by the consequent's key:
-
-```
-[:rule-antecedent :count    [<key>]]       -> n          rules with an antecedent on key
-[:rule-antecedent :children [<key>]]       -> #{ctxs}    the contexts stating one
-[:rule-antecedent :handles  [<key> <ctx>]] -> #{handles} those stated in ctx
-[:rule-consequent …]                       -> the same, by consequent key
-[:rule-consequent-head … [<key> <head>]]   -> the same, by consequent key and argument head
-[:rule-antecedent-keys]                    -> #{keys}    every key some rule takes
-[:rule-extent :count    [<kind>]]          -> n          every rule (:rule), solve rules (:solve), lazy (:lazy)
-[:rule-extent :children [<kind>]]          -> #{ctxs}    the contexts stating one
-[:rule-extent :handles  [<kind> <ctx>]]    -> #{handles} those stated in ctx
-```
+candidates without scanning. Each index is a count trie ending in the rule's context:
+`:rule-antecedent` by each distinct antecedent key, `:rule-consequent` by the consequent's
+key, `:rule-consequent-head` by that key and an argument head, and `:rule-extent` by kind.
+The key table above gives their keys.
 
 `[:rule-antecedent-keys]` is the antecedent trie's root level: a key joins it in the batch
 that creates its node and leaves it in the batch that empties the node. It is stored under
@@ -991,12 +959,23 @@ handles whenever a rule expanded, and the two expansions compose into the produc
 
 A rule may carry its own exception (`exceptWhen` — see [exceptions.md](exceptions.md)).
 The exception is a query and is **never stored**, so it has to be re-evaluated; this
-index exists only to decide *when*:
+index exists only to decide *when*. An `unknown` antecedent, an aggregate and a
+`different` antecedent are re-checked the same way (`rules/recheck-predicates`).
+`special/rule-recheck-keys` adds the keys a rule's negated literals read through the
+taxonomy. It also names `nonempty` for a rule with a positive `nonempty` antecedent
+(`rules/nonempty-recheck-predicates`). A rule with an antecedent a join reads through a
+mention probe (`special/mention-read-rule?`) gets no key from it and is posted into the
+`:rules` set alone:
 
 ```
-[:exception-index <pred>]  -> #{rule handles whose exception query mentions pred}
-[:exception-index :rules]  -> #{every rule handle carrying an exception}
+[:exception-index <pred>]  -> #{rule handles whose re-check condition mentions pred}
+[:exception-index :rules]  -> #{every rule handle carrying a re-check condition}
+[:exception-keys <handle>] -> #{every pred the rule at handle is posted under}
 ```
+
+The batch that posts or retires a rule under a predicate writes the predicate into or out
+of `[:exception-keys h]` (`rules/index-exception`), and a rule's departure reads that set
+([exceptions.md](exceptions.md#the-re-check-index)).
 
 A fact on `P` arriving or leaving looks up `[:exception-index P]` and re-checks those rules'
 conclusions. An exception can also flip with no matching fact ever arriving — assert
@@ -1026,7 +1005,9 @@ made belief-following (see [taxonomy.md](taxonomy.md)); there is nothing here to
 The predicates are passed to `rules/index-exception` / `rules/unindex-exception!` as a
 seq rather than read off the sentex, so the index does not depend on how a rule spells its
 exception. `reads/watched-rules-on` and `reads/watched-rules` read the two sets back,
-`reads/watched-rule?` probes the watched-rule set, and `reads/watched-rule-count` reads its count.
+`reads/watched-rule?` probes the watched-rule set ([a probe, not a
+fetch](defenses.md#a-set-membership-is-a-probe-not-a-fetch)), and `reads/watched-rule-count`
+reads its count.
 A write's re-check trigger asks the count, not the members, because a mapped index builds
 the members as a set on each read (`release-beside-watched-rules` in `lein perf`).
 
@@ -1035,9 +1016,9 @@ the members as a set on each read (`release-beside-watched-rules` in `lein perf`
 **Every sentex is findable by any term it contains.** On `index-sentex` we post the
 handle under every indexable subterm of its **connective-free content**
 (`sentex/index-terms` over `content-forms` — a rule's antecedents and consequent,
-or a fact's positive body, never the `not` / `implies` / `and`) plus its context. The
-head of a compound one of the three heads is skipped at every depth too, as in the rule a
-generator's consequent quotes, and the compound's other subterms are keyed;
+or a fact's positive body, never the `not` / `implies` / `and`) plus its context. Inside
+a compound one of the three heads, such as a rule a generator's consequent quotes, the
+head is skipped at every depth and the other subterms are keyed;
 `sentex/probe-atoms` narrows a compound probe by the same atoms:
 
 ```
@@ -1175,7 +1156,8 @@ disagree with the trie it describes.
 matters because an index in an unrecognized layout reads as **empty** rather than as
 wrong: the log replays cleanly and then every lookup whose key shape moved finds no key
 and answers nothing — populated-looking counts over queries that answer nothing. Bump it
-whenever a key shape changes, or the test that files a body under one of two families.
+whenever a key shape changes, when the set of sentences a family files changes, or when
+the test that files a body under one of two families changes.
 
 Four places check it, and none of them leaves the repair to a person. A **durable KV
 index** is checked at `open-kb` before anything reads it: `disk/files.clj`'s
@@ -1222,7 +1204,7 @@ section rather than on average:
 | roots' key and offset columns | the vocabulary, at the default `*min-indexed-depth*` |
 | argument-root scope table | distinct `(predicate, position)` pairs, `(predicate, position, context)` triples and one `(context, 0, context)` scope per context |
 | token dictionary | the vocabulary, on the same condition |
-| `roots-fallback.nippy` | the counters keyed by a predicate, functor, rule key or kind: the predicate-extent, rule-index, self-tuple and shape counts |
+| `roots-fallback.nippy` | the counters keyed by a predicate, functor, rule key or kind: the predicate-extent, rule-index, rule-extent and self-tuple counts, and the `:mint-in` node |
 
 The scope table is what lets the count tries ride the mapped run with every other
 family. An argument leaf's key carries a predicate, a position and a context beside its
@@ -1234,21 +1216,21 @@ the same remap as the keys. The table decodes the scope ids, is bounded by predi
 arities × the contexts each is stated in, plus one entry per context, rather than by
 facts, and rides
 `roots.csr` — the file whose key column is its only reader, so the two are written in
-one pass and discarded as one unit. A node's count in the argument, supporter,
-length-binding, opposed and mint tries is no section: `dense-roots` sums its leaves. The
-predicate-extent, rule-index, self-tuple and shape counts are in the fallback blob, and
-every name set rides the run as token ids.
+one pass and discarded as one unit. A node's count in every other count trie is no
+section: `dense-roots` sums its leaves. The predicate-extent, rule-index, rule-extent and
+self-tuple counts and the `:mint-in` node's count and children are in the fallback blob,
+and every name set rides the run as token ids.
 
 The blob's entry count and byte length are recorded and checked like a CSR section's all
 the same: the predicate extent's count is what the planner prices a scan by, so a blob
 that thawed short would price every predicate at 0 rather than fail.
 
 It is a cache of derived state, so validity is the whole design: written with the record
-store's slot fingerprint, checked on **every** open, discarded to `reindex` on any doubt.
-Selected by name — `{:backend :disk-snapshot}`, the one pairing there is, since the
-fingerprint is the disk record store's own slot fingerprint — and refused outright on a
-platform that cannot replace a mapped file, since the publish is an atomic rename over one
-(`docs/storage.md`).
+store's fingerprint, checked on **every** open, discarded to `reindex` on any doubt.
+Selected by name — `{:backend :disk-snapshot}` or `:pg-snapshot`, the two pairings whose
+record store fingerprints its records for an image (`p/ImageFingerprinting`) — and refused
+outright on a platform that cannot replace a mapped file, since the publish is an atomic
+rename over one (`docs/storage.md`).
 
 ## 9. The taxonomy's supporter families
 
@@ -1289,16 +1271,7 @@ A **mint** is a record a stored justification of an argument declaration conclud
 (`kb/mint-informant?`), and the mint family files each one whose sentence is a
 membership `(T x)` or an edge `(genl x T)`, by `x` and by its context.  The settle's mint
 withdrawal reads it ([argtypes.md](argtypes.md#pruning-what-the-kb-says-more-specifically--vaelii_prune_subsumed_mints-on)).
-
-```
-[:mint :count    [<term>]]          -> n          the mints about term
-[:mint :children [<term>]]          -> #{ctxs}    the contexts holding one
-[:mint :handles  [<term> <ctx>]]    -> #{handles} those in ctx
-[:mint-terms]                       -> #{terms}   every term some mint is about
-[:mint-in :count    []]             -> n          every mint
-[:mint-in :children []]             -> #{ctxs}    the contexts holding one
-[:mint-in :handles  [<ctx>]]        -> #{handles} the mints in ctx
-```
+The key table above gives the `:mint`, `[:mint-terms]` and `:mint-in` keys.
 
 **The family indexes justifications, not sentences.**  A minted `(person A)` and an
 authored `(person A)` in one context are one sentex, so no key over the sentence tells

@@ -94,7 +94,7 @@ DOC_SIZE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(DOC_SIZE)
 
 # Directories scanned, and the extensions scanned inside them.
-SCAN_DIRS = ["src", "test", "bench", "docs", "handbook", "scripts", "resources/kb"]
+SCAN_DIRS = ["src", "test", "bench", "docs", "scripts", "resources/kb"]
 SCAN_EXT = (".clj", ".cljc", ".cljs", ".md", ".py", ".sh", ".txt", ".edn")
 # Directory names never descended into, wherever they appear: build output, vendored
 # code, and the large gitignored working directories a bench tree keeps. A sibling
@@ -618,6 +618,8 @@ def main():
             rc |= seed(label, path, header, counts)
         else:
             rc |= check(label, path, message, detail)
+    if not any(f in sys.argv for f in ("--list", "--update", "--seed")):
+        print(f"prose: {len(hits)} files read")
     return rc
 
 

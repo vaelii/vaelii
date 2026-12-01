@@ -16,6 +16,7 @@
             [taoensso.trove :as trove]
             [vaelii.core :as v]
             [vaelii.impl.context-nat :as cn]
+            [vaelii.impl.except :as exc]
             [vaelii.impl.nat :as nat]
             [vaelii.impl.nat-read :as nat-read]
             [vaelii.impl.point-order :as po]
@@ -519,6 +520,76 @@
           (is (= above (ev-cx (first justs)))))
         (testing "each fact is a route of its own"
           (is (= [above 'CxUniverse] (map ev-cx justs))))))))
+
+(tu/deftest-kb a-context-nat-pair-of-one-function-at-two-arities-orders-nothing
+  ;; Every pair supplier demands a shared position: the product-key groups skip a pair
+  ;; whose expressions differ in length.  `reorder-pair` reads the pair past that demand,
+  ;; and `pair-routes` reads the shorter expression past its end.  A pair of one function
+  ;; at two arities orders nothing, arriving or leaving.
+  (tu/with-terms [meeting Room3 Noon someR]
+    (let [app1 (list meeting Room3)
+          app2 (list meeting Room3 Noon)]
+      (v/assert kb (list 'result meeting 'context) 'CxUniverse)
+      (v/assert kb '(holiday NewYear) app1)
+      (v/assert kb '(weather Cold) app2)
+      (v/assert kb (list 'contextArgSubrelation meeting 1 someR) 'CxUniverse)
+      (let [a (:context (tu/sentex-matching kb '(holiday NewYear) app1))
+            b (:context (tu/sentex-matching kb '(weather Cold) app2))]
+        (testing "both mints were made, at two different arities"
+          (is (and (some? a) (some? b) (not= a b))))
+        (testing "an arriving contextsOrderedBothWays of the mismatched pair orders nothing"
+          (is (some? (v/assert kb (list 'contextsOrderedBothWays a b) 'CxUniverse))))
+        (testing "and an edge of the pair arriving and leaving belief orders nothing"
+          (let [e (v/assert kb (list 'genlCx a b) 'CxUniverse)]
+            (v/retract! kb e)
+            (is (some? e))))))))
+
+(tu/deftest-kb the-withdrawal-read-agrees-with-the-belief-read-on-a-materialized-edge-across-a-cut
+  ;; The edge materializes from the default CxUniverse fact `(subFooOf mterm yterm)`.  A
+  ;; denial in CxV places its defeat there; CxR sees CxV only through an excepted edge.
+  ;; Both the belief read and the withdrawal read consult the unscoped ancestor set for
+  ;; the materialized edge, so they answer it alike across the cut.
+  (tu/with-terms [CxV CxR]
+    (let [cxfn  (declare-datetime-dimension! kb)
+          M     {:strength :monotonic}
+          yterm (list 'DatetimeFn "2000")
+          mterm (list 'DatetimeFn "2000-01")
+          year  (list cxfn 'CxMonad yterm)
+          month (list cxfn 'CxMonad mterm)
+          rfact (list 'subFooOf mterm yterm)]
+      (v/assert kb rfact 'CxUniverse)
+      (v/assert kb '(holiday NewYear) year)
+      (v/assert kb '(weather Cold) month)
+      (v/assert kb (list 'contextArgSubrelation cxfn 2 'subFooOf) 'CxUniverse)
+      (let [ky (:context (tu/sentex-matching kb '(holiday NewYear) year))
+            km (:context (tu/sentex-matching kb '(weather Cold) month))
+            Em (:id (tu/sentex-matching kb (list 'genlCx km ky) 'CxUniverse))]
+        (v/assert kb (list 'genlCx CxV 'CxUniverse) 'CxUniverse M)
+        (let [c (v/assert kb (list 'genlCx CxR CxV) 'CxUniverse M)]
+          (v/assert kb (list 'not rfact) CxV M)
+          (testing "the producer materialized the edge, and the route fact holds at CxUniverse"
+            (is (some? Em))
+            (is (true? (v/ask? kb rfact 'CxUniverse))))
+          (testing "a reader above the vantage withdraws the edge on both readings"
+            (is (true? (v/sees? kb CxR CxV)))
+            (let [st (v/belief-status kb Em CxR)]
+              (is (false? (:believed? st))
+                  "the denial below the reader hides the edge for the belief read")
+              (is (true? (:withdrawn? st))
+                  "and the withdrawal read sees the same defeat")))
+          (v/assert kb (list 'except (list 'sentexHandle c)) CxV M)
+          (is (not (v/sees? kb CxR CxV)) "the excepted edge takes CxV out of CxR's scoped set")
+          (testing "the withdrawal read keeps reading the vantage for the materialized edge"
+            (let [st (v/belief-status kb Em CxR)]
+              (is (false? (:believed? st))
+                  "the belief read answers from the unscoped set")
+              (is (true? (:withdrawn? st))
+                  "and the two readings of the same materialized edge answer alike")))
+          (testing "the verdicts and the hiding defeats read the set the withdrawal read reads"
+            (is (not-any? #{:supports} (vals (v/justification-verdicts kb Em CxR)))
+                "no justification of the withdrawn edge reads :supports at the reader")
+            (is (seq (exc/defeats-hiding kb Em CxR))
+                "the defeat that withdraws the edge is named at the reader")))))))
 
 ;; ---- the context slot reads back through the ranks it was written under ---
 

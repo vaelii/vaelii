@@ -228,8 +228,11 @@
       (flush!))
     nil)
 
-  ;; one wipe of the shared dictionary, after both structures that reference it are reset
-  (clear-index! [_] (t-clear! trie) (p/kv-clear! roots) (tok/clear-tokens! dict) nil))
+  ;; one wipe of the shared dictionary; the mapped image's arena closes first
+  (clear-index! [_]
+    (snapshot-types/snapshot-close! trie)
+    (snapshot-types/snapshot-close! roots)
+    (t-clear! trie) (p/kv-clear! roots) (tok/clear-tokens! dict) nil))
 
 ;; ---- the index before the write -------------------------------------------------
 
@@ -316,13 +319,28 @@
   (let [{:keys [dict trie roots]} (state-for space)]
     (->ColumnarIndexStore dict trie roots (kv/->KvIndexStore roots))))
 
+(defn close-index!
+  "Release the mapped image a columnar index holds, if any.  `core/close!` calls this
+  after the directory's close has written the image, so a KB's mapped sections are
+  unmapped at close rather than when the collector reaches the buffers.  A no-op on a
+  non-columnar store."
+  [store]
+  (when (instance? ColumnarIndexStore store)
+    (snapshot-types/snapshot-close! (:trie store))
+    (snapshot-types/snapshot-close! (:roots store)))
+  store)
+
 (defn drop-state-space!
   "Forget the {dict, trie, roots} state held under `space` — the columnar twin of
   `vaelii.impl.memory/drop-index-space!`, `core/close!`'s release of the RAM index a
   disk-backed KB derived.  A no-op for a `space` nothing holds; returns true when an entry
   was dropped."
   [space]
-  (let [had? (contains? @state-spaces space)]
+  (let [st   (@state-spaces space)
+        had? (contains? @state-spaces space)]
+    (when st
+      (snapshot-types/snapshot-close! (:trie st))
+      (snapshot-types/snapshot-close! (:roots st)))
     (swap! state-spaces dissoc space)
     had?))
 
@@ -348,7 +366,7 @@
 (caches/register-derived
  {:id :R13 :label "Mapped index roots" :kind :index :keyed-by :value :reads [:index]
   :holds-content? false
-  :retired-by {:stored :K :removed :K :respelled :K}
+  :retired-by {:stored :K :removed :K :respelled :K :closed :W}
   :computed :write :imaged? false
   :value (fn [kb] (let [store (:index kb)]
                     (when (columnar? store)

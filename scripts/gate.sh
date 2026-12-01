@@ -91,11 +91,11 @@
 #   PERF_TOLERANCE  passed to `lein perf --tolerance` — raise it on a loaded box
 #
 # Each stage streams to its own log, tailable while it goes.  On the console a
-# stage is ONE chunk — its command, then its verdict, then its detail, printed
-# together when it finishes and set off by a blank line — so a stage appears as one
-# block with its context attached rather than a header at the top and a result
-# far below.  A failing stage prints the tail of its log inline; the whole log is
-# always on disk.
+# stage is ONE chunk: its verdict, then its detail, printed together when it finishes.
+# Off a terminal the stage's command heads the chunk and a blank line sets it off.  On
+# one the chunks stack under the banner, and a running stage's rows stand live under
+# its bar.  A failing stage prints the tail of its log inline; the whole log is always
+# on disk.
 #
 # Every one of those says which REVISION it is a verdict about — the banner, each
 # stage log's first line, and the closing pass/fail line — and the closing line says
@@ -154,8 +154,14 @@ TAIL_LINES=40
 
 fail_fast=0; quick=0; all=0; sequential=0; brief=0; release=0; with_perf=0
 jobs="${GATE_JOBS:-}"; skip=(); only=()
+# `--tty` / `--no-tty` come from the `lein gate` alias, which reads leiningen's
+# `System/console`: lein-shell pipes this script's stdout, so `-t 1` cannot say whether a
+# terminal is watching.  Run directly, `-t 1` answers.
+IS_TTY=0; [[ -t 1 ]] && IS_TTY=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --tty)       IS_TTY=1; shift ;;
+    --no-tty)    IS_TTY=0; shift ;;
     --fail-fast) fail_fast=1; shift ;;
     --quick)     quick=1; shift ;;
     # perf is opt-in: `--release` is the full gate (lint + test + uberjar + perf), `--perf`
@@ -187,25 +193,22 @@ done
 gate_cmd="lein gate"; gate_label="gate"
 [[ $release -eq 1 ]] && { gate_cmd="lein release-gate"; gate_label="release gate"; }
 
-# Colour: VAELII_COLOR=always|never forces; otherwise on for a capable terminal.
-# `lein gate` pipes our stdout, so key off TERM as well as `-t 1` — TERM survives
-# the pipe where the tty test does not.
-color=0
-case "$(printf '%s' "${VAELII_COLOR:-}" | tr '[:upper:]' '[:lower:]')" in
-  always) color=1 ;;
-  never)  color=0 ;;
-  *) [[ -z "${NO_COLOR:-}" && -z "${CI:-}" \
-        && ( -t 1 || ( -n "${TERM:-}" && "${TERM:-}" != dumb ) ) ]] && color=1 ;;
-esac
-if [[ $color -eq 1 ]]; then
-  GREEN=$'\e[32m'; RED=$'\e[1;31m'; DIM=$'\e[2m'; BOLD=$'\e[1m'; RST=$'\e[0m'
-else
-  GREEN=''; RED=''; DIM=''; BOLD=''; RST=''
-fi
+# Colour follows `ui_color_wanted` (scripts/lib/ui.sh); the names below are its palette's
+# roles.  `lein gate` pipes our stdout, so TERM answers where `-t 1` cannot.
+# shellcheck source=scripts/lib/ui.sh
+. "$ROOT/scripts/lib/ui.sh"
+# shellcheck source=scripts/lib/perf-report.sh
+. "$ROOT/scripts/lib/perf-report.sh"
+# shellcheck source=scripts/lib/shard-rows.sh
+. "$ROOT/scripts/lib/shard-rows.sh"
+color=0; ui_color_wanted "$IS_TTY" && color=1
+ui_init "$color"
+GREEN="$U_OK"; RED="$U_BOLD$U_ERR"; DIM="$U_MUTED"; BOLD="$U_BOLD"; RST="$U_OFF"; ACC="$U_ACC"
 
-# The live perf bar repositions the cursor, so it wants a real terminal — not merely
-# colour, which `VAELII_COLOR=always` can force onto a pipe where cursor motion is noise.
-live=0; [[ $color -eq 1 && -t 1 ]] && live=1
+# The live frames repaint in place, so they want a real terminal — not merely colour,
+# which `VAELII_COLOR=always` can force onto a pipe where cursor motion is noise.
+live=0; [[ $color -eq 1 && $IS_TTY -eq 1 ]] && live=1
+COLS=$(ui_cols); (( COLS > 110 )) && COLS=110
 
 # ---- interruption -------------------------------------------------------
 #
@@ -279,8 +282,8 @@ note_interrupted () {          # note_interrupted <signal-name>
 
 # shellcheck disable=SC2317,SC2329  # ditto — `trap 'interrupted INT' INT`
 interrupted () {               # interrupted <signal-name>
-  trap - INT TERM              # a second one is the OS's now
-  printf '\e[?25h'             # the perf bar may have hidden the cursor; put it back
+  trap '' INT TERM   # the stop ends in SIGKILL within 5 s; a signal now would cut it short
+  printf '\e[?25h'             # a live frame may have hidden the cursor; put it back
   printf '\n%sgate interrupted (SIG%s)%s %s— stopping the stages%s\n' \
     "$RED" "$1" "$RST" "$DIM" "$RST"
   # A bare `wait` reaps every stage, not just the one being waited on when the signal
@@ -321,17 +324,10 @@ trap 'interrupted TERM' TERM
 # `interrupted` exits through this trap too, so a held gate slot is released on every exit
 trap gate_slot_release EXIT
 
-# The banner, in `announce`'s shape: what this gate is a verdict about, and where
-# its logs are.  Read once here and again at the end, because a gate is minutes
-# long on a checkout several writers work in.
+# What this gate is a verdict about, read once here and again at the end, because a gate
+# is minutes long on a checkout several writers work in.  The banner prints once the
+# stages are decided (`banner`, below).
 gate_rev=$(revision_hash)
-# Each banner leads with the command that reproduces that section, so the whole
-# line copy-pastes to re-run it and the `#` turns the blurb and log path into a
-# shell comment.  No `==>`/label gutter before the command — that would break the
-# paste.  The gate affords this where the matrix cannot: three short stages, not a
-# dozen-wide column of `-Dvaelii.disk.dir=…` launches (test-matrix.sh says why).
-printf '%s%s%s  %s# %s — logs in %s%s\n' \
-  "$BOLD" "$gate_cmd" "$RST" "$DIM" "$(revision_line)" "$OUT" "$RST"
 
 announce () {                  # announce <name> <blurb> <cmd...>
   local name="$1" blurb="$2"; shift 2
@@ -342,8 +338,23 @@ announce () {                  # announce <name> <blurb> <cmd...>
   # the gate invocation that runs it.
   local cmd="$*"
   [[ "$name" == uberjar ]] && cmd="lein gate --only uberjar"
-  printf '%s%s%s  %s# %s → %s%s\n' \
-    "$BOLD" "$cmd" "$RST" "$DIM" "$blurb" "$OUT/$name.log" "$RST"
+  printf '%s%s%s%s  %s# %s → %s%s\n' \
+    "$BOLD" "$ACC" "$cmd" "$RST" "$DIM" "$blurb" "$OUT/$name.log" "$RST"
+}
+
+# The banner is a title rule naming the gate and its stages in the order they run.  Under
+# it is the command that reproduces the run: the line copy-pastes to re-run it, and the
+# `#` turns the revision and the log directory into a shell comment.
+banner () {
+  local plan="" sep=" ‖ "
+  [[ $sequential -eq 1 ]] && sep=" → "
+  wanted lint && plan="lint"
+  wanted test && plan="${plan:+$plan$sep}test"
+  [[ $uberjar_opted -eq 1 ]] && wanted uberjar && plan="${plan:+$plan → }uberjar"
+  [[ $perf_opted -eq 1 ]] && wanted perf && plan="${plan:+$plan → }perf"
+  printf '%s\n' "$(ui_rule "$COLS" "$gate_label" "${plan:+$plan · }$(revision_brief)")"
+  printf '%s%s%s%s  %s# %s — logs in %s%s\n' \
+    "$BOLD" "$ACC" "$gate_cmd" "$RST" "$DIM" "$(revision_line)" "$OUT" "$RST"
 }
 
 # ---- what each stage actually checked ------------------------------------
@@ -362,39 +373,56 @@ announce () {                  # announce <name> <blurb> <cmd...>
 # part that does not move when somebody rewrites a summary line.
 #
 # Passing stages only: a failing one prints its log tail, which is this and more.
-strip_ansi () { sed 's/\x1b\[[0-9;]*m//g'; }
+
+# lint_lines <log> prints lint.sh's report lines from its plain log, indented under the
+# stage.  lint.sh indents every check row by two, and nothing else: not its title rule,
+# not its verdict.  Off a terminal it prints a check's row head when the check starts.
+lint_lines () {
+  ui_strip "$1" 2>/dev/null | grep -a '^  ' | sed 's/^  /        /'
+}
+
+# lint_row <line> prints one lint_lines line in the palette: the label in ink, the mark in
+# its verdict's colour, the numbers lit, and `clean` or `pass` in the pass colour.  A row
+# head with no mark is a running check and gets the spinner.  Any other line (a failure's
+# detail, the clj-kondo version note) prints muted.
+lint_row () {
+  local re='^( *)([a-z][a-z0-9-]*)( +)(✓|✗)(.*)$' head='^( *)([a-z][a-z0-9-]*) *$' mark rest
+  if [[ "$1" =~ $re ]]; then
+    mark="${GREEN}✓${RST}"; [[ "${BASH_REMATCH[4]}" == "✗" ]] && mark="${RED}✗${RST}"
+    rest=$(ui_nums "${BASH_REMATCH[5]}")
+    rest="${rest//· clean/· ${GREEN}clean${DIM}}"; rest="${rest//· pass/· ${GREEN}pass${DIM}}"
+    printf '%s%s%s%s%s%s%s' "${BASH_REMATCH[1]}" "$U_INK" "${BASH_REMATCH[2]}" "$RST" \
+      "${BASH_REMATCH[3]}" "$mark" "$rest"
+  elif [[ "$1" =~ $head ]]; then
+    printf '%s%s%-11s%s %s%s%s' "${BASH_REMATCH[1]}" "$U_INK" "${BASH_REMATCH[2]}" "$RST" \
+      "$ACC" "${UI_SPIN[FRAME_TICK % 10]}" "$RST"
+  else
+    printf '%s%s%s' "$DIM" "$1" "$RST"
+  fi
+}
 
 stage_detail () {              # stage_detail <name>
   [[ $brief -eq 0 ]] || return 0
-  local name="$1" log="$OUT/$1.log" names
+  local name="$1" log="$OUT/$1.log" line
   [[ -r "$log" ]] || return 0
   case "$name" in
     lint)
       # lint.sh indents every check row by two and nothing else — not its header,
       # not its verdict — so this is its check list verbatim, the clj-kondo version
       # note included when it fires.
-      grep '^  ' "$log" | sed 's/^  /        /' ;;
+      lint_lines "$log" | while IFS= read -r line; do printf '%s\n' "$(lint_row "$line")"; done ;;
     perf)
-      # Thirty-nine names is a list rather than a column. The log's own closing
-      # line owns the count; these are what the count was over. Wrapped under a
-      # hanging indent computed from the label, so a run with a three-digit count
-      # still lines up.
-      names=$(grep -oE '^  [a-z][a-z0-9-]+ +(PASS|FAIL)' "$log" \
-                | awk '{print $1}' | paste -sd, - | sed 's/,/, /g')
-      [[ -n "$names" ]] || return 0
-      printf '%s\n' "$names" | fold -s -w 64 | sed 's/[[:space:]]*$//' \
-        | awk -v n="$(grep -c -E '^  [a-z][a-z0-9-]+ +(PASS|FAIL)' "$log")" '
-            NR == 1 { label = sprintf("        %s check(s): ", n)
-                      pad = sprintf("%*s", length(label), "")
-                      print label $0; next }
-            { print pad $0 }' ;;
+      # scripts/lib/perf-report.sh's digest: what the stage's `lein perf` would have
+      # printed on a terminal of its own.
+      perf_digest "$log" "        "
+      ui_strip "$log" | grep -E '^[0-9]+ (check\(s\) ok|of [0-9]+ checks)' \
+        | tail -1 | sed "s/^/        $DIM/; s/\$/$RST/" ;;
     test)
       # The shard banner and the aggregate, which together say how much ran and
       # how it was cut up. Namespace names are 222 lines and live in the log.
-      grep -hoE 'running [0-9]+ namespaces at [^ ]+ across [0-9]+ shard\(s\)' "$log" \
-        | head -1 | sed 's/^/        /'
-      grep -hoE 'Ran [0-9]+ tests containing [0-9]+ assertions' "$log" \
-        | tail -1 | sed 's/^/        /' ;;
+      { grep -hoE 'running [0-9]+ namespaces at [^ ]+ across [0-9]+ shard\(s\)' "$log" | head -1
+        grep -hoE 'Ran [0-9]+ tests containing [0-9]+ assertions' "$log" | tail -1
+      } | while IFS= read -r line; do printf '        %s\n' "$(ui_nums "$line")"; done ;;
     reflect|jvm)
       grep -vE '^#|^\s*$' "$log" | head -3 | sed 's/^/        /' ;;
     uberjar)
@@ -405,13 +433,14 @@ stage_detail () {              # stage_detail <name>
 report_stage () {              # report_stage <name> <exit-code> <seconds>
   local name="$1" code="$2" t1="$3" log="$OUT/$1.log"
   if [[ $code -eq 0 ]]; then
-    printf '    %s✓%s %-5s %s[%ds]%s\n' "$GREEN" "$RST" "$name" "$DIM" "$t1" "$RST"
+    printf '  %s✓%s %s%-7s%s %s%s%s\n' "$GREEN" "$RST" "$BOLD" "$name" "$RST" "$DIM" "$(ui_dur "$t1")" "$RST"
     if [[ $color -eq 1 ]]; then stage_detail "$name"
-    else stage_detail "$name" | strip_ansi; fi
+    else stage_detail "$name" | ui_strip; fi
     pass=$((pass + 1))
   else
-    printf '    %s✗ %-5s FAILED (exit %d)%s %s[%ds]%s\n' \
-      "$RED" "$name" "$code" "$RST" "$DIM" "$t1" "$RST"
+    local where=""; [[ $live -eq 1 ]] && where=" · $log"
+    printf '  %s✗ %-7s FAILED (exit %d)%s %s%s%s%s\n' \
+      "$RED" "$name" "$code" "$RST" "$DIM" "$(ui_dur "$t1")" "$where" "$RST"
     printf '%s' "$DIM"
     # What to echo under a red stage depends on what its log is.  lint.sh already
     # prints one line per passing check and the full detail of only the FAILED
@@ -432,45 +461,105 @@ report_stage () {              # report_stage <name> <exit-code> <seconds>
   fi
 }
 
-# ---- the live perf bar ---------------------------------------------------
+# ---- the live frames ------------------------------------------------------
 #
-# perf runs about an hour of scaling checks and reports them all at once at the end, so its stage
-# would otherwise be a blank wait.  Under a live terminal it gets a filling bar instead.
-# `vaelii.bench.perf` names its check total in the opening banner and prints a
-# `perf-progress k/total …` marker as each check finishes; `perf_bar` reads the total from
-# the banner and counts the markers.  The bar is the matrix's shape — filled green, the
-# unreached tail dim grey (scripts/test-matrix.sh carries the same glyphs and the
-# non-UTF-8-locale note on why `${s}` is braced).
-bar () {                                            # bar <reached> <total> <width>
-  local reached="$1" total="$2" w="$3" fill i s=""
-  (( total < 1 )) && total=1
-  fill=$(( reached * w / total )); (( fill > w )) && fill=w
-  s="${GREEN}"
-  for ((i = 0; i < w; i++)); do
-    if   (( i <  fill )); then s="${s}━"
-    elif (( i == fill )); then s="${s}╾${DIM}"
-    else                       s="${s}─"
-    fi
-  done
-  printf '%s%s' "$s" "$RST"
+# Under a live terminal a running stage is a frame repainted in place below its command
+# line, then erased so `report_stage` prints the verdict where it stood.  Each stage's
+# frame reads that stage's log, and nothing else:
+#
+#   lint     the check rows reported, out of the count lint.sh's title rule names, and
+#            under the bar the rows themselves, a running check's with the spinner
+#   test     the namespaces the shards have entered (`lein test <ns>` lines), out of the
+#            count test-parallel.sh's banner names, and the tests failing so far; under
+#            the bar a row per shard (scripts/lib/shard-rows.sh)
+#   uberjar  the namespaces AOT-compiled (`Compiling <ns>` lines), out of the source files
+#   perf     scripts/lib/perf-report.sh's frame: the gauge, the estimate of the time left,
+#            each worker's check, a failing check at the top and the newest verdicts
+#
+# The rows under the bars share the terminal's height less the bars and a spare row
+# (FRAME_LEFT), and lint leaves the test stage FRAME_KEEP of them.  A list over its share
+# gives the rows past it a count.
+FRAME_TICK=0; FRAME_LEFT=0; FRAME_KEEP=0; SHARD_END=()
+SRC_NS=$(find src -name '*.clj' -o -name '*.cljc' 2>/dev/null | wc -l | tr -d ' ')
+
+# frame_row <name> <reached> <total> <escape> <text> paints one stage's gauge row.
+# shellcheck disable=SC2329  # runs through ui_watch's "$@"
+frame_row () {
+  local name="$1" reached="$2" total="$3" col="$4" text="$5" bw
+  bw=$(( COLS - 14 - ${#text} - 2 )); (( bw > 40 )) && bw=40; (( bw < 10 )) && bw=10
+  ui_paint "$(printf '  %s%s%s %s%-7s%s %s  %s' "$ACC" "${UI_SPIN[FRAME_TICK % 10]}" "$RST" \
+    "$BOLD" "$name" "$RST" "$(ui_bar "$reached" "$total" "$bw" "$col")" "$(ui_nums "$text")")"
 }
 
-# Repaint a one-line bar for the perf stage while <pid> runs, in place with `\r`, then
-# erase it so `report_stage` prints the verdict where it stood.  The `sleep` is backgrounded
-# and waited on for the same reason the stages are — a foreground `sleep` swallows the ^C
-# and the INT trap never runs (see the interruption note above).
-perf_bar () {                                       # perf_bar <pid> <log>
-  local pid="$1" log="$2" total reached
-  printf '\e[?25l'                                  # hide the cursor while it repaints
-  while kill -0 "$pid" 2>/dev/null; do
-    total=$(grep -oE '[0-9]+ check\(s\)' "$log" 2>/dev/null | grep -oE '[0-9]+' | head -1)
-    [[ -n "$total" ]] || total=0
-    reached=$(grep -c '^perf-progress ' "$log" 2>/dev/null); reached=${reached:-0}
-    printf '\r\e[K    %s  %s%s/%s%s' \
-      "$(bar "$reached" "$total" 28)" "$DIM" "$reached" "$total" "$RST"
-    sleep 0.5 & wait $! 2>/dev/null
+# frame_stage <name> <t0> paints the row for one running stage.
+# shellcheck disable=SC2329  # runs through ui_watch's "$@"
+frame_stage () {
+  local name="$1" t0="$2" log="$OUT/$1.log" total reached bad col="$ACC" text el v
+  el=$(ui_dur $((SECONDS - t0)))
+  case "$name" in
+    lint)
+      total=$(ui_strip "$log" 2>/dev/null | grep -m1 -oE '[0-9]+ checks · ' | grep -oE '[0-9]+')
+      reached=$(ui_strip "$log" 2>/dev/null | grep -cE '^  [a-z][a-z0-9-]* +[✓✗]')
+      bad=$(ui_strip "$log" 2>/dev/null | grep -cE '^  [a-z][a-z0-9-]* +✗')
+      v=$(ui_strip "$log" 2>/dev/null | grep -E '^lint: [0-9]+/[0-9]+' | tail -1)
+      (( bad > 0 )) && col="$RED"
+      text="$reached/${total:-?} checks · $el"
+      (( bad > 0 )) && text="$text · $bad failed"
+      [[ -n "$v" ]] && text="${v#lint: } · reported once test ends"
+      frame_row lint "$reached" "${total:-1}" "$col" "$text"
+      local rows=() line i max=$(( FRAME_LEFT - FRAME_KEEP ))
+      while IFS= read -r line; do rows+=("$line"); done < <(lint_lines "$log")
+      i=0
+      if (( ${#rows[@]} > max )); then
+        i=$(( ${#rows[@]} - max + 1 )); (( max > 0 )) && ui_paint "        $DIM$i rows more$RST"
+      fi
+      for (( ; i < ${#rows[@]} && max > 0; i++ )); do ui_paint "$(lint_row "${rows[i]}")"; done
+      FRAME_LEFT=$(( FRAME_LEFT - (${#rows[@]} < max ? ${#rows[@]} : (max > 0 ? max : 0)) ))
+      FRAME_KEEP=0 ;;
+    test)
+      total=$(grep -oE 'running [0-9]+ namespaces' "$log" 2>/dev/null | grep -oE '[0-9]+' | head -1)
+      local shards
+      shards=$(grep -oE 'across [0-9]+ shard' "$log" 2>/dev/null | grep -oE '[0-9]+' | head -1)
+      reached=$(cat "$OUT"/test.shard-*.log 2>/dev/null | grep -acE '^lein test [A-Za-z0-9._-]+$')
+      bad=$(cat "$OUT"/test.shard-*.log 2>/dev/null | grep -aoE '^lein test :only [^ ]+' | sort -u | wc -l | tr -d ' ')
+      (( bad > 0 )) && col="$RED"
+      text="$reached/${total:-?} namespaces${shards:+ · $shards shard(s)} · $el"
+      (( bad > 0 )) && text="$text · $bad failing"
+      frame_row test "$reached" "${total:-1}" "$col" "$text"
+      frame_shards "$t0" "${shards:-0}" ;;
+    uberjar)
+      reached=$(grep -c '^Compiling ' "$log" 2>/dev/null)
+      if grep -q 'standalone\.jar' "$log" 2>/dev/null; then text="loading vaelii.core from the jar · $el"
+      elif grep -q '^Created ' "$log" 2>/dev/null; then text="writing the standalone jar · $el"
+      else text="$reached/$SRC_NS namespaces compiled · $el"; fi
+      frame_row uberjar "$reached" "$SRC_NS" "$col" "$text" ;;
+  esac
+}
+
+# frame_shards <t0> <shards> paints a row per shard under the test bar, in shard order,
+# within FRAME_LEFT; the shards past it become one count.
+# shellcheck disable=SC2329  # runs through ui_watch's "$@"
+frame_shards () {
+  local t0="$1" n="$2" b max=$FRAME_LEFT
+  (( n > max )) && max=$(( max - 1 ))
+  for ((b = 1; b <= n; b++)); do
+    [[ -z "${SHARD_END[b]:-}" ]] && shard_done "$OUT" "$b" && SHARD_END[b]=$SECONDS
+    (( b <= max )) && [[ -f "$OUT/test.shard-$b.log" ]]       && ui_paint "$(shard_row "$OUT" "$b" "$t0" "${SHARD_END[b]:-$SECONDS}" "      ")"
   done
-  printf '\r\e[K\e[?25h'                            # erase the bar; the verdict prints here
+  (( n > FRAME_LEFT && FRAME_LEFT > 0 )) && ui_paint "        $DIM$(ui_nums "$(( n - max )) shards more")$RST"
+  return 0
+}
+
+# frame_stages <name>:<t0>… paints one row per named stage, each timed from its own start,
+# and under each its rows: the lint ‖ test frame.
+# shellcheck disable=SC2329  # runs through ui_watch's "$@"
+frame_stages () {
+  local a
+  FRAME_TICK=$((FRAME_TICK + 1))
+  # UI_HEIGHT is the height ui_frame_start just read, so this tick needs no second `stty`.
+  FRAME_LEFT=$(( UI_HEIGHT - 2 - $# )); FRAME_KEEP=0
+  [[ $# -gt 1 && " $* " == *" test:"* ]] && FRAME_KEEP=4
+  for a in "$@"; do frame_stage "${a%%:*}" "${a#*:}"; done
 }
 
 run_stage () {                 # run_stage <name> <blurb> <cmd...>
@@ -478,8 +567,9 @@ run_stage () {                 # run_stage <name> <blurb> <cmd...>
   if ! wanted "$name"; then skipped+=("$name"); return 0; fi
 
   local t0 code
-  echo                         # a blank line sets each stage off as its own chunk
-  announce "$name" "$blurb" "$@"
+  # Off a terminal a blank line and the stage's command set each stage off as its own
+  # chunk.  On one the stage rows stack under the banner, a frame each while it runs.
+  [[ $live -eq 1 ]] || { echo; announce "$name" "$blurb" "$@"; }
   t0=$SECONDS
   # Captured, never piped: a pipeline reports the *last* command's status, which
   # is how a green gate over a red suite happens.  The header first and the stage
@@ -491,10 +581,14 @@ run_stage () {                 # run_stage <name> <blurb> <cmd...>
   revision_header "$name" >"$OUT/$name.log"
   [[ "$name" == test ]] && gate_slot_note >>"$OUT/$name.log"
   spawn "$OUT/$name.log" "$@"
-  # perf alone gets the live bar: it is the one stage that runs by itself with nothing to
-  # show meanwhile.  The bar loop returns when the process exits, and the `wait` below then
-  # reaps its retained status — polling with `kill -0` never consumed it.
-  [[ "$name" == perf && $live -eq 1 ]] && perf_bar "$spawned_pid" "$OUT/$name.log"
+  # The frame loop returns when the process exits, and the `wait` below then reaps its
+  # retained status — polling with `kill -0` never consumed it.
+  if [[ $live -eq 1 ]]; then
+    case "$name" in
+      perf) ui_watch "$spawned_pid" perf_frame "$OUT/perf.log" "$t0" "    " ;;
+      *)    ui_watch "$spawned_pid" frame_stages "$name:$t0" ;;
+    esac
+  fi
   wait "$spawned_pid" 2>/dev/null     # 2>/dev/null: the job-done notice
   code=$?
   report_stage "$name" "$code" "$((SECONDS - t0))"
@@ -622,6 +716,8 @@ if [[ ${#only[@]} -gt 0 ]]; then
   for x in "${only[@]}"; do [[ "$x" == perf ]] && perf_opted=1; done
 fi
 
+banner
+[[ $live -eq 1 ]] && echo
 if [[ $sequential -eq 1 ]]; then
   # Cheapest first, so `--fail-fast` gets you the fast answer first.
   run_stage lint "static analysis" lein lint || true
@@ -635,11 +731,11 @@ if [[ $sequential -eq 1 ]]; then
   [[ $uberjar_opted -eq 1 ]] && { [[ $fail -gt 0 && $fail_fast -eq 1 ]] || run_stage uberjar "the standalone jar" build_uberjar || true; }
   [[ $perf_opted -eq 1 ]] && { [[ $fail -gt 0 && $fail_fast -eq 1 ]] || run_stage perf "the scaling claims" lein "${perf_args[@]}" || true; }
 else
-  # lint ‖ test, then perf alone — see SHAPE at the top.  Both start silently; each
-  # one's header prints WITH its verdict and detail as a single chunk when it
-  # finishes (below), so a concurrent stage is still one contiguous block to scan
-  # rather than a header up top and a result far down.  A one-line note names what
-  # is running so the console is not blank while they go.
+  # lint ‖ test, then perf alone — see SHAPE at the top.  Each stage prints its verdict
+  # and detail as one chunk when it finishes (below), so a concurrent stage is still one
+  # contiguous block to scan; off a terminal its command line heads the chunk.  Meanwhile
+  # a live terminal shows the lint ‖ test frame (`frame_stages`), and any other console
+  # one line naming what is running.
   lint_pid=""; test_pid=""; lint_t0=0; test_t0=0
   if wanted lint; then
     lint_t0=$SECONDS
@@ -657,9 +753,14 @@ else
   running=()
   [[ -n "$lint_pid" ]] && running+=("lint")
   [[ -n "$test_pid" ]] && running+=("test")
-  if [[ ${#running[@]} -gt 0 ]]; then
+  if [[ ${#running[@]} -gt 0 && $live -eq 0 ]]; then
     run_note="${running[*]}"; run_note="${run_note// / ‖ }"
     printf '  %srunning %s …%s\n' "$DIM" "$run_note" "$RST"
+  fi
+  # The frame holds both rows until lint ends, so lint reports as soon as it can; the
+  # test row then runs alone below lint's report.
+  if [[ $live -eq 1 && -n "$lint_pid" ]]; then
+    ui_watch "$lint_pid" frame_stages "lint:$lint_t0" ${test_pid:+"test:$test_t0"}
   fi
 
   # Reported lint-then-test regardless of which finishes first, so the report reads
@@ -672,19 +773,20 @@ else
     # table by now, and `wait` then returns 127 for a lint that passed (a 74-minute
     # wait, 2026-10-10).  Its log's verdict line records the same outcome.
     if [[ $lint_rc -eq 127 ]]; then
-      if sed 's/\x1b\[[0-9;]*m//g' "$OUT/lint.log" | grep -qE '^lint: ([0-9]+)/\1 clean'; then
+      if ui_strip "$OUT/lint.log" | grep -qE '^lint: ([0-9]+)/\1 clean'; then
         lint_rc=0
       else
         lint_rc=1
       fi
     fi
-    echo; announce lint "static analysis" lein lint
+    [[ $live -eq 1 ]] || { echo; announce lint "static analysis" lein lint; }
     report_stage lint "$lint_rc" "$((SECONDS - lint_t0))"
   fi
   if [[ -n "$test_pid" ]]; then
+    [[ $live -eq 1 ]] && ui_watch "$test_pid" frame_stages "test:$test_t0"
     wait "$test_pid" 2>/dev/null; test_rc=$?
     gate_slot_release
-    echo; announce test "$test_blurb" "${test_cmd[@]}"
+    [[ $live -eq 1 ]] || { echo; announce test "$test_blurb" "${test_cmd[@]}"; }
     report_stage test "$test_rc" "$((SECONDS - test_t0))"
   fi
   check_test_reflection
@@ -745,11 +847,11 @@ owed_advisory () {                 # owed_advisory <label> <regex> <what> <why> 
   hot=$(printf '%s\n' "$pending" | grep -E "$2" || true)
   [[ -n "$hot" ]] || return 0
   n=$(printf '%s\n' "$hot" | grep -c .)
-  printf '%s⚠ %s owed%s — %d %s file(s) about to land, and this gate did not run it:\n' \
-    "$BOLD" "$1" "$RST" "$n" "$3"
+  printf '%s⚠ %s owed%s %s— %d %s file(s) about to land, and this gate did not run it:%s\n' \
+    "$BOLD$U_WARN" "$1" "$RST" "$DIM" "$n" "$3" "$RST"
   printf '%s\n' "$hot" | head -8 | sed 's/^/    /'
-  [[ $n -gt 8 ]] && printf '    … and %d more\n' "$((n - 8))"
-  printf '  %s\n' "$4"
+  [[ $n -gt 8 ]] && printf '    %s… and %d more%s\n' "$DIM" "$((n - 8))" "$RST"
+  printf '  %s%s%s\n' "$DIM" "$4" "$RST"
   printf '  run %s at a revision holding them; one green run at the newest commit answers for every earlier one.\n\n' \
     "$5"
 }
@@ -765,27 +867,27 @@ perf_owed_advisory () {
   if [[ $perf_opted -eq 0 && -n "$checks" ]]; then
     if [[ "$checks" == all ]]; then n="every perf check"
     else n="$(tr ',' '\n' <<<"$checks" | grep -c .) perf check(s)"; fi
-    printf '%s⚠ perf owed%s — the change about to land reaches %s, and this gate did not run them:\n' \
-      "$BOLD" "$RST" "$n"
-    printf '  a change here can turn a cost super-linear — the test stage cannot see that.\n'
+    printf '%s⚠ perf owed%s %s— the change about to land reaches %s, and this gate did not run them:%s\n' \
+      "$BOLD$U_WARN" "$RST" "$DIM" "$n" "$RST"
+    printf '  %sa change here can turn a cost super-linear — the test stage cannot see that.%s\n' "$DIM" "$RST"
     printf '  run %slein perf --owed%s (%s-n%s names each and why) or %slein release-gate%s at a revision holding it;\n' \
-      "$BOLD" "$RST" "$BOLD" "$RST" "$BOLD" "$RST"
+      "$BOLD$ACC" "$RST" "$BOLD$ACC" "$RST" "$BOLD$ACC" "$RST"
     printf '  one green run at the newest commit answers for every earlier one.\n\n'
   fi
   probes=$(python3 scripts/perf-owed.py --base "$base" --kind probes 2>/dev/null) || probes=""
   [[ -n "$probes" ]] || return 0
-  printf '%s⚠ perf-ab owed%s — the change about to land reaches perf-ab probe(s) %s, and no gate stage times them in absolute ms:\n' \
-    "$BOLD" "$RST" "$probes"
-  printf '  %slein perf-ab %s --owed%s\n' "$BOLD" "$(git rev-parse --short "$base")" "$RST"
+  printf '%s⚠ perf-ab owed%s %s— the change about to land reaches perf-ab probe(s) %s, and no gate stage times them in absolute ms:%s\n' \
+    "$BOLD$U_WARN" "$RST" "$DIM" "$probes" "$RST"
+  printf '  %slein perf-ab %s --owed%s\n' "$BOLD$ACC" "$(git rev-parse --short "$base")" "$RST"
   printf '  run it at a revision holding them, from the primary, with the box idle.\n\n'
 }
 perf_owed_advisory
 { [[ $all -eq 0 ]] || ! wanted test; } && owed_advisory slow "$SLOW_OWED_RE" "index / TMS / inference" \
   "the ^:slow half holds the order sweeps and oracles over these files — :default skips it." \
-  "${BOLD}lein gate --all${RST} (or ${BOLD}lein test :slow${RST} alone)"
+  "${BOLD}${ACC}lein gate --all${RST} (or ${BOLD}${ACC}lein test :slow${RST} alone)"
 owed_advisory red "$RED_OWED_RE" "red-test" \
   "a red test that passes keeps its mark until a run of the :red selector names it." \
-  "${BOLD}lein test-red${RST}"
+  "${BOLD}${ACC}lein test-red${RST}"
 
 # The revision on the verdict line, since that is the line that gets reported.  A
 # gate is minutes long and this tree has several writers, so a commit landing
@@ -798,8 +900,11 @@ else
   at="at $gate_rev, and the tree moved to $end_rev during the run"
 fi
 
+# The verdict closes the run under a rule as long as the banner's, so the two bracket the
+# gate's output; the rule's right end holds the wall time.
+printf '%s\n' "$(ui_rule "$COLS" "" "$(ui_dur "$SECONDS")")"
 if [[ $fail -eq 0 ]]; then
-  printf '%s✓ %s passed%s %s — %d stage(s), logs in %s\n' "$GREEN" "$gate_label" "$RST" "$at" "$pass" "$OUT"
+  printf '%s✓ %s passed%s %s — %d stage(s), logs in %s\n' "$BOLD$GREEN" "$gate_label" "$RST" "$at" "$pass" "$OUT"
   exit 0
 fi
 printf '%s✗ %s failed%s %s — %s (%d of %d) — full output in %s\n' \

@@ -30,16 +30,18 @@ order is built one literal at a time, keeping only the minimal extensions — wh
 returns the smallest canonically-numbered form without enumerating the tie group's
 permutations.
 
-The comparison runs over the **whole rule** — antecedents, then consequent, then
-exception — because two orders can render identical antecedents and differ only in
-what the consequent says about them. Comparing antecedents alone leaves that decided
-by traversal order, and breaks dedup at tie groups as small as **two**. A lexical
-comparison of constant symbols is the last resort.
+The comparison runs over the **whole rule** (`sentex/cmp-render`): antecedents, then
+consequent. Two orders can render identical antecedents and differ only in what the
+consequent says about them: `(implies (and (p ?a ?b) (p ?c ?d)) (q ?a ?c))` renders
+`(q ?var0 ?var2)` one way round and `(q ?var2 ?var0)` the other. Comparing antecedents
+alone leaves that decided by traversal order, and breaks dedup at tie groups as small as
+**two**. A lexical comparison of constant symbols is the last resort. An `exceptWhen` is
+a separate meta-sentex, aligned to the rule's varmap after the rule is numbered.
 
 Cost is O(k²) numberings for any tie group whose literals are distinguishable at
 all. The hard shape is genuine **automorphism** — k antecedents of one predicate
 sharing no variables, a joinless cross product — where every ordering renders the
-identical antecedents and only the consequent (then the exception) separates them.
+identical antecedents and only the consequent separates them.
 The exact search would keep all k! orderings and pick the minimal consequent at the
 end; `prune-by-tail` instead folds the consequent into the search. Such a group is
 **joinless** (so every ordering renders the same antecedents) and **tail-isolated**
@@ -59,10 +61,12 @@ Two kinds of literal are **held back** in the author's order, because their
 position is operational rather than logical:
 
 - **Deferred (evaluable)** literals — which consume bindings rather than produce them.
-  `sentex/deferred-predicates` names twenty-two: `evaluate`, `lessThan`, `greaterThan`,
-  `matchesPattern`, `different`, `unknown`, the six value kinds (`integer`, `string`,
-  `number`, `boolean`, `keyword`, `character`), the five quantity comparisons, and the
-  five aggregation operators.
+  `sentex/deferred-predicates` names `evaluate`, `lessThan`, `greaterThan`,
+  `matchesPattern`, `different`, `unknown`, the
+  six value kinds and the six quantity comparisons. It also names the five aggregation
+  operators, the four structure relations
+  (`elementOf`, `cardinalityOf`, `multiplicityOf`, `valueAt`) and the five structure
+  predicates (`listOf`, `multisetOf`, `setOf`, `mapOf`, `entryOf`).
   A deferred literal ordered ahead of the literal that binds its variables is inapplicable and
   the rule silently stops firing, so `(evaluate ?z (+ ?x ?y))` stays after its binders.
 - The **recursive** literal of a recursive rule. Reordering it could turn a
@@ -183,10 +187,8 @@ the same way. The KB then holds the mints of the order that stated the mark firs
 (`argtype_entail_test/a-symmetric-mark-arriving-after-its-facts-leaves-the-mints-of-the-mark-arriving-first`).
 
 The migration is a **write**, so it leaves the records themselves canonical and `recover`
-reads a store that needs no reconciling (`recover_independence_test`). The alternative — an
-alias recording that two records mean one — would have to be rebuilt on every `recover`
-from records that still spell the fact two ways, and consulted for ever after by matching,
-retraction, the TMS and every handle entry point.
+reads a store that needs no reconciling (`recover_independence_test`,
+[defenses.md](defenses.md#a-late-mark-rewrites-the-stored-rows-not-an-alias-table)).
 
 ### A mark leaving hands the spellings back
 
@@ -399,6 +401,20 @@ edge below a commutative predicate does not make the sub-predicate commutative. 
 declaration reaches the facts already stored through the same `integrate/commute-existing`
 migration described above.
 
+### A generator's firing reads the component in canonical order
+
+The fan's arrangements are distinct bindings of one stored fact, so a rule over
+`(P ?a ?b)` fires once per arrangement. Before a **generator's** firing substitutes its
+consequent, `chain` sorts the terms bound at each commuting antecedent's component
+positions by `naming/compare-form` and reassigns the variables in position order, so both
+arrangements substitute the same consequent. A generator that mints a rule from the pair
+therefore mints one rule, and both firings share one justification. A variable another
+stored antecedent mentions keeps its value unless that antecedent declares the same
+component, so the reassignment does not move a term out of a fact the firing matched. The
+reassignment runs on the generator's firing path, not in `res/match-pattern`, so a query
+answers in the stored order. A rule that concludes a fact keeps both arrangements, so a
+rule over a predicate carrying a permuting mark draws its conclusion in each stored order.
+
 ## Compounds below the literal sorted
 
 The symmetric and commuting sorts apply to every compound below the literal as well as to
@@ -528,7 +544,7 @@ Bob)` does.
   and the deferred head step (`rewrite-query/head-reader`) take every unifier.
   `provers/concludes-goal?` and the node engine's `restates-goal?` ask whether one
   exists, and the consequent clash check (`integrity/consequent-clash`) and
-  `tactics/backchain-estimate` take the first. `quality/subsumes?` keeps
+  `tactics/backchain-estimate` take the first. `quality/subsumption` keeps
   `res/subsuming-unify`'s positional unifier, so `kb-quality` reports no rule covered by
   another whose head matches it only in another argument order.
 - **Cost.** A pair of compounds is unified in up to `g!` orders per component of `g`
@@ -590,7 +606,7 @@ equality migration restates each literal naming `E`, a slice's `natFormula` map 
 as a twin naming `a`. A slice whose map the twin restates to another slice's expression
 merges with that slice, the collision repair a merge owes
 ([nat.md](nat.md#rename-and-remove--keeping-the-11-invariant)). Retracting a fact the rewrite rests on takes the
-rewrite, its twins and that merge out (`temporal_capability_test/a-written-cxtimeoffn-of-a-meet-slice-reads-the-same-in-either-order-of-the-inclusion`).
+rewrite, its twins and that merge out (`temporal_capability_test/a-meet-slices-cxtimeof-reads-the-intersection-in-either-order-of-the-inclusion`).
 
 `special/note-meets!` queues `E` when a literal naming it, a fact between two of its
 arguments or the declaration is stored or removed, and the settle drains the queue.
@@ -639,9 +655,15 @@ Wrappers may nest — a defeasible forward rule — and never reach the stored s
 wraps, and the wrapper becomes the field.
 
 A combination the record cannot hold is refused `:not-well-formed` rather than resolved
-(`sentex/wrapper-stack-problems`): two different direction wrappers around one rule,
-two different head wrappers (`set/assumptionRule`, `set/hardConstraint`,
-`set/softConstraint`), or a head wrapper under a direction wrapper or `set/defaultRule`.
+(`sentex/wrapper-stack-problems`):
+
+- two different direction wrappers around one rule;
+- two different head wrappers (`set/assumptionRule`, `set/hardConstraint`,
+  `set/softConstraint`);
+- a head wrapper beside a direction wrapper, `set/defaultRule`, `set/solveRule` or
+  `set/oneJustificationRule`, at either depth;
+- `set/solveRule` beside `set/defaultRule`, since one answer set has no defeat to apply.
+
 A choice or constraint head is decided by a solve and never chained, so a direction or a
 default on one says nothing ([solving.md](solving.md)); a `:direction` opt on one is
 refused `:unknown-option` for the same reason. A wrapper repeated says one thing twice
@@ -653,24 +675,13 @@ direction or default wrapper resolves to the **one** sentex. Where the two spell
 disagree, the slot is then resolved from **content**: the union of the engines (`#{}` is
 the bottom, and a backward-only spelling joined with a forward-only one comes to
 `#{:forward :backward}`), and strict over defeasible — a rule somebody also stated without `set/defaultRule` is one
-they stated as holding outright. Both resolutions are commutative and idempotent, which is what the pair
-has to be: keying the slot on which assertion arrived first would let the same two
-assertions in the two orders reach two sets of beliefs, and order independence is
-not negotiable ([nmtms.md](nmtms.md)).
+they stated as holding outright. Both resolutions are commutative and idempotent, so the
+same two assertions in either order reach one record ([nmtms.md](nmtms.md)).
 
-A **third** slot resolves the same way, and for the same reason read one step
-further. `:strength` — the class the rule itself is held at, `opts :strength` at the
-entry point — is not in the identity key either, and it takes the **stronger** of the two
-assertions. A re-assert carrying no `:strength` states nothing about the class, so
-reading that silence as a downgrade would make `defeat-class` answer differently for
-the same two assertions in the two orders. No *belief* moves either way, nothing in
-the engine defeating a rule ([nmtms.md](nmtms.md)), which is why this one is about
-what a caller reads back rather than about what the KB believes. Narrowing any of
-the three is `retract!` and re-assert, never a second spelling.
-
-The **fact** entry point resolves its own `:strength` the same way and by the same argument,
-where belief does move: a re-asserted fact keeps the stronger mark, so a bare re-assert
-of known-true content cannot retire it ([nmtms.md](nmtms.md)).
+A **third** slot, `:strength`, the class the rule itself is held at, is not in the
+identity key either, and takes the **stronger** of the two assertions, as a re-asserted
+fact's does ([defenses.md](defenses.md#a-bare-re-assert-never-downgrades-the-class)).
+Narrowing any of the three is `retract!` and re-assert, never a second spelling.
 
 ## Polycanonicalization: one rule written, several stored
 
@@ -835,25 +846,11 @@ resolved, and a conclusion it derives stores its argument as written.
 ## What the shape checks cost
 
 The constructor asks a sentence several questions of the form *does any form in here look
-like X* — and for almost every sentence the answer is no. Seven such readings share two
-walks, `sentex/some-form` and `forms-where`, which short-circuit on the first hit, and
-`check-naf-closed` counts variable occurrences only once something consumes bindings.
-Against a `tree-seq` that builds a seq of every form before answering, that is 8–26× on
-the individual readings, 13× on a plain one-antecedent rule assert and 25× on a six —
-same answers, same depth-first pre-order.
-
-## Result
-
-So rules identical up to **variable names, antecedent order, symmetric or commuting argument
-order, and comparison direction** all dedup to one handle — with one carve-out the
-hold-back above states: a *deferred* literal and the *recursive* literal keep the
-author's relative order, since their position is operational, so two spellings that
-differ only in where those sit are two handles by design.
-
-And the folding has an unfolding beside it: a rule whose consequent conjoins or whose
-antecedent disjoins is stored as **several** handles, one per conjunct times one per
-alternative, each of them canonicalized on its own and each of them deduping against a
-twin somebody writes out by hand.
+like X*, and for almost every sentence the answer is no. Seven such readings share two
+walks, `sentex/some-form` and `forms-where`, which short-circuit on the first hit in
+depth-first pre-order, and `check-naf-closed` counts variable occurrences only once
+something consumes bindings
+([defenses.md](defenses.md#a-shape-check-walks-the-sentence-directly-not-through-tree-seq)).
 
 ## See also
 

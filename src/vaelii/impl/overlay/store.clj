@@ -166,14 +166,11 @@
         (p/kv-add-to-set meta-kv named-key h)))))
 
 (defn named-in-sentex
-  "The handles `sx`'s sentence names (`sx/names-a-handle?`): each `(sentexHandle n)`, and
-  the bare integer of an `(except n)`."
+  "The handles `sx`'s sentence names: each `(sentexHandle n)` (`sx/names-a-handle?`)."
   [sx]
   (let [s (sx/sentence-of sx)]
     (when (sx/names-a-handle? s)
-      (into (if-let [n (and (= sx/except-functor (first s)) (integer? (second s)) (second s))] [n] [])
-            (keep sx/handle-id)
-            (tree-seq sequential? seq s)))))
+      (into [] (keep sx/handle-id) (tree-seq sequential? seq s)))))
 
 (defn named-in-justification
   "The handles justification `j` refers to: its antecedents, its consequence, and its

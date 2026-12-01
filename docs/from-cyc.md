@@ -273,3 +273,11 @@ against the arrow. The argument order differs: vaelii writes `(P n R)` where Cyc
 - Rule generators → [generators.md](generators.md)
 - A query planner that orders a conjunction on cost, and `query-plan` to read what it
   chose → [inference.md](inference.md)
+- A non-eternal fact in a context that states `Forever` is refused at `try-assert`, or
+  defeated by `assert`. A predicate is non-eternal when it is a rigid type disjoint from
+  `sempiternal`, a `time_varying_relation`, or a relation declaring an
+  `existenceBoundedInArg`. Cyc's `couldOnlyBeA` states the constraint, but `wff?` does not
+  enforce it, because enforcement would invalidate stored assertions. Here the check runs
+  at the write entry point, and `assert` maintains the defeat for a `Forever` that arrives
+  after the fact and for a fact a rule derives alike.
+  → [time.md](time.md#a-context-at-a-time-cxtimefn-and-the-monad)

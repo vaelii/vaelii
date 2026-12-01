@@ -370,10 +370,10 @@
   (prop-bool "VAELII_PROFILER" false))
 
 (defn profiler-port
-  "The port the profiler's UI binds (`VAELII_PROFILER_PORT`, default 8080).  Read only
-  when `profiler?` says to start one."
+  "The port the profiler's UI binds (`VAELII_PROFILER_PORT`, default 4000, clear of the
+  local model servers on 8080 and 8081).  Read only when `profiler?` says to start one."
   []
-  (prop-long "VAELII_PROFILER_PORT" 8080 1 65535))
+  (prop-long "VAELII_PROFILER_PORT" 4000 1 65535))
 
 (def asp-solver-spellings
   "What the ASP backend switch reads, one spelling per backend.  Unset is **auto** —

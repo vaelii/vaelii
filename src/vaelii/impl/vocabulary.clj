@@ -16,7 +16,7 @@
   constants.**  Not every predicate in the KB — a domain relation is *supposed* to be
   inert, and `(likes Fred Mary)` asks nothing of the engine.  A `definitional_predicate`
   is a predicate a term's definitional block is written in
-  (`handbook/06-definitional-block.md`), so one declared and read by nothing is a defect
+  (`docs/predicates.md`), so one declared and read by nothing is a defect
   rather than the normal case.  `Quote` and the `set/*` wrappers are syntax the engine
   reads rather than block predicates, and the KB marks each one `syncategorematic`.  The
   classification answers for every grammar term an upper file comments; the audit requires an

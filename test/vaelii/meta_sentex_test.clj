@@ -493,6 +493,20 @@
       (testing "an except naming a stored handle is admitted"
         (is (= [] (v/check kb (list 'except (sx/sentex-handle h)) ctx)))))))
 
+(tu/deftest-kb an-except-whose-argument-is-not-a-sentex-handle-is-refused
+  (tu/with-terms [dog Rex CxA]
+    (v/assert kb (list 'genlCx CxA 'CxUniverse) 'CxUniverse {:strength :monotonic})
+    (let [h (v/assert kb (list dog Rex) 'CxUniverse)]
+      (doseq [arg [h Rex "212"]
+              :let [ex (list 'except arg)]]
+        (testing (str (pr-str ex) " on a KB declaring no quotedArg for except")
+          (is (= :not-well-formed
+                 (try (v/assert kb ex CxA) nil
+                      (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))
+          (is (= [:not-well-formed] (mapv :type (v/check kb ex CxA))))
+          (is (nil? (v/handle-of kb ex CxA)))))
+      (is (v/ask? kb (list dog Rex) CxA)))))
+
 ;; ---- ordering contract: except-target extraction before mutation ----------
 
 (tu/deftest-kb except-target-is-captured-before-storage-deletion

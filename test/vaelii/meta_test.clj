@@ -149,8 +149,8 @@
     (is (v/ask? kb '(functional birthYearOf)))
     (is (not (v/ask? kb '(symmetric parentOf)))))
   (testing "and enumerated"
-    ;; the domain relations, orthogonal, negates, inverse, disjoint, diachronicallyDisjoint and
-    ;; contextsOrderedBothWays are the symmetric marks.  They are decontextualized like the other algebraic marks, so
+    ;; the domain relations, orthogonal, negates, inverse, disjoint, diachronicallyDisjoint,
+    ;; contextsOrderedBothWays and measuresAgree are the symmetric marks.  They are decontextualized like the other algebraic marks, so
     ;; they answer the enumeration wherever CxUniverse is seen.  seeAlso is NOT among them — it is a directional cross-reference, not
     ;; symmetric.  The social relations (CxSocial's and CxTra's) are among them:
     ;; their marks are stated in CxUniverse like the rest, and ?ctx is open.
@@ -164,7 +164,7 @@
                       kinOf geneticRelativeOf chosenKinOf sharesGenesWith
                       romanticPartnerOf coworkerOf roommateOf nestingPartnerOf
                       headmateOf disjoint diachronicallyDisjoint negates inverse
-                      contextsOrderedBothWays}
+                      contextsOrderedBothWays measuresAgree}
                    qualified)
              (set (map #(get % '?p) (v/ask kb '(symmetric ?p) '?ctx))))))
     ;; `genl` and `genlCx` are in the enumeration because core.txt asserts (transitive genl)
@@ -406,6 +406,20 @@
                  [(defeated? kb d) (v/ask? kb t 'CxUniverse) (v/ask? kb (list qq speciesRel) 'CxUniverse)
                   (v/ask? kb (list 'negates speciesRel madeRel) 'CxUniverse)])
               (str "forced " forced?)))))))
+
+(tu/deftest-kb ^:slow a-default-membership-in-each-classifier-metatype-loses-to-a-monotonic-denial
+  (doseq [[metatype super] '[[origin_type tangible] [arity_type relation]
+                             [type_type_by_order fixed_order_type] [spatiality_type thing]
+                             [temporality_type thing] [folk_biological_class organism]
+                             [folk_species organism] [arity_independent relation]]]
+    (tu/with-terms [member_kind]
+      (v/assert kb (list 'genl member_kind super) 'CxUniverse {:strength :monotonic})
+      (let [s     (list metatype member_kind)
+            m     (v/assert kb s 'CxUniverse)
+            alone (v/believed? kb m 'CxUniverse)
+            d     (v/assert kb (list 'not s) 'CxUniverse {:strength :monotonic})]
+        (is (= [true false true] [alone (v/believed? kb m 'CxUniverse) (v/believed? kb d 'CxUniverse)])
+            (str metatype))))))
 
 ;; ---- a declaration forces its predicate where it is seen ----------------------------
 
@@ -914,6 +928,155 @@
                [(count (forced-entries kb c CxU)) (v/ask? kb c CxU) (when joined? (v/ask? kb c CxJ))])
             (str "joined? " joined?))))))
 
+(tu/deftest-kb a-forced-conclusion-names-the-matched-literal-that-is-not-forced-monotonic
+  (tu/with-terms [trigger_kind sub_kind madeRel speciesRel]
+    (v/assert kb (list 'forced_monotonic_predicate trigger_kind) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (list 'genl sub_kind trigger_kind) 'CxUniverse {:strength :monotonic})
+    (let [r (v/assert kb (definitional-rule trigger_kind madeRel) 'CxUniverse)
+          _ (v/assert kb (list sub_kind speciesRel) 'CxUniverse)
+          c (list 'negates speciesRel madeRel)
+          w (some->> (v/handle-of kb c 'CxUniverse) (v/why-not kb))]
+      (is (= [:forced-conclusion [[r [sub_kind]]] [[sub_kind]]]
+             [(:reason w) (mapv (juxt :informant :not-forced-monotonic) (:convicted w))
+              (mapv (comp :not-forced-monotonic :detail) (forced-entries kb c 'CxUniverse))])))))
+
+(tu/deftest-kb a-void-firing-has-an-entry-only-while-its-rule-concludes-the-sentex-no-other-way
+  (let [shapes (fn [ks]
+                 (set (for [order (tu/orders ks)]
+                        (tu/with-terms [trigger_kind sub_kind madeRel speciesRel]
+                          (let [m      {:strength :monotonic}
+                                writes {:decl   [(list 'forced_monotonic_predicate trigger_kind) 'CxUniverse m]
+                                        :rule   [(definitional-rule trigger_kind madeRel) 'CxUniverse]
+                                        :sub    [(list sub_kind speciesRel) 'CxUniverse]
+                                        :direct [(list trigger_kind speciesRel) 'CxUniverse]}
+                                c      (list 'negates speciesRel madeRel)
+                                read   #(walk/postwalk-replace
+                                         {sub_kind 'K}
+                                         [(mapv (comp :not-forced-monotonic :detail) (forced-entries kb c 'CxUniverse))
+                                          (v/ask? kb c 'CxUniverse)])]
+                            (v/assert kb (list 'genl sub_kind trigger_kind) 'CxUniverse m)
+                            (let [hs    (into {} (map (fn [k] [k (apply v/assert kb (writes k))])) (cons :rule order))
+                                  built (read)]
+                              [built (when-let [d (hs :direct)] (v/retract! kb d) (read))]))))))]
+    (is (= [#{[[[] true] [[['K]] false]]} #{[[[['K]] false] nil]}]
+           [(shapes [:decl :sub :direct]) (shapes [:decl :sub])])
+        "the firing through the genl edge from sub_kind is void beside the direct firing")))
+
+(tu/deftest-kb a-void-firing-has-an-entry-only-while-no-valid-firing-its-context-believes-concludes-the-sentex
+  (tu/with-terms [trigger_kind sub_kind conclRel speciesRel Made]
+    (let [m    {:strength :monotonic}
+          c    (list conclRel speciesRel Made)
+          read #(vector (v/ask? kb c 'CxUniverse) (count (forced-entries kb c 'CxUniverse)))]
+      (v/assert kb (list 'forced_monotonic_predicate trigger_kind) 'CxUniverse m)
+      (v/assert kb (list 'forced_monotonic_predicate conclRel) 'CxUniverse m)
+      (v/assert kb (list 'genl sub_kind trigger_kind) 'CxUniverse m)
+      (v/assert kb (list 'set/forwardRule (list 'implies (list trigger_kind '?s) (list conclRel '?s Made)))
+                'CxUniverse)
+      (v/assert kb (list sub_kind speciesRel) 'CxUniverse)
+      (let [alone  (read)
+            d      (v/assert kb (list trigger_kind speciesRel) 'CxUniverse)
+            direct (read)]
+        (v/assert kb (list 'except (list 'sentexHandle d)) 'CxUniverse m)
+        (is (= [[false 1] [true 0] [false 1]] [alone direct (read)])
+            "the declared conclusion, alone, beside the direct firing, and with the direct antecedent excepted")))))
+
+(tu/deftest-kb a-reader-voids-the-firings-the-network-voids-under-the-same-declarations
+  (let [world (fn [row decl-cx]
+                (tu/with-terms [CxFoo seed_kind sub_kind conclRel otherRel Sp Made]
+                  (let [seed (list seed_kind '?s)
+                        rule (list 'set/forwardRule
+                                   (list 'implies (if (= row :unknown)
+                                                    (list 'and seed (list 'unknown (list otherRel '?s Made)))
+                                                    seed)
+                                         (list conclRel '?s Made)))
+                        cx   (if (= decl-cx :network) 'CxUniverse CxFoo)]
+                    (v/assert kb (list 'genlCx CxFoo 'CxUniverse) 'CxUniverse {:strength :monotonic})
+                    (v/assert kb (list 'forced_monotonic_predicate conclRel) cx)
+                    (when-not (= row :unforced)
+                      (v/assert kb (list 'forced_monotonic_predicate seed_kind) cx))
+                    (v/assert kb (if (= row :default-rule) (list 'set/defaultRule rule) rule) 'CxUniverse)
+                    (if (= row :matched)
+                      (do (v/assert kb (list 'genl sub_kind seed_kind) 'CxUniverse {:strength :monotonic})
+                          (v/assert kb (list sub_kind Sp) 'CxUniverse))
+                      (v/assert kb (list seed_kind Sp) 'CxUniverse))
+                    (v/ask? kb (list conclRel Sp Made) CxFoo))))]
+    (is (= {:unforced [false false] :forced [true true] :default-rule [false false]
+            :unknown [false false] :matched [false false]}
+           (into {} (for [row [:unforced :forced :default-rule :unknown :matched]]
+                      [row [(world row :network) (world row :reader)]])))
+        "belief at CxFoo with the declarations in CxUniverse and with them at CxFoo")))
+
+(tu/deftest-kb a-forced-firing-matched-through-a-default-type-edge-stands-until-a-denial-defeats-the-edge
+  (let [run (fn [order]
+              (tu/with-terms [seed_kind sub_kind conclRel Sp Made]
+                (doseq [p [conclRel seed_kind sub_kind]]
+                  (v/assert kb (list 'forced_monotonic_predicate p) 'CxUniverse {:strength :monotonic}))
+                (let [edge  (list 'genl sub_kind seed_kind)
+                      steps {:edge   #(v/assert kb edge 'CxUniverse)
+                             :member #(v/assert kb (list sub_kind Sp) 'CxUniverse)
+                             :rule   #(v/assert kb (list 'set/forwardRule
+                                                         (list 'implies (list seed_kind '?s)
+                                                               (list conclRel '?s Made)))
+                                                'CxUniverse)
+                             :deny   #(v/assert kb (list 'not edge) 'CxUniverse {:strength :monotonic})}]
+                  (run! #((steps %)) order)
+                  (v/ask? kb (list conclRel Sp Made) 'CxUniverse))))]
+    (is (= #{true} (set (map run (tu/permutations [:edge :member :rule]))))
+        "the conclusion in every arrival order of the edge, the membership and the rule")
+    (is (= #{false} (set (map run (tu/permutations [:edge :member :rule :deny]))))
+        "a monotonic denial of the edge withdraws it in every arrival order")))
+
+(tu/deftest-kb a-void-firing-stays-stored-when-the-other-support-of-its-conclusion-leaves
+  (doseq [leaves [:direct :rule]]
+    (tu/with-terms [trigger_kind plain_kind madeRel speciesRel]
+      (let [c     (list 'negates speciesRel madeRel)
+            shape #(let [h (v/handle-of kb c 'CxUniverse)]
+                     (walk/postwalk-replace
+                      {plain_kind 'P}
+                      [(some? h) (boolean (and h (v/believed? kb h 'CxUniverse)))
+                       (mapv (comp :not-forced-monotonic :detail) (forced-entries kb c 'CxUniverse))]))
+            _     (v/assert kb (list 'forced_monotonic_predicate trigger_kind) 'CxUniverse {:strength :monotonic})
+            hs    {:rule   (v/assert kb (definitional-rule trigger_kind madeRel) 'CxUniverse)
+                   :void   (v/assert kb (definitional-rule plain_kind madeRel) 'CxUniverse)
+                   :plain  (v/assert kb (list plain_kind speciesRel) 'CxUniverse)
+                   :direct (v/assert kb (list trigger_kind speciesRel) 'CxUniverse)}
+            both  (shape)]
+        (v/retract! kb (hs leaves))
+        (is (= [[true true [['P]]] [true false [['P]]]] [both (shape)])
+            (str "the void firing of plain_kind's rule outlives " leaves))))))
+
+(tu/deftest-kb a-relation-mark-is-read-when-matched-and-not-when-a-literal-is-read-through-it
+  (tu/with-terms [trigger_kind madeRel symRel relS predA predB]
+    (v/assert kb (list 'forced_monotonic_predicate trigger_kind) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (list 'forced_monotonic_predicate relS) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (definitional-rule trigger_kind madeRel '(binary_predicate ?s)) 'CxUniverse)
+    (v/assert kb (definitional-rule trigger_kind madeRel (list relS '?s '?o)) 'CxUniverse)
+    (v/assert kb (list 'symmetric symRel) 'CxUniverse)
+    (v/assert kb (list 'symmetric relS) 'CxUniverse)
+    (v/assert kb (list relS predA predB) 'CxUniverse)
+    (doseq [p [symRel predA predB]] (v/assert kb (list trigger_kind p) 'CxUniverse))
+    (let [c (list 'negates symRel madeRel)]
+      (is (= [false [['symmetric]]]
+             [(v/ask? kb c 'CxUniverse)
+              (mapv (comp :not-forced-monotonic :detail) (forced-entries kb c 'CxUniverse))])
+          "matched as (binary_predicate symRel) through (genl symmetric binary_predicate)"))
+    (is (= [true true] (mapv #(v/ask? kb (list 'negates % madeRel) 'CxUniverse) [predA predB]))
+        "one firing reads (relS predA predB) in swapped order through (symmetric relS)")))
+
+(tu/deftest-kb a-mark-on-a-function-nested-in-a-matched-literal-is-not-read
+  (tu/with-terms [hasPair PairFn relA relB Zed]
+    (let [m {:strength :monotonic}
+          c (list 'negates relA Zed)]
+      (v/assert kb (list 'binary_function PairFn) 'CxUniverse m)
+      (v/assert kb (list 'commutative PairFn) 'CxUniverse m)
+      (v/assert kb (list 'forced_monotonic_predicate hasPair) 'CxUniverse m)
+      (v/assert kb (list 'set/forwardRule (list 'implies (list hasPair '?s (list PairFn relB '?o))
+                                                (list 'negates '?s '?o)))
+                'CxUniverse)
+      (v/assert kb (list hasPair relA (list PairFn Zed relB)) 'CxUniverse m)
+      (is (= [true []] [(v/ask? kb c 'CxUniverse) (forced-entries kb c 'CxUniverse)])
+          "the rule reads the stored (PairFn Zed relB) as (PairFn relB Zed) through (commutative PairFn)"))))
+
 (defn- defeated-declaration-reading
   "CxDen and CxB under CxU, the writes in each order `pick` keeps.  A :monotonic denial
   of the declaration at CxDen defeats it there, so CxDen believes the :monotonic denial
@@ -1247,6 +1410,17 @@
         (is (= 1 (switches #(v/retract! kb (v/handle-of kb decl 'CxUniverse)))))
         (is (= [true true] (in)))))))
 
+(tu/deftest-kb a-declaration-arriving-reads-no-literal-of-its-predicate-its-context-does-not-see
+  (tu/with-terms [CxFar CxLeaf kind_t SpA SpB SpC]
+    (let [m {:strength :monotonic}]
+      (v/assert kb (list 'genlCx CxFar 'CxUniverse) 'CxUniverse m)
+      (v/assert kb (list 'genlCx CxLeaf 'CxUniverse) 'CxUniverse m)
+      (let [far  (set (mapv #(v/assert kb (list kind_t %) CxFar) [SpA SpB SpC]))
+            read (atom #{})]
+        (binding [prof/*handle-sink* #(when (far %) (swap! read conj %))]
+          (v/assert kb (list 'forced_monotonic_predicate kind_t) CxLeaf))
+        (is (= #{} @read) "the memberships stated in CxFar the declaration read")))))
+
 (tu/deftest-kb exceptWhen-is-declared-as-except-is
   ;; An `exceptWhen` meta-sentex blocks the firings of the rule it names, so taking one OUT
   ;; would unblock them, as taking an `except` OUT un-hides its target.  Both are in the
@@ -1296,6 +1470,16 @@
       (let [s (list 'forced_decontextualized_predicate p)
             h (v/handle-of kb s 'CxUniverse)]
         (is (= [:uncleared-forcing p :unforced-arity-placement]
+               ((juxt :type :predicate :missing)
+                (try (v/retract! kb h) nil (catch clojure.lang.ExceptionInfo e (ex-data e)))))
+            (pr-str s))
+        (is (v/believed? kb h) (pr-str s)))))
+  (testing "an unbounded arity binding's forced-monotonic declaration stays: the three are
+           length bindings, so a retraction would make the binding defeasible"
+    (doseq [p '[unbounded_arity unbounded_arity_predicate unbounded_arity_function]]
+      (let [s (list 'forced_monotonic_predicate p)
+            h (v/handle-of kb s 'CxUniverse)]
+        (is (= [:uncleared-forcing p :unforced-arity-binding]
                ((juxt :type :predicate :missing)
                 (try (v/retract! kb h) nil (catch clojure.lang.ExceptionInfo e (ex-data e)))))
             (pr-str s))

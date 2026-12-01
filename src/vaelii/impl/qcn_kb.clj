@@ -744,64 +744,85 @@
     [goal]
     (map #(list % (nth goal 1) (nth goal 2)) (lifted-predicates calc kb goal context))))
 
+(defn- member-goal
+  "The `[P]` of `goal` when it is `(calculus_predicate P)`, else nil."
+  [goal]
+  (when (and (sequential? goal) (= 2 (count goal)) (= 'calculus_predicate (first goal)))
+    [(second goal)]))
+
+(defn- solve-member
+  "The bindings answering `(calculus_predicate p)` from `calc`'s own `:predicates`."
+  [calc p]
+  (if (pvar? p)
+    (map #(hash-map p %) (sort (:predicates calc)))
+    (if (contains? (:predicates calc) p) [{}] [])))
+
 (defrecord CalculusProver [calculus open-est]
   prover-types/Prover
-  ;; either polarity of a calculus predicate, and a positive goal on a super-predicate
-  ;; of one (`lifted-predicates`)
+  ;; either polarity of a calculus predicate, a positive goal on a super-predicate of one
+  ;; (`lifted-predicates`), and `(calculus_predicate P)`
   (applicable? [_ kb goal context]
-    (or (some? (claimed-literal calculus goal))
-        (some? (lifted-predicates calculus kb goal context))))
+    (if-let [[p] (member-goal goal)]
+      (or (pvar? p) (contains? (:predicates calculus) p))
+      (or (some? (claimed-literal calculus goal))
+          (some? (lifted-predicates calculus kb goal context)))))
   ;; `open-est` for an open goal, else a bound from O(1) predicate-extent counts (`prover`)
   (est-bindings [_ kb goal _]
-    (let [[_ a b] (or (claimed-literal calculus goal) goal)
-          open?   (or (pvar? a) (pvar? b))]
-      (if (and open? open-est)
-        open-est
-        (let [n (max 1 (reduce + (map #(reads/stored-count-with-functor (:index kb) %)
-                                      (:predicates calculus))))]
-          (cond (and (pvar? a) (pvar? b)) (* n n)
-                open?                     n
-                :else                     1)))))
-  (cost [_ _ _ _] :compute)
-  ;; 100 for a claimed goal (docs/qcn.md, "Cost, completeness, registration"); a lifted
-  ;; goal's super-predicate has stored tuples and other specs the network does not read
+    (if-let [[p] (member-goal goal)]
+      (if (pvar? p) (count (:predicates calculus)) 1)
+      (let [[_ a b] (or (claimed-literal calculus goal) goal)
+            open?   (or (pvar? a) (pvar? b))]
+        (if (and open? open-est)
+          open-est
+          (let [n (max 1 (reduce + (map #(reads/stored-count-with-functor (:index kb) %)
+                                        (:predicates calculus))))]
+            (cond (and (pvar? a) (pvar? b)) (* n n)
+                  open?                     n
+                  :else                     1))))))
+  (cost [_ _ goal _] (if (member-goal goal) :lookup :compute))
+  ;; 100 for a claimed or closed member goal (docs/qcn.md, "Cost, completeness, registration");
+  ;; a lifted goal and an open `calculus_predicate` have answers this network does not hold
   (completeness [_ _ goal _]
-    (if (claimed-literal calculus goal) 100 50))
+    (if (if-let [[p] (member-goal goal)] (not (pvar? p)) (claimed-literal calculus goal)) 100 50))
   ;; a variable context fans over the readers (docs/defenses.md, "A variable context goal
   ;; fans over readers rather than reading one unioned network")
   (solve [_ kb goal context]
-    (let [goals (answered-goals calculus kb goal context)
-          one   (fn [g]
-                  (if (pvar? context)
-                    (mapcat #(solve-goal calculus kb g %) (reader-contexts kb calculus))
-                    (solve-goal calculus kb g context)))]
-      (if (and (= 1 (count goals)) (not (pvar? context)))
-        (one (first goals))
-        (distinct (mapcat one goals)))))
+    (if-let [[p] (member-goal goal)]
+      (solve-member calculus p)
+      (let [goals (answered-goals calculus kb goal context)
+            one   (fn [g]
+                    (if (pvar? context)
+                      (mapcat #(solve-goal calculus kb g %) (reader-contexts kb calculus))
+                      (solve-goal calculus kb g context)))]
+        (if (and (= 1 (count goals)) (not (pvar? context)))
+          (one (first goals))
+          (distinct (mapcat one goals))))))
   prover-types/SupportingProver
   ;; empty: a forward join reads a calculus through `qcn-kb/solve-with-support` instead
   (support-functors [_] #{})
   (support-sources  [_] #{})
   (solve-with-support [_ kb goal context]
-    (let [tx    (reasoning/taxonomy kb)
-          class #(jtms/defeat-class (reasoning/tms kb) %)
-          one   (fn [g ctx]
-                  (let [[p a b] (claimed-literal calculus g)
-                        diag?   (nil? (negated-literal g))
-                        lift    (when (not= g goal)
-                                  (map first (tax/reach-support tx :genl p (first goal) ctx class)))]
-                    (for [bnd (solve-goal calculus kb g ctx nil false)
-                          :let [x (if (pvar? a) (get bnd a) a)
-                                y (if (pvar? b) (get bnd b) b)
-                                s (support calculus kb ctx x y)]
-                          sup (if (and diag? (= x y) (empty? s))
-                                (res/declaration-supports kb (res/declared-by kb :reflexive p ctx) #{})
-                                [s])]
-                      [bnd (into sup lift)])))]
-      (distinct (for [g   (answered-goals calculus kb goal context)
-                      ctx (if (pvar? context) (reader-contexts kb calculus) [context])
-                      ans (one g ctx)]
-                  ans)))))
+    (if-let [[p] (member-goal goal)]
+      (map #(vector % []) (solve-member calculus p))
+      (let [tx    (reasoning/taxonomy kb)
+            class #(jtms/defeat-class (reasoning/tms kb) %)
+            one   (fn [g ctx]
+                    (let [[p a b] (claimed-literal calculus g)
+                          diag?   (nil? (negated-literal g))
+                          lift    (when (not= g goal)
+                                    (map first (tax/reach-support tx :genl p (first goal) ctx class)))]
+                      (for [bnd (solve-goal calculus kb g ctx nil false)
+                            :let [x (if (pvar? a) (get bnd a) a)
+                                  y (if (pvar? b) (get bnd b) b)
+                                  s (support calculus kb ctx x y)]
+                            sup (if (and diag? (= x y) (empty? s))
+                                  (res/declaration-supports kb (res/declared-by kb :reflexive p ctx) #{})
+                                  [s])]
+                        [bnd (into sup lift)])))]
+        (distinct (for [g   (answered-goals calculus kb goal context)
+                        ctx (if (pvar? context) (reader-contexts kb calculus) [context])
+                        ans (one g ctx)]
+                    ans))))))
 
 (defn prover
   "The entailment prover for `calc`, to register with `vaelii.core/add-prover`.  Its

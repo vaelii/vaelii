@@ -251,7 +251,7 @@
             (is (installed? a))
             (decide/synced a)
             (is (every? true? (map identical?
-                                   (tax/separation-inputs (reasoning/taxonomy a))
+                                   (tax/separation-inputs (reasoning/taxonomy a) false)
                                    (:vaelii.impl.decide.membership/sep-inputs
                                     @(reasoning/nogood-candidates a)))))
             (finally (v/close! a))))

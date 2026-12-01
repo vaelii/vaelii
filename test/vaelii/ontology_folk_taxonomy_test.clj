@@ -80,9 +80,9 @@
     (is (true? (v/disjoint? kb 'grass 'oak)) "grass is not a tree, so not an oak")
     (is (= [] (vec unknown)))))
 
-;; ---- folk_species is forced-monotonic ------------------------
-;; A species membership is definitional, so CxUniverse writes each :monotonic and a rule
-;; concluding a forced-monotonic literal from one alone fires as a forced-monotonic rule.
+;; ---- folk_species memberships ------------------------
+;; CxUniverse writes each species membership :monotonic, and folk_species carries no
+;; forced_monotonic_predicate declaration.
 
 (tu/deftest-kb a-folk-species-membership-is-held-monotonic
   (is (= :monotonic (v/defeat-class kb (v/handle-of kb '(folk_species dog) 'CxUniverse))))
@@ -91,17 +91,16 @@
       (is (not (v/believed? kb d)))
       (is (true? (v/ask? kb '(folk_species dog) 'CxUniverse))))))
 
-(tu/deftest-kb a-rule-from-folk-species-to-orthogonal-is-a-forced-monotonic-rule
-  ;; A rule that declares every species orthogonal to a kind of tangible thing: its one
-  ;; antecedent is a forced-monotonic literal, and its firings are believed with no
-  ;; :forced-conclusion entry.
-  (tu/with-terms [tended]
-    (v/assert kb (list 'genl tended 'tangible) 'CxUniverse)
+(tu/deftest-kb a-folk-species-membership-a-rule-concludes-from-a-default-membership-is-believed
+  ;; Under a forced_monotonic_predicate declaration of folk_species, this firing would be
+  ;; held void and listed as :forced-conclusion.
+  (tu/with-terms [newt_kind named_kind]
+    (v/assert kb (list 'genl newt_kind 'organism) 'CxUniverse)
     (v/assert kb (list 'set/forwardRule
-                       (list 'implies '(folk_species ?s) (list 'orthogonal '?s tended)))
+                       (list 'implies (list named_kind '?k) '(folk_species ?k)))
               'CxUniverse)
-    (is (true? (v/ask? kb (list 'orthogonal 'dog tended) 'CxUniverse)))
-    (is (= :orthogonal (v/subsumption-status kb 'dog tended)))
+    (v/assert kb (list named_kind newt_kind) 'CxUniverse)
+    (is (true? (v/ask? kb (list 'folk_species newt_kind) 'CxUniverse)))
     (is (not-any? #(= :forced-conclusion (:violation %)) (v/violations kb)))))
 
 (tu/deftest-kb a-warm-blooded-animal-is-a-vertebrate-by-default

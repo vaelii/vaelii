@@ -93,7 +93,7 @@
   (let [body (:body (GET "/caches"))]
     (is (re-find #"<h3>Profiler</h3>" body))
     (is (re-find #"Not on the classpath" body))
-    (is (not (re-find #"localhost:8080" body)))))
+    (is (not (re-find #"localhost:4000" body)))))
 
 (deftest the-profiler-ui-starts-once-however-many-callers-ask-at-once
   ;; Two entry points call `start-profiler`, and a namespace reload calls it again — but a

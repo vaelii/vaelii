@@ -651,17 +651,16 @@
               (believed-at-arg1 kb x))))
 
 (defn- exposure-probes
-  "`{:disjoint? (fn [t1 t2]) :visible-from (fn [t1 c1 t2 c2])}` over the taxonomy `tax`,
-  each memoized for one pass.  `:disjoint?` reads no `siblingDisjointException` exemption, since a
-  reader that does not see one reads the pair separated.  `:visible-from` is the maximal
-  common descendant contexts of the first disjointness witness that shares one with `c1`
-  and `c2`, kept where the scoped `disjoint?` holds, or nil; it enumerates witnesses only
-  after the scoped `disjoint?` at some common descendant of `c1` and `c2` says one exists,
-  or when both are CxUniverse, whose descendants are every context (docs/contexts.md).
-
-  `:disjoint?` reads the declarations unscoped, a superset that `:visible-from`
-  narrows to the contexts where the scoped `disjoint?` holds."
-  [tax]
+  "`{:disjoint? (fn [t1 t2]) :visible-from (fn [t1 c1 t2 c2])}` over `kb`'s taxonomy
+  `tax`, each memoized for one pass.  `:disjoint?` reads the declarations unscoped and no
+  `siblingDisjointException` exemption, a superset that `:visible-from` narrows.
+  `:visible-from` answers, for the first disjointness witness that has one, the maximal
+  common descendants of `c1`, `c2` and the witness's contexts where the scoped `disjoint?`
+  holds, or nil.  Where an exception exempts the pair at such a descendant, its readers
+  over the exceptions on the pair (`res/spelling-readers`) are asked in its place.
+  Witnesses are enumerated only after the scoped `disjoint?` at some common descendant of
+  `c1` and `c2` says one exists, or when both are CxUniverse (docs/contexts.md)."
+  [kb tax]
   (let [dj  (volatile! {})
         vis (volatile! {})
         memo caches/get-or!]
@@ -670,15 +669,21 @@
      :visible-from
      (fn [t1 c1 t2 c2]
        (memo vis [t1 c1 t2 c2]
-             #(when (or (every? tax/root-context? [c1 c2])
-                        (some (fn [k] (tax/disjoint? tax t1 t2 k))
-                              (tax/common-descendants tax [c1 c2])))
-                (some (fn [w]
-                        (let [m (into #{} (filter (fn [k] (tax/disjoint? tax t1 t2 k)))
-                                      (tax/maximal-common-descendant-contexts
-                                       tax (into [c1 c2] w)))]
-                          (when (seq m) m)))
-                      (distinct (tax/disjointness-witnesses tax t1 t2))))))}))
+             #(let [held (volatile! {})
+                    dj?  (fn [k] (memo held k (fn [] (tax/disjoint? tax t1 t2 k))))
+                    excs (delay (into #{} (for [{:keys [pair mark?]} (tax/separation-routes-held tax t1 t2)
+                                                :when mark?
+                                                e (tax/visible-supporters tax [:sib-exception (set pair)] nil)]
+                                            e)))
+                    at   (fn [m] (if (or (dj? m) (empty? @excs)) [m] (res/spelling-readers kb m @excs)))]
+                (when (or (every? tax/root-context? [c1 c2])
+                          (some dj? (tax/common-descendants tax [c1 c2])))
+                  (some (fn [w]
+                          (->> (tax/maximal-common-descendant-contexts tax (into [c1 c2] w))
+                               (into #{} (comp (mapcat at) (filter dj?)))
+                               (tax/max-cxs tax)
+                               not-empty))
+                        (distinct (tax/disjointness-witnesses tax t1 t2)))))))}))
 
 (defn- pair-decision?
   "Is the placed `defeat` or `(contradicts …)` at `d` one between the memberships `h1` and
@@ -747,7 +752,7 @@
   (let [tax (reasoning/taxonomy kb)]
     (if-not (separations? tax)
       []                                             ; nothing separates anything
-      (let [probes (exposure-probes tax)
+      (let [probes (exposure-probes kb tax)
             terms  (into #{}
                          (comp (believed-xf kb)
                                (keep (fn [s]

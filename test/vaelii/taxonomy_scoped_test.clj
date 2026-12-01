@@ -5,12 +5,10 @@
   edges K can see — some believed supporter asserts them from K's genlCx
   ancestor set, or from no recorded context at all (nil, which constrains everywhere).
 
-  Pure unit tests over a raw taxonomy, like taxonomy_test: handles are bare
-  integers, belief is whatever set `refresh-beliefs` is handed.  The oracle at the
-  end is the reference: filter the active edge set by visibility *first*, hand it
-  to the materialized `closures` build, and every scoped read must agree — after
-  every edit of a random sequence, from every reader, so a stale memo entry has
-  nowhere to hide.
+  Unit tests over a raw taxonomy: handles are bare integers, and belief is the set
+  `refresh-beliefs` is handed.  The oracle filters the active edges by visibility first,
+  builds the `closures` reference from them, and checks every scoped read from every
+  reader after every edit of a random sequence.
 
   The context lattice used throughout ((genlCx Sub Super) = Sub sees Super):
 
@@ -124,9 +122,7 @@
   (let [t (lattice)]
     (tax/add-genl t 'dog 'animal 1 'CxA)
     (testing "the direct-edge shortcut carries the visibility test"
-      ;; the one-step case: dog→animal exists and is invisible from O.  A walk
-      ;; that filtered only transitive steps but tested the raw neighbour set
-      ;; directly would answer true here.
+      ;; the one-step case: dog→animal exists and is invisible from O
       (is (tax/genl? t 'dog 'animal 'CxA))
       (is (not (tax/genl? t 'dog 'animal 'CxO)))
       (is (not (tax/genl? t 'dog 'animal 'CxB))))
@@ -134,13 +130,7 @@
       (is (tax/genl? t 'dog 'dog 'CxO)))))
 
 (deftest a-scoped-read-answers-a-cycle-the-way-the-closure-it-walks-does
-  ;; `wff` refuses a cyclic `genl` edge, and belief assembles one anyway: defeat an edge,
-  ;; assert its reverse — the check reads the *active* adjacency, which no longer holds
-  ;; the defeated one — then revive the first.  So the scoped read owes the same defence
-  ;; the unscoped one already has.  The potential ranks the **condensation**, so two
-  ;; nodes in one component are level rather than ordered, and a walk pruned on a strict
-  ;; descent alone answers false for an edge the reader is looking straight at — while
-  ;; `genls`, walking the very same visible edges, returns it.
+  ;; Belief assembles the cycle: defeat an edge, assert its reverse, revive the first.
   (let [t (lattice)]
     (tax/add-genl t 'dog 'animal 1 'CxA)
     (tax/add-genl t 'animal 'dog 2 'CxA)
@@ -163,11 +153,8 @@
       (is (nil? (tax/reach-support t :genl 'dog 'animal 'CxB))))))
 
 (deftest a-scoped-read-follows-belief-per-context
-  ;; the effect of refresh-relation's retarget arm, read back out: the edge is
-  ;; supported from A and B, so defeating one supporter moves the answer for one
-  ;; reader and not the other.  ctx-counts stays belief-blind — A still holds a
-  ;; (disbelieved) supporter, so reader A stays scoped rather than falling into
-  ;; the global path.
+  ;; The edge is supported from A and B; the census stays belief-blind, so reader A
+  ;; stays on the scoped path after A's supporter is defeated.
   (let [t (lattice)]
     (tax/add-genl t 'dog 'animal 1 'CxA)
     (tax/add-genl t 'dog 'animal 2 'CxB)
@@ -253,9 +240,8 @@
     (is (tax/disjoint? t 'dog 'cat 'CxA))))
 
 (deftest the-closure-cache-bound-evicts-without-changing-answers
-  ;; the bound is memory insurance, never semantics: set at the profile's floor, the
-  ;; cache evicts on nearly every read from alternating readers, every answer stays right,
-  ;; and what it holds stays under the bound
+  ;; at the profile's floor the cache evicts on nearly every read from alternating
+  ;; readers
   (caches/set-limit :taxonomy-closures 16)
   (try
     (let [t (lattice)]
@@ -292,9 +278,7 @@
     (finally (caches/set-limit :taxonomy-closures nil))))
 
 (deftest a-scope-seeing-every-context-a-closure-rests-on-reads-the-global-closure
-  ;; `closure-needs`: the scoped walk is skipped, and the global set itself is the answer,
-  ;; when the reader sees the context of every edge the global closure walks.  CxA is a
-  ;; scoped reader (CxB asserts too), and dog's closure rests on CxA alone.
+  ;; CxA is a scoped reader (CxB asserts too), and dog's closure rests on CxA alone.
   (let [t (lattice)]
     (tax/add-genl t 'dog 'animal 1 'CxA)
     (tax/add-genl t 'animal 'thing 2 'CxA)
@@ -313,16 +297,9 @@
       (is (= '#{dog animal} (tax/genls t 'dog 'CxB))))))
 
 ;; ---- the reachability witness ----------------------------------------------
-;; `reach-support` names one supporter per edge, and whatever depends on the
-;; reachability inherits that supporter's context — so which supporter is named decides
-;; where a derived conclusion may live.  That choice is therefore held to the same rule
-;; every representative choice here is: keyed on content, never on a handle, which is
-;; allocated in assertion order (docs/nmtms.md).
 
 (deftest the-edge-witness-is-keyed-on-context-and-never-on-handle
-  ;; A and B are incomparable, so no supporter is the more general one and the asserting
-  ;; context's *name* is the whole tie-break.  Both handle assignments, both arrival
-  ;; orders, one answer: A's supporter, whichever number it drew and whenever it landed.
+  ;; A and B are incomparable, so the asserting context's name is the whole tie-break.
   (doseq [ha [10 20], a-first? [true false]]
     (let [hb  (if (= ha 10) 20 10)
           t   (lattice)
@@ -335,11 +312,8 @@
                (if a-first? "first" "second"))))))
 
 (deftest supporters-sharing-a-context-are-interchangeable
-  ;; The only tie the context name leaves is between two supporters of one edge asserted
-  ;; from the *same* context — same visibility, same generality, so a dependant inherits
-  ;; the identical placement whichever is named and there is nothing beneath the stable
-  ;; sort left to decide.  What may not move with arrival order is the context, and the
-  ;; two orders agree on it.
+  ;; Two supporters from one context place a dependant identically, so only the
+  ;; context is held to arrival order.
   (letfn [(witness-ctx [h1 h2]
             (let [t (lattice)]
               (tax/add-genl t 'dog 'animal h1 'CxA)
@@ -361,9 +335,8 @@
                           (tax/genl-edges t)))))
 
 (deftest scoped-reads-agree-with-the-filtered-reference-after-random-edits
-  ;; edits and scoped reads interleave, so a memo entry surviving an
-  ;; edit it should not is caught at the very next read.  Deterministic seed;
-  ;; edges point up the node order, so the graph stays a DAG.
+  ;; Edits and scoped reads interleave, so a memo entry an edit should retire fails
+  ;; the next read.  Edges point up the node order, so the graph stays a DAG.
   (let [t       (lattice)
         rnd     (java.util.Random. 7)
         nodes   '[na nb nc nd ne nf ng]
@@ -411,12 +384,7 @@
                     (str "genl? " x " " y " from " reader))))))))))
 
 (deftest scoped-reads-agree-with-the-filtered-reference-over-cyclic-relations
-  ;; The oracle above points every edge up the node order, so the graph it walks is
-  ;; always a DAG — and a DAG is the one shape where the depth potential ranks *nodes*.
-  ;; This one lets an edge point either way, which is the shape it ranks by **component**,
-  ;; and the form a scoped read pruned on a strict descent alone gets wrong.  Three
-  ;; readers of one question are held to one answer: the closure, the reachability, and
-  ;; the witness the reachability rests on.
+  ;; Edges point either way, so the potential ranks components, not nodes.
   (let [t       (lattice)
         rnd     (java.util.Random. 11)
         nodes   '[na nb nc nd ne]
@@ -441,9 +409,7 @@
             (tax/del-genl! t x y h)
             (swap! live dissoc h))
 
-          ;; the repair a settle would run: with it the potential is sound and the
-          ;; prunings engage, without it the relation is loose and they are dropped —
-          ;; the reads must agree either way
+          ;; the reads agree with the potential repaired and with it loose
           :else (tax/restore-depths t)))
       (doseq [reader readers, _ (range 2)]
         (let [ref (reference-scoped t reader)
@@ -460,11 +426,6 @@
                   (str "reach-support " x " " y " from " reader)))))))))
 
 ;; ---- the scoped equality partition ------------------------------------------
-;; `scoped-class` is the equality analogue, and it is not a filter of the global
-;; partition: dropping an edge can *split* a class, so the members and the elected
-;; representative are both recomputed over what the reader can see.  Its reference is
-;; therefore `equality-partition` — the same from-scratch build `taxonomy_test` checks
-;; the incremental union against — handed only the visible edges and their preferences.
 
 (deftest scoped-class-agrees-with-the-filtered-reference-after-random-edits
   (let [terms '[ta tb tc td te]
@@ -520,11 +481,7 @@
                       (str "representative of " x " from " reader)))))))))))
 
 ;; ---- the disjointness witnesses ---------------------------------------------
-;; `disjointness-witnesses` answers a *scoped* question from unscoped state: each yield
-;; is one complete derivation's supporting contexts, and the claim is that a reader sees
-;; the clash iff it sees every context in some one of them.  `clashes/exposed-clashes`
-;; reads `:visible-from` off that claim, which holds only if it agrees with the verdict
-;; `disjoint?` reaches by walking the same declarations under the same visibility.
+;; Each witness is one derivation's supporting contexts; `disjoint?` is the reference.
 
 (deftest a-witness-is-seen-by-exactly-the-readers-that-see-the-clash
   (doseq [seed (range 3)]

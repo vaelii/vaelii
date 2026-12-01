@@ -170,8 +170,9 @@
     (is (true? (v/genl? kb t 'nowhere_never 'CxUniverse))))
   (doseq [[a b] '[[logical linguistic] [logical quantitative] [linguistic quantitative]]]
     (is (true? (v/disjoint? kb a b 'CxUniverse))))
-  (doseq [t '[relation context]]
-    (is (true? (v/genl? kb t 'logical 'CxUniverse))))
+  (is (true? (v/genl? kb 'relation 'logical 'CxUniverse)))
+  (is (not (v/genl? kb 'context 'logical 'CxUniverse))
+      "a context is not below logical")
   (is (true? (v/genl? kb 'proposition 'logical 'CxUniverse)))
   (is (true? (v/genl? kb 'measure 'quantitative 'CxUniverse)))
   (doseq [t '[unit_of_measure physical_dimension sign_value]]

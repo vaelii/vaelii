@@ -17,6 +17,7 @@
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.resolution :as res]
+            [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.strength :as st]
             [vaelii.impl.taxonomy :as tax]
@@ -1676,22 +1677,6 @@
   `genl`, read off the declarations' relation index with no index read."
   512)
 
-(def permuting-marks
-  "The marks under which the matcher reads a stored fact in more than one argument order:
-  the functors whose arms install `tax/props :symmetric` and the `:commuting` table, which
-  are what `res/matches-hierarchical` permutes a literal by (`sx/commuting-arrangements`).
-  A late one moves what a rule's antecedent reaches over facts already stored, so
-  `moved-predicates` and `chain/permuting-rejoin-rules` both key on it."
-  '[symmetric commutative commutativeInArgs commutativeInArgAndRest])
-
-(def ^:private permuting-mark-set (set permuting-marks))
-
-(defn permuting-mark?
-  "Is `f` one of `permuting-marks`?  A set lookup: every placement asks it of its
-  conclusion's functor (`special/deduce-lifts`)."
-  [f]
-  (contains? permuting-mark-set f))
-
 (defn- mark-group
   "The commuting group descriptor a stored mark states, `[:args [p …]]` or `[:rest f]`, or
   nil for anything else — a negated mark included, whose functor is `not`.  The same
@@ -1901,12 +1886,12 @@
 
 (defn- commuting-marks
   "`{q #{group …}}`: the commuting groups every stored mark states, in any context and
-  whatever its belief (`permuting-marks`, `mark-group`), a superset for
+  whatever its belief (`sx/permuting-marks`, `mark-group`), a superset for
   `moved-predicates`' reason.  Four predicate-extent reads per call, and the record
   fetches only when a posting differs from the ones the cached answer was read off."
   [kb]
   (let [idx   (:index kb)
-        posts (mapv #(reads/as-stored-with-functor idx %) permuting-marks)
+        posts (mapv #(reads/as-stored-with-functor idx %) sx/permuting-marks)
         a     (reasoning/crossing-reads kb)
         tl    (caches/tally-of a :R6)
         e     @a]
@@ -2096,7 +2081,7 @@
   (cond (contains? declarations f) :declaration
         (= 'transitive f)          :transitive
         (= 'asymmetric f)          :asymmetric
-        (permuting-mark? f)        :permuting
+        (sx/permuting-mark? f)        :permuting
         :else                      :reach))
 
 (defn- moved-in
@@ -2144,7 +2129,7 @@
   functor's answer is a function of `f` alone."
   [f]
   (or (contains? declarations f) (contains? '#{transitive asymmetric genl} f)
-      (permuting-mark? f)))
+      (sx/permuting-mark? f)))
 
 (defn moved-channels
   "`moved-predicates`' answer for `sen` over the `[P R]` pairs `decls`, split by channel:
@@ -2211,7 +2196,7 @@
     (when-let [{:keys [by-p by-r]} (when (and (seq args) (every? symbol? args)
                                               (not (contains? declarations f))
                                               (not (contains? '#{transitive asymmetric} f))
-                                              (not (permuting-mark? f)))
+                                              (not (sx/permuting-mark? f)))
                                      (declaration-index kb))]
       (with-memo
         (let [tx      (reasoning/taxonomy kb)
@@ -2400,7 +2385,7 @@
     included; a `genl` edge moves only the `P` `crossing-claim?` names, unless its closure
     passes `crossing-closure-cap`;
   * the declaration itself, which names `P` at argument 1;
-  * `(transitive R)`, `(asymmetric P)`, and a permuting mark (`permuting-marks`);
+  * `(transitive R)`, `(asymmetric P)`, and a permuting mark (`sx/permuting-marks`);
   * a membership of a type a separation holds apart from `P`, and a separation or `genl`
     edge that moves which types those are (`separation-moved`).
 
@@ -2485,17 +2470,36 @@
     (into #{} (comp (map first) (distinct) (filter #(deniable-in? kb % p/every-context)))
           (preserved-pairs kb))))
 
+(defn- reads-claims?
+  "Does the rule record `rsx` carry an antecedent filed under one of `ps` that is not a
+  `(stored S)` read, which no inherited claim satisfies since none is stored?"
+  [rsx ps]
+  (let [antes (:antecedent rsx)]
+    (some #(and (not (sx/stored-sentence? %))
+                (contains? ps (rules/antecedent-key %)))
+          antes)))
+
 (defn- rules-over
-  "The `antecedent-rules` of the predicates `(preds wanted)` answers, or nil."
-  [kb preds]
-  (let [rules-on (memoize #(antecedent-rules kb [%]))]
-    (not-empty (into #{} (mapcat rules-on) (preds #(seq (rules-on %)))))))
+  "The `antecedent-rules` of the predicates `(preds wanted)` answers, or nil.  `keep?`,
+  when given, takes a rule's record and the predicate set and answers whether to keep it."
+  ([kb preds] (rules-over kb preds nil))
+  ([kb preds keep?]
+   (let [rules-on (memoize #(antecedent-rules kb [%]))
+         ps       (set (preds #(seq (rules-on %))))]
+     (not-empty
+      (into #{} (comp (mapcat rules-on)
+                      (filter (fn [rh]
+                                (or (nil? keep?)
+                                    (when-let [rsx (p/get-sentex (:records kb) rh)]
+                                      (keep? rsx ps))))))
+            ps)))))
 
 (defn rejoin-rules
   "The rules to re-join because `sen` moved what a preserved predicate licenses
-  (`licensed-predicates`)."
+  (`licensed-predicates`), less those reading the predicate through `(stored S)` alone:
+  an inherited claim is not stored, so such an antecedent cannot be satisfied by one."
   [kb sen]
-  (rules-over kb #(licensed-predicates kb sen %)))
+  (rules-over kb #(licensed-predicates kb sen %) reads-claims?))
 
 (defn recheck-rules
   "The rules whose firings to re-decide because `sen` moved a preserved predicate's

@@ -1,7 +1,7 @@
 ;; Defines `jdk-major`, `bash`, `heap-cap` and `test-jvm-opts`, which the `~` forms below read.
 (load-file (str (.getParent (java.io.File. *file*)) "/project-env.clj"))
 
-(defproject com.vaelii/vaelii "0.35.0"
+(defproject com.vaelii/vaelii "0.36.0"
   :description "Vaelii — a contextualized common-sense knowledge base with a
                 count-aware trie index, forward/backward inference,
                 and JTMS truth maintenance, over an in-memory or on-disk store."
@@ -382,7 +382,8 @@
   ;; found on, and `env` is no Windows program.  `"\\$@"` passes an alias's own
   ;; arguments through (`lein lint-prose -- --update`); the backslash is lein-shell's
   ;; escape, which would otherwise read the `$` as one of its own `${...}` expansions.
-  :aliases {"lint"            ["shell" ~bash "scripts/lint.sh"]
+  :aliases {"lint"            ["shell" ~bash "scripts/lint.sh"
+                               ~(if (System/console) "--tty" "--no-tty")]
             "lint-glossary"   ["shell" ~bash "scripts/lint-glossary.sh"]
             "lint-versions"   ["shell" ~bash "scripts/lint-versions.sh"]
             "lint-links"      ["shell" ~bash "-c" "PYTHONUTF8=1 python3 scripts/check-doc-links.py --public-docs \"\\$@\"" "--"]
@@ -405,11 +406,13 @@
             "lint-doc-size"   ["shell" ~bash "-c" "PYTHONUTF8=1 python3 scripts/check-doc-size.py \"\\$@\"" "--"]
             ;; lint, the suite and the perf claims in one run, not fail-fast
             ;; (scripts/gate.sh says why)
-            "gate"            ["shell" ~bash "scripts/gate.sh"]
+            "gate"            ["shell" ~bash "scripts/gate.sh"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; `lein release-gate`: `lein gate` (lint + test) plus the perf stage, for a
             ;; tag or a perf-sensitive land.  `lein gate` drops perf and only asks
             ;; for it; this always runs it.  See scripts/gate.sh's PERF header.
-            "release-gate"    ["shell" ~bash "scripts/gate.sh" "--release"]
+            "release-gate"    ["shell" ~bash "scripts/gate.sh" "--release"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; rewrite the four goldens — the published API surface, the extension
             ;; points, the config surface, koinii's surface — from the live tree.  `test` is already on a
             ;; plain `run`'s classpath here, so no profile is needed.  Read
@@ -429,7 +432,8 @@
             "derived-state"   ["run" "-m" "vaelii.derived-state-test"]
             ;; the suite across JVMs — what `lein gate`'s test stage runs and what each
             ;; leg of deep.yml runs
-            "test-parallel"   ["shell" ~bash "scripts/test-parallel.sh"]
+            "test-parallel"   ["shell" ~bash "scripts/test-parallel.sh"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; the cross-process tests, which run only when named — `:multi-jvm` is
             ;; opt-in, so `lein test`, `lein test :all` and `lein gate` all pass over
             ;; them.  An alias because a selector nothing types is a selector nothing
@@ -437,16 +441,19 @@
             ;; through scripts/test-selector.sh, so a selector `lein gate` never runs still
             ;; leaves a report and a row in the run ledger — a run nothing recorded is
             ;; one nobody can say happened, which for these two is the whole question
-            "test-multi-jvm"  ["shell" ~bash "scripts/test-selector.sh" ":multi-jvm"]
+            "test-multi-jvm"  ["shell" ~bash "scripts/test-selector.sh" ":multi-jvm"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; the exhaustive truncation sweep, opt-in for a different reason than
             ;; `:multi-jvm`: it is not that no other selector *can* run it, it is that
             ;; no configuration *varies* it — the sweep names its own four backends, so
             ;; a matrix row would repeat identical work.  Once, not once per row.  Set
             ;; `VAELII_TEST_TMPDIR` to a tmpfs: a couple of minutes rather than ten.
-            "test-fuzz"       ["shell" ~bash "scripts/test-selector.sh" ":fuzz"]
+            "test-fuzz"       ["shell" ~bash "scripts/test-selector.sh" ":fuzz"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; the `^:red` tests with the verdict inverted per test: it fails on a red
             ;; test that passes, whose behaviour has landed and whose mark is stale
-            "test-red"        ["shell" ~bash "scripts/test-selector.sh" ":red"]
+            "test-red"        ["shell" ~bash "scripts/test-selector.sh" ":red"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; the `^:full-kb` probes, opt-in because they need a full-size KB on disk and
             ;; a 44g heap beside nothing else large: KB-DIR (default checkouts/kb) upgraded
             ;; to this engine, then a clone of it probed (scripts/test-full-kb.sh)
@@ -488,7 +495,8 @@
             ;; a release step, not a required check: who does this release's Breaking
             ;; entries break?  Reads each entry's `*Breaks:*` tokens and greps
             ;; the sibling checkouts for them (scripts/check-breaking-siblings.sh)
-            "check-siblings"  ["shell" ~bash "scripts/check-breaking-siblings.sh"]
+            "check-siblings"  ["shell" ~bash "scripts/check-breaking-siblings.sh"
+                               ~(if (System/console) "--tty" "--no-tty")]
             "fix"             ["shell" ~bash "-c" "env LEIN_JVM_OPTS=-XX:+TieredCompilation lein cljfmt fix \"\\$@\"" "--"]
             "bench-memory"    ["with-profile" "+bench" "run" "-m" "vaelii.bench.memory"]
             "bench-memconjoin" ["with-profile" "+bench" "run" "-m" "vaelii.bench.memconjoin"]
@@ -565,10 +573,12 @@
             ;; the ledger writer is shell for every runner and not Clojure for this
             ;; one.  Arguments pass through: `lein perf --quick`, `--only <name>[,<name>…]`,
             ;; `--tolerance <x>` are unchanged
-            "perf"            ["shell" ~bash "scripts/perf.sh"]
+            "perf"            ["shell" ~bash "scripts/perf.sh"
+                               ~(if (System/console) "--tty" "--no-tty")]
             ;; the cost `perf` cannot see: the working tree against an older revision in
             ;; absolute time, paired JVMs alternating (scripts/perf-ab.sh says how)
-            "perf-ab"         ["shell" ~bash "scripts/perf-ab.sh"]
+            "perf-ab"         ["shell" ~bash "scripts/perf-ab.sh"
+                               ~(if (System/console) "--tty" "--no-tty")]
             "browser"         ["with-profile" "+browser" "repl"]
             ;; the daemon and the CLI (docs/operations.md)
             "serve"           ["run" "-m" "vaelii.serve"]

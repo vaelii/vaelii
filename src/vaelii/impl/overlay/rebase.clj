@@ -459,17 +459,14 @@
 
 (defn- rewrite-handles
   "`sentence` with each handle `m` maps replaced by its image, canonical (`sx/canon`); nil
-  when `m` maps one it names to nil.  A handle is a `(sentexHandle n)` term, or the bare
-  integer of an `(except n)`."
+  when `m` maps one it names to nil."
   [sentence m]
   (let [gone? (volatile! false)
         image (fn [h] (if (contains? m h) (or (m h) (do (vreset! gone? true) h)) h))
         walk  (fn walk [x] (cond (sx/sentex-handle? x) (sx/sentex-handle (image (sx/handle-id x)))
                                  (sequential? x)       (map walk x)
                                  :else                 x))
-        out   (sx/canon (if (and (= sx/except-functor (first sentence)) (integer? (second sentence)))
-                          (list (first sentence) (image (second sentence)))
-                          (walk sentence)))]
+        out   (sx/canon (walk sentence))]
     (when-not @gone? out)))
 
 (defn- rewrite-sentex
@@ -534,8 +531,9 @@
   "The `kv-batch` ops that take the fork `kb`'s index to the one its rewritten records give
   over its base.  A scratch layer over the base's index takes out each base record the fork
   tombstoned.  It takes in each record the fork minted, as `reindex` posts them, and the
-  fork's `:exception-index` postings under `m`.  The ops make the fork's index equal the
-  scratch layer's at each key either one wrote (`okv/align-ops`)."
+  fork's re-check postings under `m`: a `:exception-index` member and a `:exception-keys`
+  key's handle.  The ops make the fork's index equal the scratch layer's at each key
+  either one wrote (`okv/align-ops`)."
   [kb m]
   (let [fork  (mount/kv-backend-of (:index kb))
         rs    (:records kb)
@@ -550,7 +548,7 @@
                      (p/justification-ids (:overlay rs)))]
     (doseq [h (sort (:sx-tombstoned (ostore/bookkeeping-sets rs)))
             :let [sx (p/get-sentex brs h)] :when sx]
-      (reindex/unindex-one! i sx h))
+      (reindex/unindex-one! i rs (reasoning/taxonomy kb) sx h))
     (doseq [h own :let [sx (p/get-sentex rs h)] :when sx]
       (reindex/index-one! i sx h)
       (when (contains? minted h) (special/post-mint! i (sx/sentence-of sx) (:context sx) h))
@@ -559,6 +557,12 @@
       (when tombstoned? (p/kv-delete src k))
       (doseq [h added :let [h (img h)] :when h] (p/kv-add-to-set src k h))
       (doseq [h removed :let [h (img h)] :when h] (p/kv-remove-from-set src k h)))
+    (doseq [[[_ h] {:keys [added removed tombstoned?]}] (okv/own-deltas (:overlay fork) :exception-keys)
+            :let [h (img h)] :when h
+            :let [k [:exception-keys h]]]
+      (when tombstoned? (p/kv-delete src k))
+      (run! #(p/kv-add-to-set src k %) added)
+      (run! #(p/kv-remove-from-set src k %) removed))
     (okv/align-ops fork src [(:overlay fork) s])))
 
 (defn- remap!

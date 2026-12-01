@@ -102,9 +102,9 @@ the allow-list is for a third-party release that still reflects, and turning
 And **a public var nothing references fails** `unused`, against
 `scripts/unused-publics-baseline.txt`. If it really has no caller, delete it. If its
 caller is one clj-kondo cannot see — `requiring-resolve`, a quoted-symbol registry, a
-REPL affordance — add it to the baseline with that reason, in its own commit: every
-line there is a claim somebody should be able to check later, which is why a baseline
-refresh never rides along with the change that needed it.
+REPL affordance — add it to the baseline with that reason, in the commit that adds the
+var. A baseline entry for a var that gains a caller or goes fails too: drop it in the
+commit that changes the var, so the diff shows the line beside the reason it moved.
 
 **CI runs the same checks, through the same scripts.** A pull request gets two
 workflows, and neither is anything you cannot run yourself: `lint` is `lein lint`, and
@@ -614,7 +614,7 @@ flags a copula with `are` straight after it. P5 flags the five words of the last
 above other than `view`, and P6 flags `view` outside the context sense. P7 flags a prose
 sentence of 40 or more words in a markdown paragraph or list item, a comment or a
 docstring. The check reads `src/`, `test/`,
-`bench/`, `docs/`, `handbook/`, `scripts/`, `resources/kb/` and the root markdown. P1–P6
+`bench/`, `docs/`, `scripts/`, `resources/kb/` and the root markdown. P1–P6
 hits count against `scripts/prose-baseline.txt` and P7 hits against
 `scripts/prose-length-baseline.txt`, each a per-file budget. A file absent from a budget
 is held at zero, so new and rewritten files are clean by default. `--update` lowers each

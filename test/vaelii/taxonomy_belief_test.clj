@@ -1,25 +1,12 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.taxonomy-belief-test
-  "The taxonomy caches must agree with the KB about what it entails.
-
-  The cached genl / genlCx closures are derived state — the source of truth is the
-  set of *believed* sentexes asserting each edge. Four ways that agreement can
-  break, each covered here: defeat leaving a stale edge, a derived edge never
-  arriving, `recover` disagreeing with the running KB, and a shared edge dying with
-  the first of its several asserting sentexes.
-
-  The four flat caches — `disjoint`, disjoint metatypes + members, the predicate
-  properties, and `inverse` — follow the network the same way: `refresh-beliefs`
-  reconciles each `:cache-support` entry after every relabel, and a scoped read filters
-  each supporter through the read walk. So a defeated `(transitive P)` stops composing
-  and a defeated `(inverse P Q)` stops answering the swapped goal at the contexts that
-  see the defeat — each reviving when the defeater is retracted, and a defeated
-  `(disjoint A B)` stops constraining there. A `functional` mark, a `genlCx` edge and an
-  equality are on the engine's baseline forced-monotonic set, so no denial defeats one.
-  The end-to-end half of that is at the foot of this file."
+  "The taxonomy's closures and flat caches agree with the KB's belief through the KB: a
+  defeated edge or declaration, a derived edge, `recover`, and an edge shared by several
+  supporters.  See docs/taxonomy.md, \"The closures are derived state\"."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.jtms :as jtms]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]
@@ -119,18 +106,9 @@
         (is (v/genl? kb sub_t super_t CxB))))))
 
 (tu/deftest-kb retracting-the-last-believed-supporter-of-a-shared-edge-drops-it
-  ;; The retract twin of the test above, and the form a belief-blind writer gets wrong on
-  ;; its own.  `del-edge` runs on the retract path with no `believed?` in hand: it sees a
-  ;; surviving supporter, keeps the edge, and recomputes its contexts from every
-  ;; *recorded* one — so between the write and the settle the edge reads as live, asserted
-  ;; from the very context whose supporter is defeated.  Losing the last *believed*
-  ;; supporter of a still-supported edge is a deactivation only a `believed?` can make, so
-  ;; the reconcile is the whole of what fixes it, and this is the end-to-end claim that it
-  ;; does.  (What puts the edge in the reconcile's scope is `refresh-relation`'s `:dirty`;
-  ;; it is not what makes *this* test pass, since the retraction's own region turns out to
-  ;; name the surviving supporter anyway.  The synthetic driver in `taxonomy_test` is
-  ;; where `:dirty` is required, because it passes the exact flip set rather than
-  ;; `jtms/touched`'s superset.)
+  ;; `del-edge` keeps the edge with every recorded supporter's context; the reconcile
+  ;; drops it.  The retraction's region names the surviving supporter, so this passes
+  ;; without `:dirty`; `taxonomy_test`'s exact-flip oracle is the test that needs it.
   (tu/with-terms [sub_t super_t Ind1 CxA CxB]
     (v/assert kb (list 'genl sub_t super_t) CxA)
     (v/assert kb (list 'genl sub_t super_t) CxB)
@@ -171,17 +149,6 @@
         (is (= before (tax/genl?-global (reasoning/taxonomy kb) foo_t bar_t)))))))
 
 (tu/deftest-kb recover-does-not-revive-a-defeated-edge
-  ;; `rebuild-taxonomy` replays **stored** declarations, so it activates a defeated `genl`
-  ;; exactly as it activates a believed one, and two things tell them apart: `recover`'s
-  ;; own unconditional reconcile, and the closing `settle`.  A defeated edge is reached by
-  ;; either, its opposition being an event the settle reacts to — the *unsupported* edge
-  ;; is reached only by the reconcile, which is why that one is unconditional.  The settle
-  ;; reconciles the region it relabelled, which makes this a claim about what the rebuild
-  ;; relabels: it installs the JTMS from nothing, so every datum is labelled and the
-  ;; region is the whole KB.  Nothing narrows the reconcile there, and
-  ;; this is the test that says so — the failure if something ever did is silent in the
-  ;; worst way, the running KB right and only a restart answering `isa?` through a type
-  ;; nothing believes.
   (tu/with-terms [sub_t super_t Ind1 CxStory]
     (v/assert kb (list 'genl sub_t super_t) CxStory)
     (v/assert kb (list sub_t Ind1) CxStory)
@@ -206,12 +173,7 @@
       (is (pos? (tax/supporter-count-in tax :genl #{CxA}))))))
 
 (tu/deftest-kb recover-ignores-a-negated-declaration
-  ;; `sentexes-with-functor` returns both polarities, and a `(not (genl a b))`
-  ;; *opposes* the edge rather than asserting it — the assert path's functor dispatch
-  ;; (`not`) never routes one to an integrate arm, so neither may the rebuild.  Read
-  ;; positionally it binds its inner sentence as a taxonomy node and nil as the
-  ;; other, and one stored `(not (sameAs …))` turns the per-symbol equality filter on
-  ;; for every query, permanently.
+  ;; A negated declaration read positionally would bind its inner sentence as a node.
   (tu/with-terms [d_t e_t pp qq Aa Bb CxSub]
     (v/assert kb (list 'not (list 'genl d_t e_t)) 'CxUniverse {:strength :monotonic})
     (v/assert kb (list 'not (list 'sameAs Aa Bb)) 'CxUniverse {:strength :monotonic})
@@ -291,11 +253,6 @@
         (is (tax/genl?-global (reasoning/taxonomy kb) sub_t super_t))))))
 
 (tu/deftest-kb a-quiet-settle-does-not-resurrect-a-defeated-edge
-  ;; `refresh-beliefs` runs only when a settle actually moved belief (defeat, revival,
-  ;; or an exceptWhen block change).  A later, unrelated assert moves no belief about
-  ;; this edge, so the reconcile is skipped — and the skip must not let the earlier
-  ;; defeat's effect leak back.  It must also not stop a *new* edge (installed on the
-  ;; assert path, not by refresh-beliefs) from taking effect in the same quiet settle.
   (tu/with-terms [sub_t super_t other_t CxStory]
     (v/assert kb (list 'genl sub_t super_t) CxStory)
     (v/assert kb (list 'not (list 'genl sub_t super_t)) CxStory {:strength :monotonic})
@@ -306,12 +263,9 @@
     (testing "and the new edge, installed on the assert path, is active regardless"
       (is (tax/genl?-global (reasoning/taxonomy kb) other_t 'thing)))))
 
-(deftest refresh-beliefs-skips-a-relation-no-moved-supporter-touches   ; perf-review #11
-  ;; refresh-beliefs takes the set of handles whose belief just moved.  A genl edge
-  ;; whose supporter is not among them cannot have changed active-status, so the O(edges)
-  ;; scan is skipped — proven here by a `believed?` that says the edge is disbelieved:
-  ;; the edge survives while its supporter is out of `moved`, and drops the moment it is
-  ;; in.  A pure taxonomy so nothing else is in play.
+(deftest refresh-beliefs-skips-a-relation-no-moved-supporter-touches
+  ;; `believed?` disbelieves every handle, so the edge survives exactly while its
+  ;; supporter is outside `moved`.
   (let [t (tax/create-taxonomy)]
     (tax/add-genl t 'dog 'animal 1)
     (is (tax/genl?-global t 'dog 'animal))
@@ -328,9 +282,8 @@
       (is (not (tax/genl?-global t 'dog 'animal))))))
 
 ;; ---- the flat caches follow belief end-to-end ---------------------------
-;; Same shape as the genl tests above, exercised through the KB: assert a default
-;; declaration, defeat it with a monotonic `(not …)`, and watch the thing it enabled
-;; stop happening — then retract the defeater and watch it come back.
+;; Each asserts a default declaration, defeats it with a monotonic `(not …)`, then
+;; retracts the defeater.
 
 (tu/deftest-kb a-defeated-disjoint-stops-constraining
   (tu/with-terms [dog cat Felix CxNature]
@@ -636,6 +589,45 @@
       (is (= [true false false]
              (mapv #(v/ask? kb (list mortal Bob) %) [CxBiology CxTotoro CxOther]))))))
 
+(tu/deftest-kb excepts-in-two-sibling-contexts-hide-a-derived-genl-from-a-context-below-both
+  (tu/with-terms [dog animal qa qb Rex Fido CxA CxB CxD]
+    (let [M {:strength :monotonic}]
+      (doseq [t [dog animal qa qb]] (v/assert kb (list 'genl t 'thing) 'CxUniverse M))
+      (doseq [[sub super] [[CxA 'CxUniverse] [CxB 'CxUniverse] [CxD CxA] [CxD CxB]]]
+        (v/assert kb (list 'genlCx sub super) 'CxUniverse M))
+      (doseq [q [qa qb]]
+        (v/assert kb (list 'set/forwardRule (list 'implies (list q Rex) (list 'genl dog animal)))
+                  'CxUniverse M))
+      (let [ha (v/assert kb (list qa Rex) 'CxUniverse M)
+            hb (v/assert kb (list qb Rex) 'CxUniverse M)]
+        (v/assert kb (list 'except (list 'sentexHandle ha)) CxA M)
+        (v/assert kb (list 'except (list 'sentexHandle hb)) CxB M)
+        (v/assert kb (list dog Fido) CxD M)
+        (testing "CxA and CxB each hide one of the edge's two justifications; CxD sees both excepts"
+          (is (= [true true false] (mapv #(v/genl? kb dog animal %) [CxA CxB CxD])))
+          (is (not (v/ask? kb (list animal Fido) CxD))))))))
+
+(tu/deftest-kb excepts-in-two-sibling-contexts-hide-a-derived-genl-through-the-scoped-meet
+  (tu/with-terms [dog animal qa qb Rex Fido CxA CxB CxD CxE CxF]
+    (let [M {:strength :monotonic}]
+      (doseq [t [dog animal qa qb]] (v/assert kb (list 'genl t 'thing) 'CxUniverse M))
+      (doseq [[sub super] [[CxA 'CxUniverse] [CxB 'CxUniverse] [CxD CxA] [CxD CxB]
+                           [CxE 'CxUniverse]]]
+        (v/assert kb (list 'genlCx sub super) 'CxUniverse M))
+      (let [cut (v/assert kb (list 'genlCx CxF CxE) 'CxUniverse M)]
+        (v/assert kb (list 'except (list 'sentexHandle cut)) CxE M)
+        (doseq [q [qa qb]]
+          (v/assert kb (list 'set/forwardRule (list 'implies (list q Rex) (list 'genl dog animal)))
+                    'CxUniverse M))
+        (let [ha (v/assert kb (list qa Rex) 'CxUniverse M)
+              hb (v/assert kb (list qb Rex) 'CxUniverse M)]
+          (v/assert kb (list 'except (list 'sentexHandle ha)) CxA M)
+          (v/assert kb (list 'except (list 'sentexHandle hb)) CxB M)
+          (v/assert kb (list dog Fido) CxD M)
+          (testing "an excepted genlCx edge turns on the two-stage read; CxD still hides the edge"
+            (is (= [true true false] (mapv #(v/genl? kb dog animal %) [CxA CxB CxD])))
+            (is (not (v/ask? kb (list animal Fido) CxD)))))))))
+
 (tu/deftest-kb a-read-naming-no-context-reads-each-edge-and-declaration-at-its-own-context
   (tu/with-terms [dog mammal reptile Rex insideOf parentOf childOf CxA CxB]
     (let [M     {:strength :monotonic}
@@ -676,3 +668,49 @@
                hidden)
             (str hk " of " k))
         (is (= (all true) back) (str "retracting the " hk " of " k " restores it"))))))
+
+(tu/deftest-kb an-edge-witness-names-a-believed-supporter-of-a-shared-context
+  ;; A `covering` declaration and a `genl` fact install the same edge
+  ;; `[:genl dog_ animal_]` from the same context, and `post!` keeps both supporters.
+  ;; The context set cannot tell them apart; the live label read does.  The content
+  ;; tie-break reads no label, so the sentence that prints first wins even when it is OUT.
+  ;; A placement's witness must name the believed supporter, so the justification it
+  ;; seeds rests on IN premises, with or without a class read.
+  (tu/with-terms [dog_ animal_ cat_]
+    (doseq [out-kind [:genl :covering]
+            class?   [false true]]
+      (testing (str "with the " (name out-kind) " supporter forced OUT, "
+                    (if class? "reading each supporter's class" "reading no class"))
+        (let [g   (v/assert kb (list 'genl dog_ animal_) 'CxUniverse)
+              cov (v/assert kb (list 'covering animal_ dog_ cat_) 'CxUniverse)
+              out (case out-kind :genl g :covering cov)
+              kept (case out-kind :genl cov :covering g)]
+          (jtms/set-forced (reasoning/tms kb) :out [out] true)
+          (let [wit (tax/reach-support (reasoning/taxonomy kb) :genl dog_ animal_ 'CxUniverse
+                                       (when class? #(jtms/defeat-class (reasoning/tms kb) %)))]
+            (is (= 1 (count wit)) "the path is the one edge")
+            (is (= kept (first (first wit)))
+                "the witness is the believed supporter, not the forced-out one"))
+          (jtms/set-forced (reasoning/tms kb) :out [out] false)
+          (v/retract! kb cov)
+          (v/retract! kb g))))))
+
+(tu/deftest-kb a-swap-edge-witness-names-a-believed-supporter-of-a-shared-context
+  ;; Both declarations install the swap edge `childOf → parentOf` from one context.
+  (tu/with-terms [childOf parentOf]
+    (doseq [out-kind [:genlInverse :inverse]
+            class?   [false true]]
+      (testing (str "with the " (name out-kind) " supporter forced OUT, "
+                    (if class? "reading each supporter's class" "reading no class"))
+        (let [gi   (v/assert kb (list 'genlInverse childOf parentOf) 'CxUniverse)
+              inv  (v/assert kb (list 'inverse childOf parentOf) 'CxUniverse)
+              out  (case out-kind :genlInverse gi :inverse inv)
+              kept (case out-kind :genlInverse inv :inverse gi)]
+          (jtms/set-forced (reasoning/tms kb) :out [out] true)
+          (let [wit (tax/signed-reach-support (reasoning/taxonomy kb) childOf parentOf true nil
+                                              (when class? #(jtms/defeat-class (reasoning/tms kb) %)))]
+            (is (= [kept] (mapv first wit))
+                "the witness is the believed supporter, not the forced-out one"))
+          (jtms/set-forced (reasoning/tms kb) :out [out] false)
+          (v/retract! kb inv)
+          (v/retract! kb gi))))))

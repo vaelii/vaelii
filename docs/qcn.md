@@ -879,6 +879,11 @@ that list rather than the shipped default — so the reach is wider than "answer
 - **`exceptWhen` and `unknown`.** Both evaluate at level 6, so a rule can state its
   exception as a qualitative goal — "birds fly, except when the bird is a proper part of
   the cage" works on a containment the network composed.
+- **`calculus_predicate`.** Each registered calculus answers `(calculus_predicate P)` for
+  the predicates it owns, and the extent is closed, so `(not (calculus_predicate P))` holds
+  of every other predicate. `add-reasoner`, `add-prover`, `open-kb` and `fork` queue the
+  rules whose re-check condition reads it when the registered calculi change, and settle,
+  so a firing that read the negation before the registration is withdrawn.
 
 **Forward chaining too, on a relation nobody stored.** A forward rule's antecedents are
 matched against stored facts, and an entailed relation is not one — it has no handle, so

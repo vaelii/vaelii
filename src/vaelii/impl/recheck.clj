@@ -290,18 +290,18 @@
 (defn exception-candidates
   "The justifications of the queued rules whose block condition the queued triggers could
   have flipped: one record fetch per rule, none for one queued `:all`.  The block literals
-  are the exception conjuncts read through their query frames (`rules/watched-literals`),
-  the NAF inner queries, the aggregate bodies and the closed-extent negatives
+  are the exception conjuncts (`rules/watched-literals`), the NAF inner queries, the
+  aggregate bodies and the closed-extent negatives
   (`chain/redecided-negative-antecedents`, docs/naf.md).  A withdrawal marker adds the
   firings its test keeps (`entailment-candidates`, `preserving-candidates`,
   `except-candidates`, `firings-naming`, `chain/guard-owed?`, `firings-placed-in`);
   `::computed` keeps every firing.  A `different`-only rule's triggers narrow to the
-  firings naming the terms they moved (`special/different-rechecked-terms`).
+  firings naming the terms they moved (`special/different-rechecked-terms`), and a
+  `different` guard keeps those naming a moved term (`special/different-moved-terms`).
 
   One question memo (`inherit/with-memo`) holds every marker's `moved-goal-test` reads:
-  the markers one settle pass queues share their terms, and a `genl` edge into a broad
-  type reads that type's whole reach.  The re-check moves no belief, so the memo needs no
-  invalidation."
+  markers one settle pass queues share their terms, and a `genl` edge into a broad type
+  reads that type's whole reach.  The re-check moves no belief, so the memo needs none."
   [kb queued]
   (inherit/with-memo
     (let [tms      (reasoning/tms kb)
@@ -348,6 +348,8 @@
                                              (reach? (:bindings j))
                                              false))
                                          @firings))
+                               (when-let [eq (special/different-moved-terms kb rsx sens)]
+                                 (firings-naming kb @firings eq))
                                (when (some #{::special/entailment} marks)
                                  (entailment-candidates kb rsx @firings block-lits blocked))
                                ;; a computed answer moves with every source the prover
@@ -414,12 +416,13 @@
                               :all             ; a marker keeps every refusal, as `:all` does
                               (trigger-shapes triggers norm))
                      rsx    (when-not (= :all shapes) (p/get-sentex (:records kb) rh))
-                     ;; the two block conditions the record covers, frames peeled
+                     ;; the three block conditions the record covers, frames peeled
                      ;; as in `exception-candidates`
                      lits   (when rsx
                               (concat (mapcat rules/watched-literals
                                               (apply concat (provers/rule-exceptions kb rh)))
-                                      (rules/naf-queries rsx)))]
+                                      (rules/naf-queries rsx)
+                                      (chain/redecided-negative-antecedents kb rsx)))]
                  (reduce (fn [acc e]
                            (case (chain/refusal-state kb rh e)
                              :free (update acc :free conj [rh e])
@@ -428,9 +431,12 @@
                          acc
                          (cond
                            moved?      (filter #(moved? (:bindings %)) recs)
-                           (seq lits)  (when-let [reach? (firing-test kb lits shapes cross? norm
-                                                                      (when-not norm (genl-pair-test kb triggers)))]
-                                         (filter #(reach? (:bindings %)) recs))
+                           (seq lits)  (let [reach? (firing-test kb lits shapes cross? norm
+                                                                 (when-not norm (genl-pair-test kb triggers)))
+                                             eq     (special/different-moved-terms kb rsx triggers)]
+                                         (filter #(or (and reach? (reach? (:bindings %)))
+                                                      (and eq (special/names-any? eq (:bindings %))))
+                                                 recs))
                            :else       recs))))))
          {:free [] :overflow []}
          queued)))))

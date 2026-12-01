@@ -23,7 +23,7 @@ lein browser                                           # ...or a REPL with it ru
 VAELII_WEB_PORT=3010 lein browser
 VAELII_WEB_PORT=3010 lein run -m vaelii.web            # the variable moves either one
 
-scripts/start-vaelii-dev.sh [KB-DIR]                   # lein browser headless, profiler on :8080
+scripts/start-vaelii-dev.sh [KB-DIR]                   # lein browser headless, profiler on :4000
 scripts/start-vaelii.sh [KB-DIR] [--port N]            # the browser alone
 scripts/start-vaelii-server.sh [KB-DIR] [PORT]         # the daemon, token required, no dev profile
 ```
@@ -313,11 +313,19 @@ reason a term page is slow**, so the bound is part of the work and not a follow-
   wider than supertype fan-in), eight nodes a row, three per node past the first row so a
   row spreads across its parents. Non-subsumption relations flank it: things that point at
   it on the left, things it points at on the right, so the two kinds of edge are never
-  confused for one another.
+  confused for one another. A neighbour whose relations include a predicate a believed
+  `(symmetric P)` declares (`disjoint`, `orthogonal`, `negates`, `siblingOf`) is the
+  exception: it goes on the right whatever direction its sentence was stored in. A
+  symmetric sentence's stored order is the canonicalizer's print sort rather than a claim
+  about direction. A neighbour reached both by a symmetric predicate and by a directional
+  one goes with the symmetric group, and its edge still carries the directional
+  predicate's head.
 - **Radial**, when it has relations and no subsumption structure — an individual. The term
   at the origin, its neighbours on a ring whose radius is computed from the widest label so
   eight long names spread instead of overlapping, and the first three of *those*
-  neighbours' own relations on short arcs outside them.
+  neighbours' own relations on short arcs outside them. Its edge labels are then moved
+  clear of every edge, node and label placed before them (`svg/clear-labels`), because two
+  edges out of the origin whose angles are close have midpoints a few pixels apart.
 - **Nothing.** No structure, no relations: no picture, no empty frame, no "no graph
   available" box. The page renders as it otherwise would.
 
@@ -1015,15 +1023,17 @@ text and then by where each is stored, and each row's note names three things:
 
 - where the sentex is stored: `stored here`, or `from <context>`;
 - how it came to be: `stated` for a premise, `copied from <context> by <informant>` for a
-  conclusion whose justification rests on the same sentence stored in that context,
-  `derived` for another conclusion, and nothing for a record that is neither;
+  conclusion resting on the same sentence stored there, `derived` for another conclusion,
+  and `a rule` for a rule (a record that is neither);
 - how the card's context reads it, from `belief-status` at that context: `believed`,
   `hidden by the except in <context>`, `defeated by the defeat in <context>` for a placed
   defeat the card's context sees and believes, `withdrawn: no support holds here`, or
   `not believed: <reason>` with `why-not`'s reason for a record the JTMS holds OUT.
 
-A row the card's context believes is solid, violet for a premise and green for a
-conclusion, as in the [proof drawing](#the-proof-tree). A row it does not believe is dashed.
+A row the card's context believes is solid, violet for a premise, green for a conclusion
+and an ink box for a rule, as in the [proof drawing](#the-proof-tree). A row it does not
+believe is dashed. Each arrow label is moved clear of every edge, node and label placed
+before it (`svg/clear-labels`), as the proof drawing's are.
 Each row links to its sentex page, and each card to its context's term page. The caption
 counts the ancestors left out for storing no match, the descendants past the cap, and the
 matches stored where no drawn context sees them. A card past 8 rows ends with how many it
@@ -1253,7 +1263,7 @@ flush wholesale.
 
 **The profiler** is folded in because it is the same subject — this process rather than
 this KB. `VAELII_PROFILER` starts `clj-async-profiler`'s UI with the browser and
-`VAELII_PROFILER_PORT` moves it off 8080; the call site is a `requiring-resolve`, so it
+`VAELII_PROFILER_PORT` moves it off 4000; the call site is a `requiring-resolve`, so it
 exists without the dependency, which ships in the `:repl` profile. With the class absent
 the page says so plainly instead of rendering a link to a port nothing is listening on.
 
@@ -1334,9 +1344,17 @@ round-trip under `--attach`.
   is already coloured by its role, so the structure was the one thing on the page with no
   colour at all. The depth counts along the nine-step spectrum from `--rb1` and wraps at
   nine (`paren`, `rb-depths`), so a **matching pair is always one colour** and no pair is
-  the colour of the one immediately inside it. vaelii.com's stylesheet draws the same
-  nine in the same order and has been describing them as "the engine's browser draws
-  them" since before the browser drew any.
+  the colour of the one immediately inside it. In the dark theme, vaelii.com's
+  stylesheet draws the same nine in the same order.
+- **The light theme moves colour off the text and onto a band behind each run.** The
+  light theme sets `--sentence-ink` to `--title`, so every term and paren is the title
+  ink. Each run of terms sits on a band mixed 20% from the dark role colour into
+  `--bg`. Across a space the band blends over 1.2 em, and its midpoint mixes in 25% of
+  the page. The band ends in a pill, or a reverse pill against a paren. `vaelii.js`
+  (`paintBands`) writes `sx-term`, the `L-*` and `R-*` end classes and the two neighbour
+  fill sources onto each term. `vaelii.css` draws the band, and the dark theme leaves
+  the term inline with no band. The numbers are the `--l`, `--lp`, `--ls` and `--rl`
+  custom properties in `vaelii.css`.
 - **A row is a circle and a sentence.** Every case the badge distinguishes is already
   one colour, so a word beside it says the colour twice: `backward rule` next to the
   purple circle adds nothing to a reader who has the scale and is two words of noise to
@@ -1714,7 +1732,10 @@ with the rule it fires or its informant, and under each justification are its an
 A sentence is one node however many justifications rest on it. Each node sits on the row
 of its longest path from the conclusion, as on the closure page. An edge back to an
 ancestor, which a cycle of justifications closes, is drawn and moves no row. An arrow runs
-from an antecedent to its justification and from the justification to its conclusion.
+from an antecedent to its justification and from the justification to its conclusion. Each
+label is then moved clear of every edge, node and label placed before it
+(`svg/clear-labels`). Two `blocked` labels on edges whose midpoints sit close together
+then keep separate places instead of covering each other or a rule box.
 
 The drawing shows what the tree shows and no more. A stated sentence is violet
 (`g-stated`, `--g-stated`), a derived one green (`g-derived`, `--g-derived`), a
@@ -2123,7 +2144,7 @@ than the extent.
 ### A term page lists its definitional block
 
 A type's or a predicate's page opens its prose column with the term's **definitional
-block**, under the heading **Definition**: one line per part `handbook/06-definitional-block.md`
+block**, under the heading **Definition**: one line per part `definitional_predicate`
 names, read off `describe`'s `:definitional-block`. A sentence about the term is in the
 block when the KB classifies its predicate `definitional_predicate`. The block is a
 summary: each sentence it draws is also listed in its index group below it, and the
@@ -2140,7 +2161,7 @@ fact, is on an **other** line, as its handle badge.
 A predicate's arity line is the length `relation-length` binds on its tuples, read
 through `genl` from a super-predicate as well. It shows the exact length, `≥m` for a least
 length `m` (an `arityMin`), and `any` for a least length of at most one.
-An `unbounded_arity_predicate` no length binds shows `any`, never missing, since an
+An `unbounded_arity_predicate` with no `arityMin` shows `any`, never missing, since an
 `arity` sentence about it would be ill-formed.
 
 The kind line lists every unary predicate holding of the term (`types-of`), stored or

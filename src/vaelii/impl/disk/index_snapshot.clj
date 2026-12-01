@@ -22,16 +22,9 @@
   * `tokens.log` — the token dictionary the `int` edges cite, in `vaelii.impl.disk.tokens`'
     format.
 
-  Resident on open: the CSR skeleton (`fcounts` `foffsets` `fedge-tok` `fedge-tgt`), the
-  roots' key and offset columns, the scope table, the token dictionary and the fallback
-  blob. Mapped: `fleaf-off`, `fhandles` and the roots' handle run.
-
   The meta records the format, `kv/index-layout-version`, a byte-order tag and
-  `record-store/slot-fingerprint`; all must agree on every open, else the open discards the
-  snapshot with a reason (`:absent` `:layout-changed` `:records-differ` `:entries-truncated`
-  `:unsupported-platform`). A commit writes the sections to temps and fsyncs them, deletes
-  the meta, renames the temps into place and writes the meta last, so a crash leaves no meta.
-  The commit renames over a mapped file, which Windows refuses: `enabled?` is false there."
+  `record-store/slot-fingerprint`, and `decision` names the reason an open discards the
+  snapshot.  docs/indexing.md §8 gives the resident and mapped sections."
   (:require [clojure.string :as str]
             [taoensso.trove :as trove]
             [vaelii.impl.columnar :as col]
@@ -55,21 +48,16 @@
 (def ^:const format-version
   "The snapshot's own layout number, beside `kv/index-layout-version` (which says what the
   *entries* mean).  Bump when a section's shape or order changes, or when a packed key
-  cites a different scope.  4 packs each `[key ctx]` leaf of a count trie other than the
-  argument trie under its context's scope `[ctx 0 ctx]`.  5 packs the taxonomy's supporter
-  and length-binding count tries, their nodes interned whole, and every name set, so the
-  fallback blob holds counters alone."
+  cites a different scope."
   5)
 
 (def ^:private ^:const trie-magic  0x56545249)     ; "VTRI"
 (def ^:private ^:const roots-magic 0x56524f54)     ; "VROT"
 
 (def ^:private byte-order-tag
-  "The byte order the sections are written in — always little-endian, on every platform,
-  since `put-ints!` and `map-ints` both force it.  So an image is portable across
-  architectures: a big-endian JVM reads it back correctly, not as noise.  Recorded in the
-  meta and checked on load so a future format that changed the order could not be read
-  under this one's assumptions — it cannot mismatch an image this code wrote."
+  "The byte order the sections are written in: always little-endian, since `put-ints!` and
+  `map-ints` both force it, so a big-endian JVM reads an image back.  Recorded in the meta
+  and checked on load."
   "LITTLE_ENDIAN")
 
 ;; ---- the platform the image publishes on --------------------------------
@@ -90,11 +78,9 @@
 (defn enabled?
   "Can this platform serve a mapped image?  True, or a throw — never false.
 
-  Which KBs get an image is `kb/backend-axes`' answer, not this one's: `:index :snapshot`
-  names the representation and `kb/snapshot-mode?` reads the axis.  What is left here is
-  the platform, and it refuses rather than degrades. An operator who named
-  `:disk-snapshot` and silently got `:disk-columnar` would be told nothing about the
-  rebuild they think they no longer pay for, which is the whole of what the name bought."
+  Which KBs get an image is `kb/snapshot-mode?`'s answer.  This check reads the platform
+  and refuses rather than degrades, so a KB named `:disk-snapshot` never runs as
+  `:disk-columnar` unannounced."
   []
   (when-not (publishable-platform?)
     (throw (ex-info (str "the :snapshot index publishes by renaming a new file over the"
@@ -108,47 +94,14 @@
 (defn snapshot-root ^String [dir] (str dir "/index"))
 
 ;; ---- the cadence -------------------------------------------------------
-;; The image is written when the directory closes, which is right for what it describes
-;; and thin for a writer that runs for weeks: a process killed outright has no image, and
-;; the next open pays the whole `reindex` the backend was named to skip.  So the writer
-;; refreshes it mid-life, when the live index has drifted far enough from the one on disk.
-;;
-;; **On the writer's thread, and that is not a detail.**  `vaelii.impl.columnar`'s fields
-;; are `^:unsynchronized-mutable` and its docstring says whose job the synchronization is:
-;; *"the caller's, to keep its reads on the writer's thread."*  `save!` compacts the live
-;; trie in place, so a refresh queued onto `disk/durability.clj`'s compaction executor —
-;; where the record store and the KV put theirs, both of them built around a monitor —
-;; would mutate this index from a second thread.  The record store can be compacted by the
-;; daemon; this index can only be written by whoever writes it.
-;;
-;; The cost is a stall: a refresh is a full CSR rewrite, not a delta, so the writer waits
-;; out an image-sized write.  `vaelii.index.snapshot-drift` and the compaction interval
-;; floor are what keep that rare, and `docs/storage.md` states the trade rather than
-;; leaving it to be discovered.
-;;
-;; **The write entry point is the only path that reaches this**, and that scoping is the thing to
-;; know before diagnosing an image count.  `kb/create-sentex` asks `due?`; nothing else
-;; does.  `reindex/index-one!` posts straight to `p/index-sentex`, and the importer's inline
-;; bulk load goes through that same function — so a store filled by `reindex` or by an
-;; import gets exactly one image, at the close, whatever the drift threshold says, while the
-;; same content arriving through `assert` is measured and can refresh many times over.
-;;
-;; **And a writer that closes cleanly can decline the refresh outright**, with
-;; `vaelii.disk.auto-compact=false` — see `due?`.  A batch that fills a whole KB in one run
-;; wants exactly one image, at the end.  The interval floor is the wrong lever for that (it
-;; only rate-limits, and moves the record store's compaction with it) and so is the drift
-;; ratio, whose `0` is the *most* eager setting rather than the off one.
+;; The writer refreshes the image mid-life, on its own thread, and only `kb/create-sentex`
+;; asks `due?` (docs/storage.md, "The cadence, and whose thread it runs on").
 
 (defonce ^:private image-state
-  ;; `{canonical-snapshot-root {:roots n :at ms}}` — the indexed-root count the image on
-  ;; disk holds and when it was written or read.  Drift is measured against the first; the
-  ;; second is what the interval floor is applied to.
-  ;;
-  ;; **Keyed canonically**, because the two sides reach it by different spellings of one
-  ;; directory: a save is handed the `:dir` opt as the caller wrote it, and the write entry point
-  ;; is handed the KB's own `dir`, which the disk backend has already resolved.  On macOS
-  ;; that is `/var/…` against `/private/var/…` — two keys, so the cadence would read a
-  ;; baseline nothing ever wrote and never fire.
+  ;; `{canonical-snapshot-root {:roots n :at ms}}`: the indexed-root count the image on
+  ;; disk holds, which drift is measured against, and when it was written or read, which
+  ;; the interval floor reads.  Keyed canonically, since a save and the write entry point
+  ;; spell one directory differently (`/var/…` against `/private/var/…` on macOS).
   (atom {}))
 
 (defn- state-key ^String [dir]
@@ -289,15 +242,62 @@
               (into-array java.nio.file.CopyOption
                           [StandardCopyOption/ATOMIC_MOVE StandardCopyOption/REPLACE_EXISTING])))
 
-(defn- map-ints ^IntBuffer [^FileChannel ch ^long off ^long n]
-  (-> (.map ch FileChannel$MapMode/READ_ONLY off (* 4 n))
-      (.order ByteOrder/LITTLE_ENDIAN)
-      (.asIntBuffer)))
+(defn arena-supported?
+  "Does this JVM have the final Foreign Function and Memory API?  JDK 22 finalized it;
+  JDK 21 carries the preview, which needs `--enable-preview` and is not used."
+  []
+  (let [v (System/getProperty "java.specification.version")]
+    (<= 22 (long (Integer/parseInt (second (re-find #"^(?:1\.)?(\d+)" v)))))))
 
-(defn- map-longs ^LongBuffer [^FileChannel ch ^long off ^long n]
-  (-> (.map ch FileChannel$MapMode/READ_ONLY off (* 8 n))
-      (.order ByteOrder/LITTLE_ENDIAN)
-      (.asLongBuffer)))
+(defonce ^:private mmap
+  (delay
+    (when (arena-supported?)
+      (try
+        (require 'vaelii.impl.disk.mmap)
+        {:arena     (resolve 'vaelii.impl.disk.mmap/shared-arena)
+         :map-ints  (resolve 'vaelii.impl.disk.mmap/map-ints)
+         :map-longs (resolve 'vaelii.impl.disk.mmap/map-longs)}
+        (catch Throwable _ nil)))))
+
+(defn- release-once
+  "The `AutoCloseable` the trie and the roots both install for one image's `arena`: its
+  first `close` closes the arena and logs a failure, which leaves the sections mapped
+  until the process exits, and a later `close` does nothing."
+  ^java.lang.AutoCloseable [^java.lang.AutoCloseable arena root]
+  (let [done (java.util.concurrent.atomic.AtomicBoolean.)]
+    (reify java.lang.AutoCloseable
+      (close [_]
+        (when (.compareAndSet done false true)
+          (try (.close arena)
+               (catch Throwable t
+                 (trove/log! {:level :warn :id ::unmap-failed
+                              :msg (str "the index snapshot at " root " did not unmap ("
+                                        (.getMessage t) "); its sections stay mapped until"
+                                        " the process exits")}))))))))
+
+(defn- map-ints
+  "Map `n` ints at byte `off` of `ch`.  `arena` is the image's `Arena` on JDK 22+, or nil
+  on JDK 21, where the mapping is a `MappedByteBuffer`."
+  (^IntBuffer [^FileChannel ch ^long off ^long n]
+   (-> (.map ch FileChannel$MapMode/READ_ONLY off (* 4 n))
+       (.order ByteOrder/LITTLE_ENDIAN)
+       (.asIntBuffer)))
+  (^IntBuffer [^FileChannel ch ^long off ^long n arena]
+   (if-let [f (and arena (:map-ints @mmap))]
+     (f ch off n arena)
+     (map-ints ch off n))))
+
+(defn- map-longs
+  "Map `n` longs at byte `off` of `ch`.  `arena` is the image's `Arena` on JDK 22+, or nil
+  on JDK 21, where the mapping is a `MappedByteBuffer`."
+  (^LongBuffer [^FileChannel ch ^long off ^long n]
+   (-> (.map ch FileChannel$MapMode/READ_ONLY off (* 8 n))
+       (.order ByteOrder/LITTLE_ENDIAN)
+       (.asLongBuffer)))
+  (^LongBuffer [^FileChannel ch ^long off ^long n arena]
+   (if-let [f (and arena (:map-longs @mmap))]
+     (f ch off n arena)
+     (map-longs ch off n))))
 
 (defn- read-ints
   "A section copied into heap — the resident half of the split."
@@ -380,14 +380,8 @@
     {:nodes nodes :edges e :leaves h}))
 
 (defn- write-roots!
-  "The routed families as three columns, and the scope table that decodes the argument
-  roots among them.
-
-  The table rides this file rather than a log beside `tokens.log` because the key column
-  here is its only reader: the two are written in one pass and discarded as one unit, so
-  they cannot drift apart.  `tokens.log` is durable ground truth appended as facts arrive,
-  which is why it can disagree with an image and why `:duplicate-tokens` exists to repair
-  that."
+  "Write the routed families as three columns, and the scope table that decodes the
+  argument roots among them, in one file (docs/indexing.md §8)."
   [^String path {:keys [keys offsets handles preds positions contexts]}]
   (let [k (alength ^longs keys)
         h (alength ^ints handles)
@@ -409,10 +403,8 @@
   :skipped :reason r}`.
 
   `fingerprint-fn` is a thunk so `load!` can decline before paying for it; it is called
-  first, before any byte moves. The save compacts the trie, then writes every section to a
-  `.tmp`, drops the meta, renames the temps into place and writes the meta last. A throw
-  before the meta drop leaves the previous image readable and deletes the temps. An empty
-  index saves nothing and drops any surviving meta."
+  first, before any byte moves.  docs/storage.md, \"A failed save costs the new image\",
+  gives the commit order."
   [dir store fingerprint-fn]
   (let [root (snapshot-root dir)]
     (f/ensure-dir! root)
@@ -436,45 +428,26 @@
       (with-open [_ (progress/start ::save (str (.getName (File. (str dir))) ": write the index snapshot") nil)]
         (let [t0    (System/nanoTime)
               fp    (fingerprint-fn)
-              ;; **Freezing the live trie under an unconsumed lazy read is safe**, and it is
-              ;; worth noting so, because the write entry point reaches here mid-life while a caller
-              ;; may be holding one: `core/sentexes-matching` promises a seq that is lazy over
-              ;; live state, and asserting while walking one is the supported pattern
-              ;; `forward-chain` is built on.  What makes it safe is that an index read is
-              ;; eager *per read* — `res/candidate-handles` has realized its handles before
-              ;; `match-one` returns, and `t-lookup` builds its answer with `into #{}` — so no
-              ;; walk is ever part-way through the trie when this runs.  What stays lazy above
-              ;; is the `get-sentex` per handle, which is the record store's, and at a variable
-              ;; context one whole index read per reader (`vantage/fan-distinct`), which lands
-              ;; either side of the freeze and never inside it.  The read primitives dispatch
-              ;; on `frozen?` at call time (`vaelii.impl.columnar`), so the reader after this
-              ;; reads the CSR and answers the same set.
+              ;; freezing under a caller's unconsumed lazy read is safe: an index read is
+              ;; eager per read (`t-lookup` builds its answer with `into #{}`), so no walk is
+              ;; part-way through the trie here, and the read primitives dispatch on
+              ;; `frozen?` at call time
               _     (col/compact! store)
               csr   (snapshot-types/snapshot-read (:trie store) nil)
               dict  (:dict store)
               rts   (:roots store)
               tmp   #(str % ".tmp")
-              ;; named out here so the `finally` can reach them: a save that throws
-              ;; part-way leaves the previous image whole, but it also leaves behind
-              ;; whatever `.tmp` sections it had already written — index-sized files,
-              ;; which on a KB that is never reopened sit in the directory for good.
-              ;; They are cleared on the way out unless the meta committed, and deleting
-              ;; a temp that was already renamed is a harmless false.
+              ;; named out here so the `finally` deletes them unless the meta committed;
+              ;; deleting a temp already renamed answers false
               temps [(tmp (trie-path root)) (tmp (roots-path root)) (tmp (fallback-path root))]
               done  (volatile! false)
-              ;; this fn's own handle on the durable dictionary, and every step below it
-              ;; can throw — a full disk mid-write, a mapped section that will not read.
-              ;; It closes in a `finally`, or a failed save would leak a file handle on
-              ;; exactly the directory a `close-dir!` is trying to let go of.
+              ;; this fn's own handle on the durable dictionary, closed in the `finally`
               tl    (dtok/open-token-log root)]
           (try
             (let [remap (durable-remap dict tl)
                   etok  (remap-edges (:edge-tok csr) remap)
                   ;; a copy, because `sort-edge-runs!` permutes it and the live index's own
-                  ;; array must not move.  The skeleton is heap `int[]` in every trie mode —
-                  ;; only the leaf pair is ever mapped (`trie/snapshot-read`), and the walk reads
-                  ;; edge targets at every frontier node, so they never page — so this is an
-                  ;; array clone, never a buffer read.
+                  ;; array must not move; the skeleton is heap `int[]` in every trie mode
                   etgt  (aclone ^ints (:edge-tgt csr))
                   _     (sort-edge-runs! (:offsets csr) etok etgt (:nodes csr))
                   cols  (merge (snapshot-types/snapshot-read rts {:remap remap})
@@ -526,18 +499,14 @@
 
 (defn- decision
   "Why this open cannot map the snapshot, or nil when it can. Each mismatch class is its own
-  reason. The record fingerprint runs ahead of the three truncation tests, so a truncated
-  image pays the slot scan before rejection."
+  reason (docs/storage.md gives the order)."
   [root m fingerprint-fn]
   (let [{:keys [nodes edges leaves]} (:trie m)
         {kn :keys hn :handles}       (:roots m)]
     (cond
       (nil? m)                                       :absent
-      ;; An image is readable here and could never be refreshed: the publish is what the
-      ;; platform refuses, and a mapped index that cannot be rewritten is a cache that
-      ;; goes stale against its own records the moment one moves.  So it joins the
-      ;; mismatch classes beside byte order, which is the same portability question one
-      ;; layer down, and inherits their reindex path.
+      ;; an image this platform could map but never refresh goes stale with the first
+      ;; record that moves
       (not (publishable-platform?))                  :unsupported-platform
       (not= format-version (:format m))              :layout-changed
       (not= kv/index-layout-version (:index-layout m)) :layout-changed
@@ -559,7 +528,7 @@
       :entries-truncated
       :else nil)))
 
-(defn- load-trie! [store ^String path {:keys [nodes edges leaves]}]
+(defn- load-trie! [store ^String path {:keys [nodes edges leaves]} arena release]
   (with-open [raf (RandomAccessFile. path "r")]
     (let [ch  (.getChannel raf)
           ^ints hdr (read-header ch 6)]
@@ -587,19 +556,15 @@
           :edge-tok* (read-ints ch o3 e)
           :edge-tgt* (read-ints ch o4 e)
           ;; mapped: the leaves, read once at a walk's terminus
-          :leaf-off* (map-ints ch o5 (inc n))
-          :handles*  (map-ints ch o6 h)})))))
+          :leaf-off* (map-ints ch o5 (inc n) arena)
+          :handles*  (map-ints ch o6 h arena)
+          :arena     release})))))
 
 (defn- load-roots!
-  "Map the three routed columns, and read the scope table resident.
-
-  The table is vocabulary-scaled — one entry per `(predicate, position)` pair and per
-  `(predicate, position, context)` triple the corpus exhibits — so it joins the resident
-  half of the split beside the key and offset columns
-  rather than the mapped half.  It is read before the columns are installed: a packed
-  argument key whose scope id decodes to nothing is a key that answers the wrong posting,
-  and the throw belongs before the install rather than at the first read after it."
-  [store ^String path {kn :keys hn :handles an :scopes}]
+  "Map the three routed columns, and read the scope table resident (docs/indexing.md §8).
+  The table is read before the columns are installed, so a packed argument key whose scope
+  id decodes to nothing throws before the install rather than at the first read after it."
+  [store ^String path {kn :keys hn :handles an :scopes} arena release]
   (with-open [raf (RandomAccessFile. path "r")]
     (let [ch  (.getChannel raf)
           ^ints hdr (read-header ch 5)]
@@ -620,10 +585,11 @@
                             (read-ints ch o6 a) a)
         (snapshot-types/snapshot-install!
          (:roots store)
-         {:keys    (map-longs ch o1 k)          ; resident enough to be read
-          :offsets (map-ints  ch o2 (inc k))
-          :handles (map-ints  ch o3 h)
-          :n       k})))))
+         {:keys    (map-longs ch o1 k arena)    ; resident enough to be read
+          :offsets (map-ints  ch o2 (inc k) arena)
+          :handles (map-ints  ch o3 h arena)
+          :n       k
+          :arena   release})))))
 
 (defn- load-dictionary!
   "Rebuild the in-RAM dictionary from the durable log in id order, so an in-RAM id is the
@@ -713,31 +679,37 @@
       :else
       (if-let [why (decision root m fingerprint-fn)]
         {:index :rebuild :reason why}
-        (try
-          (let [t0 (System/nanoTime)]
-            (p/clear-index! store)                     ; also wipes the shared dictionary
-            (load-dictionary! (:dict store) root)
-            (load-trie!  store (trie-path root)  (:trie m))
-            (load-roots! store (roots-path root) (:roots m))
-            (roots/load-fallback! (:roots store) (read-fallback root m))
-            (note-image! dir (p/count-at store []))
-            (let [ms (/ (- (System/nanoTime) t0) 1e6)]
-              (trove/log! {:level :info :id ::mapped
-                           :msg (format "%s: mapped the index snapshot in %.1f s (%,d tokens, %,d nodes)"
-                                        (.getName (File. (str dir))) (/ ms 1e3) (long (:tokens m)) (long (:nodes (:trie m))))})
-              {:index :mapped :ms ms :trie (:trie m) :roots (:roots m)}))
-          (catch Throwable t
-            (when-let [e (safe/vm-error t)]
-              (p/clear-index! store)
-              (throw e))
-            ;; a cause this open could do something about names itself, so the operator
-            ;; reads what happened rather than "did not read" a third time
-            (let [why (if (= :duplicate-tokens (:type (ex-data t))) :duplicate-tokens :unreadable)]
-              (trove/log! {:level :warn :id ::unreadable
-                           :msg (str "the index snapshot at " root " did not read ("
-                                     (.getMessage t) ") — rebuilding from the records")})
-              (p/clear-index! store)
-              {:index :rebuild :reason why})))))))
+        (let [release (volatile! nil)]
+          (try
+            (let [t0 (System/nanoTime)
+                  a  (when-let [f (:arena @mmap)]
+                       (try (f) (catch Throwable _ nil)))
+                  r  (some-> a (release-once root))]
+              (vreset! release r)
+              (p/clear-index! store)                   ; closes any prior mapping, wipes the dict
+              (load-dictionary! (:dict store) root)
+              (load-trie!  store (trie-path root)  (:trie m) a r)
+              (load-roots! store (roots-path root) (:roots m) a r)
+              (roots/load-fallback! (:roots store) (read-fallback root m))
+              (note-image! dir (p/count-at store []))
+              (let [ms (/ (- (System/nanoTime) t0) 1e6)]
+                (trove/log! {:level :info :id ::mapped
+                             :msg (format "%s: mapped the index snapshot in %.1f s (%,d tokens, %,d nodes)"
+                                          (.getName (File. (str dir))) (/ ms 1e3) (long (:tokens m)) (long (:nodes (:trie m))))})
+                {:index :mapped :ms ms :trie (:trie m) :roots (:roots m)}))
+            (catch Throwable t
+              (when-let [^java.lang.AutoCloseable r @release] (.close r))
+              (when-let [e (safe/vm-error t)]
+                (p/clear-index! store)
+                (throw e))
+              ;; a cause this open could do something about names itself, so the operator
+              ;; reads what happened rather than "did not read" a third time
+              (let [why (if (= :duplicate-tokens (:type (ex-data t))) :duplicate-tokens :unreadable)]
+                (trove/log! {:level :warn :id ::unreadable
+                             :msg (str "the index snapshot at " root " did not read ("
+                                       (.getMessage t) ") — rebuilding from the records")})
+                (p/clear-index! store)
+                {:index :rebuild :reason why}))))))))
 
 (defn discard!
   "Delete a snapshot's commit marker — what a caller does when it knows the image is dead

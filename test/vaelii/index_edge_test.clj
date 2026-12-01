@@ -3,21 +3,9 @@
 (ns vaelii.index-edge-test
   "Edge cases of the storage layer — the count trie (`vaelii.impl.kv`), the
   type-faithfulness of its keys and set members, and the record store's premise
-  strengths.
-
-  What is at stake here is that **the index is not self-describing**.  A trie node is
-  a key holding a set, and nothing in that set says what it is: a handle is an
-  integer, and so is the token `1970`.  The trie is also *ragged* — paths differ in
-  length with arity — so a path prefix of one sentex can be another sentex's whole
-  path.  Both facts conspire: a walk that stops in the wrong place, or reads the
-  wrong key, returns tokens dressed up as handles and every layer above believes
-  them, because `get-sentex` on a small integer is a real and completely unrelated
-  sentex.  There is no exception and no empty result to notice — just wrong answers.
-
-  So the tests below are mostly about *type and identity of what comes back out*,
-  and about the cleanup arithmetic: a node's counter must reach zero exactly when its
-  last sentex leaves, since `plan/prefix-estimate` costs every join off those
-  counters and an orphaned one is a phantom that never expires."
+  strengths.  A handle and a numeric token are both integers and the trie is ragged
+  (docs/indexing.md §1), so the tests check the type and identity of what a read returns,
+  and that a node's counter reaches zero exactly when its last sentex leaves."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.protocols :as p]
@@ -30,12 +18,8 @@
 ;; ---- the ragged trie: a walk must land on a leaf, not an interior node ----
 
 (tu/deftest-kb a-pattern-shorter-than-the-stored-path-yields-no-handles
-  ;; The trie is ragged by arity, so `lookup` cannot decide "leaf" by exhausting the
-  ;; pattern: a two-token pattern against a four-token path terminates on an INTERIOR
-  ;; node.  When child tokens and leaf handles shared one set key, that returned the
-  ;; node's child tokens as if they were handles — `[bornIn Tom]` answered `#{1970}`,
-  ;; and `(v/sentex kb 1970)` is a real, unrelated sentex.  Nothing throws and nothing
-  ;; comes back empty; the caller is simply lied to.
+  ;; A two-token pattern against a four-token path ends on an interior node; a read of
+  ;; its child set would answer the token 1970, which is also a live handle.
   (tu/with-terms [bornIn Tom CxBirth]
     (let [h (v/assert kb (list bornIn Tom 1970) CxBirth)
           idx (:index kb)]
@@ -53,17 +37,8 @@
         (is (= [h] (map :handle (v/lookup kb 0 [bornIn Tom 1970 CxBirth] CxBirth))))))))
 
 (tu/deftest-kb a-full-path-that-is-also-an-interior-node-yields-only-its-own-handles
-  ;; The same collision reached with a *correct* full path, so honouring the "pass a
-  ;; full path" contract is not enough to be safe.  Raggedness lets one sentex's whole
-  ;; path be a proper prefix of another's:
-  ;;
-  ;;   (rel A B)              in CxCee -> [rel A B CxCee]
-  ;;   (rel A B CxCee X) in CxDee -> [rel A B CxCee X CxDee]
-  ;;
-  ;; so the node [rel A B CxCee] is a leaf AND an interior node at once.  Sharing
-  ;; one set key made it hold a handle and the child token `X` together, and lookup
-  ;; returned both — an unfilterable mix, since the token is not distinguishable from
-  ;; a handle by type.
+  ;; The node [rel A B CxCee] is the full path of (rel A B) in CxCee and an interior
+  ;; node of (rel A B CxCee X) in CxDee, so it holds a handle and a child token `X`.
   (tu/with-terms [rel A B X CxCee CxDee]
     (let [h1 (v/assert kb (list rel A B) CxCee)
           h2 (v/assert kb (list rel A B CxCee X) CxDee)
@@ -104,11 +79,8 @@
 ;; ---- unindex arithmetic: cleanup must fire on dead nodes and only those --
 
 (tu/deftest-kb unindexing-one-of-two-sentexes-leaves-the-shared-node-intact
-  ;; The existing coverage unindexes the only sentex in the KB, where every node dies
-  ;; and the `(when (<= c 0) ...)` cleanup fires at every level — so a cleanup that
-  ;; fired unconditionally would pass it.  Here two paths share the prefix
-  ;; `[bornIn Tom]`; removing one must decrement that node and touch nothing else,
-  ;; or the survivor is unreachable while still sitting in the record store.
+  ;; Two paths share the prefix `[bornIn Tom]`, so the cleanup must not fire at a node
+  ;; whose count stays above zero; a test that unindexes a lone sentex cannot tell.
   (tu/with-terms [bornIn Tom Paris Rome CxBirth]
     (let [h1  (v/assert kb (list bornIn Tom Paris) CxBirth)
           h2  (v/assert kb (list bornIn Tom Rome) CxBirth)
@@ -180,12 +152,8 @@
 ;; ---- the secondary roots: what belongs in each, and what does not -------
 
 (tu/deftest-kb the-context-root-holds-rules-alongside-facts
-  ;; Documented as "every sentex there, rules included" and otherwise unasserted — the
-  ;; existing coverage only checks the converse, that a rule contributes no *functor*
-  ;; entry.  The two are easy to conflate: `root-keys` excludes a rule from the functor
-  ;; and argument roots by guarding on the body's shape, and moving the context key
-  ;; inside that same guard would drop rules from `sentexes-in-context` too, leaving
-  ;; `count-in-context` under-counting a rule-heavy context.
+  ;; `root-keys` keeps a rule out of the functor and argument roots by a guard on the
+  ;; body's shape; the context key sits outside that guard.
   (tu/with-terms [p q Muffet dog CxRule]
     (let [fact (v/assert kb (list dog Muffet) CxRule)
           rule (v/assert kb (list 'implies (list p '?x) (list q '?x)) CxRule)]
@@ -212,12 +180,8 @@
       (is (empty? (v/sentexes-with-arg kb 2 1970))))))
 
 (tu/deftest-kb the-argument-root-canonicalizes-a-compound-term
-  ;; `arg-key` runs the term through `sx/canon` before freezing.  Every other argument
-  ;; root test passes an atomic symbol, where `canon` is the identity — so deleting it
-  ;; adds no work there.  A COMPOUND term is where it bites: a LazySeq and a
-  ;; PersistentList are `=` but freeze to different nippy bytes, so the lookup key
-  ;; would miss the stored one and return the empty set.  No error, no exception —
-  ;; the fact is simply invisible from that root.
+  ;; A compound term, since `sx/canon` is the identity on an atomic one: a LazySeq and a
+  ;; PersistentList are `=` but freeze to different nippy bytes.
   (tu/with-terms [holds succ Zero CxNum]
     (v/assert kb (list holds (list succ Zero)) CxNum)
     (testing "found by a compound argument written as a plain list"
@@ -257,7 +221,7 @@
 ;; per record and holds one handle.  What must not move is the answer: `find-sentexes`
 ;; on a compound narrows on the atoms and verifies against the record, so it returns the
 ;; same sentexes whether or not a key was there to read.  These tests reindex the same
-;; records under each floor and compare, which is the property the whole change rests on.
+;; records under each floor and compare.
 
 (tu/deftest-kb a-compound-probe-answers-the-same-at-every-floor
   (tu/with-terms [pint believes A B Tom CxTerm]

@@ -18,6 +18,7 @@
   The path is asserted on, never wall-clock: `opening` counts the `reindex` calls, because
   a fast rebuild is still a rebuild."
   (:require [clojure.test :refer [deftest is testing]]
+            [taoensso.trove :as trove]
             [vaelii.core :as v]
             [vaelii.impl.columnar :as columnar]
             [vaelii.impl.disk.backend :as backend]
@@ -201,6 +202,72 @@
               (let [[kb3 rebuilds] (opening dir)]
                 (is (zero? rebuilds))
                 (is (= want (answers kb3)))))))))))
+
+(deftest a-mapped-image-releases-its-sections-when-the-kb-closes
+  (tu/with-snapshot-platform
+    (with-snapshot-dir
+      (fn [dir]
+        (build! (v/open-kb {:records :disk :index :snapshot :dir dir :recover? false}))
+        (backend/close-dir! dir)
+        (let [arenas (atom [])
+              real   @#'snap/release-once
+              [kb2 rebuilds] (with-redefs [snap/release-once (fn [a root] (swap! arenas conj a) (real a root))]
+                               (opening dir))
+              trie  (:trie (:index kb2))
+              roots (:roots (:index kb2))]
+          (is (zero? rebuilds))
+          (is (snapshot-types/snapshot-mapped? trie) "the trie reads its mapped image")
+          (is (snapshot-types/snapshot-mapped? roots) "the roots read their mapped image")
+          (v/close! kb2)
+          (is (not (snapshot-types/snapshot-mapped? trie))
+              "close! released the trie's mapped sections")
+          (is (not (snapshot-types/snapshot-mapped? roots))
+              "close! released the roots' mapped sections")
+          (is (= 1 (count @arenas)) "the trie and the roots map one arena")
+          (is (thrown? IllegalStateException (.close ^java.lang.AutoCloseable (first @arenas)))
+              "close! closed the arena itself, so a second close throws"))))))
+
+(deftest an-image-release-closes-its-arena-once-and-logs-a-failed-close
+  (let [closes (atom 0)
+        arena  (reify java.lang.AutoCloseable
+                 (close [_] (swap! closes inc) (throw (IllegalStateException. "a segment is in use"))))
+        ^java.lang.AutoCloseable release (#'snap/release-once arena "dir")
+        ids    (atom [])]
+    (binding [trove/*log-fn* (fn [_ns _coords _level id _payload] (swap! ids conj id))]
+      (.close release)
+      (.close release))
+    (is (= 1 @closes) "the second close leaves the arena alone")
+    (is (= [::snap/unmap-failed] @ids) "the failed close is logged, not thrown")))
+
+(deftest close-writes-the-image-before-it-releases-the-mapping
+  (tu/with-snapshot-platform
+    (testing "a close with no write skips the image the index already is"
+      (with-snapshot-dir
+        (fn [dir]
+          (build! (v/open-kb {:records :disk :index :snapshot :dir dir :recover? false}))
+          (backend/close-dir! dir)
+          (let [[kb2 _] (opening dir)
+                saves   (atom [])
+                real    snap/save!]
+            (with-redefs [snap/save! (fn [& args]
+                                       (let [r (apply real args)]
+                                         (swap! saves conj (select-keys r [:index :reason]))
+                                         r))]
+              (v/close! kb2))
+            (is (= [{:index :skipped :reason :unchanged}] @saves))))))
+    (testing "a close after `index-rule` thaws the roots writes the trie out of its live mapping"
+      (with-snapshot-dir
+        (fn [dir]
+          (build! (v/open-kb {:records :disk :index :snapshot :dir dir :recover? false}))
+          (backend/close-dir! dir)
+          (let [[kb2 _] (opening dir)]
+            (rules/index-rule (:index kb2) 987654 '[snapAnte] 'snapConsq '#{SnapHead} 'CxSnapRule)
+            (v/close! kb2)
+            (let [[kb3 rebuilds] (opening dir)]
+              (is (zero? rebuilds))
+              (is (= #{987654} (reads/as-stored-rules-by-consequent-global (:index kb3) 'snapConsq))
+                  "the rule entry exists only in the index, so the new image carried it")
+              (v/close! kb3))))))))
 
 ;; ---- the symbol pool is sized to the image's dictionary -------------------
 
@@ -901,7 +968,7 @@
               (testing (name part)
                 (let [path (str root "/" file)
                       _    (zero-magic! path)
-                      e    (is (thrown? clojure.lang.ExceptionInfo (load! store path section)))
+                      e    (is (thrown? clojure.lang.ExceptionInfo (load! store path section nil nil)))
                       d    (ex-data e)]
                   (is (= :bad-snapshot (:type d)))
                   (is (= part (:part d)) "the refusal names which section")

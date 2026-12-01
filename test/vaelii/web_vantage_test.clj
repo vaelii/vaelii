@@ -195,3 +195,17 @@
                 "ctx=%3Fc&q=Rex"
                 "ctx=CxEverything&q=Rex"]]
       (is (= 400 (:status (GET kb qs))) qs))))
+
+(tu/deftest-kb a-rule-row-is-an-ink-box-like-the-proof-drawings-rule
+  (tu/with-terms [bird flies Opus CxFly]
+    (v/assert kb (list 'set/defaultRule
+                       (list 'set/forwardRule (list 'implies (list bird '?x) (list flies '?x))))
+              CxFly)
+    (let [[r [scene]] (drawn kb CxFly (list 'implies (list bird '?x) (list flies '?x)))
+          rows        (mapcat :rows (:nodes scene))]
+      (is (= 200 (:status r)))
+      (is (= [] (svg/faults scene)))
+      (is (= 1 (count rows)))
+      (is (= "g-rule" (:class (first rows))) "a rule is not drawn as a stated sentence")
+      (is (re-find #"a rule" (:note (first rows))))
+      (is (re-find #"a rule is an ink box on the code background" (:body r))))))

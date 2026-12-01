@@ -953,7 +953,12 @@
                             [(list sizeOf '?p '?n) (list 'greaterThan 4 '?n)]))))
       (testing "a number the bound admits overlaps, so the pair is still a clash in waiting"
         (is (= 1 (pair-of kb [(list sizeOf '?p 2)]
-                          [(list sizeOf '?p '?n) (list 'lessThan 1 '?n)])))))
+                          [(list sizeOf '?p '?n) (list 'lessThan 1 '?n)]))))
+      (testing "nor two variables whose bounds leave nothing between them"
+        (is (zero? (pair-of kb [(list sizeOf '?p '?m) (list 'greaterThan '?m 3)]
+                            [(list sizeOf '?p '?n) (list 'lessThan '?n 3)])))
+        (is (= 1 (pair-of kb [(list sizeOf '?p '?m) (list 'greaterThan '?m 2)]
+                          [(list sizeOf '?p '?n) (list 'lessThan '?n 4)])))))
     (testing "the arity table is functional by its own declaration, not by its name"
       (is (= 1 (pair-of kb ['(arity ?p 1)] ['(arity ?p 2)]))
           "a KB that does not declare arity functional leaves the two arities a pair")
@@ -1108,7 +1113,29 @@
       (let [rule  #(v/assert-rule kb %1 %2 'CxUniverse {:direction :forward})
             tally (rule [(list counts '?z)] (list counted_kind '?z))
             lasts (rule [(list spanned '?w) (list quotes '?w (list SpanFn '?w))] (list lasting '?w))]
-        (is (paired? kb tally lasts) "the quoted (SpanFn ?w) is not a use of ?w")))))
+        (is (paired? kb tally lasts) "the quoted (SpanFn ?w) is not a use of ?w"))))
+  (testing "an application under a quoting function is a mention and demands nothing"
+    (tu/with-terms [temporal_kind counted_kind lasting counts spanned cites SpanFn Ann]
+      (v/assert kb (list 'disjoint temporal_kind counted_kind) 'CxUniverse)
+      (v/assert kb (list 'disjoint lasting counted_kind) 'CxUniverse)
+      (v/assert kb (list 'arg SpanFn 1 temporal_kind) 'CxUniverse)
+      (let [rule  #(v/assert-rule kb %1 %2 'CxUniverse {:direction :forward})
+            tally (rule [(list counts '?z)] (list counted_kind '?z))
+            lasts (rule [(list spanned '?w) (list counted_kind Ann)
+                         (list cites '?w (list 'Quote (list SpanFn Ann)))]
+                        (list lasting '?w))]
+        (is (paired? kb tally lasts) "(Quote (SpanFn Ann)) does not type Ann temporal_kind"))))
+  (testing "a compound whose head is a predicate is a formula and demands nothing"
+    (tu/with-terms [temporal_kind counted_kind lasting counts spanned believes likes]
+      (v/assert kb (list 'disjoint temporal_kind counted_kind) 'CxUniverse)
+      (v/assert kb (list 'disjoint lasting counted_kind) 'CxUniverse)
+      (v/assert kb (list 'predicate likes) 'CxUniverse)
+      (v/assert kb (list 'arg likes 1 temporal_kind) 'CxUniverse)
+      (let [rule  #(v/assert-rule kb %1 %2 'CxUniverse {:direction :forward})
+            tally (rule [(list counts '?z)] (list counted_kind '?z))
+            lasts (rule [(list spanned '?w) (list believes '?w (list likes '?w '?w))]
+                        (list lasting '?w))]
+        (is (paired? kb tally lasts) "(likes ?w ?w) is a formula, not an application")))))
 
 (tu/deftest-kb two-rules-no-context-can-see-together-are-not-a-clash-in-waiting
   ;; A nogood needs a context that sees both halves (docs/nmtms.md).  Asking only whether

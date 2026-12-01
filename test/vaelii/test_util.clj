@@ -38,6 +38,7 @@
             [vaelii.host.seed :as seed]
             [vaelii.host.starter :as starter]
             [vaelii.impl.argtype-pass :as argpass]
+            [vaelii.impl.chain :as chain]
             [vaelii.impl.checks :as checks]
             [vaelii.impl.config :as config]
             [vaelii.impl.decide.argument :as argument]
@@ -1416,14 +1417,13 @@
    :justifications (count (p/justification-ids (:records kb)))})
 
 (defn- retract-added!
-  "Retract every premise the test added since `before` (a set of sentex ids), and every
-  record it added that is not a network datum at all, and every inert sentex it added.  A
-  forced-monotonic declaration whose
-  retraction `retract!` refuses an author (`checks/forcing-retraction-problem`) is
-  retracted too, since a test that loads the upper ontology into a scratch KB owes the
-  baseline, and so is an inert rule a mint stored (`special/mint-rule-retraction-problem`).
-  Dependency-directed retraction sweeps the derived consequences, so the KB returns to its
-  baseline.  Loops to a fixpoint in case teardown order matters."
+  "Retract every premise, non-datum record and inert sentex the test added since `before`
+  (a `snapshot`).  A forced-monotonic declaration and an inert mint rule go past `retract!`'s
+  refusals (`checks/forcing-retraction-problem`, `special/mint-rule-retraction-problem`),
+  since a scratch KB owes the baseline.  Dependency-directed retraction sweeps the derived
+  consequences.  A justification the test added on a baseline sentex is not one of them, so
+  it is dropped too (`chain/drop-justifications!`).  Loops to a fixpoint in case teardown
+  order matters."
   [kb before]
   (with-redefs [checks/forcing-retraction-problem    (constantly nil)
                 special/mint-rule-retraction-problem (constantly nil)]
@@ -1433,12 +1433,14 @@
             ;; strength, so it is neither a premise nor an unknown datum, and it is
             ;; retracted by the third test.
             inert (fn [h] (and (nil? (:strength (v/sentex kb h))) (not (v/believed? kb h))))
-            added (filter #(and (not (contains? before %))
+            added (filter #(and (not (contains? (:sentexes before) %))
                                 (or (prems %) (not (jtms/known-datum? (reasoning/tms kb) %))
                                     (inert %)))
-                          (p/sentex-ids (:records kb)))]
-        (when (and (seq added) (< guard 50))
+                          (p/sentex-ids (:records kb)))
+            extra (set/difference (justification-ids kb) (:justifications before))]
+        (when (and (or (seq added) (seq extra)) (< guard 50))
           (doseq [h added] (try (v/retract! kb h) (catch Throwable _)))
+          (when (seq extra) (chain/drop-justifications! kb (vec extra)))
           (recur (inc guard)))))))
 
 (defn stored-terms
@@ -1483,7 +1485,7 @@
   that sees either."
   [kb before]
   (audit-support! kb)
-  (retract-added! kb (:sentexes before))
+  (retract-added! kb before)
   (let [{before-sx :sentexes before-dd :justifications before-pm :premises} before
         now-sx  (sentex-ids kb)
         now-dd  (justification-ids kb)

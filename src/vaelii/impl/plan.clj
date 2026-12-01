@@ -149,10 +149,13 @@
   ([kb goal bound {:keys [count-at count-with-arg count-with-functor context]
                    :or   {count-at           reads/stored-count-at
                           count-with-arg     reads/stored-count-with-arg-global
-                          count-with-functor reads/stored-count-with-functor}}]
+                          count-with-functor reads/stored-count-with-functor}
+                   :as   opts}]
    (let [ix (:index kb)]
      (cond
        (not (sequential? goal)) 1
+
+       (or (sx/stored-sentence? goal) (sx/monotonic-read? goal)) (est-matches kb (second goal) bound opts)
 
        ;; a literal with nothing left open is a test
        (settled-when-run? goal bound) 1
@@ -300,7 +303,8 @@
             :or   {count-at           reads/stored-count-at
                    count-children     reads/stored-count-children
                    count-with-arg     reads/stored-count-with-arg-global
-                   count-with-functor reads/stored-count-with-functor}}]
+                   count-with-functor reads/stored-count-with-functor}
+            :as   opts}]
   (let [ix   (:index kb)
         ;; A deferred literal is computed from bindings: one row over no columns, which
         ;; any prefix joins with unchanged.
@@ -316,6 +320,8 @@
                (not (sequential? goal)) {:rows 1.0 :distinct {}}
 
                (sx/deferred-literal? goal) {:rows 1.0 :distinct {}}
+
+               (or (sx/stored-sentence? goal) (sx/monotonic-read? goal)) (summary kb (second goal) opts)
 
                ;; A negative literal, a dotted rest and an open functor have no trie
                ;; walk: the rows are `est-matches`'s, and no column is counted.

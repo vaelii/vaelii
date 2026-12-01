@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/test-sweeps.sh — run the whole suite once per ALTERNATIVE IMPLEMENTATION
-# and report a ✔ / ✘ per test namespace as it goes, then one per run.
+# and report its progress per test namespace as it goes, then one row per run.
 #
 # The other axis the suite can be run on.  `test-backends.sh` varies where the
 # sentexes live; this varies which implementation answers, holding storage at the
@@ -76,8 +76,8 @@
 #   SUITE_PROGRESS    marks | lines | auto (default: marks on a terminal, lines into
 #                     anything else — `test-backends.sh` says why)
 #
-# Progress and the revision read exactly as they do there: a ✔/✘ per namespace as it
-# finishes, named rather than marked when the output is not a terminal, and the
+# Progress and the revision read exactly as they do there: a live row per run on a
+# terminal, a named line per namespace when the output is not one, and the
 # revision on the header, on every summary row and at the top of every log — read per
 # run, so a commit landing mid-matrix is called out rather than left to look like a
 # run that skipped something.
@@ -181,7 +181,7 @@ stop_child() {
 
 # shellcheck disable=SC2317,SC2329  # ditto — `trap on_interrupt INT TERM`
 on_interrupt() {
-  trap - INT TERM                                  # a second ^C is the OS's now
+  trap '' INT TERM   # the stop ends in SIGKILL within 5 s; a signal now would cut it short
   echo
   echo "  ${RED}^C${OFF} ${DIM}stopping ${current_sweep:-the run}${OFF}"
   { stop_child; [[ -n "$child_pid" ]] && wait "$child_pid"; } 2>/dev/null
@@ -192,10 +192,8 @@ on_interrupt() {
 }
 trap on_interrupt INT TERM
 
-echo "${BOLD}running the suite on ${#SWEEPS[@]} sweep(s)${OFF}" \
-     "${DIM}$SELECTOR — $RUN_NS_COUNT of $NS_COUNT namespaces${OFF}"
-echo "${DIM}at $(revision_line)${OFF}"
-echo "${DIM}logs in $OUT_DIR/${OFF}"
+suite_title test-sweeps "${#SWEEPS[@]} sweep(s) · $SELECTOR · $RUN_NS_COUNT of $NS_COUNT namespaces · $(revision_brief)"
+suite_note "logs in $OUT_DIR/"
 echo
 
 for sweep in "${SWEEPS[@]}"; do
@@ -220,8 +218,7 @@ for sweep in "${SWEEPS[@]}"; do
   # something.  `test-backends.sh` carries the long form.
   rev=$(revision_hash)
   if [[ -n "$prev_rev" && "$rev" != "$prev_rev" ]]; then
-    echo "  ${RED}⚠${OFF} ${DIM}the tree moved: $prev_rev → $rev —" \
-         "counts below are not comparable with the ones above${OFF}"
+    suite_warn "the tree moved: $prev_rev → $rev — counts below are not comparable with the ones above"
   fi
   prev_rev="$rev"
   REVS+=("$rev")
@@ -229,8 +226,9 @@ for sweep in "${SWEEPS[@]}"; do
   # the command verbatim, so a run can be reproduced by copying the line, and the
   # log it is going to — printed BEFORE the run, so a suite still going is already
   # tailable
-  echo "  ${DIM}env ${envv[*]} lein test $SELECTOR  # $log${OFF}"
-  echo "  ${DIM}loading a JVM and all $NS_COUNT test namespaces; the first namespace waits on that${OFF}"
+  suite_note "env ${envv[*]} lein test $SELECTOR  # $log"
+  [[ "$PROGRESS" == marks ]] \
+    || suite_note "loading a JVM and all $NS_COUNT test namespaces; the first namespace waits on that"
   start=$SECONDS
   # `< /dev/null` is what keeps it RUNNING: `set -m` puts the job outside the
   # terminal's foreground group and leiningen pumps its own stdin into the project
@@ -253,22 +251,12 @@ for sweep in "${SWEEPS[@]}"; do
   DONE_RUNS+=("$sweep")
   elapsed=$((SECONDS - start))
 
-  summary=$(run_summary "$log")
-  counts=$(run_counts "$log")
   # the count on its own, for the cross-run comparison at the foot of this script
   run_asserts=$(run_assertions "$log")
   [[ -n "$run_asserts" ]] && COUNT_PAIRS+=("$sweep:$run_asserts")
 
-  if [[ $code -eq 0 ]]; then mark="$TICK"; else mark="$CROSS"; FAILED+=("$sweep"); fi
-  printf '  %s %-16s %-52s %8s  %s\n' \
-    "$mark" "$sweep" "${summary:-did not finish}${counts:+, $counts}" "$(hms $elapsed)" "$rev"
-
-  if [[ $code -ne 0 ]]; then
-    while read -r ns; do
-      [[ -z "$ns" ]] && continue
-      printf '      %s %s\n' "$CROSS" "$ns"
-    done < <(failing_namespaces "$log")
-  fi
+  ok=1; [[ $code -eq 0 ]] || { ok=0; FAILED+=("$sweep"); }
+  suite_row "$ok" "$sweep" "$log" "$elapsed" "$rev"
 
   if [[ $code -ne 0 && $FAIL_FAST -eq 1 ]]; then
     echo; echo "${RED}stopping: --fail-fast${OFF}"; break
@@ -303,7 +291,7 @@ deltas_bad=0
 if [[ ${#FAILED[@]} -eq 0 && ${#COUNT_PAIRS[@]} -gt 1 ]]; then
   if [[ $(printf '%s\n' "${REVS[@]}" | sort -u | wc -l) -le 1 ]]; then
     if ! delta_report=$(assertion_deltas_ok "${COUNT_PAIRS[@]}"); then
-      echo "${BOLD}assertion counts: a run did not run what the others ran${OFF}"
+      echo "${U_BOLD}${U_ERR}assertion counts: a run did not run what the others ran${OFF}"
       echo "$delta_report"
       echo "  ${DIM}Every run passed, so this is a test that did not run rather than one that"
       echo "  failed.  Find what the short run skipped — or, where an artifact really is"
@@ -316,17 +304,18 @@ if [[ ${#FAILED[@]} -eq 0 && ${#COUNT_PAIRS[@]} -gt 1 ]]; then
 fi
 
 if [[ ${#FAILED[@]} -eq 0 ]]; then
-  echo "${GREEN}${BOLD}all ${#SWEEPS[@]} sweeps green${OFF} ${matrix_rev}" \
-       "${DIM}($OUT_DIR/)${OFF}"
-  [[ $deltas_bad -eq 0 ]] && exit 0
+  if [[ $deltas_bad -eq 0 ]]; then
+    suite_verdict 1 "all ${#SWEEPS[@]} sweeps green ${matrix_rev}" "$OUT_DIR/"; exit 0
+  fi
+  suite_verdict 0 "all ${#SWEEPS[@]} sweeps green, and their assertion counts differ" "${matrix_rev} · $OUT_DIR/"
   exit 1
 fi
-echo "${RED}${BOLD}${#FAILED[@]} of ${#SWEEPS[@]} failed:${OFF} ${FAILED[*]} ${DIM}(${matrix_rev})${OFF}"
+suite_verdict 0 "${#FAILED[@]} of ${#SWEEPS[@]} failed: ${FAILED[*]}" "${matrix_rev}"
 for s in "${FAILED[@]}"; do
   if [[ "$SELECTOR" == ":default" ]]; then
-    echo "  ${DIM}$OUT_DIR/$s.log${OFF}"
+    suite_note "$OUT_DIR/$s.log"
   else
-    echo "  ${DIM}$OUT_DIR/$s${SELECTOR/:/.}.log${OFF}"
+    suite_note "$OUT_DIR/$s${SELECTOR/:/.}.log"
   fi
 done
 exit 1

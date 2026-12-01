@@ -17,10 +17,14 @@
 # <name>[,<name>…]` and `lein perf --tolerance <x>` are unchanged.  `--owed`, `-n` and
 # `--reach` are this wrapper's own (below).
 #
-# `2>&1` merges the harness's stderr into the log, which is where the
-# `perf-progress k/total` markers live — `scripts/gate.sh` polls those into its
-# live bar and redirects both streams into one file anyway, so the merge changes
-# nothing a reader sees.
+# `2>&1` merges the harness's stderr into the log, which is where its markers live
+# (`perf-plan`, `perf-start`, `perf-progress`; scripts/lib/perf-report.sh lists them).
+# On a terminal this script draws them as a live frame: the run's gauge, its estimate of
+# the time left, the check each worker JVM holds, a failing check at the top and the
+# newest verdicts.  The run closes
+# with perf-report.sh's digest and the verdict, and the full report stays in the log.  Off
+# a terminal the log is printed as it is written.  `lein gate`'s perf stage draws the same
+# frame from the same log.
 #
 # Exit: the harness's own status — 0 when every check passed, 1 on a regression,
 # 2 on a bad argument.
@@ -37,8 +41,14 @@ cd "$ROOT" || exit 1
 # scripts/perf-owed.py, and `-n` prints them and the code selecting each without running.
 # The ref defaults to the merge base with the upstream branch.
 OWED=0; OWED_BASE=(); DRY=0; REACH=0; PASS=()
+# `--tty` / `--no-tty` come from the `lein perf` alias, which reads leiningen's
+# `System/console`: lein-shell pipes this script's stdout, so `-t 1` cannot say whether a
+# terminal is watching.  Run directly, `-t 1` answers.
+IS_TTY=0; [[ -t 1 ]] && IS_TTY=1
 for a in "$@"; do
   case "$a" in
+    --tty)    IS_TTY=1 ;;
+    --no-tty) IS_TTY=0 ;;
     --owed)   OWED=1 ;;
     --owed=*) OWED=1; OWED_BASE=(--base "${a#--owed=}") ;;
     -n)       DRY=1 ;;
@@ -46,6 +56,10 @@ for a in "$@"; do
     *)        PASS+=("$a") ;;
   esac
 done
+# the two terminal flags are this wrapper's alone; every other argument passes on
+ARGS=()
+for a in "$@"; do case "$a" in --tty|--no-tty) ;; *) ARGS+=("$a") ;; esac; done
+set -- ${ARGS[@]+"${ARGS[@]}"}
 if (( OWED )); then
   (( DRY )) && exec python3 scripts/perf-owed.py ${OWED_BASE[@]+"${OWED_BASE[@]}"} --why
   sel=$(python3 scripts/perf-owed.py ${OWED_BASE[@]+"${OWED_BASE[@]}"} --kind checks) || exit 2
@@ -102,12 +116,37 @@ PERF_ROOT="logs/perf"
 LOG="$PERF_ROOT/run-$$.log"
 mkdir -p "$PERF_ROOT" || exit 1
 
+# shellcheck source=scripts/lib/ui.sh
+. "$ROOT/scripts/lib/ui.sh"
+# shellcheck source=scripts/lib/perf-report.sh
+. "$ROOT/scripts/lib/perf-report.sh"
+color=0; ui_color_wanted "$IS_TTY" && color=1
+ui_init "$color"
+COLS=$(ui_cols); (( COLS > 110 )) && COLS=110
+
 runlog_start
 revision_header perf >"$LOG"
-# `${PIPESTATUS[0]}`, not `$?`: a pipeline reports `tee`'s status, and a perf check
-# that reports `tee`'s status checks nothing.
-lein with-profile +bench run -m vaelii.bench.perf "$@" 2>&1 | tee -a "$LOG"
-rc=${PIPESTATUS[0]}
+if (( IS_TTY && color )); then
+  # The harness stays in the foreground, so ^C reaches its JVM as it always has; the
+  # frame repaints beside it in the background and erases itself on the TERM below.
+  printf '%s\n' "$(ui_rule "$COLS" "lein perf" "$(revision_brief)")"
+  printf '   %slog %s%s\n' "$U_MUTED" "$LOG" "$U_OFF"
+  ui_follow perf_frame "$LOG" "$SECONDS" & frame_pid=$!
+  # The trap replaces perf_lock_take's, so it releases the perf lock itself.
+  trap 'kill "$frame_pid" 2>/dev/null; wait "$frame_pid" 2>/dev/null; printf "\033[?25h"; perf_lock_release' EXIT
+  lein with-profile +bench run -m vaelii.bench.perf "$@" >>"$LOG" 2>&1
+  rc=$?
+  kill "$frame_pid" 2>/dev/null; wait "$frame_pid" 2>/dev/null
+  perf_digest "$LOG" "   "
+  perf_verdict "$LOG"
+  printf '   %sfull report in %s%s\n' "$U_MUTED" "$LOG" "$U_OFF"
+else
+  # `${PIPESTATUS[0]}`, not `$?`: a pipeline reports `tee`'s status, and a perf check
+  # that reports `tee`'s status checks nothing.
+  lein with-profile +bench run -m vaelii.bench.perf "$@" 2>&1 | tee -a "$LOG"
+  rc=${PIPESTATUS[0]}
+fi
+perf_timings_save "$LOG"
 
 ln -sfn "$(basename "$LOG")" "$PERF_ROOT/latest" 2>/dev/null || true
 runlog_prune "$PERF_ROOT" "${PERF_KEEP_RUNS:-40}"
@@ -115,7 +154,7 @@ runlog_prune "$PERF_ROOT" "${PERF_KEEP_RUNS:-40}"
 # The harness's own closing line is the summary — `N check(s) ok…` or `N of M
 # checks REGRESSED: …`.  Read back out of the log rather than recomputed here,
 # so this file states no count of its own to go stale (scripts/gate.sh's rule).
-verdict=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" \
+verdict=$(ui_strip "$LOG" \
             | grep -E '^[0-9]+ (check\(s\) ok|of [0-9]+ checks REGRESSED)' | tail -1)
 
 # NO VERDICT LINE, NO ROW.  The harness prints one on every run it completes,

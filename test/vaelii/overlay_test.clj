@@ -620,7 +620,7 @@
   the same records, outside the re-check index, which a write may leave a superset of.
   Reindexes `f`."
   [f]
-  (let [entries #(into {} (remove (fn [[k _]] (= :exception-index (first k))))
+  (let [entries #(into {} (remove (fn [[k _]] (#{:exception-index :exception-keys} (first k))))
                        (p/kv-entries (mount/kv-backend-of (:index f))))
         before  (entries)
         after   (do (v/reindex f) (entries))]

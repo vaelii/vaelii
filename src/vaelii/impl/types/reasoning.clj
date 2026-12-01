@@ -186,9 +186,10 @@
   (:mint-rules @(:reasoning kb)))
 
 (defn engine-rules
-  "`kb`'s `:engine-rules` atom: `{:gen n}`, and under `:any` the answer per engine once
-  `kb/stores-engine-rule?` has read whether the store holds a rule taking it.
-  `kb/forget-engine-rules!` drops `:any`."
+  "`kb`'s `:engine-rules` atom: `{:gen n}`, under `:any` the answer per engine once
+  `kb/stores-engine-rule?` has read whether the store holds a rule taking it, and `:length?`
+  once `provers/length-read?` has read whether a rule reads `storedTupleLength`.
+  `kb/forget-engine-rules!` drops both."
   {:inline (fn [kb] `(:engine-rules (deref (:reasoning ~kb))))}
   [kb]
   (:engine-rules @(:reasoning kb)))

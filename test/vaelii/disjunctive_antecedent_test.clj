@@ -1,29 +1,12 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.disjunctive-antecedent-test
-  "`or` in a rule antecedent: a pet is fed if it is a dog **or** a cat.
-
-  The claim every test here holds is the one
-  [docs/canonicalization.md](../../docs/canonicalization.md) makes — the connective
-  **disappears**.  `(implies (or A B) C)` is stored as the two rules `(implies A C)` and
-  `(implies B C)` (`rules/expand-rule`), and from there down there is no disjunction
-  left: each alternative is an ordinary rule sentex with its own handle, its own
-  justifications and its own retraction, it dedups against an individually asserted
-  twin, and `why` names the one that actually fired.
-
-  So the tests split in two.  The first half asserts that the expansion is **invisible**
-  — the same beliefs, the same retraction behaviour and the same handles a hand-written
-  pair of rules would give.  The second half asserts the positions from which the
-  connective cannot disappear are **refused**, each naming the rewrite that is
-  expressible: a conclusion (a choice, so `set/assumptionRule` and a solve), a closed
-  query body, an `exceptWhen` query, and a width past which expanding is the wrong
-  storage.
-
-  House rules as everywhere else: gensym'd temporaries via `tu/with-terms`, engine
-  vocabulary (`or`, `implies`, `set/defaultRule`, `exceptWhen`, contexts) literal, and
-  the neutral fixture asserts the KB is restored."
+  "`or` in a rule antecedent (docs/canonicalization.md, \"Polycanonicalization\"): the
+  expansion gives the beliefs, retractions and handles a hand-written set of rules gives,
+  and the positions `or` cannot go are refused."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.rules :as rules]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -41,10 +24,6 @@
          [(:type (ex-data e)) (.getMessage e)])))
 
 ;; ---- 1. both disjuncts fire ---------------------------------------------
-;; DECISION: `(implies (or A B) C)` is stored as one rule per alternative, so a datum
-;; satisfying *either* alternative reaches the conclusion.  A single stored rule reading
-;; the `or` as a literal on a predicate named `or` — which is what the engine did before
-;; the expansion existed — satisfies neither and is the failure this asserts against.
 
 (tu/deftest-kb a-pet-is-fed-if-it-is-a-dog-or-a-cat
   (tu/with-terms [dog cat fed Muffet Tibbles Gerald CxPets]
@@ -64,10 +43,6 @@
         (is (not (v/ask? kb (list fed Tibbles) 'CxUniverse)))))))
 
 ;; ---- 2. one alternative's fact retracted leaves the other's conclusion ---
-;; DECISION: each alternative is an ordinary rule with its own justifications, so the
-;; TMS sweeps exactly the conclusions that rested on the retracted datum.  A rule stored
-;; once with both alternatives folded together would have one justification per
-;; conclusion regardless of which alternative supported it.
 
 (tu/deftest-kb retracting-the-fact-behind-one-disjunct-leaves-the-other-conclusion
   (tu/with-terms [dog cat fed Muffet Tibbles CxPets]
@@ -81,9 +56,6 @@
       (is (v/ask? kb (list fed Tibbles) CxPets)))))
 
 ;; ---- 3. retracting the rule sweeps every conclusion ----------------------
-;; DECISION: the vector `assert` returns is the author's record of the whole rule.
-;; Retracting **one** handle retracts that alternative and only that one; retracting
-;; every handle is what retracts the rule the author wrote.
 
 (tu/deftest-kb retracting-one-handle-retracts-one-alternative-and-all-of-them-the-rule
   (tu/with-terms [dog cat fed Muffet Tibbles CxPets]
@@ -101,11 +73,6 @@
         (is (not (v/ask? kb (list fed Tibbles) CxPets)))))))
 
 ;; ---- 4. an equivalent single rule dedups to one of the handles -----------
-;; DECISION: an expanded rule is not a private copy — it is the rule, canonicalized on
-;; its own, so an author who writes one of the alternatives out afterwards finds the
-;; stored one and joins its slots exactly as any re-assert does.  Were it otherwise the
-;; KB would hold two rules concluding the same thing from the same antecedent, and
-;; retracting the one the author remembers writing would leave the other firing.
 
 (tu/deftest-kb an-individually-asserted-twin-dedups-to-the-expanded-rule
   (tu/with-terms [dog cat fed CxPets]
@@ -120,11 +87,6 @@
                  (v/handle-of kb (list 'implies (list cat '?x) (list fed '?x)) CxPets)}))))))
 
 ;; ---- 5. order independence ----------------------------------------------
-;; DECISION: "The same knowledge in any order yields the same beliefs"
-;; (docs/nmtms.md).  Two orders are at stake here and both are asserted: the facts before
-;; or after the rule, and the *disjuncts* written either way round.  The second is the
-;; one the expansion could get wrong on its own — a disjunct order that reached the
-;; canonicalizer would give two spellings two pairs of handles.
 
 (tu/deftest-kb the-disjuncts-canonicalize-to-the-same-two-handles-in-either-order
   (tu/with-terms [dog cat fed Muffet Tibbles CxPets]
@@ -168,10 +130,6 @@
                (mapv :sentence (:because (first (:support tree))))))))))
 
 ;; ---- 7. an exceptWhen excepts every alternative --------------------------
-;; DECISION: "The exception belongs on the rule it excepts" (docs/exceptions.md), and
-;; the exception is a meta-sentex keyed by **rule handle** — so a rule stored as several
-;; owes one exception meta-sentex per handle, aligned to that alternative's own varmap.
-;; One shared meta would except whichever alternative happened to be stored first.
 
 (tu/deftest-kb an-exception-on-a-disjunctive-default-rule-blocks-both-branches
   (tu/with-terms [dog cat fed sick Muffet Tibbles Gerald CxPets]
@@ -195,10 +153,6 @@
         (is (v/ask? kb (list fed Gerald) CxPets))))))
 
 ;; ---- 8. the width cap ----------------------------------------------------
-;; DECISION: the width is paid in handles, index entries and TMS nodes rather than at
-;; query time, and nested disjuncts multiply — so a rule that reads like one line can
-;; cost thousands.  Sixteen alternatives is the cap, and the refusal names the count so
-;; the author can see how far over the line the typo put them.
 
 (tu/deftest-kb a-rule-over-the-alternative-cap-is-refused-with-its-count
   (tu/with-terms [a b c d e f g h i j fed CxPets]
@@ -211,7 +165,9 @@
         (is (= :disjunction-too-wide ty)))
       (testing "and the message names the count and the cap"
         (is (re-find #"expands to 32" msg))
-        (is (re-find #"cap of 16" msg))))
+        (is (re-find #"cap of 16" msg)))
+      (testing "and the expansion returns the rule unexpanded"
+        (is (= [wide] (rules/expand-rule wide)))))
     (testing "sixteen alternatives is under the cap and stores sixteen rules"
       (let [pair (fn [x y] (list 'or (list x '?p) (list y '?p)))
             ok   (list 'implies
@@ -220,10 +176,6 @@
         (is (= 16 (count (v/assert kb ok CxPets))))))))
 
 ;; ---- 9. a disjunctive conclusion is a choice, not a derivation -----------
-;; DECISION: forward chaining places a sentex, not a choice — belief is a label on one
-;; stored sentence rather than on a set of them.  What the engine *does* have is the
-;; choice itself, so the refusal points at `set/assumptionRule` and a solve rather than
-;; leaving the author to guess there is no answer.
 
 (tu/deftest-kb or-in-a-consequent-is-refused-pointing-at-assumptionRule
   (tu/with-terms [dog fed watered CxPets]
@@ -245,10 +197,6 @@
                                   CxPets)))))))
 
 ;; ---- 10. range restriction is asked per alternative ---------------------
-;; DECISION: the flat read passes — `?p` *is* somewhere in the antecedents — and then
-;; one of the two rules the author wrote concludes about a variable nothing binds.  So
-;; the check runs per alternative, and refuses the **whole** rule naming the disjunct
-;; the bad alternative took, since half a rule is not what anybody wrote.
 
 (tu/deftest-kb a-disjunct-that-does-not-bind-the-consequent-is-refused-by-name
   (tu/with-terms [dog cat fed CxPets]
@@ -316,10 +264,6 @@
       (is (re-find #"at least one alternative" msg)))))
 
 ;; ---- 12. the positions a closed query body cannot union -----------------
-;; DECISION: `unknown`, `thereExists` and the aggregates are each answered as **one**
-;; closed level-6 query, and nothing there unions two runs — so an `or` under one of
-;; them would decide the rule without being evaluated, which is the one way a guard
-;; passes everything silently.  Each refusal names the rewrite that is expressible.
 
 (tu/deftest-kb or-inside-a-closed-query-body-is-refused-with-its-rewrite
   (tu/with-terms [dog cat fed CxPets]
@@ -417,11 +361,6 @@
           (is (= :accepted (problem-of kb s CxPets))))))))
 
 ;; ---- 13. a goal is refused rather than expanded -------------------------
-;; DECISION: a rule is expanded once, at the write entry point; a goal would have to be
-;; expanded at every read, and `quasiquote/prepare-conjunction-for-read` normalizes to one conjunction that the
-;; planner orders once and every engine walks as one.  Answering the union at `prove`
-;; while `query-plan` and `abduce` refused it would make one spelling mean something
-;; different at each entry point, so every read entry point refuses it alike and names the rewrite.
 
 (tu/deftest-kb a-disjunctive-goal-is-refused-at-every-read-entry-point
   (tu/with-terms [dog cat Muffet CxPets]

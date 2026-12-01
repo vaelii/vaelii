@@ -26,6 +26,6 @@ if [[ -n "$hits" ]]; then
   echo "$hits" >&2
   exit 1
 fi
-echo "no conflict markers"
+echo "no conflict markers in $(git ls-files | wc -l | tr -d ' ') tracked files"
 exit
 }

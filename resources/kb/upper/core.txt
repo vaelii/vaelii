@@ -376,8 +376,17 @@
 (positiveExampleComment intangible "a number")
 (positiveExampleComment intangible "a relation")
 (positiveExampleComment intangible "the time 3 PM on 14 October 2024")
+(negativeExampleComment intangible "a rock")
+(negativeExampleComment intangible "a tree")
+(negativeExampleComment intangible "a building")
 (comment spatial "Something with a location in some space, physical or mathematical. The line y=x is located in the Cartesian plane and a square of an abstract chessboard on that board, though neither is located anywhere in the world; a point has a location and no extent, and is spatial too. Time is not one of these spaces; being in time is what temporal says. Everything spatiotemporal is spatial; spatial and aspatial partition thing. The four spatial calculi relate what is spatial, in whichever space a context is about.")
 (set/monotonic (time_invariant_relation spatial))
+(positiveExampleComment spatial "a point")
+(positiveExampleComment spatial "a line")
+(positiveExampleComment spatial "a square")
+(negativeExampleComment spatial "an idea")
+(negativeExampleComment spatial "a feeling")
+(negativeExampleComment spatial "a concept")
 (comment physical "Something with a location in the physical space of our universe. A region of physical space is physical; the line y=x, located only in the Cartesian plane, is not. Everything physical is spatial, and everything spatiotemporal is physical.")
 (set/monotonic (time_invariant_relation physical))
 (comment spatiotemporal "Something with a location in physical space and time. Below both physical and temporal.")
@@ -386,7 +395,19 @@
 (positiveExampleComment spatiotemporal "a region or a place, which occupies space without being made of anything")
 (comment temporal "Something that happens or exists in time. Physical objects, events, and situations are all temporal.")
 (set/monotonic (time_invariant_relation temporal))
+(positiveExampleComment temporal "a historical event")
+(positiveExampleComment temporal "a moment in time")
+(positiveExampleComment temporal "a seasonal change")
+(negativeExampleComment temporal "an eternal truth")
+(negativeExampleComment temporal "a mathematical concept")
+(negativeExampleComment temporal "a logical constant")
 (comment aspatial "Not located in any space: no location in any space, physical or mathematical. None of the spatial calculi relate to it.")
+(positiveExampleComment aspatial "an emotion")
+(positiveExampleComment aspatial "a concept")
+(positiveExampleComment aspatial "a thought")
+(negativeExampleComment aspatial "a mountain")
+(negativeExampleComment aspatial "a building")
+(negativeExampleComment aspatial "a galaxy")
 (comment uninterrupted "Something temporal that is present at every moment between its start and its end. The complement of intermittent within temporal; the two partition temporal.")
 (set/monotonic (time_invariant_relation uninterrupted))
 (positiveExampleComment uninterrupted "a moment")
@@ -396,9 +417,21 @@
 (comment intermittent "Something temporal with a gap: there is a moment between its start and its end at which it is absent. The writing of a novel, a trial with its recesses, a World Series, a bicycle taken apart and put back together. The complement of uninterrupted within temporal.")
 (set/monotonic (time_invariant_relation intermittent))
 (comment atemporal "Not located in time. Numbers, relations and the other kinds below nowhere_never are atemporal; a fluent is not atemporal, since it holds over time.")
+(positiveExampleComment atemporal "a mathematical concept")
+(positiveExampleComment atemporal "a logical relation")
+(positiveExampleComment atemporal "a universal truth")
+(negativeExampleComment atemporal "a moment in time")
+(negativeExampleComment atemporal "a historical event")
+(negativeExampleComment atemporal "a temporal process")
 (comment sempiternal "Present at every evaluation time. Atemporal things are outside time altogether. A time or a situation is located in time, yet it exists as the individual it is at every evaluation time, including times it does not occupy: an event in 1969 is evaluated from 1950 without occurring in 1950. Sempiternal crosscuts the temporal/atemporal partition rather than sitting inside it: atemporal is one of its kinds, and time and situation, both temporal, are two more.")
 (comment tangible "Something with mass. Having mass, it necessarily has a location in space and time too, so it is spatiotemporal.")
 (set/monotonic (time_invariant_relation tangible))
+(positiveExampleComment tangible "a rock")
+(positiveExampleComment tangible "a table")
+(positiveExampleComment tangible "a tree")
+(negativeExampleComment tangible "an idea")
+(negativeExampleComment tangible "a feeling")
+(negativeExampleComment tangible "a belief")
 (comment organism "Something alive in its own right: it is born, grows, reproduces, and (by default) dies.")
 (set/monotonic (time_invariant_relation organism))
 (comment biological "A tangible that is an organism or part of one.")
@@ -617,15 +650,28 @@
 ;; the default, so the relation dog is logical and not an expression; (Quote dog) is the
 ;; symbol, which is linguistic.  Nothing says every nowhere_never thing is of one of the
 ;; three kinds.
-(comment logical "What a logic is about rather than written in: what a sentence predicates, what it says, or what it holds in, e.g. a relation, a proposition, a context, a truth table. Not every logical thing is a relation, a proposition or a context.")
+(comment logical "What a logic is about rather than written in: what a sentence predicates, what it says, or what it holds in, e.g. a relation, a proposition, a truth table. Not every logical thing is a relation or a proposition.")
 (unary_predicate logical)
 (set/monotonic (time_invariant_relation logical))
 (comment quantitative "What a measurement is made of or yields, e.g. the measure (QuantityFn 5 Kilogram), the unit Kilogram, the dimension Mass, the sign SignPositive. A quantity that changes, e.g. a water level, is not quantitative: the quantity is temporal, and a measure of it is quantitative.")
 (unary_predicate quantitative)
 (set/monotonic (time_invariant_relation quantitative))
 (set/monotonic (separating nowhere_never logical linguistic quantitative))
-;; reflection.txt separates proposition from the two as well.
-(set/monotonic (separating logical relation context))
+;; reflection.txt separates proposition from relation as well.
+(set/monotonic (genl relation logical))
+
+;; context sits above time_slice_context, and carries the properties it has: it is
+;; aspatial, acausal and sempiternal.  time.txt places a time slice under temporal.  The
+;; separations below keep the pairs a context would otherwise lose by leaving logical
+;; (docs/oe-principles.md, "measure a removed separation").
+(set/monotonic (genl context aspatial))
+(set/monotonic (genl context acausal))
+(set/monotonic (genl context sempiternal))
+(set/monotonic (disjoint relation context))
+(set/monotonic (disjoint context time))
+(set/monotonic (disjoint context situation))
+(set/monotonic (disjoint context linguistic))
+(set/monotonic (disjoint context quantitative))
 
 ;; unrepresented_term holds the value kinds.  The relation disjoint is what holds a rule
 ;; inert for feeding a text-valued argument into a position that holds a type: every
@@ -957,6 +1003,18 @@
 (set/backwardRule (implies (and (bounded_arity ?relation) (arityMax ?relation ?max) (positive_integer ?position) (not (greaterThan ?position ?max))) (admitsArgnum ?relation ?position)))
 (set/backwardRule (implies (and (arity ?relation ?arity) (positive_integer ?position) (not (greaterThan ?position ?arity))) (admitsArgnum ?relation ?position)))
 
+(comment storedTupleLength
+         "(storedTupleLength ?predicate ?n) means that the KB stores a positive fact of ?predicate with ?n arguments, in some context. It reads what is stored, not what is believed, so a defeated fact still counts. A predicate can have stored facts at several lengths, and a predicate with no stored fact has no stored length, whatever its declared arity.")
+(implementationNote storedTupleLength "Computed from the index's count of a predicate's facts per length, and never stored. The arrival of a length's first fact, or the departure of its last, re-joins every rule reading it, which withdraws a firing whose length is no longer stored.")
+(positiveExampleComment storedTupleLength "(storedTupleLength likes 2) in a KB that stores (likes Ann Bob)")
+(set/monotonic (instance_relation_predicate storedTupleLength))
+(set/monotonic (time_varying_relation storedTupleLength))
+(arg storedTupleLength 1 predicate)
+(arg storedTupleLength 2 positive_integer)
+(closed_extent_predicate storedTupleLength)
+(termsRelated storedTupleLength admitsArgnum arity)
+(not (functional storedTupleLength))
+
 (comment at_least_binary
          "The type of relations of arity 2 or greater, fixed or variable. Derived from arity and from arityMin.")
 (unary_predicate at_least_binary)
@@ -1005,8 +1063,7 @@
    (greaterThan ?arity 2))
   (at_least_ternary ?relation)))
 
-;; arity_type classifies relations by how many arguments they take.  Each membership is
-;; definitional, so arity_type is forced-monotonic.
+;; arity_type classifies relations by how many arguments they take.
 (unary_predicate arity_type)
 (comment arity_type "A type of relation by how many arguments its members take, e.g. binary, variable_arity, at_least_ternary. Whether a relation may be hypothesized does not depend on its arity, so every arity_type is orthogonal to abducible_predicate.")
 ;; unary holds every type, so the members of arity_type are of more than one order, and
@@ -1014,7 +1071,6 @@
 (at_least_metatype arity_type)
 (set/monotonic (genl arity_type unary_predicate))
 (set/monotonic (typeGenl arity_type relation))
-(forced_monotonic_predicate arity_type)
 (set/monotonic (time_invariant_relation arity_type))
 ;; A relation cannot change how many arguments it takes, so every arity_type is
 ;; time-invariant.
@@ -1170,7 +1226,7 @@
 (not (decontextualized_predicate documentation_predicate))
 
 (comment definitional_predicate
-         "(definitional_predicate ?predicate) means that a (?predicate …) sentence about a term is part of that term's definitional block, the sentences a new term ships with (handbook/06-definitional-block.md): its comment and example annotations, its genl, its separations from its siblings, its order, its relation and rigidity kinds, its arity class and arity, its argument declarations, its relation properties and its termsRelated and seeAlso links. vocabulary-audit reads the members as its population: a member the engine's classification answers neither as enforced nor as inert is reported unclassified. The syncategorematic constants are the audit's second population, since they are syntax the engine reads and not predicates of a block. A membership says where a sentence belongs and not how it is believed: comment is a member and is not forced-monotonic. See docs/predicates.md.")
+         "(definitional_predicate ?predicate) means that a (?predicate …) sentence about a term is part of that term's definitional block, the sentences a new term ships with: its comment and example annotations, its genl, its separations from its siblings, its order, its relation and rigidity kinds, its arity class and arity, its argument declarations, its relation properties and its termsRelated and seeAlso links. vocabulary-audit reads the members as its population: a member the engine's classification answers neither as enforced nor as inert is reported unclassified. The syncategorematic constants are the audit's second population, since they are syntax the engine reads and not predicates of a block. A membership says where a sentence belongs and not how it is believed: comment is a member and is not forced-monotonic. See docs/predicates.md.")
 (positiveExampleComment definitional_predicate "genl, since (genl dog mammal) is part of dog's block")
 (negativeExampleComment definitional_predicate "parentOf, since (parentOf Tom Bob) is a fact about two people and not a sentence about a term")
 (unary_predicate definitional_predicate)
@@ -1303,6 +1359,7 @@
 (algebraic_predicate_property anti_transitive)
 (algebraic_predicate_property equivalence_relation)
 (algebraic_predicate_property functionalInArg)
+(algebraic_predicate_property existenceBoundedInArg)
 (algebraic_predicate_property commutativeInArgs)
 (algebraic_predicate_property commutativeInArgAndRest)
 (algebraic_predicate_property distinctInArgAndRest)
@@ -2057,6 +2114,10 @@
          "(proxy_term ?term) means that a functional or functionalInArg collision between ?term and a determinate constant merges the two whatever the facts' strength while the constant is the one determinate filler of the slot the reader sees, instead of forming a nogood. A determinate term's collision on a :default fact is a nogood instead. A second constant in the slot withdraws the merge, so no merge equates two constants, and the merge returns when the rival leaves. A collision that does not merge a member forms no nogood. Two members merge with each other on monotonic evidence alone. The merge reads the member as written, not its equality class. See docs/equality.md.")
 (unary_predicate proxy_term)
 (set/monotonic (time_varying_relation proxy_term))
+;; The extent is complete: every placeholder and indeterminate term is a stored member or
+;; a reified constant `ProxyTermProver` reads off the term, so a ground `(proxy_term T)`
+;; that finds no answer is a determinate T.
+(closed_extent_predicate proxy_term)
 
 ;; --- Specified class: integrity audit, no inference -----------------------
 ;; The antagonist of the *Exists* class.  Where *Exists* mints a placeholder to stand for
@@ -2225,6 +2286,22 @@
 (arg unknown 1 formula)
 (not_assertible unknown)
 
+(comment stored
+         "(stored ?sentence) means that a believed stored sentex the asking context sees has a sentence that unifies with ?sentence on ?sentence's own predicate. A query operator read in a rule antecedent and answered by a prover, never stored. No closure, separation, computed answer or lazy-forward rule satisfies it. See docs/inference.md.")
+(logical_connective stored)
+(unary stored)
+(arg stored 1 formula)
+(not_assertible stored)
+(set/monotonic (time_invariant_relation stored))
+
+(comment monotonic
+         "(monotonic ?sentence) means that ?sentence, a genl literal, holds through edges the asking context holds at :monotonic strength. A query operator answered by a prover from the contrapositive closure, never stored. See docs/inference.md.")
+(logical_connective monotonic)
+(unary monotonic)
+(arg monotonic 1 formula)
+(not_assertible monotonic)
+(set/monotonic (time_invariant_relation monotonic))
+
 (comment bravely
          "(bravely ?sentence) means that ?sentence holds in some optimal labeling of the current dilemmas. Answered by the :brave-cautious reasoner, which reads the dilemmas without choosing a labeling, and never stored. See docs/labeling.md.")
 (logical_connective bravely)
@@ -2242,7 +2319,7 @@
 (not_assertible cautiously)
 
 (comment forced_monotonic_predicate
-         "(forced_monotonic_predicate ?predicate) makes ?predicate forced-monotonic. Every (?predicate …) sentence is stored as written and keeps the strength it was written at, a genlCx edge excepted, which reads :monotonic so that it caps no firing's class, and belief is computed with the forced-monotonic set applied: a (?predicate …) sentence is never the loser of a nogood, a denial of one loses to the literal it denies at either strength, and a firing concluding one from a rule that is not all forced-monotonic antecedents with no unknown, exceptWhen or set/defaultRule supports nothing and is reported as a :forced-conclusion violation. The declaration is a switch: asserting or retracting it recomputes belief over what ?predicate reaches, so a KB that retracted it believes what a KB that never held it believes. Declared of genlCx, the relation marks, the function classes, the arity bindings (arity, the exact-arity classes, variable_arity and its two specializations, arityMin), the arity policies (fixed_arity and its two specializations, bounded_arity, unbounded_arity, at_least_binary through at_least_quinary, arityMax, admitsArgnum), the term kinds (relation, predicate, function, truth_valued_relation, logical_constant, logical_connective, quantifier, symbol, context, unrepresented_term and its value kinds), the numeric comparators (greaterThan, lessThan) and their quantity twins (quantityGreaterThan, quantityGreaterThanOrEqual, quantityLessThan, quantityLessThanOrEqual, sameQuantity), the argument declarations (arg, arg1 through arg5), the correspondence premises (functionCorrespondingPredicate, result), except, exceptWhen and the equality relations, every one of which the engine holds forced-monotonic whether or not it is declared; the retraction of every one of these but injective_predicate, surjective_predicate, bijective_predicate, the arity policies, the term kinds, the numeric and quantity comparators, the argument declarations and the correspondence premises is refused. Declared of inverse too, a premise of the rules typing one partner's arguments by the other's. The engine holds inverse forced-monotonic only where this declaration is seen, and its retraction is not refused. See docs/nmtms.md.")
+         "(forced_monotonic_predicate ?predicate) makes ?predicate forced-monotonic. Every (?predicate …) sentence is stored as written and keeps the strength it was written at, a genlCx edge excepted, which reads :monotonic so that it caps no firing's class, and belief is computed with the forced-monotonic set applied: a (?predicate …) sentence is never the loser of a nogood, a denial of one loses to the literal it denies at either strength, and a firing concluding one from a rule that is not all forced-monotonic antecedents with no unknown, exceptWhen or set/defaultRule, or through a matched literal outside the forced-monotonic set, supports nothing and is reported as a :forced-conclusion violation. The declaration is a switch: asserting or retracting it recomputes belief over what ?predicate reaches, so a KB that retracted it believes what a KB that never held it believes. Declared of genlCx, the relation marks, the function classes, the arity bindings (arity, the exact-arity classes, the six variable-arity classes, arityMin), the arity policies (fixed_arity and its two specializations, bounded_arity, at_least_binary through at_least_quinary, arityMax, admitsArgnum), the term kinds (relation, predicate, function, truth_valued_relation, logical_constant, logical_connective, quantifier, symbol, context, unrepresented_term and its value kinds), the numeric comparators (greaterThan, lessThan) and their quantity twins (quantityGreaterThan, quantityGreaterThanOrEqual, quantityLessThan, quantityLessThanOrEqual, sameQuantity, measuresAgree), the argument declarations (arg, arg1 through arg5), the correspondence premises (functionCorrespondingPredicate, result), except, exceptWhen and the equality relations, every one of which the engine holds forced-monotonic whether or not it is declared; the retraction of every one of these but injective_predicate, surjective_predicate, bijective_predicate, the arity policies, the term kinds, the numeric and quantity comparators, the argument declarations and the correspondence premises is refused. Declared of inverse too, a premise of the rules typing one partner's arguments by the other's. The engine holds inverse forced-monotonic only where this declaration is seen, and its retraction is not refused. See docs/nmtms.md.")
 (unary_predicate forced_monotonic_predicate)
 ;; Every member of the forced-monotonic set is a predicate.
 (set/monotonic (genl forced_monotonic_predicate predicate))
@@ -2253,6 +2330,7 @@
 (forced_monotonic_predicate asymmetric)
 (forced_monotonic_predicate functional)
 (forced_monotonic_predicate functionalInArg)
+(forced_monotonic_predicate existenceBoundedInArg)
 (forced_monotonic_predicate anti_transitive)
 (forced_monotonic_predicate injective_predicate)
 (forced_monotonic_predicate surjective_predicate)
@@ -2271,9 +2349,9 @@
 (set/monotonic (decontextualized_predicate arity))
 (forced_decontextualized_predicate arity)
 ;; The arity classes take both marks too: relation-wide (unary through quinary,
-;; variable_arity) and of predicates and functions.  The unary_predicate membership an
-;; argument declaration entails is stored in CxUniverse with them, so a relation's class
-;; has one record.  The three unbounded_arity kinds take the forced mark alone.
+;; variable_arity, unbounded_arity) and of predicates and functions.  The unary_predicate
+;; membership an argument declaration entails is stored in CxUniverse with them, so a
+;; relation's class has one record.
 (forced_monotonic_predicate unary)
 (set/monotonic (decontextualized_predicate unary))
 (forced_decontextualized_predicate unary)
@@ -2328,8 +2406,14 @@
 (forced_monotonic_predicate variable_arity_function)
 (set/monotonic (decontextualized_predicate variable_arity_function))
 (forced_decontextualized_predicate variable_arity_function)
+(forced_monotonic_predicate unbounded_arity)
+(set/monotonic (decontextualized_predicate unbounded_arity))
 (forced_decontextualized_predicate unbounded_arity)
+(forced_monotonic_predicate unbounded_arity_predicate)
+(set/monotonic (decontextualized_predicate unbounded_arity_predicate))
 (forced_decontextualized_predicate unbounded_arity_predicate)
+(forced_monotonic_predicate unbounded_arity_function)
+(set/monotonic (decontextualized_predicate unbounded_arity_function))
 (forced_decontextualized_predicate unbounded_arity_function)
 (forced_monotonic_predicate arityMin)
 (set/monotonic (decontextualized_predicate arityMin))
@@ -2340,7 +2424,6 @@
 (forced_monotonic_predicate fixed_arity_predicate)
 (forced_monotonic_predicate fixed_arity_function)
 (forced_monotonic_predicate bounded_arity)
-(forced_monotonic_predicate unbounded_arity)
 (forced_monotonic_predicate at_least_binary)
 (forced_monotonic_predicate at_least_ternary)
 (forced_monotonic_predicate at_least_quaternary)
@@ -2385,6 +2468,7 @@
 (forced_monotonic_predicate quantityLessThan)
 (forced_monotonic_predicate quantityLessThanOrEqual)
 (forced_monotonic_predicate sameQuantity)
+(forced_monotonic_predicate measuresAgree)
 ;; The argument declarations.  An argument type is read beside the arity bindings, and
 ;; arg1 through arg5 are its binary projections: the twin rules conclude each from the
 ;; other, so the six are forced-monotonic together or a firing between them is void.
@@ -2448,6 +2532,16 @@
 ;; rule states that definition, so a reader of the tuple-mark family reads functionalInArg
 ;; alone and functional is sugar for it.
 (set/forwardRule (implies (and (functional ?p)) (functionalInArg ?p 2)))
+
+(comment existenceBoundedInArg
+         "(existenceBoundedInArg ?relation ?n) means that argument ?n of ?relation is an individual whose existence bounds a tuple of ?relation: the tuple holds only while that individual exists, so the tuple's time is a subtime of the individual's timeOf. A symmetric relation states both positions, since either argument bounds the tuple. The check reads each declared position, through the asking context's genlCx ancestors. Not a unary mark: a unary predicate's existence bound is derived from its rigidity kind and its separation from sempiternal, and the bound is its member's timeOf. See docs/time.md.")
+(positiveExampleComment existenceBoundedInArg "birthPlaceOf at position 1: a birth place holds of a person only while the person exists")
+(binary_predicate existenceBoundedInArg)
+(set/monotonic (eternal_predicate existenceBoundedInArg))
+;; The mark is a claim of the theory that states it, as the rigidity kinds are.
+(not (decontextualized_predicate existenceBoundedInArg))
+(arg existenceBoundedInArg 1 relation)
+(arg existenceBoundedInArg 2 positive_integer)
 
 (comment injective_predicate
          "(injective_predicate ?predicate) means that ?predicate is an injective function: single-valued, one-to-one, and total on the type its first argument is declared to be. Declared once, it stands in for four claims the engine already reads. Two forward rules derive (functional ?predicate) and (functionalInArg ?predicate 1), each a real mark the engine enforces in turn: the merge-or-nogood rule over a shared first argument, and the same rule mirrored over a shared second. A second symbol filler on either side, both facts monotonic, derives (equals V1 V2) and merges, while any other collision, such as 1980 and 1990, is a nogood. A third rule reads the domain off (arg ?predicate 1 ?d) and derives the binary integrity requirement (predAllSpecified ?predicate ?d); the required filler type is not restated — the audit derives it from ?predicate's own slot-2 contract at read time. That requirement is audited on demand by vaelii.core/specified-violations, which reports the domain members carrying no determinate filler. Totality is audited rather than enforced because an open world cannot refuse a write for a member whose filler has not arrived. A predicate with no arg 1 declaration gets the two enforced marks and no audit, since nothing states what the domain is; one typed at arg 1 but not at arg 2 concludes the requirement, and the audit reports the missing slot contract as an explicit gap rather than auditing unconstrained. A one-to-one relation that is not total is (functional P) beside (functionalInArg P 1), written directly. Also a type: (genl injective_predicate functional) classifies P as functional and so binary_predicate. See docs/taxonomy.md.")
@@ -2898,6 +2992,18 @@
 (unary_predicate instance_relation_predicate)
 (set/monotonic (time_invariant_relation instance_relation_predicate))
 (set/monotonic (genl instance_relation_predicate binary_predicate))
+
+(comment calculus_predicate
+         "(calculus_predicate ?predicate) means that a qualitative calculus registered on the KB answers (?predicate a b) from its constraint network, as RCC-8 answers properPartOfRegion. The calculus's own tables decide each tuple, so a self tuple the predicate's relation set excludes, such as (properPartOfRegion a a), is refused by the network.")
+(implementationNote calculus_predicate "Computed from the calculi registered on the KB (add-reasoner, add-prover) and never stored, so a KB that registers none answers it of nothing. The registry is the whole extent, so (not (calculus_predicate ?predicate)) holds of every predicate no registered calculus answers, and a registration withdraws a firing that read it.")
+(positiveExampleComment calculus_predicate "properPartOfRegion, in a KB that registers RCC-8")
+(unary_predicate calculus_predicate)
+(set/monotonic (time_varying_relation calculus_predicate))
+(set/monotonic (genl calculus_predicate instance_relation_predicate))
+(closed_extent_predicate calculus_predicate)
+;; A calculus answers (?predicate a b) from a network built of the stored
+;; (?predicate a b) sentences, so no calculus predicate is not_assertible.
+(set/monotonic (disjoint not_assertible calculus_predicate))
 
 (comment inverse
          "(inverse ?predicate1 ?predicate2) means that ?predicate1 and ?predicate2 are inverse relations, so (?predicate1 a b) holds exactly when (?predicate2 b a) does. The matching fan reads each partner's stored facts with the arguments swapped, as it reads a genlInverse edge, so a forward rule's antecedent on one partner joins the other's facts. A prover also hands the swapped goal back to the engine, so an inverse composes with its partner's transitivity. Symmetric, since (inverse P Q) and (inverse Q P) say the same thing, so the two spellings store as one sentence. Forced-monotonic, since rules read it beside arg to type each partner's arguments by the other's.")
@@ -3884,10 +3990,8 @@
 (orthogonal food organism)
 ;; A shrimp eaten whole is an animal and a food, and an apple a food that is no animal.
 (orthogonal animal food)
-;; A type of any order may have no instance or may have one.  The order memberships are
-;; definitional, so type_type_by_order is forced-monotonic.  The two typeOrthogonal facts
+;; A type of any order may have no instance or may have one.  The two typeOrthogonal facts
 ;; conclude the pairs over type, metatype and meta_metatype.
-(forced_monotonic_predicate type_type_by_order)
 (set/monotonic (time_invariant_relation type_type_by_order))
 (typeOrthogonal type_type_by_order empty)
 (typeOrthogonal type_type_by_order nonempty)
@@ -3923,8 +4027,7 @@
 ;; and temporal; the line y=x is spatial and atemporal, located in the Cartesian plane and
 ;; in no time; a time is aspatial and temporal; a number is aspatial and atemporal.
 ;; Each classifier holds types of more than one order, e.g. aspatial holds every
-;; relation, so each is at_least_metatype.  Each membership is definitional, so each is
-;; forced-monotonic.
+;; relation, so each is at_least_metatype.
 (unary_predicate spatiality_type)
 (comment spatiality_type "A type of thing by whether it has a location in some space: spatial or aspatial.")
 (unary_predicate temporality_type)
@@ -3935,9 +4038,7 @@
 (set/monotonic (typeGenl temporality_type thing))
 (set/monotonic (genl spatiality_type unary_predicate))
 (set/monotonic (genl temporality_type unary_predicate))
-(forced_monotonic_predicate spatiality_type)
 (set/monotonic (time_invariant_relation spatiality_type))
-(forced_monotonic_predicate temporality_type)
 (set/monotonic (time_invariant_relation temporality_type))
 (implementationNote spatiality_type "Its memberships are at default strength. Written monotonic, with (orthogonalMetatypes spatiality_type temporality_type), they give the derived orthogonals genlArg justifications that differ between authored order and a reloaded text export: https://github.com/vaelii/vaelii/issues/173")
 (implementationNote temporality_type "Its memberships are at default strength, for the reason the note on spatiality_type gives: https://github.com/vaelii/vaelii/issues/173")

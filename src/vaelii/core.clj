@@ -131,6 +131,16 @@
          (some #(when (mem/engine-space? %) %) [(:space opts) (:space (:overlay opts))]))
         (throw t)))))
 
+(defn- settle-registered!
+  "Settle `kb` when a registration moved its calculi off `before` and a rule reads
+  `calculus_predicate` (`special/recheck-calculus-membership`).  A KB refusing writes
+  (`kb/write-hazards`) is left for its `recover`.  Returns `kb`."
+  [kb before]
+  (when (and (not= before (qkb/registered-calculi kb)) (empty? (kb/write-hazards kb))
+             (special/recheck-calculus-membership kb))
+    (settle/settle kb))
+  kb)
+
 (defn open-kb
   "Construct a KB.  Every option is optional; `(open-kb {})` is records and index in RAM.
 
@@ -156,7 +166,8 @@
                  (let [k (recovery/register-fresh-store! (kb/open-kb o recover reindex rebase/follow-base!))]
                    (doto (kb/register-reasoners! k (kb/reasoners-of k))
                      finish-pending-rebase!
-                     finish-follow!)))
+                     finish-follow!
+                     (settle-registered! []))))
          mode  (kb/oplog-mode opts)]
      (releasing-on-throw opts (if mode
                                 #(seal/open! opts plain {:fsync mode})
@@ -191,7 +202,8 @@
                  :recover? false}]
      (releasing-on-throw spec #(let [k (doto (kb/open-kb spec recover reindex rebase/follow-base!) recover)]
                                  (doto (kb/register-reasoners! k (kb/reasoners-of k))
-                                   finish-follow!))))))
+                                   finish-follow!
+                                   (settle-registered! [])))))))
 
 (def default-chain-opts
   "The bounds a chaining run takes when `opts` names none: `:max-term-depth`, the
@@ -2059,6 +2071,7 @@
        #(some-> (problem (fn [] (checks/check-except-target kb sentence))) vector)
        #(some-> (problem (fn [] (checks/check-fact-stratified kb sentence context))) vector)
        #(some-> (problem (fn [] (checks/check-exact-present kb sentence context))) vector)
+       #(some-> (problem (fn [] (checks/check-time-slice-clash kb sentence context))) vector)
        #(some-> (problem (fn [] (checks/constraint-checks kb sentence context))) vector)]))))
 
 (defn- rule-problems
@@ -2802,13 +2815,18 @@
   which answers empty, unless the producer would order it below a minted context: then
   it is the `cx/` constant its content names, read in a KB holding those edges
   (`context-nat/unwritten-read`).  A context whose extent is restated in another reads
-  as that one (`kb/context-home`).  See docs/context-nat.md."
+  as that one (`kb/context-home`).  The KB carries the reader's time for the time filter
+  (`res/with-reader-times`).  See docs/context-nat.md."
   [kb ctx]
   (let [k (nat/maybe-reify-context kb ctx false)]
-    (or (when (and (= nat-read/no-match k)
-                   (not-any? #(nat-read/reifiable-ground-nat? kb %) (rest ctx)))
-          (context-nat/unwritten-read kb (apply list ctx)))
-        [(or (kb/context-home kb k) k) kb])))
+    (let [[c read-kb] (or (when (and (= nat-read/no-match k)
+                                     (not-any? #(nat-read/reifiable-ground-nat? kb %) (rest ctx)))
+                            (context-nat/unwritten-read kb (apply list ctx)))
+                          [(or (kb/context-home kb k) k) kb])]
+      [c (if (res/time-filter-active? kb)
+           (res/with-reader-times
+             read-kb c (binding [res/*time-filter* false] (vec (provers/cx-time-of kb ctx ctx))))
+           read-kb)])))
 
 (defn- ist-goal
   "`[goal context kb]` for a read whose goal may be an `(ist Ctx S)`: the sentence to ask,
@@ -3966,7 +3984,9 @@
   "Register an additional prover on `kb`: a value `prover` builds, or a record implementing
   `vaelii.impl.types.prover/Prover`."
   [kb prover]
-  (swap! (:provers kb) conj prover) kb)
+  (let [before (qkb/registered-calculi kb)]
+    (swap! (:provers kb) conj prover)
+    (settle-registered! kb before)))
 
 (defn prover
   "A prover built from plain fns, the value `add-prover` registers.  Every fn takes
@@ -4076,8 +4096,9 @@
                          (count ws) " standing watch(es), which watch refuses: "
                          (pr-str (mapv :goal ws)) " — unwatch them first")
                     {:type :not-watchable :watches (vec ws)})))
-  (kb/add-reasoners! kb names)
-  kb)
+  (let [before (qkb/registered-calculi kb)]
+    (kb/add-reasoners! kb names)
+    (settle-registered! kb before)))
 
 ;; ---- qualitative constraint reasoning -----------------------------------
 ;; These four reads expose the whole network a context's facts constrain (docs/qcn.md).
@@ -5247,8 +5268,6 @@
             (rebind [form]
               (cond
                 (sx/sentex-handle? form) (sx/sentex-handle (handle-image (sx/handle-id form)))
-                (and (seq? form) (= sx/except-functor (first form)) (int? (second form)))
-                (list (first form) (handle-image (second form)))
                 (seq? form)    (apply list (map rebind form))
                 (vector? form) (mapv rebind form)
                 :else          form))
@@ -5792,8 +5811,8 @@
   "The **maximally-general** types `term` is separated from: every type a visible
   declaration puts it apart from, before the separation is pushed down `genl`.
   `tax/separating-partners` is the enumeration, the frame `disjoint?` is the membership
-  test of; it covers `(disjoint a b)`, a shared `disjoint_metatype`, and a sibling under a
-  `(sibling_disjoint C)` parent.  Belief and context scoping are the frame's.  It reads the
+  test of; it covers the four arms of `tax/disjointness-test`, the cover arm included.
+  Belief and context scoping are the frame's.  It reads the
   index and not two pattern reads per supertype (4.3 ms against 0.014 ms for `dog`).  The
   result is filtered to the nodes of the genl hierarchy, so it is a subset of the closure
   `disjoint-line` builds out of it."
@@ -6122,16 +6141,17 @@
   | `:individual` | `:types` (asserted, not supertypes) and `:predicates` with a count each |
   | `:context` | `:up` / `:down` (the `genlCx` ancestor sets), `:sentex-count`, `:computed-spec-of` for a reified NAT |
 
-  A `:predicate` and a `:type` also carry `:definitional-block`, the
-  `handbook/06-definitional-block.md` parts as `{:part :value}` rows, each `:missing`
+  A `:predicate` and a `:type` also carry `:definitional-block`, the definitional
+  block's parts as `{:part :value}` rows, each `:missing`
   where the KB holds nothing.  Declarations and closures are read from `context`'s
   `genlCx` ancestor set; `?ctx`, the default, reads every context.
 
   Each list is `{:terms|:rows :total :exact? :sorted?}`: `:exact?` is false where `:total`
   is a bound, `:sorted?` false where the list is in closure order.  `:limit`
   (`default-describe-limit`) caps a list; `describe-opt-keys` is the key set.
-  `:extent-count` and `:instance-count` are stored counts (`count-with-functor`'s contract),
-  so they can exceed what `sentexes-matching` answers.  `props` and `has-prop?` answer the
+  `:extent-count`, `:instance-count` and `:sentex-count` are stored counts
+  (`count-with-functor`'s and `reads/stored-count-in-context`'s contracts), so they can
+  exceed what `sentexes-matching` answers.  `props` and `has-prop?` answer the
   metadata `:props` leaves out.  docs/api.md."
   ([kb term] (describe kb term '?ctx {}))
   ([kb term context] (describe kb term context {}))
@@ -6513,11 +6533,12 @@
                                       {:justification (:id j) :informant (:informant j)
                                        :rule          (readable-sentence r)
                                        :not-forced-monotonic
-                                       (let [b (checks/firing-bindings kb (:id j))]
+                                       (let [b (checks/firing-bindings kb (:id j))
+                                             a (:antecedents j)]
                                          (if (jtms/forced? (reasoning/tms kb) :void (:id j))
-                                           (checks/unforced-antecedents kb r (checks/union-reading kb) b)
-                                           (checks/unforced-antecedents
-                                            kb r (exc/forced-reading kb (:context sx)) b)))}))
+                                           (decide/unforced-antecedents kb r (checks/union-reading kb) b a)
+                                           (decide/unforced-antecedents
+                                            kb r (exc/forced-reading kb (:context sx)) b a)))}))
                                   (filter void? js)))
           (some #(= :inert (:verdict %)) support)
           (assoc base :believed? false :reason :inert :support support)
@@ -7445,17 +7466,17 @@
   in-memory `:space` is released by `clear!`."
   [kb]
   (feed/unregister-all! kb)
-  ;; The RAM caches first, for every backend, since they hold only RAM and releasing them
-  ;; cannot fail the close of the durable half below: the incremental matcher's alpha
-  ;; index, and the RAM derived index a disk-backed KB built.
+  ;; The incremental matcher's alpha index first: it holds only RAM, and nothing below reads it.
   (rete/forget-kb! kb)
-  (kb/release-index-space! (:index-space kb))
-  (kb/release-engine-space! (:engine-space kb))
   ;; every step runs, and the first failure is rethrown after the last (`close-dir!`'s shape)
   (let [failures (into []
                        (keep #(try (%) nil (catch Throwable t t)))
                        [#(some-> (:dir kb) disk/close-dir!)
-                        ;; after the directory's close, whose seal still appends to the oplog
+                        ;; The directory's close writes the image out of the index and appends to
+                        ;; the oplog, so the index's mapping and its registry spaces are released after it.
+                        #(kb/close-index! (:index kb))
+                        #(kb/release-index-space! (:index-space kb))
+                        #(kb/release-engine-space! (:engine-space kb))
                         #(some-> (:oplog kb) oplog/close-log!)
                         #(when (instance? java.io.Closeable (:records kb))
                            (.close ^java.io.Closeable (:records kb)))])]

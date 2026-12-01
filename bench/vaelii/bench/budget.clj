@@ -14,7 +14,7 @@
 
   jol retained heap, as `bench-residency` and `bench-jtms` take it: structural, so
   contention-immune, and the only kind of number worth extrapolating.  A mapped section
-  is reported **separately and never as heap** — a `MappedByteBuffer` is an address and a
+  is reported **separately and never as heap** — a direct buffer is an address and a
   length, and its pages live in the OS page cache.  Heap and mapped are told apart by
   `.isDirect` rather than by which section it is, so the split is measured rather than
   assumed; `vaelii.impl.disk.index-snapshot`'s own header lists the roots' key and offset

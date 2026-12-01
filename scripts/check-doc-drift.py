@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that doc claims about the code still match the code.
 
-Scans README.md, docs/**.md and handbook/*.md for the drift classes that
+Scans README.md and docs/**.md for the drift classes that
 actually bite. Two checks reach wider than that, because the prose outside docs/ rots the same way
 and nothing else reads it: the LINK check (E4) and ARCHAEOLOGY (E7/W7) also read
 CHANGELOG.md, CONTRIBUTING.md, CLAUDE.md and .claude/rules/*.md — see
@@ -82,7 +82,7 @@ and those files describe the project around it.
       sources, the docs, `extra_md_files` and the shipped ontology under
       `resources/kb/`; the allowlist excuses a token where a doc needs the
       borrowed word to explain the borrowing.
-  E12 A doc under docs/ or handbook/ whose title is not followed by the three orientation
+  E12 A doc under docs/ whose title is not followed by the three orientation
       bullets — **Covers**, **Not here**, **Assumes**.  They are what lets a
       reader (or a model routing on minimum context) spend one sentence rather
       than one section discovering the page is the wrong one, and they are only
@@ -150,13 +150,6 @@ and those files describe the project around it.
       in it, so E8 and E19 cannot see it, and the lower namespace answers wrongly
       until the higher one loads.  Route it through vaelii.impl.wiring.  A call made
       inside a fn body (a listener a caller registers) is not top-level and passes.
-  E21 A ```clojure block in handbook/ that has drifted from what it shows.  A
-      block calling `v/name` must name a var vaelii.core defines.  Any other
-      block quotes the shipped KB or the test-world, so each top-level form in
-      it must appear in resources/kb/**/*.txt or test/vaelii/world*.clj,
-      whitespace aside.  A block written for the page
-      rather than quoted opens with ```clojure composed, and only its `v/` calls
-      are checked.
   E22 A release's renames file (`resources/renames/<version>.edn`) that does not
       hold.  `unreleased.edn` must read as one map.  The changelog's newest
       section answers to its own file, `unreleased.edn` until the cut dates it
@@ -181,8 +174,8 @@ and those files describe the project around it.
       `defeat` moves no label, and the withdrawal reading applies no except, so
       neither is belief.
 
-  W1  Line-number citations into .clj files (`foo.clj:123`) — warned, not
-      failed: cite the var name instead, line numbers always rot.
+  W1  Line-number citations into .clj files (`foo.clj:123`): cite the var name
+      instead, line numbers always rot.
   W2  Backticked `alias/name` for an UNKNOWN alias whose name is defined
       nowhere under src/ or test/ — a likely renamed alias.
   W3  A bare backticked name ending in `!` or `?`, or of three or more kebab segments,
@@ -199,9 +192,11 @@ vaelii is self-contained (no sibling checkouts), so every reference must
 resolve within the repo — missing env vars and paths are hard errors, not
 "unverifiable" warnings.
 
-Errors exit 1; warnings exit 0. False positives go in
-scripts/check-doc-drift-allowlist.txt (one literal token per line, matched
-against the flagged token; # comments allowed).
+A finding in any class exits 1.  A W class is a heuristic that can flag correct
+prose.  A false positive in any class goes in scripts/check-doc-drift-allowlist.txt
+(one literal token per line, matched against the flagged token; # comments allowed).
+An allowlist entry that matches nothing exits 1 too, and so does one that matches only
+in CLAUDE.md or .claude/, which a clone lacks.
 """
 import itertools
 import os
@@ -323,7 +318,7 @@ def md_files():
     p = pjoin(ROOT, "README.md")
     if os.path.exists(p):
         yield p
-    for top in ("docs", "handbook"):
+    for top in ("docs",):
         for dirpath, _, names in pwalk(pjoin(ROOT, top)):
             for n in sorted(names):
                 if n.endswith(".md"):
@@ -527,13 +522,20 @@ def kb_corpus():
 
 
 allow = load_allowlist()
-allow_used = set()  # allowlist tokens that actually suppressed a finding
+allow_used = {}  # allowlist token -> the files where it suppressed a finding
 errors, warnings = [], []
 
 
+def excused(token, doc):
+    """Is `token` on the allowlist?  Records the file it suppressed a finding in."""
+    if token not in allow:
+        return False
+    allow_used.setdefault(token, set()).add(prel(doc, ROOT))
+    return True
+
+
 def flag(kind, doc, token, msg):
-    if token in allow:
-        allow_used.add(token)
+    if excused(token, doc):
         return
     (errors if kind.startswith("E") else warnings).append(
         f"{kind} {prel(doc, ROOT)}: {msg}")
@@ -643,8 +645,7 @@ for doc in md_files():
 
     # E3: env vars.
     for var in set(re.findall(r"\bVAELII_[A-Z0-9_]+\b", whole)):
-        if var in allow:
-            allow_used.add(var)
+        if excused(var, doc):
             continue
         kw = ":" + var.lower().replace("_", "-")
         found = any(var in t or kw in t for t in src_text.values())
@@ -765,9 +766,9 @@ for top in (SRC, TEST_SRC, pjoin(ROOT, "bench")):
 ROOT_ENTRIES = {
     ".clj-kondo", ".dockerignore", ".github", ".gitignore", ".leinrc", "CHANGELOG.md",
     "CONTRIBUTING.md", "CONTRIBUTORS.md", "DCO", "Dockerfile", "LICENSE", "README.md",
-    "bench", "docker-compose.yml", "docs", "handbook", "legal", "licenses",
+    "bench", "docker-compose.yml", "docs", "legal", "licenses",
     "project-env.clj", "project.clj", "resources", "scripts", "src", "test"}
-MD_DIRS = ("docs/", "handbook/", ".github/", "legal/", "licenses/", "resources/")
+MD_DIRS = ("docs/", ".github/", "legal/", "licenses/", "resources/")
 
 
 def tracked_paths():
@@ -831,8 +832,8 @@ for path in repo_text_files():
 
 # ── E6: every doc under docs/ is linked from another doc ───────────────────
 # docs/README.md is the map, so it needs no inbound link; dependencies.md is
-# generated. The handbook is reached by name, not from the docs map.
-UNLINKED_OK = {"docs/README.md", "docs/dependencies.md", "handbook/README.md"}
+# generated.
+UNLINKED_OK = {"docs/README.md", "docs/dependencies.md"}
 MD_LINK = re.compile(r"\[[^\]]*\]\(([^)#]+)")
 
 linked = set()
@@ -1303,11 +1304,11 @@ for path in itertools.chain(repo_text_files(), extra_md_files(),
 # convention is checked rather than trusted, the way the prose rules are.
 ORIENTATION = ("- **Covers:**", "- **Not here:**", "- **Assumes:**")
 # A map does not orient itself, and dependencies.md is generated output.
-ORIENTATION_EXEMPT = {"docs/README.md", "docs/dependencies.md", "handbook/README.md"}
+ORIENTATION_EXEMPT = {"docs/README.md", "docs/dependencies.md"}
 
 for doc in md_files():
     rel = prel(doc, ROOT)
-    if not rel.startswith(("docs/", "handbook/")) or rel in ORIENTATION_EXEMPT:
+    if not rel.startswith("docs/") or rel in ORIENTATION_EXEMPT:
         continue
     lines = open(doc, errors="replace").read().splitlines()
     # The block sits between the title and the first section heading. A bullet
@@ -1320,7 +1321,7 @@ for doc in md_files():
     if missing:
         flag("E12", doc, rel,
              f"{rel} does not open with {', '.join(m.strip('- *:') for m in missing)}"
-             f" — every doc under docs/ and handbook/ carries Covers / Not here / Assumes under"
+             f" — every doc under docs/ carries Covers / Not here / Assumes under"
              f" its title, so a reader can route without reading the page")
 
 # ── E13: every s-expression example is a whole s-expression ────────────────
@@ -1351,80 +1352,6 @@ for doc in itertools.chain(md_files(), extra_md_files()):
                  f"the {lang} block at {rel}:{start} does not parse — {note}."
                  f" A reader pastes these; one that cannot be pasted is worse than"
                  f" no example, because the error it raises is about them")
-
-# ── E21: a handbook example still shows what the code and the KB hold ──────
-# The handbook quotes the shipped KB and the test-world and calls the public API; a
-# renamed var or an edited KB line leaves the example reading as current. A quoted
-# form is matched as a whitespace-collapsed substring of a KB or test-world file, so a
-# form quoted out of a comment string matches too.
-COMPOSED_FENCE = re.compile(r"^\s*```clojure\s+composed\b")
-API_CALL = re.compile(r"\(v/([\w*+!?<>=.'-]+)")
-
-
-def collapse_ws(text):
-    return re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", re.sub(r"\s+", " ", text))).strip()
-
-
-def top_forms(src):
-    """The top-level `( … )` forms of `src`, skipping comments and strings."""
-    forms, depth, start, i, n = [], 0, None, 0, len(src)
-    while i < n:
-        c = src[i]
-        if c == "\\":
-            i += 2
-            continue
-        if c == ";":
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-        if c == '"':
-            i += 1
-            while i < n and src[i] != '"':
-                i += 2 if src[i] == "\\" else 1
-        elif c == "(":
-            if depth == 0:
-                start = i
-            depth += 1
-        elif c == ")" and depth:
-            depth -= 1
-            if depth == 0:
-                forms.append(src[start:i + 1])
-        i += 1
-    return forms
-
-
-kb_texts = []
-for dirpath, _, names in pwalk(pjoin(RESOURCES, "kb")):
-    for n in sorted(names):
-        if n.endswith(".txt"):
-            kb_texts.append(collapse_ws(open(pjoin(dirpath, n)).read()))
-for n in ("world.clj", "world_fables.clj", "world_narrative.clj"):
-    kb_texts.append(collapse_ws(open(pjoin(ROOT, "test", "vaelii", n)).read()))
-core_text = src_text.get(ns_to_path("vaelii.core"), "")
-
-for doc in md_files():
-    rel = prel(doc, ROOT)
-    if not rel.startswith("handbook/"):
-        continue
-    lines = open(doc, errors="replace").read().splitlines()
-    for lang, start, body in fenced_blocks(doc):
-        if lang != "clojure":
-            continue
-        calls = API_CALL.findall(body)
-        for name in sorted(set(calls)):
-            if not re.search(DEF_RE + re.escape(name) + r"(?![\w*+!?<>=.'-])", core_text):
-                flag("E21", doc, f"v/{name}",
-                     f"{rel}:{start} calls `v/{name}`, which vaelii.core does not define")
-        if calls or COMPOSED_FENCE.match(lines[start - 1]):
-            continue
-        for form in top_forms(body):
-            want = collapse_ws(form)
-            if not any(want in t for t in kb_texts):
-                flag("E21", doc, f"{rel}:{start}",
-                     f"{rel}:{start} quotes `{want[:60]}`, which neither"
-                     f" resources/kb/ nor the test-world holds — requote it, or open the block with"
-                     f" ```clojure composed if the page wrote it")
-                break
 
 # ── E14: every Clojure source opens with the licence header ────────────────
 # The engine is SSPL-1.0 and the adapter siblings are Apache-2.0, on purpose —
@@ -1770,6 +1697,12 @@ E16_GLOBAL_ALLOW = {
     # The rules on a typed calculus predicate in every context, queued when a membership
     # moves what the predicate admits: each queued rule is re-checked from its own context.
     ("src/vaelii/impl/special.clj", "recheck-typed-admission"),
+    # A stored rule reading `storedTupleLength` in every context moves the answer a
+    # `StoredLengthProver` gives, and the read finds those rules wherever they are stated.
+    ("src/vaelii/impl/provers.clj", "length-read?"),
+    # A length's first or last fact, counted in every context because `storedTupleLength`
+    # is defined over them all.
+    ("src/vaelii/impl/provers.clj", "stored-length-moved?"),
     # The re-check index rebuilt from the records: every stored rule, in every context.
     ("src/vaelii/impl/special.clj", "post-recheck-keys!"),
     # The supporter visibility check and its readers: the targets every stored except and
@@ -2001,6 +1934,18 @@ E17_ALLOW = {
     # A fact in CxUniverse merges with a partner in any context: the predicates above and
     # below its functor in every context name where a partner may be stored.
     ("src/vaelii/impl/special.clj", "merge-readers"),
+    # The pairs a departing `genl` edge moved, read from the global closure as a superset
+    # of any context's; the re-join it seeds reads `genl` scoped.
+    ("src/vaelii/impl/special.clj", "closure-edge-rejoins"),
+    # Whether a sentence can flip a `different` guard reads the global closure, as the
+    # re-check fan it narrows does.
+    ("src/vaelii/impl/rules.clj", "flips-different?"),
+    # The existence re-derivation's candidates and its presence check: a `genl` edge
+    # stated in any context changes the subtypes some context reads, and each candidate
+    # re-derives with reads scoped to its own context.
+    ("src/vaelii/impl/checks.clj", "stores-below?"),
+    ("src/vaelii/impl/special.clj", "stored-facts-of"),
+    ("src/vaelii/impl/special.clj", "facts-under-move"),
     # A term merge restates the premises of every context, so a disjoint declaration in
     # any one of them refuses it.
     ("src/vaelii/impl/term_edit.clj", "merge-problem"),
@@ -2212,6 +2157,7 @@ E17_ALLOW = {
     # those excepts decide, so asking `context-up` there would recurse.  A reader with no
     # except stated in its unscoped set reads that set, which is then its scoped one.
     ("src/vaelii/impl/except.clj", "read-up"),
+    ("src/vaelii/impl/except.clj", "reader-meets"),
     ("src/vaelii/impl/except.clj", "reader-frame"),
     ("src/vaelii/impl/except.clj", "forced-at"),
     # A pass keeps its reader frames while the KB-wide sets read here stand: each
@@ -2561,7 +2507,7 @@ E24_ALLOW = {
     "maintains the network or what is stored from it, which follow support: a reader filters what it derives": {
         "core": "forward-chain",
         "impl/chain": """
-            arrival-admit delta-facts drop-outranked-firings! fire-rules-for:4
+            arrival-admit delta-facts drop-outranked-firings! fire-rule-over-pairs fire-rules-for:4
             guard-owed? inheritance-withdrawn? key-supporters lazy-antecedent-rules mentioned-applications
             place-fact-conclusion process-datum reask! reask-raised! refusal-live?
             reified-plan rejoin-in-full rejoin-lazy-readers-over-types
@@ -2588,7 +2534,8 @@ E24_ALLOW = {
             stratified-seeds""",
         "impl/special": """
             believed-again-sweeps believed-facts-with-functors believed-restatements
-            class-moved-merges:4 copy-witnesses:2 departed-context-edge-mints departed-edge-seeds
+            class-moved-merges:4 copy-witnesses:2
+            departed-context-edge-mints departed-edge-seeds
             drain-except-moves!:2 drop-replaced-routes! drop-unread-lifts!
             edges-subsumption-seeds entail-arg-type eternal-witnesses
             hold-type-mints! migrate-handle-metas moved-edges
@@ -2854,23 +2801,32 @@ if os.path.exists(E18_DOC):
 for e in errors:
     print(e)
 for w in warnings:
-    print("warn:", w)
+    print(w)
 
 # Dead allowlist entries: tokens that suppressed nothing this run, so the doc
-# reference they excused is gone or the checker stopped flagging it. Advisory
-# only (exit unaffected) — prune them from the allowlist.
-dead = sorted(allow - allow_used)
+# reference they excused is gone or the checker stopped flagging it.
+dead = sorted(allow - allow_used.keys())
 if dead:
-    print(f"\nadvisory: {len(dead)} dead allowlist entr"
+    print(f"\n{len(dead)} dead allowlist entr"
           f"{'y' if len(dead) == 1 else 'ies'} (matched nothing this run) — "
           f"prune from scripts/check-doc-drift-allowlist.txt:")
     for tok in dead:
         print(f"  - {tok}")
+# An entry excusing a finding only in the gitignored agent files matches nothing in a
+# clone, so it would fail there and pass here.  Fix the agent file's text instead.
+agent_only = sorted(t for t, docs in allow_used.items()
+                    if all(AGENT_FILE.search(d) for d in docs))
+if agent_only:
+    print(f"\n{len(agent_only)} allowlist entr"
+          f"{'y' if len(agent_only) == 1 else 'ies'} matching only CLAUDE.md or .claude/, "
+          f"which a clone lacks — fix the text there and prune the entry:")
+    for tok in agent_only:
+        print(f"  - {tok}: {', '.join(sorted(allow_used[tok]))}")
 
-# scripts/lint.sh greps the verdict for `N errors, M warnings across K docs`, so
-# that phrase stays whole and on one line; the extras get a line above it.
+# scripts/lint.sh reads `across K docs` off the verdict line, so that phrase stays on
+# one line; the extras get a line above it.
 print(f"\nThe link, archaeology and s-expression checks also read "
       f"{sum(1 for _ in extra_md_files())} files beside docs/.")
-print(f"{len(errors)} errors, {len(warnings)} warnings "
+print(f"{len(errors)} E-class, {len(warnings)} W-class findings "
       f"across {sum(1 for _ in md_files())} docs.")
-sys.exit(1 if errors else 0)
+sys.exit(1 if errors or warnings or dead or agent_only else 0)
