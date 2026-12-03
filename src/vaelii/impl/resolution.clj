@@ -3504,27 +3504,6 @@
     (filterv (fn [{:keys [from to]}] (and (<= from n) (or (nil? to) (<= n to))))
              (arg-constraints kb pred context))))
 
-(defn arg-admits-fn
-  "A predicate `(fn [x position] …)`: does every type the instance-level declarations
-  `arg-constraints-at` answers for `pred`'s `position` (0-based) from `context` admit term
-  `x`?  A type admits a term unless the term holds a believed type `context` sees as
-  disjoint from it, so an untyped term is admitted, as `assert` admits it, and nothing is
-  concluded from the declaration.  Each term's types are read once per returned fn, and
-  only at a position some declaration types: an undeclared position admits every term."
-  [kb pred context]
-  (let [tax   (reasoning/taxonomy kb)
-        types (memoize
-               (fn [n]
-                 (into #{} (comp (filter #(= :instance (:kind %))) (map :type))
-                       (arg-constraints-at kb pred context (inc n)))))
-        held  (memoize (fn [x] (into [] (comp (map #(nm/functor (:sentence %))) (distinct))
-                                     (type-memberships kb x context))))]
-    (fn [x position]
-      (let [ts (types position)]
-        (or (empty? ts)
-            (let [hs (held x)]
-              (not-any? (fn [t] (some #(tax/disjoint? tax % t context) hs)) ts)))))))
-
 ;; ---- backward chaining --------------------------------------------------
 ;; goal-key and planned-antecedents are shared by the goal-stack machine here and the node engine
 ;; (`vaelii.impl.inference`), which differ in execution only and must agree on planning, loop detection

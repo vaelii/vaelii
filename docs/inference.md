@@ -3303,9 +3303,11 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   that would conclude a further edge), and `SymmetricProver` / `InverseProver` /
   `ReflexiveProver` (swapped/derived matches; 50, they augment facts). `ReflexiveProver`
   answers `(P a a)` only for a term `P`'s `arg` and `argAndRest` declarations admit at
-  both positions (`resolution/arg-admits-fn`, the admission a calculus asks of a typed
+  both positions (`nat-read/arg-admits-fn`, the admission a calculus asks of a typed
   predicate, read through `res/arg-constraints-at`): a term holding a type disjoint from a
-  declared one is refused, and a term holding no type is admitted. The symmetric
+  declared one is refused, and a term holding no type is admitted. A ground reifiable
+  application is read through its function's visible `result` types, so an application
+  whose result type is disjoint from the declared one is refused. The symmetric
   mirror **delegates** rather than reading storage: `(pred b a)` goes back through the
   registry minus `SymmetricProver` itself, so the mirror of a claim that is *preserved,
   inherited or computed* is an answer, where a raw read finds nothing stored to swap.

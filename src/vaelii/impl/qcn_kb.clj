@@ -10,6 +10,7 @@
             [vaelii.impl.except :as exc]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.naming :as nm]
+            [vaelii.impl.nat-read :as nat-read]
             [vaelii.impl.observe :as observe]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.qcn :as qcn]
@@ -649,11 +650,11 @@
 
 (defn typed-admits?
   "Do the types `context` sees declared of `pred`'s two positions admit `x` and `y`
-  (`res/arg-admits-fn`)?  True for a `pred` that `calc` does not name `:typed`.  The
+  (`nat-read/arg-admits-fn`)?  True for a `pred` that `calc` does not name `:typed`.  The
   admission `solve-goal` asks of a positive goal, for a caller re-deciding one answer."
   [calc kb pred x y context]
   (or (not (contains? (:typed calc) pred))
-      (let [admits? (res/arg-admits-fn kb pred context)]
+      (let [admits? (nat-read/arg-admits-fn kb pred context)]
         (and (admits? x 0) (admits? y 1)))))
 
 (defn- solve-goal
@@ -662,7 +663,7 @@
   refutation `possible ∩ denotation(P) = ∅` for the negative, nothing for a goal naming a
   node of an unsatisfiable component, whose nodes no variable binds (`split`).  A positive
   goal on a `:typed` predicate also needs each argument admitted by its declared types
-  (`res/arg-admits-fn`).  The four goal shapes are docs/qcn.md's, \"Reading out\".
+  (`nat-read/arg-admits-fn`).  The four goal shapes are docs/qcn.md's, \"Reading out\".
 
   `pairs`, when given, enumerates those pairs in place of the nodes; only a caller that
   has acted on the answers it leaves out (`join-delta`) passes it, and it is ignored when
@@ -678,7 +679,7 @@
          pairs (when-not extended? pairs)]
      (when-not (or (= pc :inconsistent) (some #(contains? blocked %) extra))
        (let [admits? (when (and (not neg?) (contains? (:typed calc) pred))
-                       (res/arg-admits-fn kb pred context))
+                       (nat-read/arg-admits-fn kb pred context))
              decides? (fn [poss] (if neg?
                                    (empty? (set/intersection poss denot))
                                    (set/subset? poss denot)))

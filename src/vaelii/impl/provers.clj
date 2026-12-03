@@ -1050,11 +1050,11 @@
   (cost         [_ _ _ _] :lookup)
   (completeness [_ _ _ _] 50)
   ;; the diagonal holds of a term the declared argument types admit at both positions
-  ;; (`res/arg-admits-fn`), the admission a calculus asks of the same goal, and outside an
-  ;; unsatisfiable component of the calculus's network (`unblocked`)
+  ;; (`nat-read/arg-admits-fn`), the admission a calculus asks of the same goal, and
+  ;; outside an unsatisfiable component of the calculus's network (`unblocked`)
   (solve [_ kb goal context]
     (let [[p a b] goal
-          admits? #(let [f (res/arg-admits-fn kb p context)] (and (f % 0) (f % 1)))]
+          admits? #(let [f (nat-read/arg-admits-fn kb p context)] (and (f % 0) (f % 1)))]
       (unblocked kb goal context
                  (cond (and (ground? a) (ground? b)) (if (and (= a b) (admits? a)) [{}] [])
                        (ground? a) (if (admits? a) [{b a}] [])
