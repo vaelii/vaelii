@@ -804,12 +804,14 @@
       (is (= before (state-snapshot kb)) "the audit stores, believes and files nothing"))))
 
 (tu/deftest-kb a-genl-inverse-edge-that-narrows-or-keeps-a-swapped-argument-type-is-not-reported
-  (tu/with-terms [creature keeper herdedBy tends]
-    (declare-types! kb creature keeper)
+  (tu/with-terms [creature keeper grazer herdedBy tends]
+    (declare-types! kb creature keeper grazer)
     (v/assert kb (list 'genl keeper creature) 'CxUniverse)
+    (v/assert kb (list 'genl grazer creature) 'CxUniverse)
     (declare-binary! kb tends keeper creature)
-    ;; argument 1 narrows tends's argument-2 `creature`, argument 2 keeps its argument-1 `keeper`
-    (declare-binary! kb herdedBy keeper keeper)
+    ;; argument 1 narrows tends's argument-2 `creature`, argument 2 keeps its argument-1 `keeper`;
+    ;; read unswapped, argument 1's `grazer` would widen tends's argument-1 `keeper`
+    (declare-binary! kb herdedBy grazer keeper)
     (v/assert kb (list 'genlInverse herdedBy tends) 'CxUniverse)
     (is (= {:status :audited :candidate-count 0}
            (sans-meter (v/kb-integrity kb #{} 'CxUniverse))))))
