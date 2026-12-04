@@ -5521,19 +5521,32 @@
   (let [t @tax]
     (and (empty? (get t :genl-inverse-up)) (empty? (get t :inverse)))))
 
+(defn- genl-inverse-neighbours
+  "The predicates one `genlInverse` edge away from `p`, through the edges visible from
+  `context` (every edge, for an unscoped one): `dir` `:down` the specs `x` of a
+  `(genlInverse x p)`, `:up` the generals `y` of a `(genlInverse p y)`."
+  [tax dir p context]
+  (let [xs (get-in @tax [(if (= dir :down) :genl-inverse-down :genl-inverse-up) p] #{})]
+    (if (or (empty? xs) (not (scoped-context? context)))
+      xs
+      (into #{} (filter #(cache-entry-visible?
+                          tax (if (= dir :down) (genl-inverse-key % p) (genl-inverse-key p %))
+                          context))
+            xs))))
+
+(defn direct-genl-inverses
+  "The generals `y` of each `(genlInverse p y)` visible from `context`, as a set: the
+  predicates one `genlInverse` edge above `p`, an `inverse` declaration not among them."
+  [tax p context]
+  (genl-inverse-neighbours tax :up p context))
+
 (defn- swap-hop
   "The predicates one swap edge away from `p`, through the edges visible from `context`
   (every edge, for an unscoped one).  `dir` `:down` reads the specs `x` of a `(genlInverse
   x p)` and `:up` the generals `y` of a `(genlInverse p y)`.  Either reads every `inverse`
   partner of `p` (`inverses-of`)."
   [tax dir p context]
-  (let [xs (get-in @tax [(if (= dir :down) :genl-inverse-down :genl-inverse-up) p] #{})
-        xs (if (or (empty? xs) (not (scoped-context? context)))
-             xs
-             (into #{} (filter #(cache-entry-visible?
-                                 tax (if (= dir :down) (genl-inverse-key % p) (genl-inverse-key p %))
-                                 context))
-                   xs))
+  (let [xs (genl-inverse-neighbours tax dir p context)
         qs (inverses-of tax p context)]
     (if (empty? qs) xs (into xs qs))))
 

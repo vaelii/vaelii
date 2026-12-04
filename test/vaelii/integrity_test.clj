@@ -786,6 +786,59 @@
         :kept?    #(= 1 (count (:genl-arg-widening %)))
         :message  "a budget exhausted between the two positions keeps the first finding"}))))
 
+(tu/deftest-kb a-genl-inverse-edge-that-widens-a-swapped-argument-type-is-reported
+  (tu/with-terms [creature keeper tendedBy tends]
+    (declare-types! kb creature keeper)
+    (v/assert kb (list 'genl keeper creature) 'CxUniverse)
+    (declare-binary! kb tendedBy creature creature)
+    (declare-binary! kb tends keeper creature)
+    ;; (tendedBy a b) is (tends b a): tendedBy's argument 2 fills tends's argument 1
+    (v/assert kb (list 'genlInverse tendedBy tends) 'CxUniverse)
+    (let [before (state-snapshot kb)
+          report (v/kb-integrity kb #{} 'CxUniverse)]
+      (is (= :gap (:status report)))
+      (is (= [{:spec tendedBy :genl tends :genl-inverse true :arg 2 :spec-type creature
+               :genl-type keeper}]
+             (:genl-arg-widening report))
+          "argument 1 states tends's argument-2 type, so only argument 2 widens")
+      (is (= before (state-snapshot kb)) "the audit stores, believes and files nothing"))))
+
+(tu/deftest-kb a-genl-inverse-edge-that-narrows-or-keeps-a-swapped-argument-type-is-not-reported
+  (tu/with-terms [creature keeper grazer herdedBy tends]
+    (declare-types! kb creature keeper grazer)
+    (v/assert kb (list 'genl keeper creature) 'CxUniverse)
+    (v/assert kb (list 'genl grazer creature) 'CxUniverse)
+    (declare-binary! kb tends keeper creature)
+    ;; argument 1 narrows tends's argument-2 `creature`, argument 2 keeps its argument-1 `keeper`;
+    ;; read unswapped, argument 1's `grazer` would widen tends's argument-1 `keeper`
+    (declare-binary! kb herdedBy grazer keeper)
+    (v/assert kb (list 'genlInverse herdedBy tends) 'CxUniverse)
+    (is (= {:status :audited :candidate-count 0}
+           (sans-meter (v/kb-integrity kb #{} 'CxUniverse))))))
+
+(tu/deftest-kb genl-inverse-widening-findings-respect-context-visibility
+  (tu/with-terms [creature keeper tendedBy tends CxHidden]
+    (declare-types! kb creature keeper)
+    (v/assert kb (list 'genl keeper creature) 'CxUniverse)
+    (declare-binary! kb tendedBy creature creature)
+    (declare-binary! kb tends keeper creature)
+    (v/assert kb (list 'genlCx CxHidden 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'genlInverse tendedBy tends) CxHidden)
+    (is (= :audited (:status (v/kb-integrity kb #{} 'CxUniverse)))
+        "an edge asserted below the audit context is not seen from it")
+    (is (= 1 (count (:genl-arg-widening (v/kb-integrity kb #{} CxHidden)))))))
+
+(tu/deftest-kb a-genl-inverse-edge-out-of-a-non-binary-predicate-is-not-compared
+  (tu/with-terms [creature keeper tallies tends]
+    (declare-types! kb creature keeper)
+    (v/assert kb (list 'genl keeper creature) 'CxUniverse)
+    (v/assert kb (list 'ternary_predicate tallies) 'CxUniverse)
+    (doseq [n [1 2 3]] (v/assert kb (list 'arg tallies n creature) 'CxUniverse))
+    (declare-binary! kb tends keeper keeper)
+    ;; a ternary tuple has no swapped reading, so its positions 1 and 2 are not compared
+    (v/assert kb (list 'genlInverse tallies tends) 'CxUniverse)
+    (is (empty? (:genl-arg-widening (v/kb-integrity kb #{} 'CxUniverse))))))
+
 ;; ---- not-under-thing ------------------------------------------------------
 
 (tu/deftest-kb a-unary-predicate-with-no-genl-path-to-thing-is-reported
