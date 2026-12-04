@@ -378,21 +378,45 @@ types is their intersection, so it is compatible as soon as one of them is subsu
 super-predicate the constraint inherits through `res/constraining-predicates`, the same
 closure `assert`'s argument check reads.
 
+`(genlInverse P Q)` between binary predicates says every `(P a b)` tuple is a `(Q b a)`
+tuple, so `Q`'s declaration at position 1 types `P`'s position 2 and its declaration at
+position 2 types `P`'s position 1. The pass compares `P`'s declared types at the swapped
+positions and marks the finding `:genl-inverse true`, with `:arg` naming `P`'s position:
+
+```clojure
+;; (arg tendedBy 1 creature) (arg tendedBy 2 creature)
+;; (arg tends 1 keeper) (arg tends 2 creature) (genl keeper creature)
+;; (genlInverse tendedBy tends)
+{:spec tendedBy :genl tends :genl-inverse true :arg 2 :spec-type creature
+ :genl-type keeper}
+```
+
+The write-path argument check does not carry an `arg` type across a `genlInverse` edge:
+`res/constraining-predicates` reads the `genl` closure alone, so `assert` admits
+`(tendedBy a b)` without reading `tends`'s declarations. A `:genl-inverse` finding
+therefore reports a mismatch between two predicates' declarations that `assert` itself
+does not enforce.
+
 The pass has these limits:
 
 - **Declaration census, not candidate terms.** A widening is a fact about two
   predicates' declarations, not about any individual, so the caller's candidate set does
   not bound it. The pass reads every visible `arg` declaration once to find the
   predicates that declare their own types (a few hundred on the shipped load), then each
-  such predicate's direct visible `genl` edges. Edges out of a predicate that declares
-  nothing of its own are skipped, because such a predicate has no declared domain for an
-  edge to widen. A multi-step chain is still covered: the demanded types come from the
-  whole closure above the direct genl.
+  such predicate's direct visible `genl` edges. A binary predicate's direct visible
+  `genlInverse` edges are read too. Edges out of a predicate that declares nothing of its own
+  are skipped, because such a predicate has no declared domain for an edge to widen. A
+  multi-step chain is still covered: the demanded types come from the whole `genl`
+  closure above the direct edge.
 - **`arg` only.** `genlArg` bounds a position one level up (a subtype, not a member),
   `quotedArg` types a mention, and `interArg` and the covering forms (`args`,
   `argAndRest`, …) relate positions rather than typing one. Comparing any of them
   against an `arg` type would compare different levels, so none is read here.
-- **`genl` only.** `genlInverse` and other relation-to-relation forms are not read.
+- **`genl` and `genlInverse` edges.** A `genlInverse` edge is read out of a predicate
+  `kb/relation-arity` reads as binary, at positions 1 and 2 swapped. The demanded types
+  above its general are read through the `genl` closure only, so a second `genlInverse`
+  edge further up contributes nothing. `inverse` and the other relation-to-relation forms
+  are not read.
 - **Visible from the audit context.** An edge or declaration asserted in a context the
   audit context cannot see contributes nothing, as for every other read.
 
