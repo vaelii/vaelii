@@ -826,6 +826,17 @@
         "an edge asserted below the audit context is not seen from it")
     (is (= 1 (count (:genl-arg-widening (v/kb-integrity kb #{} CxHidden)))))))
 
+(tu/deftest-kb a-genl-inverse-edge-out-of-a-non-binary-predicate-is-not-compared
+  (tu/with-terms [creature keeper tallies tends]
+    (declare-types! kb creature keeper)
+    (v/assert kb (list 'genl keeper creature) 'CxUniverse)
+    (v/assert kb (list 'ternary_predicate tallies) 'CxUniverse)
+    (doseq [n [1 2 3]] (v/assert kb (list 'arg tallies n creature) 'CxUniverse))
+    (declare-binary! kb tends keeper keeper)
+    ;; a ternary tuple has no swapped reading, so its positions 1 and 2 are not compared
+    (v/assert kb (list 'genlInverse tallies tends) 'CxUniverse)
+    (is (empty? (:genl-arg-widening (v/kb-integrity kb #{} 'CxUniverse))))))
+
 ;; ---- not-under-thing ------------------------------------------------------
 
 (tu/deftest-kb a-unary-predicate-with-no-genl-path-to-thing-is-reported
