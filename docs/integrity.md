@@ -420,7 +420,8 @@ The pass has these limits:
 - **Visible from the audit context.** An edge or declaration asserted in a context the
   audit context cannot see contributes nothing, as for every other read.
 
-Each declaration row, edge and position comparison spends one work unit.
+Each declaration row, edge and position comparison spends one work unit, and so does the
+arity read of a predicate with a `genlInverse` edge.
 
 ## What a not-under-thing finding means
 

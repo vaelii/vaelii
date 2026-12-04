@@ -94,7 +94,7 @@
                           (predall/type-specified-declaration-audits kb context) remaining
                           #(progress/tick! r))))
 
-;; ---- genl-arg-widening: a predicate genl edge that widens an argument type ----
+;; ---- genl-arg-widening: a predicate genl or genlInverse edge that widens an argument type ----
 
 (defn- constraining-arg-types
   "`[position type declaring-predicate]` for every `arg` declaration binding `pred`'s
@@ -175,7 +175,8 @@
   [kb context remaining]
   (let [tx    (reasoning/taxonomy kb)
         preds (declared-predicates kb context)]
-    (with-open [r (progress/start ::genl-arg-widening "integrity: audit the predicate genl edges"
+    (with-open [r (progress/start ::genl-arg-widening
+                                  "integrity: audit the predicate genl and genlInverse edges"
                                   (count preds))]
       (bounded-findings :genl-arg-widening (for [spec  (progress/each r preds)
                                                  :let  [own (own-arg-types kb spec context)]
