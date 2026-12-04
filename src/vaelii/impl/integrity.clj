@@ -127,25 +127,51 @@
        distinct
        (sort-by nm/print-key)))
 
+(def ^:private swapped-position
+  "The position of a binary tuple's argument once a `genlInverse` edge exchanges
+  arguments 1 and 2."
+  {1 2, 2 1})
+
 (defn- edge-widenings
-  "The findings for one visible edge `(genl spec super)`: each position where a type
-  `spec` declares is subsumed by none of the types `super`'s constraint demands there.
-  A `spec` position carrying several declared types is their intersection, so it is
-  compatible with a demanded type as soon as one of them is subsumed by it."
-  [kb tx spec own super context]
-  (for [[n tq declared-on] (sort-by (fn [[n t p]] [n (nm/print-key t) (nm/print-key p)])
-                                    (distinct (constraining-arg-types kb super context)))
+  "The findings for one visible edge out of `spec` to `super`, a `(genl spec super)` or,
+  when `swap?`, a `(genlInverse spec super)`: each position where a type `spec` declares
+  is subsumed by none of the types `super`'s constraint demands there.  A `genlInverse`
+  edge reads `super`'s position 1 at `spec`'s position 2 and its position 2 at `spec`'s
+  position 1, and no other.  A `spec` position carrying several declared types is their
+  intersection, so it is compatible with a demanded type as soon as one of them is
+  subsumed by it."
+  [kb tx spec own super swap? context]
+  (for [[n tq declared-on] (->> (distinct (constraining-arg-types kb super context))
+                                (keep (fn [[n t p]]
+                                        (when-let [m (if swap? (swapped-position n) n)]
+                                          [m t p])))
+                                (sort-by (fn [[n t p]] [n (nm/print-key t) (nm/print-key p)])))
         :let  [tps (get own n)]
         :when (seq tps)
         :when (do (budget/spend!)
                   (not-any? #(or (= % tq) (tax/genl? tx % tq context)) tps))
         tp    (sort-by nm/print-key tps)]
     (cond-> {:spec spec :genl super :arg n :spec-type tp :genl-type tq}
+      swap?                    (assoc :genl-inverse true)
       (not= declared-on super) (assoc :genl-type-declared-on declared-on))))
 
+(defn- widening-edges
+  "`[super swap?]` for every visible edge out of `spec` the widening pass audits: each
+  direct `genl` edge, then, for a binary `spec` (`kb/relation-arity`), each direct
+  `genlInverse` edge, each in print order of `super`."
+  [kb tx spec context]
+  (concat
+   (for [super (sort-by nm/print-key (tax/direct-genls tx spec context))
+         :when (not= super spec)]
+     [super false])
+   (when-let [supers (seq (tax/direct-genl-inverses tx spec context))]
+     (when (= 2 (do (budget/spend!) (kb/relation-arity kb spec)))
+       (for [super (sort-by nm/print-key supers)]
+         [super true])))))
+
 (defn- widening-findings
-  "Audit every visible predicate `genl` edge out of a predicate that declares its own
-  argument types, one edge at a time (`bounded-findings`)."
+  "Audit every visible predicate `genl` and `genlInverse` edge out of a predicate that
+  declares its own argument types, one edge at a time (`bounded-findings`)."
   [kb context remaining]
   (let [tx    (reasoning/taxonomy kb)
         preds (declared-predicates kb context)]
@@ -153,10 +179,10 @@
                                   (count preds))]
       (bounded-findings :genl-arg-widening (for [spec  (progress/each r preds)
                                                  :let  [own (own-arg-types kb spec context)]
-                                                 super (sort-by nm/print-key (tax/direct-genls tx spec context))
-                                                 :when (not= super spec)
+                                                 [super swap?] (widening-edges kb tx spec context)
                                                  finding (do (budget/spend!)
-                                                             (edge-widenings kb tx spec own super context))]
+                                                             (edge-widenings kb tx spec own super
+                                                                             swap? context))]
                                              finding) remaining))))
 
 ;; ---- not-under-thing: a candidate type with no genl path to thing ----
