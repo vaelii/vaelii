@@ -223,9 +223,11 @@
               "close! released the trie's mapped sections")
           (is (not (snapshot-types/snapshot-mapped? roots))
               "close! released the roots' mapped sections")
-          (is (= 1 (count @arenas)) "the trie and the roots map one arena")
-          (is (thrown? IllegalStateException (.close ^java.lang.AutoCloseable (first @arenas)))
-              "close! closed the arena itself, so a second close throws"))))))
+          (tu/with-requirement (snap/arena-supported?)
+            "a JVM without the final FFM API keeps the MappedByteBuffer path, whose release is the collector's"
+            (is (= 1 (count @arenas)) "the trie and the roots map one arena")
+            (is (thrown? IllegalStateException (.close ^java.lang.AutoCloseable (first @arenas)))
+                "close! closed the arena itself, so a second close throws")))))))
 
 (deftest an-image-release-closes-its-arena-once-and-logs-a-failed-close
   (let [closes (atom 0)
