@@ -363,11 +363,12 @@ if [[ $bad -ne 0 || $failures -ne 0 || $errors -ne 0 ]]; then
   echo "${U_BOLD}${U_ERR}failing tests:${U_OFF}"
   grep -h -A3 '^\(FAIL\|ERROR\) in' "${shard_logs[@]}" 2>/dev/null | head -n 120 \
     | sed -E "s/^(FAIL|ERROR) in/${U_ERR}&${U_OFF}/"
-  if (( LIVE )); then
-    echo
-    grep -haoE '^lein test :only [^ ]+' "${shard_logs[@]}" 2>/dev/null | sort -u \
-      | sed "s/^/  ${U_ACC}/; s/\$/${U_OFF}/"
-  fi
+  # One rerun line per failing test, on every run. The FAIL blocks above name a file
+  # and line but not the namespace. In a CI job log, these lines are the only record
+  # of which `ns/var` failed.
+  echo
+  grep -haoE '^lein test :only [^ ]+' "${shard_logs[@]}" 2>/dev/null | sort -u \
+    | sed "s/^/  ${U_ACC}/; s/\$/${U_OFF}/"
   (( LIVE )) && printf '%s✗ test-parallel failed%s\n' "$U_BOLD$U_ERR" "$U_OFF"
   exit 1
 fi
