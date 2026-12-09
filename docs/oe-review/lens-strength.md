@@ -1,0 +1,278 @@
+# oe-review lens: Strength
+
+- **Scope:** whether each fact, edge, default and rule guard is in its strongest true form, and whether a list of options leads with the strongest.
+- **Principles:** 17: P02, P03, P07, P21, P22, P23, P40, P41, R13, C1, D10, B12, I1, I2, Y1, Y3, Y4.
+- **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
+
+Two directions meet in this lens. An argument constraint names the tightest type that every true filler belongs to. A broader type gives up a check, and a narrower type rejects a true fact. A rule guard names the most general class under which the rule's conclusion stays true. A narrower guard leaves out members the conclusion is true of, so the rule concludes less. Both cases apply strongest form: the constraint rejects every impossible filler and no true one, and the rule's antecedent is the weakest one that keeps the conclusion true.
+
+## Principles
+
+### P02: strongest form
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L17–27; ruling R7 ([README.md](README.md#rulings)).
+
+> *State knowledge in its strongest form*
+>
+> **specPrinciple:** tightest parent, partition over disjoint, classify before you constrain, room for theory revision
+>
+> If you're about to assert P, but Q is also true and Q implies P, assert Q instead. The weaker fact stays derivable, so nothing is lost, and the stronger one carries more.
+>
+> This applies to instance facts, argument types and disjointness alike:
+> - **Instances:** if a more specific true type exists, use it. If it doesn't exist yet, mint it with its genl and a differentia (a fact its members have that the parent's members lack) rather than settling for the general one. A type whose only content is its name is not stronger, because the engine can conclude nothing more from it: see **no OE calligraphy** and **differentia from near-misses**.
+> - **Argument types:** type each argument as tightly as the truth allows. If only one kind of thing can fill a position, the arg should name that kind.
+> - **Disjointness:** state it at the highest level that is true. If `(disjoint A B)` holds and A′ ⊂ A, don't also state `(disjoint A′ B)`.
+>
+> **Audit:** for every line, ask whether a more specific true fact entails it.
+
+Ruling R7:
+
+> Strongest form mints a new type only with a differentia asserted in the same change.
+
+### P03: room for theory revision
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L29–36.
+
+> *Don't weaken a fact for a counterexample nobody has found*
+>
+> **genlPrinciple:** strongest form · **specPrinciple:** consistent at each commit
+>
+> There's always room for theory revision. Don't let a hypothetical future counterexample stop you from stating a fact in its strongest, most useful form today. If one turns up, revise the theory then. A fact weakened in advance gives up inference now for a refutation that may never come.
+>
+> **Example:** `hollow` is time-varying: a hollow box crushed flat is no longer hollow and is still a box. Nobody could name a thing that is essentially hollow, but that rests on a search, not a proof. State `(set/monotonic (time_varying_relation hollow))` anyway, not a default kept weak against an essentially hollow thing someone might name later.
+>
+> **Audit:** for every fact written weaker than its author believes it, ask whether a real counterexample is known. If none is, state it at full strength.
+
+### P07: tightest parent
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L54–57.
+
+> *Parent types: the tightest true one*
+>
+> **genlPrinciple:** strongest form · **specPrinciple:** walk down, broad under thing
+>
+> Choose the closest existing parent, not a broad one that happens to be true. If you settle on a broad parent because nothing closer exists, say so in a comment and mark it provisional.
+
+### P21: walk down
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L170–175.
+
+> *Tighten genls by walking down*
+>
+> **genlPrinciple:** tightest parent
+>
+> To find a type's most specific genl, start at its current genl and try each direct spec: is every member of the type really a member of that spec, in the real world? If so, tighten, and recurse. Query the direct specs from the KB rather than recalling them.
+>
+> A type that states no `genl` starts the walk at `thing`. Arity makes a predicate a type ([naming.md](../naming.md)), so a type with no `genl` path to `thing` is still a type.
+
+### P22: broad under thing
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L177–180.
+
+> *Few direct specs of thing, all broad*
+>
+> **genlPrinciple:** tightest parent
+>
+> Very few types should be direct specs of `thing`, and those should be very broad. A narrow type directly under `thing` usually means a missing intermediate genl, and that gap also hides disjointness (see **classify before you constrain**). Tighten it with **walk down**.
+
+### P23: match the siblings
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L182–184.
+
+> *Keep a type consistent with its siblings*
+>
+> When ontologizing a type, check its siblings: everything it is `disjoint` with, and its `seeAlso` and `termsRelated` partners. Siblings should be placed at the same level and described in the same terms. An asymmetry between siblings is either a finding or a comment, never an accident.
+
+### P40: default or enumerate
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L293–302.
+
+> *Default + exception vs. enumeration*
+>
+> When choosing between a default rule with exceptions and an explicit list of every known case, ask about a member that isn't listed:
+> - If something new were discovered, would you expect the default rule to apply?
+> - If you hypothesized something, would you want the default rule to apply?
+> - In a fictional or counterfactual context, would you expect the default rule to apply?
+>
+> These are considerations, not a required check. The more you'd expect or want the default to reach new, hypothesized and fictional members, the better a default with stated exceptions fits. Where it shouldn't reach them, enumerate the known cases and conclude nothing about new ones.
+>
+> **Example:** `metal_stuff` is a `solid` by default, with mercury as the stated exception. A newly found, hypothesized or fictional metal should come out solid.
+
+### P41: catbus principle
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L304–315.
+
+> *Monotonic until a real fiction needs the overlap*
+>
+> **specPrinciple:** default or enumerate
+>
+> State a separation `:monotonic` in CxUniverse unless an existing fictional work shows a member of both types. One such example is enough: weaken the CxUniverse statement to default strength and restate it `:monotonic` in CxRealWorld, which fiction contexts do not inherit. A hypothetical example is not enough.
+>
+> **Example:** the Catbus in *My Neighbor Totoro* is both a cat and a bus, so `(disjoint animal vehicle)` is a default in CxUniverse and monotonic in CxRealWorld.
+>
+> A type `genl` edge follows the same rule: state it `:monotonic` unless an existing member of the subtype is not a member of the supertype. A fictional member weakens the edge in CxUniverse and leaves a `:monotonic` copy in CxRealWorld; a real member weakens it everywhere. A `:default` edge gives each member of the subtype a supertype membership that a denial undercuts ([inference.md](../inference.md#an-edges-reading)).
+>
+> **Example:** a watch taken apart and rebuilt is tangible and intermittent, so `(genl tangible uninterrupted)` is a default.
+>
+> **Audit:** for every default-strength separation that has a monotonic copy in CxRealWorld, name the fictional work and the member that justify it. For every default-strength type `genl` edge, name the member that justifies it.
+
+### R13: A list of modelling options leads with the inferentially strongest option.
+
+Source: [README.md](README.md#rulings), ruling R13.
+
+> A list of modelling options leads with the inferentially strongest option.
+
+### C1: Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true.
+
+Source: [README.md](README.md#rulings), catch C1.
+
+> Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true.
+
+### D10: defence: Metal is solid by default, and mercury is the stated exception
+
+Source: vaelii v0.36.0 `docs/oe-defenses.md` L96–102.
+
+> **Alternative:** state that every metal is solid, or leave `metal_stuff`'s state of matter unstated.
+>
+> **Instead:** in CxNormalPhysicalConditions, the states of matter at room temperature, `metal_stuff` is a `solid` by default, and mercury is the stated exception.
+>
+> **Why:** a monotonic "every metal is solid" is false, because mercury is liquid at room temperature. Leaving the state unstated gives up a conclusion that is right for almost every metal anyone will mention. A default states the common case, and the exception keeps the one known counterexample from contradicting it. The choice between a default and a list of the known solid metals turns on new cases. A newly discovered metal, a hypothesized one, or one in a fictional or counterfactual context should come out solid unless something says otherwise. A list would conclude nothing about any of them, so the default is the right form (**default or enumerate** in the principles).
+
+### B12: strongest form on genls
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> Strongest form on genls too: vertebrate classes take vertebrate/invertebrate, not animal; drop disjoints the metatypes derive.
+
+### I1: inference.md: Predicate subsumption in matching; an edge's reading
+
+Source: vaelii v0.36.0 `docs/inference.md` L823–1004.
+
+L862:
+
+> **Only a `:monotonic` edge contraposes.**
+
+L951–952:
+
+> A `genl` edge carries no `exceptWhen`, so a denial is
+> the exception a `:default` edge takes for one term.
+
+### I2: inference.md: A `monotonic` antecedent reads the routes held at `:monotonic`
+
+Source: vaelii v0.36.0 `docs/inference.md` L1425–1452.
+
+L1427–1429:
+
+> `(monotonic (genl x y))` holds for each pair the `genl` closure joins through edges a
+> reader holds at `:monotonic`. A `:default` edge does not contrapose, so a rule that
+> concludes from a denial of the upper type reads its edges this way
+
+### Y1: taxonomy.md: genl: the type hierarchy; two uses of genl
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L28–58.
+
+L34–36:
+
+> A `genl` between two predicates
+> spelled camelCase is forced-monotonic, never a loser and undeniable; a `genl` between
+> types stays defeasible
+
+### Y3: taxonomy.md: The closure is not materialized (cycles refused)
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L349–486.
+
+L384–386:
+
+> A type cycle claims its types are coextensive, and one
+>   stray edge from a general type down to a specific one would make every type between
+>   them coextensive.
+
+### Y4: taxonomy.md: Strength of a subsumption path
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L862–945.
+
+L864–868:
+
+> A `genl` edge asserted `{:strength :default}` is defeasible, so a reachability has a
+> strength. When a fact reaches an antecedent of a *different* functor (`(fatherOf Tom Bob)`
+> satisfying `(parentOf ?x ?y)`), the supporters of the edges the match climbed become
+> antecedents of the conclusion's justification, and `strength` caps the conclusion at their
+> weakest class. The path the walk names therefore decides how strongly the conclusion holds.
+
+## Questions for the diff
+
+1. For each new fact, look for a more specific true fact that entails it. If one exists, the diff asserts the weaker fact.
+2. For each new `genl`, walk down: query the parent's direct specs, and ask whether every member of the new type is a member of each spec. A narrow type directly under `thing` is a finding.
+3. For each type minted to state a fact more strongly, find its differentia asserted in the same change.
+4. For each guard and each type literal in a rule antecedent, name the most general class under which the conclusion stays true. A guard narrower than that class is a finding.
+5. For each argument constraint, name a true filler that the constraint rejects, or a tighter type that every true filler belongs to.
+6. For each fact written `:default`, or weaker than its author believes it, name the known counterexample. A default type `genl` edge names the member outside the supertype. A default separation with a `:monotonic` copy in CxRealWorld names the fictional work and its member.
+7. For each choice between a default with exceptions and an enumeration, ask the three questions of **default or enumerate** about a member that is not listed.
+8. For each new type, compare it with its siblings. Siblings sit at the same level and are described in the same terms, or a comment says why they differ.
+9. For each list of modelling options in the PR text or comments, check that the first option is the one with the most entailments.
+10. For each rule that reads a denial through `genl` edges, check the edges' strength. Only a `:monotonic` edge contraposes.
+
+## A finding contains
+
+Every finding carries the README's fields: lens, principle row, term, sentence with file and line, evidence, fix and kind.
+In this lens, the evidence is the stronger form and what it entails that the diff's form does not. The stronger form is the more specific fact, the tighter parent, the broader guard with a member it newly covers, the missing counterexample, or the option that entails more.
+
+## Regression cases
+
+The lens flags each Flag form and passes each Pass form.
+
+### S1: a rule guard narrower than its conclusion needs
+
+A reverse-bridge rule from `timeOf` to `happens`. `time.txt` concludes `(timeOf T T)` for every time T, so the guard exists to keep times out of the conclusion.
+
+Flag:
+
+```clojure
+(set/forwardRule
+ (implies (and (timeOf ?e ?t) (time_point ?t) (event ?e))
+          (happens ?e ?t)))
+```
+
+`event` is the intersection of `uninterrupted` and `happening` (`core.txt`). The conclusion needs only `happening`. Counterexample: with `(happening H1)`, `(timeOf H1 T1)` and `(time_point T1)` stated, and no `uninterrupted` membership for `H1`, the rule concludes nothing about `H1`, although `H1` happens at `T1`.
+
+Pass:
+
+```clojure
+(set/forwardRule
+ (implies (and (timeOf ?e ?t) (time_point ?t) (happening ?e))
+          (happens ?e ?t)))
+```
+
+### S2: a parent broader than the tightest true one
+
+Flag:
+
+```clojure
+(genl sparrow animal)
+```
+
+Every sparrow is a bird, and `bird` exists (`organism.txt`).
+
+Pass:
+
+```clojure
+(set/monotonic (genl sparrow bird))
+```
+
+### S3: a default with no counterexample
+
+Flag:
+
+```clojure
+(genl bird warm_blooded)
+```
+
+The edge is unmarked, so it is a default, and nobody names a bird that is not warm-blooded.
+
+Pass:
+
+```clojure
+(set/monotonic (genl bird warm_blooded))
+```
+
+A default edge passes when its comment names the member that justifies it, as `(genl tangible uninterrupted)` names a watch taken apart and rebuilt.

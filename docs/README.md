@@ -108,6 +108,7 @@ rather than a compatibility claim.
 - [defenses.md](defenses.md) — the design defenses: why a non-obvious decision across the engine is shaped the way it is and why the alternative to avoid is worse, collected out of the subsystem docs so each states the mechanism and links the argument.
 - [oe-principles.md](oe-principles.md) — the ontological engineering principles: working rules, each with an audit step, for adding vocabulary and knowledge to a KB.
 - [oe-defenses.md](oe-defenses.md) — the ontology defenses: why a piece of the shipped ontology is shaped the way it is, and why the representation a reader would reach for instead is worse.
+- [oe-review/README.md](oe-review/README.md) — oe-review: a review of an ontology-engineering change through nine lenses, each lens one reviewer holding one group of principles, with its questions, finding format and regression cases.
 - [preview.md](preview.md) — `preview`: the belief a batch would add and take away, read off and then rolled back at the same handles.
 - [equality.md](equality.md) — `rewriteOf` / `sameAs` / `equals` over one belief-following partition, and the `different` that keeps the unique-name assumption.
 - [equational.md](equational.md) — symbolic (schematic) equational reasoning: oriented term rewriting by a Knuth-Bendix order, normalizing store and query to one belief-following normal form.
