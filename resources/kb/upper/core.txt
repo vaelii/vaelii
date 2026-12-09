@@ -3056,7 +3056,7 @@
 (quotedArg matchesPattern 2 string)
 
 (comment modal_predicate
-         "(modal_predicate ?predicate) means that (?predicate ?agent ?sentence) is a belief-style projection: it holds when ?sentence holds in ?agent's context. A marker for the predicate's meaning, not an expiring permission. An undeclared predicate is never projected, so assert the marker to define knows or intends as modal. desires stays unmarked: the projection proves ?sentence in ?agent's context, which holds what ?agent believes, so a marked desires would answer every belief as a desire. The engine reads the marker from the asking context; its eternal classification does not itself implement temporal projection. believes ships marked here.")
+         "(modal_predicate ?predicate) means that (?predicate ?agent ?sentence) is a belief-style projection: it holds when ?sentence holds in ?agent's context. A marker for the predicate's meaning, not an expiring permission. An undeclared predicate is never projected, so assert the marker to define knows as modal. desires and intends stay unmarked: the projection proves ?sentence in ?agent's context, which holds what ?agent believes, so a marked desires or intends would answer every belief as a desire or an intention. The engine reads the marker from the asking context; its eternal classification does not itself implement temporal projection. believes ships marked here.")
 (unary_predicate modal_predicate)
 (set/monotonic (eternal_predicate modal_predicate))
 (set/monotonic (genl modal_predicate predicate))
