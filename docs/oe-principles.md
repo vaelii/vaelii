@@ -326,7 +326,7 @@ A pointer to another term belongs in `seeAlso` (one-way) or `termsRelated` (a sy
 
 ## OE over code over text
 *Prefer representation over code over prose*
-**specPrinciple:** represent the definition, references in seeAlso, state the expected data first
+**specPrinciple:** represent the definition, state the comment, references in seeAlso, state the expected data first
 Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
 
 **Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it.
@@ -340,6 +340,20 @@ An inferentially inert defining rule is still better than text, because it is mo
 - Run `kb-integrity` over the new terms.
 
 **Audit:** apply those three steps to every new term.
+
+## state the comment
+*Each declarative sentence in a comment is a candidate fact*
+**genlPrinciple:** OE over code over text · **specPrinciple:** possessives are relations
+Ask whether vaelii can state each declarative sentence of a comment as a fact or a rule. The comment can be on a term, a context, a rule or a test. If vaelii can, state it, and keep the sentence only as a gloss of the stated fact. A claim made only in a comment is neither checked nor readable by the KB, so the claim can go false without any query noticing. **represent the definition** asks this question of a new term's comment, and state the comment asks it of every comment.
+
+**Audit:** list each declarative sentence a PR's comments add or change, with the fact that states it or the reason none can.
+
+## possessives are relations
+*"X's Y" asserts a relation between X and Y*
+**genlPrinciple:** state the comment
+Name the relation the possessive claims (made by, owned by, part of, about), and query the KB for the fact that states it. If the query comes back empty, state the fact, or rewrite the comment so it claims only what the KB states. A possessive leaves its relation unnamed, so the claim goes unexamined until a reviewer names the relation.
+
+**Example:** a context `CxFeedImport` holds the facts an importer reads from a feed. Its comment says "the feed's cutoff", which claims that the feed produces the cutoff. The importer takes the cutoff as a parameter, and the KB states the cutoff in `CxFeedImport`. The comment says "`CxFeedImport`'s cutoff" instead, a possessive the KB states.
 
 ## bank the decision
 *If you think about something and decide not to do it, bank that decision*
