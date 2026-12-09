@@ -61,7 +61,7 @@ A finding without a term, a sentence and evidence goes back to its lens.
 | [redundancy](lens-redundancy.md) | one representation per thing, each fact stated once, and a search before every new term | 6 |
 | [declarations](lens-declarations.md) | each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects | 25 |
 | [time-events](lens-time-events.md) | where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used | 11 |
-| [contexts](lens-contexts.md) | which context each fact, rule and term lives in, and whether a new context is needed | 14 |
+| [contexts](lens-contexts.md) | which context each fact, rule and term lives in, and whether a new context is needed | 12 |
 | [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 9 |
 | [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition is represented, and each declined option is banked | 9 |
 
@@ -125,7 +125,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 
 ## Coverage table
 
-126 principles: 116 map to exactly one lens; 10 are listed under "Not a review lens" with the reason.
+126 principles: 114 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
 
 | ID | Principle | Sources | Lens |
 |---|---|---|---|
@@ -202,8 +202,6 @@ A chapter section outside every row describes engine behaviour and states no rul
 | B06 | hand-listed GAF runs get a verdict | this document | [redundancy](lens-redundancy.md) |
 | B07 | an arg-family declaration names thing almost never (ruled 2026-12-08) | this document | [declarations](lens-declarations.md) |
 | B08 | a conviction test asserts the constraint-only reading | this document | [declarations](lens-declarations.md) |
-| B09 | a shared band type keeps its genl edge in the shared layer | this document | [contexts](lens-contexts.md) |
-| B10 | each context states only what it alone sees | this document | [contexts](lens-contexts.md) |
 | B11 | genl edges over intersections for placement | this document | [engine-boundary](lens-engine-boundary.md) |
 | B12 | strongest form on genls | this document | [strength](lens-strength.md) |
 | T1 | time.md: The interval algebra; the thirteen base relations; the composition table; the point algebra | vaelii v0.36.0 `docs/time.md` L42–196 | [time-events](lens-time-events.md) |
@@ -266,3 +264,5 @@ Ruled 2026-12-08. Each row stays in the sources; a lens doesn't ask it of a diff
 | F6 | from-prolog.md: What you keep; what you lose; what you gain | vaelii v0.36.0 `docs/from-prolog.md` L198–222 | Prolog habit the engine already handles |
 | N2 | naming.md: Enforcement: every literal, and the arity biconditional | vaelii v0.36.0 `docs/naming.md` L71–333 | CI refuses it (`invariant_sweep_test`), so an author checks it before the first draft |
 | Y9 | taxonomy.md: Well-formedness | vaelii v0.36.0 `docs/taxonomy.md` L1955–2014 | CI refuses it (`invariant_sweep_test`), so an author checks it before the first draft |
+| B09 | a shared band type keeps its genl edge in the shared layer | this document | its contexts merged into CxUniverse in v0.26.0, so no band contexts remain to check |
+| B10 | each context states only what it alone sees | this document | its member contexts merged into CxUniverse in v0.26.0, so no band contexts remain to check |

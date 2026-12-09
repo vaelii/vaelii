@@ -1,7 +1,7 @@
 # oe-review lens: Contexts
 
 - **Scope:** which context each fact, rule and term lives in, and whether a new context is needed.
-- **Principles:** 14: P05, R9, R11, B03, B09, B10, X1, X3, X4, X5, X6, X7, X8, X9.
+- **Principles:** 12: P05, R9, R11, B03, X1, X3, X4, X5, X6, X7, X8, X9.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -31,18 +31,6 @@ Source: [README.md](README.md#rulings), ruling R11.
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > every file under `resources/kb/upper/` loads into CxUniverse, so put each fact in the upper file whose subject it belongs to, beside its neighbours.
-
-### B09: a shared band type keeps its genl edge in the shared layer
-
-Source: [README.md](README.md#principles-with-no-upstream-chapter).
-
-> A band type that a second band context types an argument over keeps its genl edge in CxCore (animal, context, food, language, organization, person, time_point, time).
-
-### B10: each context states only what it alone sees
-
-Source: [README.md](README.md#principles-with-no-upstream-chapter).
-
-> Each member context states only what it alone sees; CxUniverse keeps only cross-member claims. Put property genls beside their args (e.g. CxLife).
 
 ### X1: contexts.md: The context topology (CxUniverse, the middle theories, opt-in theories)
 
