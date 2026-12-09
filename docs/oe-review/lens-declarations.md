@@ -1,0 +1,374 @@
+# oe-review lens: Declarations
+
+- **Covers:** the declarations lens: each new term's definitional block, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know argument constraints from [argtypes.md](../argtypes.md) and the naming rules from [naming.md](../naming.md).
+
+- **Scope:** each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects.
+- **Principles:** 25: P12, P18, P19, P32, P47, D04, D06, B01, B02, B07, B08, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
+- **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
+
+## Principles
+
+### P12: different-type genl
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L85–93.
+
+> *Beware predicate genls between differently typed args*
+>
+> `(genl P Q)` where P's args are typed more broadly than Q's can silently widen types: every P fact mints memberships Q's arg types require. Prefer a guarded rule:
+> ```
+> (implies (and (P ?x ?y) (T1 ?x) (T2 ?y)) (Q ?x ?y))
+> ```
+> T1 and T2 are named separately because Q's two arguments can have different types.
+>
+> **Example:** `(genl parentOf Q)`, where `parentOf` takes any animal and Q takes persons, makes every dog's parent a `person`. The guarded rule concludes Q only where both arguments are persons.
+
+### P18: no silent side effects
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; rule R6 ([README.md](README.md#rules)).
+
+> *Make an edit's consequences explicit*
+>
+> **overridesPrinciple:** DRY, state it once, classify before you constrain
+>
+> When a constraint should hold however another part of the KB is later edited, state it directly on the term it constrains, even if the KB derives it today. A derived constraint changes whenever a fact it follows from changes, and the edit that changes it does not mention it. A stated constraint changes only through an edit that names it.
+>
+> **Example:** state arg constraints on every predicate of arity 2 and up. A predicate inherits arg constraints through its `genl` edges, so an edit to those edges would change which arguments the predicate accepts. Stated on the predicate, its arg constraints stay the same when its `genl` edges change.
+>
+> **Limit:** a unary predicate carries no arg constraint, because its `genl` edges conclude its argument's types and an `arg` declaration would duplicate that hierarchy with a second justification for each conclusion: unary predicates give types, other predicates require types ([argtypes.md](../argtypes.md#a-unary-predicate-carries-no-arg-declaration)). A stated arg constraint strictly weaker than one the predicate inherits is redundant either way. While the inherited constraint holds, it entails the weaker one. After an edit removes the inherited constraint, the weaker one does not keep the constraint the predicate had.
+>
+> **Audit:** for every constraint a vocab PR leaves to derivation, ask whether it should hold after an edit to the facts it follows from. If so, state it. For every edit to a `genl` edge, list the arg constraints it changes on the terms below it.
+
+Rule R6:
+
+> Unary predicates give types. Other predicates require types. Every predicate of arity 2 or more states its argument constraints, even where a genl parent implies them.
+
+### P19: don't skip the predicate
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L158–160; [README.md](README.md#principles-with-no-upstream-chapter), P19 builder rule.
+
+> *Don't skip the predicate*
+>
+> Whenever you define a function, also define the predicates that relate each of its arguments to its result, and write rules in terms of those predicates. Skipping them forces a syntactic commitment (terms must be represented as non-atomic terms), and the representation should be semantic and syntax-agnostic. A waiver is a named decision, not a default.
+
+P19 builder rule:
+
+> **Never skip the predicate:** any function you declare (reifiable or not) ships with its `functionCorrespondingPredicate` and the predicate's own declarations, in the same commit. If the predicate's name or argument order is not given, write CONFLICT rather than invent it.
+
+### P32: no naked terms
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L243–245.
+
+> *Hypothesized vocabulary comes with its definitional assertions*
+>
+> Every proposed term, even in a thought experiment, ships as a block: its metatype(s), `genl`, its arg constraints (arity 2 and up), its `disjoint`/`separating`/`orthogonal` relations to siblings, and its `comment`. Where they apply, also relation properties (`transitive`, `functional`, …) and `termsRelated`/`seeAlso`. A term without its definitional block can't be evaluated yet.
+
+### P47: state the expected data first
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L352–357.
+
+> *Before adding instance data, state which data the KB expects*
+>
+> **genlPrinciple:** OE over code over text
+>
+> After the vocabulary exists, and before instance data goes in, state the metaknowledge of which data the KB wants. The `…Specified` predicates are the place to start. A statement such as `(predAllSpecified runsOn seat)` records that every seat's host is wanted. With that statement in the KB, a one-off sweep becomes a knowledge-acquisition requirement that the `predAllSpecified` audit checks.
+>
+> **Audit:** for a PR that adds a batch of instance facts, the PR also states which facts of that shape the KB expects, or says why no `…Specified` statement fits.
+
+### D04: defence: `transitiveInArg` points the way Cyc's does
+
+Source: vaelii v0.36.0 `docs/oe-defenses.md` L40–46.
+
+> **Alternative:** give `transitiveInArg` and `transitiveInArgInverse` the directions opposite to Cyc's `transitiveViaArg` and `transitiveViaArgInverse`.
+>
+> **Instead:** each name carries the direction of the Cyc predicate it matches, and a test asserts the direction each carries along `genl`.
+>
+> **Why:** readers arrive from Cyc's documentation. A predicate whose name matches Cyc's and whose direction is opposite gets used backwards, and the result is a KB that derives the wrong memberships with no error. Apart from Cyc, this direction is also the one most readers expect the name to mean.
+
+### D06: defence: An event's doer is a thing
+
+Source: vaelii v0.36.0 `docs/oe-defenses.md` L60–66.
+
+> **Alternative:** type `doneBy`'s second argument as `agent`, `animal` or `organism`, so that only something that can act brings an event about.
+>
+> **Instead:** `abstract.txt` declares `thing` on the second argument of `doneBy` and of its spec `performedBy`.
+>
+> **Why:** a machine, a process or a storm brings events about as well as a person or an animal does. `agent` names a registered participant rather than something that can act, and no type below `thing` covers every doer. A narrower type on the position would conclude every doer a member of it under the assertive reading, a machine included. `performedBy`, the intentional case, carries the narrower claim.
+
+### B01: query before asserting; vaelii's own metatypes
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> Query the KB before asserting any vocabulary; grep the source only for authoring and provenance. vaelii is not Cyc: `genl` not genls, `arg` not argIsa, no `isa`. Read neighbouring declarations and copy their shape.
+
+Query the KB first. A grep of the source does not stand in for the query.
+
+### B02: a new upper term gets an entry in `predicates.clj`
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> If you ADD a new upper-ontology term, it needs an entry in `src/vaelii/impl/predicates.clj`, or vocabulary-audit fails (check the current shape of that file's entries on develop first).
+
+### B07: an arg-family declaration names thing almost never
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> Typing a position `thing` is *almost never* right. It is right where the relation genuinely holds of anything: `sameAs`, `nameString`, `different`, `natFormula`. Otherwise the position names the tightest type, or stays untyped with a row, and its reason, in ontology_test's list of untyped positions. Positions such as the second argument of `runsOn` or `doneBy`, and `onNetwork`, `hostnameOf`, `custodianOf`, `input`, `output` and `shellAccessOf`, are expected to need a tighter type.
+
+### B08: a conviction test asserts the constraint-only reading
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> arg derives; a write is never refused. A test asserting an :arg-type / :arg-genl conviction must test the constraint-only reading (check), not the default.
+
+### A1: argtypes.md: Relation-wide declarations; a unary predicate carries no `arg` declaration
+
+Source: vaelii v0.36.0 `docs/argtypes.md` L13–111.
+
+L78–86:
+
+> A unary predicate's `genl` edges conclude its argument's types, so a unary predicate
+> declares no argument position, and its argument's type is `thing`.
+> `(genl instance_relation_predicate binary_predicate)` concludes `(binary_predicate P)` from
+> `(instance_relation_predicate P)`. An `(arg instance_relation_predicate 1 binary_predicate)`
+> beside that edge would duplicate the `genl` hierarchy and add a second justification for
+> each `(binary_predicate P)` the edge concludes. Unary predicates give types; other
+> predicates require types. The stable-constraints rule of
+> [no silent side effects](../oe-principles.md#no-silent-side-effects) applies to predicates of
+> arity 2 and up.
+
+### A2: argtypes.md: The covering constraints: typing a variable-arity tail
+
+Source: vaelii v0.36.0 `docs/argtypes.md` L112–164.
+
+L114–117:
+
+> A variable-arity relation whose tail
+> repeats one role has no largest position to name, and `(args R T)` types the whole
+> admitted tail instead: every accepted position of `R` is an instance of `T`.
+
+### A3: argtypes.md: Constraint and entailment readings; typing a position `thing`
+
+Source: vaelii v0.36.0 `docs/argtypes.md` L165–244.
+
+L195–208:
+
+> **An `arg`-family declaration may type an argument `thing`.** `(arg P n thing)` says that
+> position `n` holds a term of any kind and that no narrower type is right for it. It
+> rejects nothing under the constraint-only reading, and the entailing one derives nothing
+> from it: a membership in `thing`, or a `genl` edge to it, says nothing about the term
+> (`arity/mintable-type?`). `kb-quality` lists each such declaration under
+> `:typed-thing` with its predicate's stored extent, the facts a narrower type would type
+> ([quality.md](../quality.md)). The second slots of the happening-participant predicates `actor`,
+> `thingPerceived`, `doneBy`, `input`, `destroyedInput`, `preservedInput` and `output` are
+> such positions. Their bounds stay explicit on each predicate even where inherited, so a
+> parent's revision cannot silently change a child's declared constraint. A
+> `(genlArg P n thing)` declaration says position `n` holds a type, and the constraint-only
+> reading convicts an individual there. A position that holds a term taken as written
+> declares an expression type with `quotedArg`, as `(quotedArg comment 1 closed_expression)`
+> does.
+
+### A4: argtypes.md: An argument constraint derives; inert arguments and rules
+
+Source: vaelii v0.36.0 `docs/argtypes.md` L245–451.
+
+L275–278:
+
+> A
+> climb over a `:default` edge is an edge reading the declared membership undercuts
+> ([inference.md](../inference.md#an-edges-reading)), so neither reading holds a fact whose
+> symbol is separated only over one
+
+### A5: argtypes.md: The rules that govern what is drawn
+
+Source: vaelii v0.36.0 `docs/argtypes.md` L680–812.
+
+L698–703:
+
+> Each argument position
+> of arity 2 and up in the shipped ontology is declared, except the ones `ontology_test`'s
+> `undeclared-positions` names: the two `genl` positions and the example predicates' quoted
+> sentence. `core.txt` says why beside `genl`: `thing`
+> cannot be a proper subtype of itself, so the constraint the root would fail is the wrong
+> constraint rather than a missing one.
+
+### A6: argtypes.md: The conditional form; `argArg`; `interArgEqual`; `interArgs`
+
+Source: vaelii v0.36.0 `docs/argtypes.md` L1187–1346.
+
+L1189–1193:
+
+> `(interArg P n T m U)` says that when argument `n` is a `T`, argument `m` must be a
+> `U` — the claim `arg` cannot make, since `(arg eats 2 meat)` demands meat of every
+> eater where `(interArg eats 1 carnivore 2 meat)` demands it only of carnivores.
+
+### N1: naming.md: Naming invariants: the role table and notes
+
+Source: vaelii v0.36.0 `docs/naming.md` L1–70.
+
+L26–27:
+
+> **Types are unary predicates.** Write `(dog Muffet)`, not `(isa Muffet Dog)`.
+>   `thing` is the root of the `genl` hierarchy.
+
+### N3: naming.md: Advice: the sentence that breaks no invariant and still means nothing
+
+Source: vaelii v0.36.0 `docs/naming.md` L334–355.
+
+L337–339:
+
+> `(isa Muffet Dog)` breaks nothing (`isa` is a well-formed predicate and
+> both arguments well-formed individuals), so it stores a two-place relation nothing reads
+
+### N5: naming.md: Temporaries in tests
+
+Source: vaelii v0.36.0 `docs/naming.md` L439–455.
+
+L446:
+
+> Writing the base with an underscore is how a test says "a type, and only a type".
+
+### Y2: taxonomy.md: Relations and arity policy
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L59–139.
+
+L90–92:
+
+> `arityMin` states the lower bound of a variable-arity relation. Prefer
+> variable arity for a repeatable, homogeneously typed argument role.
+
+### Y7: taxonomy.md: Predicate metadata
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L1557–1915.
+
+L1818–1820:
+
+> **`D` and `R` are not arguments of the mark.** `(arg P 1 D)` and `(arg P 2 R)` already
+>   state the domain and the range, so the rules read them from there. A predicate declaring
+>   no `arg` pair gets the enforced half and no audit.
+
+### Y8: taxonomy.md: The predicate meta-ontology
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L1916–1954.
+
+L1927–1929:
+
+> **The five arity classes separate each other**, as one
+> `(separating fixed_arity unary binary ternary quaternary quinary)` declaration in
+> `core.txt`. A second classification of one predicate is stored.
+
+### Y10: taxonomy.md: Two argument constraints; arity; checks against each other and against a rule's variables
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L2015–2313.
+
+L2017–2022:
+
+> `(arg P n T)` asks argument *n* to be an **instance** of T; `(genlArg P n T)` asks
+> it to be a **subtype** — `arg` one level up. An `instance_relation_predicate` takes
+> the first, a `type_relation_predicate` the second
+
+L2190–2192:
+
+> **A position the predicate does not have** — `(arg parentOf 5 animal)` where
+>   `parentOf` is declared binary. The constraint would never fire, so it reads as
+>   enforced while enforcing nothing.
+
+### Y11: taxonomy.md: What is cached; what each constraint does in each arrival order
+
+Source: vaelii v0.36.0 `docs/taxonomy.md` L2314–2460.
+
+L2435–2438:
+
+> **A declaration the arity strands is a sweep finding, not a ledger one.** `assert`
+> stores `(arg parentOf 3 person)` whatever binds `parentOf`'s length. Once a length is
+> bound — declared of the predicate, or inherited through a `genl` edge — the declaration
+> constrains a position the predicate does not have, whichever of the two arrived first.
+
+## Questions for the diff
+
+1. For each new term, check the block: metatypes, `genl`, argument constraints for arity 2 and up, separations from its siblings, `comment`, and relation properties where they apply.
+2. For each predicate of arity 2 and up, check that every position states its constraint on the predicate itself, even where a `genl` parent implies it. A unary predicate states no `arg`; its `genl` edges give its argument's types.
+3. For each new function, check for its corresponding predicate (`functionCorrespondingPredicate` or the binary form) and that predicate's own declarations, in the same commit.
+4. Then read every rule in the diff. A rule that builds or matches a function's applications, where the corresponding predicate could carry the rule, is a finding even when the corresponding predicate is declared.
+5. For each `(genl P Q)` between predicates, compare argument types. P typed more broadly than Q widens types, and a guarded rule replaces the edge.
+6. For each `unbounded_arity_predicate`, check that every position takes one type and that no position is optional. Unbounded arity suits a list of same-type arguments, as `different` and `commutativeInArgs` are; an optional argument gets a fixed-arity predicate of its own (vaelii `docs/oe-principles.md` L287–291, P39).
+7. For each batch of instance facts, check for a `…Specified` statement naming the facts the KB expects, or a stated reason why none fits.
+8. Check each spelling against its role and arity: snake_case for a type (arity 1), camelCase for a relation (arity 2 and up), `Fn` for a function, `Cx` for a context. vaelii has no `isa`, `genls` or `argIsa`.
+9. For each `(arg P n thing)`, flag it and ask for the reason the position holds of anything. It passes when the relation genuinely applies to every kind of thing (as `sameAs`, `nameString`, `different` and `natFormula` do); otherwise name the tightest type the KB's uses support. See B07.
+10. Check `arg` against `genlArg` for the predicate's relation kind, and every declared position against the predicate's arity.
+11. For each new upper-ontology term in an upstream draft, check its entry in `src/vaelii/impl/predicates.clj`.
+
+## A finding contains
+
+Every finding carries the README's fields: lens, principle row, term, sentence with file and line, evidence, fix and kind.
+In this lens, the evidence is the missing or wrong declaration, and the declaration that fixes it.
+
+## Regression cases
+
+The lens flags each Flag form and passes each Pass form.
+
+### DC1: a function with no corresponding predicate
+
+The invariant `(predAllSpecified functionCorrespondingPredicate function)` catches this case, and so must the lens.
+
+Flag:
+
+```clojure
+(unary_function GeneticKinFn)
+(reifiable_function GeneticKinFn)
+(arg GeneticKinFn 1 unqualified_kinship_predicate)
+(result GeneticKinFn genetic_kinship_predicate)
+```
+
+with no corresponding predicate declared.
+
+Pass: the same block, plus
+
+```clojure
+(functionCorrespondingBinaryPredicate GeneticKinFn geneticKinPredicateOf)
+```
+
+and `geneticKinPredicateOf`'s own block.
+
+### DC2: a corresponding predicate declared, and rules still built on the function
+
+vaelii#293 at dd18e96b (`resources/kb/upper/kinship.txt`). The invariant above passes this case, so only the lens catches it.
+
+Flag:
+
+```clojure
+(functionCorrespondingBinaryPredicate GeneticKinFn geneticKinPredicateOf)
+
+(set/forwardRule
+ (implies (unqualified_kinship_predicate ?predicate)
+          (genl (GeneticKinFn ?predicate) ?predicate)))
+```
+
+The rule concludes about the term `(GeneticKinFn ?predicate)`, so the rule commits to the non-atomic spelling.
+
+Pass:
+
+```clojure
+(set/forwardRule
+ (implies (geneticKinPredicateOf ?predicate ?genetic)
+          (genl ?genetic ?predicate)))
+
+(predAllSpecified geneticKinPredicateOf unqualified_kinship_predicate)
+```
+
+The `predAllSpecified` sentence states that the KB expects a genetic reading of every unqualified kinship predicate.
+
+### DC3: an argument declaration on a unary predicate
+
+Flag:
+
+```clojure
+(arg warm_blooded 1 animal)
+```
+
+Pass:
+
+```clojure
+(genl warm_blooded animal)
+```

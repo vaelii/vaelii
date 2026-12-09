@@ -1,0 +1,152 @@
+# oe-review lens: Rationale and text
+
+- **Covers:** the rationale lens: reasons, comments, represented definitions and banked decisions, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know `comment`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
+
+- **Scope:** whether each decision states its reason, each comment states meaning, each definition is represented, and each declined option is banked.
+- **Principles:** 9: P01, P13, P43, P44, P45, P46, B04, B05, N4.
+- **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
+
+## Principles
+
+### P01: give the rationale
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L9–15.
+
+> *State the context and reason with every principle and design decision*
+>
+> Every principle and every design decision states its context and its reason: the problem it solves, the case that prompted it, and what it costs. Someone who later weighs whether to keep, override or remove it needs to know why it is there before taking it down. A rule stated without its reason can be followed but not judged: nobody can tell whether the case it guards against still applies.
+>
+> **Example:** **room for theory revision** says what weakening a fact in advance costs: "A fact weakened in advance gives up inference now for a refutation that may never come." A reader who finds a real counterexample can weigh that cost against the counterexample.
+>
+> **Audit:** for every new principle or design decision, check that its text says what problem it solves and why. A bare imperative fails.
+
+### P13: meaning, not name
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L95–98.
+
+> *Comments state the meaning, not the term again*
+>
+> **specPrinciple:** references in seeAlso
+>
+> A comment that restates the term's name adds nothing. Say what membership or the relation *means*, with examples, including the hard ones.
+
+### P43: references in seeAlso
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L322–325.
+
+> *References go in seeAlso/termsRelated, not comment prose*
+>
+> **genlPrinciple:** meaning, not name
+>
+> A pointer to another term belongs in `seeAlso` (one-way) or `termsRelated` (a symmetric cluster), not in a comment. The comment says what the term means.
+
+### P44: OE over code over text
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332.
+
+> *Prefer representation over code over prose*
+>
+> **specPrinciple:** represent the definition, references in seeAlso, state the expected data first
+>
+> Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
+>
+> **Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it.
+
+### P45: represent the definition
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
+
+> *State a new term's definition as rules, not only in its comment*
+>
+> **genlPrinciple:** OE over code over text
+>
+> An inferentially inert defining rule is still better than text, because it is more precise. For new vocabulary:
+> - Consider its `seeAlso` and `termsRelated` partners.
+> - For every sentence of its comment, state the sentence as a fact or a rule where vaelii can. Use `set/inertRule` for a rule that must not fire. The comment keeps only what cannot be represented.
+> - Run `kb-integrity` over the new terms.
+>
+> **Audit:** apply those three steps to every new term.
+
+### P46: bank the decision
+
+Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
+
+> *If you think about something and decide not to do it, bank that decision*
+>
+> When a modelling question is weighed and answered no, state the no in the KB as an explicit negation. A relation decided not transitive gets `(not (transitive R))`. The decision is then visible to the engine and to the next reviewer, and a later PR that would reverse it meets the stated decision instead of a silence. The negation belongs in the KB rather than in a code comment or a review thread, as **OE over code over text** has it. Absence is not negation: a missing `(transitive R)` says only that nobody stated it. So a `(not …)` is asserted only for a decision actually made, never to fill a gap.
+>
+> **Audit:** for each property, edge or declaration a vocab PR weighed and declined, the KB states its negation. Behind each `(not …)` mark stands a decision someone made.
+>
+> **Example:** `partOf` is not antisymmetric, since two coextensive regions stay two regions, so abstract.txt states `(not (anti_symmetric partOf))`. `anti_symmetric` is forced-monotonic, so that denial is believed while no `(anti_symmetric partOf)` is, and loses to one that is. core.txt's `(not (transitiveInArg orthogonal 1 genl))` is another.
+
+### B04: durable prose
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> Durable prose (PR body, comments, KB comments, docs): name the subject, and don't use "this/it" for a whole clause. No archaeology (a sentence telling what a term was, or what it was called, before) in KB comments or docs. One claim per sentence.
+
+### B05: an unstated modelling decision is a CONFLICT, not an invention
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> If anything is ambiguous or needs a modelling decision your instructions don't state, do NOT invent it. Skip that item, write `CONFLICT: <what and why>` in your final report, and finish the rest.
+
+### N4: naming.md: Reserved words
+
+Source: vaelii v0.36.0 `docs/naming.md` L356–438.
+
+L358–364:
+
+> These are about a **word**: the prose
+> vocabulary the docs, the docstrings and the KB comments are held to.
+>
+> Every noun in the tree names something at exactly one of four strata. A word carrying two
+> senses at the same stratum is a defect.
+
+## Questions for the diff
+
+1. For each new principle, design decision or KB comment that records a choice, check that the text states the problem the choice solves and its cost. A bare imperative is a finding.
+2. For each comment, check that it says what membership or the relation means, with examples that include a hard case. A comment that restates the term's name, or a clause that a definitional assertion already states, is a finding.
+3. For each pointer to another term inside a comment, move the pointer to `seeAlso` or `termsRelated`.
+4. For each sentence of a new term's comment, ask whether vaelii can state the sentence as a fact or a rule (`set/inertRule` for a rule that must not fire). The comment keeps only what cannot be represented.
+5. For each constraint the PR adds in code or in prose, ask whether the KB could state it.
+6. For each property, edge or declaration the PR weighed and declined, check for its negation in the KB. A `(not …)` stands only for a decision actually made.
+7. Check durable prose in comments and docs: a named subject, one claim per sentence, no history (a sentence telling what a term was, or what it was called, before).
+8. For each modelling decision the instructions did not state, check that the builder reported a CONFLICT rather than choosing.
+9. For each word that docs or comments use in two senses at one stratum, flag the second sense.
+10. For each test the diff adds or changes, check what the test claims about the KB. The test's setup and code go to the code review. Each new term has a test of an inference it should draw and a test of one it should not. A red test records a real gap and names its issue.
+
+## A finding contains
+
+Every finding carries the README's fields: lens, principle row, term, sentence with file and line, evidence, fix and kind.
+In this lens, the evidence is the missing reason, the sentence that can be represented together with its representation, or the declined decision with the negation to state.
+
+## Regression cases
+
+The lens flags each Flag form and passes each Pass form.
+
+### RA1: a comment that restates the name
+
+vaelii#293 at dd18e96b (`resources/kb/upper/kinship.txt`).
+
+Flag:
+
+```clojure
+(comment geneticKinPredicateOf "(geneticKinPredicateOf ?unqualified ?genetic) means ?genetic is the genetic reading of ?unqualified.")
+```
+
+Pass: a comment that says what makes two things stand in the genetic reading of a kinship predicate, with one example pair and one hard case.
+
+### RA2: a declined decision left unstated
+
+Flag: PR text that says "`partOf` is not antisymmetric, since two coextensive regions stay two regions", with no matching sentence in the KB.
+
+Pass:
+
+```clojure
+(not (anti_symmetric partOf))
+```
+
+with that reason in its comment.
