@@ -239,7 +239,7 @@ argument and asserts no rival → [exceptions.md](exceptions.md#semantics).
   into `exceptWhen`, by hand
 - Defeaters that apply to a literal rather than to one rule
 - Modal defeasible logic: operator conversions, and conflicts between modalities such as
-  an obligation against a prohibition. `believes`, `knows`, `desires` and `intends`
+  an obligation against a prohibition. `believes`, `knows` and `intends`
   project into agent contexts and stop there → [belief.md](belief.md)
 - A reader for SPINdle's XML or text theory format
 
