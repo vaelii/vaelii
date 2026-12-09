@@ -1,5 +1,9 @@
 # oe-review lens: Rationale and text
 
+- **Covers:** the rationale lens: reasons, comments, represented definitions and banked decisions, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know `comment`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
+
 - **Scope:** whether each decision states its reason, each comment states meaning, each definition is represented, and each declined option is banked.
 - **Principles:** 9: P01, P13, P43, P44, P45, P46, B04, B05, N4.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -81,7 +85,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> Durable prose (PR body, comments, KB comments, docs): name the subject, and don't use "this/it" for a whole clause. No archaeology ("was / previously / renamed from") in KB comments or docs. One claim per sentence.
+> Durable prose (PR body, comments, KB comments, docs): name the subject, and don't use "this/it" for a whole clause. No archaeology (a sentence telling what a term was, or what it was called, before) in KB comments or docs. One claim per sentence.
 
 ### B05: an unstated modelling decision is a CONFLICT, not an invention
 
@@ -109,10 +113,10 @@ L358–364:
 4. For each sentence of a new term's comment, ask whether vaelii can state the sentence as a fact or a rule (`set/inertRule` for a rule that must not fire). The comment keeps only what cannot be represented.
 5. For each constraint the PR adds in code or in prose, ask whether the KB could state it.
 6. For each property, edge or declaration the PR weighed and declined, check for its negation in the KB. A `(not …)` stands only for a decision actually made.
-7. Check durable prose in comments and docs: a named subject, one claim per sentence, no history ("was", "previously", "renamed from").
+7. Check durable prose in comments and docs: a named subject, one claim per sentence, no history (a sentence telling what a term was, or what it was called, before).
 8. For each modelling decision the instructions did not state, check that the builder reported a CONFLICT rather than choosing.
 9. For each word that docs or comments use in two senses at one stratum, flag the second sense.
-10. For each test the diff adds or changes, check what the test claims about the KB. The test's setup and code go to the code review. Each new term has a test of an inference it should draw and a test of one it should not. A red test records a real gap and names its issue (ruled 2026-12-08).
+10. For each test the diff adds or changes, check what the test claims about the KB. The test's setup and code go to the code review. Each new term has a test of an inference it should draw and a test of one it should not. A red test records a real gap and names its issue.
 
 ## A finding contains
 

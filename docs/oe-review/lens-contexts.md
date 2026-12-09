@@ -1,5 +1,9 @@
 # oe-review lens: Contexts
 
+- **Covers:** the contexts lens: which context each fact, rule and term lives in, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know the context topology from [contexts.md](../contexts.md).
+
 - **Scope:** which context each fact, rule and term lives in, and whether a new context is needed.
 - **Principles:** 12: P05, R9, R11, B03, X1, X3, X4, X5, X6, X7, X8, X9.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -16,13 +20,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L45–47.
 
 ### R9: Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one.
 
-Source: [README.md](README.md#rulings), ruling R9.
+Source: [README.md](README.md#rules), rule R9.
 
 > Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one.
 
 ### R11: A fact meant for upstream goes in CxWell. A fact internal to one deployment goes in that deployment's own context.
 
-Source: [README.md](README.md#rulings), ruling R11.
+Source: [README.md](README.md#rules), rule R11.
 
 > A fact meant for upstream goes in CxWell. A fact internal to one deployment goes in that deployment's own context, such as `CxExampleDeployment`.
 

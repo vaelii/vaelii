@@ -1,5 +1,9 @@
 # oe-review lens: Separations
 
+- **Covers:** the separations lens: disjoint, partition, covering, separating and orthogonal declarations, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know disjointness and covering from [taxonomy.md](../taxonomy.md).
+
 - **Scope:** disjoint, partition, covering, separating and orthogonal declarations, and what a change to them does to the pairs the KB rules out.
 - **Principles:** 10: P15, P24, P25, P30, D01, D03, D07, D11, Y5, Y6.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -131,7 +135,7 @@ L1415–1418:
 1. For each new `disjoint`, walk both types up their `genl` chains. A missing true `genl` that would make the disjoint derive is the finding: add the `genl` and drop the disjoint.
 2. For each `(disjoint A B)`, look for a whole C whose members are exactly A ∪ B, plus any other pairwise-disjoint siblings. If the parts cover C, the form is a `partition`.
 3. For each removed or narrowed `disjoint`, `partition` or `separating`, check that the PR states the disjoint and unknown pair counts before and after (`disjointness-audit`), and names each lost pair it does not restate.
-4. For each disjointness audit in the PR, check that it lists the top 5 unknown pairs with a proposed decision for each.
+4. For each disjointness audit in the change description, check that it lists the top 5 unknown pairs with a proposed decision for each.
 5. For each new `orthogonal`, and each removed `disjoint` between kinds, check for a named witness and a statement of what ends a member under each kind.
 6. An `orthogonal` is not inherited along `genl`. For each overlapping subtype pair the diff relies on, check that the pair is stated.
 7. For each `covering`, `separating` or `partition`, check that the whole and the parts are types, that a ruled-out part is a believed `(not (Part X))`, and that the part edges are not also written by hand.
@@ -154,7 +158,7 @@ Flag: a diff that deletes
 (disjoint organism artifact)
 ```
 
-with no pair counts in the PR. The removal turned 320 pairs unknown, `dog × building` among them.
+with no pair counts in the change description. The removal turned 320 pairs unknown, `dog × building` among them.
 
 Pass: the same deletion, with the disjoint and unknown pair counts before and after, and the pairs that still hold restated at the tightest true level.
 

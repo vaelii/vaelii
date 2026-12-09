@@ -1,5 +1,9 @@
 # oe-review lens: Time and events
 
+- **Covers:** the time-events lens: where each fact's time comes from and how events are reified and dated, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know the time vocabulary from [time.md](../time.md).
+
 - **Scope:** where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used.
 - **Principles:** 11: P38, R10, D02, T1, T2, T3, T4, T5, T6, T7, X2.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -20,7 +24,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L279–285.
 
 ### R10: A time-dependent predicate takes its time from the context, unless the predicate declares a `temporalIndexArg`.
 
-Source: [README.md](README.md#rulings), ruling R10.
+Source: [README.md](README.md#rules), rule R10.
 
 > A time-dependent predicate takes its time from the context, unless the predicate declares a `temporalIndexArg`.
 

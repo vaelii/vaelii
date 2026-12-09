@@ -1,5 +1,9 @@
 # oe-review lens: Strength
 
+- **Covers:** the strength lens: whether each fact, edge, default and rule guard is in its strongest true form, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know `genl` edges and their strengths from [taxonomy.md](../taxonomy.md) and [inference.md](../inference.md).
+
 - **Scope:** whether each fact, edge, default and rule guard is in its strongest true form, and whether a list of options leads with the strongest.
 - **Principles:** 17: P02, P03, P07, P21, P22, P23, P40, P41, R13, C1, D10, B12, I1, I2, Y1, Y3, Y4.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -10,7 +14,7 @@ Two directions meet in this lens. An argument constraint names the tightest type
 
 ### P02: strongest form
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L17–27; ruling R7 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L17–27; rule R7 ([README.md](README.md#rules)).
 
 > *State knowledge in its strongest form*
 >
@@ -25,7 +29,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L17–27; ruling R7 ([README.md](
 >
 > **Audit:** for every line, ask whether a more specific true fact entails it.
 
-Ruling R7:
+Rule R7:
 
 > Strongest form mints a new type only with a differentia asserted in the same change.
 
@@ -118,13 +122,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L304–315.
 
 ### R13: A list of modelling options leads with the inferentially strongest option.
 
-Source: [README.md](README.md#rulings), ruling R13.
+Source: [README.md](README.md#rules), rule R13.
 
 > A list of modelling options leads with the inferentially strongest option.
 
 ### C1: Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true.
 
-Source: [README.md](README.md#rulings), catch C1.
+Source: [README.md](README.md#rules), catch C1.
 
 > Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true.
 
@@ -209,7 +213,7 @@ L864–868:
 6. For each fact written `:default`, or weaker than its author believes it, name the known counterexample. A default type `genl` edge names the member outside the supertype. A default separation with a `:monotonic` copy in CxRealWorld names the fictional work and its member.
 7. For each choice between a default with exceptions and an enumeration, ask the three questions of **default or enumerate** about a member that is not listed.
 8. For each new type, compare it with its siblings. Siblings sit at the same level and are described in the same terms, or a comment says why they differ.
-9. For each list of modelling options in the PR text or comments, check that the first option is the one with the most entailments.
+9. For each list of modelling options in the change description or comments, check that the first option is the one with the most entailments.
 10. For each rule that reads a denial through `genl` edges, check the edges' strength. Only a `:monotonic` edge contraposes.
 
 ## A finding contains

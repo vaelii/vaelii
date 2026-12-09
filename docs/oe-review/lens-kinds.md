@@ -1,5 +1,9 @@
 # oe-review lens: Kinds
 
+- **Covers:** the kinds lens: whether each new type, relation or individual is justified, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know the metatypes and `genl` from [taxonomy.md](../taxonomy.md).
+
 - **Scope:** whether each new type, relation or individual is justified, and whether its definition says what a member is.
 - **Principles:** 15: P10, P11, P14, P20, P27, P28, P29, P31, P42, R8, D05, D08, D09, D12, D13.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -18,7 +22,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L71–75.
 
 ### P11: unions are a smell
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L77–83; ruling R4 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 ([README.md](README.md#rules)).
 
 > *A union type or a disjunctive argument usually marks a needed refactor*
 >
@@ -28,7 +32,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L77–83; ruling R4 ([README.md](
 >
 > **Audit:** for every union type, every argument typed by a union and every `or` in a definition, name the split or the common parent that removes the union, or state why neither exists.
 
-Ruling R4:
+Rule R4:
 
 > Unions and disjunctions are an OE smell. They often indicate that something needs to be refactored.
 
@@ -122,7 +126,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L317–320.
 
 ### R8: A symbol whose name carries most of its meaning is a candidate for a string.
 
-Source: [README.md](README.md#rulings), ruling R8.
+Source: [README.md](README.md#rules), rule R8.
 
 > A symbol whose name carries most of its meaning is a candidate for a string.
 

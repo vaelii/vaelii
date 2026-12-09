@@ -1,5 +1,9 @@
 # oe-review
 
+- **Covers:** how to review an ontology-engineering change through nine lenses: the run, the finding format, the rules this document states, and the coverage table that maps each principle to one lens.
+- **Not here:** each lens's principles, questions and regression cases → the lens files listed under [Lenses](#lenses). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know the KB's metatypes (`genl`, `disjoint`, `partition`, `arg`) from [taxonomy.md](../taxonomy.md).
+
 oe-review reviews an ontology-engineering (OE) change through nine lenses.
 Each lens is one reviewer holding one group of principles and asking that group's questions of the whole diff.
 The design follows a code review split into lenses, one reviewer per concern.
@@ -65,10 +69,10 @@ A finding without a term, a sentence and evidence goes back to its lens.
 | [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 9 |
 | [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition is represented, and each declined option is banked | 9 |
 
-## Rulings
+## Rules
 
-These rules come from the KB owner's rulings and from review catches.
-A ruling that repeats an upstream principle shares that principle's row in the coverage table.
+These rules come from the KB owner's decisions and from review catches.
+A rule that repeats an upstream principle shares that principle's row in the coverage table.
 
 - **R1.** When feasible, minimize the KB/engine interface surface.
 - **R2.** Never sully a rule with a purely pragmatically-motivated literal. This is not Prolog.
@@ -90,13 +94,13 @@ A ruling that repeats an upstream principle shares that principle's row in the c
 These principles come from builder rules and design defences that no upstream chapter states yet.
 The lens that holds each one quotes the text below.
 
-- **B01.** Query the KB before asserting any vocabulary; grep the source only for authoring and provenance. vaelii is not Cyc: `genl` not genls, `arg` not argIsa, no `isa`. Read neighbouring declarations and copy their shape. Ruling (2026-12-08): query the KB first. A grep of the source does not stand in for the query.
+- **B01.** Query the KB before asserting any vocabulary; grep the source only for authoring and provenance. vaelii is not Cyc: `genl` not genls, `arg` not argIsa, no `isa`. Read neighbouring declarations and copy their shape. Query the KB first. A grep of the source does not stand in for the query.
 - **B02.** If you ADD a new upper-ontology term, it needs an entry in `src/vaelii/impl/predicates.clj`, or vocabulary-audit fails (check the current shape of that file's entries on develop first).
 - **B03.** Every file under `resources/kb/upper/` loads into CxUniverse, so put each fact in the upper file whose subject it belongs to, beside its neighbours.
-- **B04.** Durable prose (PR body, comments, KB comments, docs): name the subject, and don't use "this/it" for a whole clause. No archaeology ("was / previously / renamed from") in KB comments or docs. One claim per sentence.
+- **B04.** Durable prose (PR body, comments, KB comments, docs): name the subject, and don't use "this/it" for a whole clause. No archaeology (a sentence telling what a term was, or what it was called, before) in KB comments or docs. One claim per sentence.
 - **B05.** If anything is ambiguous or needs a modelling decision your instructions don't state, do NOT invent it. Skip that item, write `CONFLICT: <what and why>` in your final report, and finish the rest.
-- **B06.** Hand-listed gafs: run `oe-gaf-runs` on every KB change (mandatory OE review step; builders run it before pushing a KB change). A reviewer gives every REVIEW group a verdict: derive it (name the genl, metatype, type-level form or rule), drop it (ALREADY DERIVED), or keep it listed with the reason stated in a KB comment. Before proposing `(genl C P)`, read C's WOULD NEWLY BECOME list and ask of each member, and of any future member of C, whether it is P. If one is not, reject C, because deriving from it trades repetition for an overbroad inference. NO CLASSIFIER FOUND is not a pass: consider a rule over a relation such as `relationTypeByArity`. The tool proposes; the reviewer decides (principles: factor out commonalities, state it once).
-- **B07.** No arg-family declaration names `thing`. An untyped position declares no type and gets a row, with its reason, in ontology_test's list of untyped positions. Ruling (2026-12-08), superseding B07's "no": typing a position `thing` is *almost never* right. It is right where the relation genuinely holds of anything: `sameAs`, `nameString`, `different`, `natFormula`. Positions such as the second argument of `runsOn` or `doneBy`, and `onNetwork`, `hostnameOf`, `custodianOf`, `input`, `output` and `shellAccessOf`, are expected to need a tighter type.
+- **B06.** Hand-listed gafs get a verdict on every KB change (a mandatory OE review step; builders run the check before pushing a KB change). A reviewer looks for hand-listed groups of facts the change adds and asks whether one classifier would derive them. A reviewer gives every such group a verdict: derive it (name the genl, metatype, type-level form or rule), drop it (already derived), or keep it listed with the reason stated in a KB comment. Before proposing `(genl C P)`, list the members of C that the edge would newly make members of P. Ask of each such member, and of any future member of C, whether it is P. If one is not, reject C, because deriving from it trades repetition for an overbroad inference. Finding no classifier is not a pass: consider a rule over a relation such as `relationTypeByArity`. The reviewer decides (principles: factor out commonalities, state it once).
+- **B07.** Typing a position `thing` is *almost never* right. It is right where the relation genuinely holds of anything: `sameAs`, `nameString`, `different`, `natFormula`. Otherwise the position names the tightest type, or stays untyped with a row, and its reason, in ontology_test's list of untyped positions. Positions such as the second argument of `runsOn` or `doneBy`, and `onNetwork`, `hostnameOf`, `custodianOf`, `input`, `output` and `shellAccessOf`, are expected to need a tighter type.
 - **B08.** arg derives; a write is never refused. A test asserting an :arg-type / :arg-genl conviction must test the constraint-only reading (check), not the default.
 - **B09.** A band type that a second band context types an argument over keeps its genl edge in CxCore (animal, context, food, language, organization, person, time_point, time).
 - **B10.** Each member context states only what it alone sees; CxUniverse keeps only cross-member claims. Put property genls beside their args (e.g. CxLife).
@@ -114,8 +118,8 @@ The lens that holds each one quotes the text below.
 
 ## Sources
 
-- vaelii at tag v0.36.0: `docs/oe-principles.md`, `docs/oe-defenses.md`, and the chapters those docs and the rulings point to: `time.md`, `contexts.md`, `argtypes.md`, `naming.md`, `from-prolog.md`, `inference.md` and `taxonomy.md`. Line numbers are at that tag.
-- Some principles are stated in this document, under [Rulings](#rulings) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
+- vaelii at tag v0.36.0: `docs/oe-principles.md`, `docs/oe-defenses.md`, and the chapters those docs and the rules point to: `time.md`, `contexts.md`, `argtypes.md`, `naming.md`, `from-prolog.md`, `inference.md` and `taxonomy.md`. Line numbers are at that tag.
+- Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
 Where two sources word one principle differently, the lens quotes the upstream v0.36.0 text, and the coverage row lists every source.
 A lens splits a quoted upstream sentence of 40 words or more into shorter sentences, to meet the prose check of `CONTRIBUTING.md` §3.10.
@@ -130,7 +134,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | ID | Principle | Sources | Lens |
 |---|---|---|---|
 | P01 | State the context and reason with every principle and design decision | vaelii v0.36.0 `docs/oe-principles.md` L9–15 | [rationale](lens-rationale.md) |
-| P02 | State knowledge in its strongest form | vaelii v0.36.0 `docs/oe-principles.md` L17–27; ruling R7 (this document) | [strength](lens-strength.md) |
+| P02 | State knowledge in its strongest form | vaelii v0.36.0 `docs/oe-principles.md` L17–27; rule R7 (this document) | [strength](lens-strength.md) |
 | P03 | Don't weaken a fact for a counterexample nobody has found | vaelii v0.36.0 `docs/oe-principles.md` L29–36 | [strength](lens-strength.md) |
 | P04 | Assume the KB is consistent; revise a theory in one atomic commit | vaelii v0.36.0 `docs/oe-principles.md` L38–43 | [engine-boundary](lens-engine-boundary.md) |
 | P05 | Check a `…Specified` invariant in the most general contexts that see both assertions | vaelii v0.36.0 `docs/oe-principles.md` L45–47 | [contexts](lens-contexts.md) |
@@ -139,14 +143,14 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P08 | Name recurring meta-type combinations once | vaelii v0.36.0 `docs/oe-principles.md` L59–64 | [redundancy](lens-redundancy.md) |
 | P09 | Reify a query of several literals that gets asked often | vaelii v0.36.0 `docs/oe-principles.md` L66–69 | [redundancy](lens-redundancy.md) |
 | P10 | If values want a hierarchy, they aren't individuals | vaelii v0.36.0 `docs/oe-principles.md` L71–75 | [kinds](lens-kinds.md) |
-| P11 | A union type or a disjunctive argument usually marks a needed refactor | vaelii v0.36.0 `docs/oe-principles.md` L77–83; ruling R4 (this document) | [kinds](lens-kinds.md) |
+| P11 | A union type or a disjunctive argument usually marks a needed refactor | vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 (this document) | [kinds](lens-kinds.md) |
 | P12 | Beware predicate genls between differently typed args | vaelii v0.36.0 `docs/oe-principles.md` L85–93 | [declarations](lens-declarations.md) |
 | P13 | Comments state the meaning, not the term again | vaelii v0.36.0 `docs/oe-principles.md` L95–98 | [rationale](lens-rationale.md) |
 | P14 | A modelling choice never rests on how a natural language reads | vaelii v0.36.0 `docs/oe-principles.md` L100–106 | [kinds](lens-kinds.md) |
 | P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119 | [separations](lens-separations.md) |
 | P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130 | [redundancy](lens-redundancy.md) |
 | P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145 | [redundancy](lens-redundancy.md) |
-| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; ruling R6 (this document) | [declarations](lens-declarations.md) |
+| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; rule R6 (this document) | [declarations](lens-declarations.md) |
 | P19 | Don't skip the predicate | vaelii v0.36.0 `docs/oe-principles.md` L158–160; this document | [declarations](lens-declarations.md) |
 | P20 | A predicate named for an ability splits into `able` and an activity | vaelii v0.36.0 `docs/oe-principles.md` L162–168 | [kinds](lens-kinds.md) |
 | P21 | Tighten genls by walking down | vaelii v0.36.0 `docs/oe-principles.md` L170–175 | [strength](lens-strength.md) |
@@ -160,11 +164,11 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P30 | Can one thing be both? Ask what ends a member of each | vaelii v0.36.0 `docs/oe-principles.md` L224–228 | [separations](lens-separations.md) |
 | P31 | Find a type's differentia from its complement | vaelii v0.36.0 `docs/oe-principles.md` L230–241 | [kinds](lens-kinds.md) |
 | P32 | Hypothesized vocabulary comes with its definitional assertions | vaelii v0.36.0 `docs/oe-principles.md` L243–245 | [declarations](lens-declarations.md) |
-| P33 | Ship the right ontology over an engine quirk | vaelii v0.36.0 `docs/oe-principles.md` L247–249; ruling R12 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| P33 | Ship the right ontology over an engine quirk | vaelii v0.36.0 `docs/oe-principles.md` L247–249; rule R12 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P34 | Whether a sentence is true doesn't depend on how the engine proves it | vaelii v0.36.0 `docs/oe-principles.md` L251–254 | [engine-boundary](lens-engine-boundary.md) |
-| P35 | Never add a literal to a rule only to steer the engine | vaelii v0.36.0 `docs/oe-principles.md` L256–261; ruling R2 (this document) | [engine-boundary](lens-engine-boundary.md) |
-| P36 | Relevance comes from the query, not from what the KB happens to reify | vaelii v0.36.0 `docs/oe-principles.md` L263–269; ruling R5 (this document) | [engine-boundary](lens-engine-boundary.md) |
-| P37 | Inference and canonicalization stay outside a `Quote` | vaelii v0.36.0 `docs/oe-principles.md` L271–277; ruling R3 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| P35 | Never add a literal to a rule only to steer the engine | vaelii v0.36.0 `docs/oe-principles.md` L256–261; rule R2 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| P36 | Relevance comes from the query, not from what the KB happens to reify | vaelii v0.36.0 `docs/oe-principles.md` L263–269; rule R5 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| P37 | Inference and canonicalization stay outside a `Quote` | vaelii v0.36.0 `docs/oe-principles.md` L271–277; rule R3 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P38 | The Davidsonian convention: the event goes in argument 1 | vaelii v0.36.0 `docs/oe-principles.md` L279–285 | [time-events](lens-time-events.md) |
 | P40 | Default + exception vs. enumeration | vaelii v0.36.0 `docs/oe-principles.md` L293–302 | [strength](lens-strength.md) |
 | P41 | Monotonic until a real fiction needs the overlap | vaelii v0.36.0 `docs/oe-principles.md` L304–315 | [strength](lens-strength.md) |
@@ -174,12 +178,12 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P45 | State a new term's definition as rules, not only in its comment | vaelii v0.36.0 `docs/oe-principles.md` L334–342 | [rationale](lens-rationale.md) |
 | P46 | If you think about something and decide not to do it, bank that decision | vaelii v0.36.0 `docs/oe-principles.md` L344–350 | [rationale](lens-rationale.md) |
 | P47 | Before adding instance data, state which data the KB expects | vaelii v0.36.0 `docs/oe-principles.md` L352–357 | [declarations](lens-declarations.md) |
-| R1 | When feasible, minimize the KB/engine interface surface. | ruling R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
-| R8 | A symbol whose name carries most of its meaning is a candidate for a string. | ruling R8 (this document) | [kinds](lens-kinds.md) |
-| R9 | Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one. | ruling R9 (this document) | [contexts](lens-contexts.md) |
-| R10 | A time-dependent predicate takes its time from the context, unless the predicate declares a `temporalIndexArg`. | ruling R10 (this document) | [time-events](lens-time-events.md) |
-| R11 | A fact meant for upstream goes in CxWell. A fact internal to one deployment goes in that deployment's own context. | ruling R11 (this document) | [contexts](lens-contexts.md) |
-| R13 | A list of modelling options leads with the inferentially strongest option. | ruling R13 (this document) | [strength](lens-strength.md) |
+| R1 | When feasible, minimize the KB/engine interface surface. | rule R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| R8 | A symbol whose name carries most of its meaning is a candidate for a string. | rule R8 (this document) | [kinds](lens-kinds.md) |
+| R9 | Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one. | rule R9 (this document) | [contexts](lens-contexts.md) |
+| R10 | A time-dependent predicate takes its time from the context, unless the predicate declares a `temporalIndexArg`. | rule R10 (this document) | [time-events](lens-time-events.md) |
+| R11 | A fact meant for upstream goes in CxWell. A fact internal to one deployment goes in that deployment's own context. | rule R11 (this document) | [contexts](lens-contexts.md) |
+| R13 | A list of modelling options leads with the inferentially strongest option. | rule R13 (this document) | [strength](lens-strength.md) |
 | C1 | Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true. | catch C1 (this document) | [strength](lens-strength.md) |
 | D01 | defence: Mass and location are two axes, not one | vaelii v0.36.0 `docs/oe-defenses.md` L11–17 | [separations](lens-separations.md) |
 | D02 | defence: An event is temporal, and has no place as such | vaelii v0.36.0 `docs/oe-defenses.md` L20–26 | [time-events](lens-time-events.md) |
@@ -194,13 +198,13 @@ A chapter section outside every row describes engine behaviour and states no rul
 | D11 | defence: `empty` and `nonempty` partition `unary_predicate` | vaelii v0.36.0 `docs/oe-defenses.md` L107–113 | [separations](lens-separations.md) |
 | D12 | defence: No `rigid` term for users to learn | this document | [kinds](lens-kinds.md) |
 | D13 | defence: No `possibly_time_varying_predicate` | this document | [kinds](lens-kinds.md) |
-| B01 | query before asserting; vaelii's own metatypes (ruled 2026-12-08) | this document | [declarations](lens-declarations.md) |
+| B01 | query before asserting; vaelii's own metatypes | this document | [declarations](lens-declarations.md) |
 | B02 | a new upper term gets an entry in `predicates.clj` | this document | [declarations](lens-declarations.md) |
 | B03 | each upper fact in the file of its subject | this document | [contexts](lens-contexts.md) |
 | B04 | durable prose | this document | [rationale](lens-rationale.md) |
 | B05 | an unstated modelling decision is a CONFLICT, not an invention | this document | [rationale](lens-rationale.md) |
 | B06 | hand-listed GAF runs get a verdict | this document | [redundancy](lens-redundancy.md) |
-| B07 | an arg-family declaration names thing almost never (ruled 2026-12-08) | this document | [declarations](lens-declarations.md) |
+| B07 | an arg-family declaration names thing almost never | this document | [declarations](lens-declarations.md) |
 | B08 | a conviction test asserts the constraint-only reading | this document | [declarations](lens-declarations.md) |
 | B11 | genl edges over intersections for placement | this document | [engine-boundary](lens-engine-boundary.md) |
 | B12 | strongest form on genls | this document | [strength](lens-strength.md) |
@@ -250,7 +254,7 @@ The preamble lines of each source (scope, audience, the handle convention) state
 
 ## Not a review lens
 
-Ruled 2026-12-08. Each row stays in the sources; a lens doesn't ask it of a diff.
+Each row stays in the sources; a lens doesn't ask it of a diff.
 
 | Row | Principle | Source | Why not a lens |
 |---|---|---|---|

@@ -1,5 +1,9 @@
 # oe-review lens: Inference boundary
 
+- **Covers:** the engine-boundary lens: whether the KB states what is true independent of the engine and still works at scale, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know how rules fire from [inference.md](../inference.md).
+
 - **Scope:** whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale.
 - **Principles:** 9: P04, P33, P34, P35, P36, P37, R1, B11, A7.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -20,13 +24,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L38–43.
 
 ### P33: ontology over quirk
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L247–249; ruling R12 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L247–249; rule R12 ([README.md](README.md#rules)).
 
 > *Ship the right ontology over an engine quirk*
 >
 > When the right form (an intersection, a partition, a definitional rule, removing a redundant edge) collides with an engine quirk, test fragility or extra work, ship the right form and fix the engine or the tests. Workarounds that weaken the ontology need an explicit decision. A real engine bug that would corrupt answers is surfaced, not quietly worked around.
 
-Ruling R12:
+Rule R12:
 
 > The optimal ontology wins over an engine quirk. A workaround that weakens the ontology needs the owner's explicit approval.
 
@@ -42,7 +46,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254.
 
 ### P35: no pragmatic literals
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L256–261; ruling R2 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L256–261; rule R2 ([README.md](README.md#rules)).
 
 > *Never add a literal to a rule only to steer the engine*
 >
@@ -52,13 +56,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L256–261; ruling R2 ([README.md
 >
 > **Audit:** for every literal in a new rule, ask whether the conclusion is false when the literal fails. A literal whose only job is steering the engine comes out, and the fact the literal stood in for goes in.
 
-Ruling R2:
+Rule R2:
 
 > Never sully a rule with a purely pragmatically-motivated literal. This is not Prolog.
 
 ### P36: ignorance-based solutions
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L263–269; ruling R5 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L263–269; rule R5 ([README.md](README.md#rules)).
 
 > *Relevance comes from the query, not from what the KB happens to reify*
 >
@@ -68,13 +72,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L263–269; ruling R5 ([README.md
 >
 > **Audit:** for every rule, test or algorithm that reads the facts present, ask whether the result stays correct, and arrives in useful time, after a hundred unrelated facts of the same shape are added.
 
-Ruling R5:
+Rule R5:
 
 > Beware ignorance-based solutions: if there were hundreds of analogous facts/rules/predicates/contexts, or, when dealing with quantities (including time), an infinite number, would this still work?
 
 ### P37: quoted terms are opaque
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L271–277; ruling R3 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L271–277; rule R3 ([README.md](README.md#rules)).
 
 > *Inference and canonicalization stay outside a `Quote`*
 >
@@ -84,13 +88,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L271–277; ruling R3 ([README.md
 >
 > **Audit:** for every `Quote` in new vocabulary, list what the KB must conclude about the quoted term's parts. Each part on that list moves outside the quotation.
 
-Ruling R3:
+Rule R3:
 
 > Quoted terms are opaque, so if you want any kind of inference or canonicalization (e.g. commutativity), it needs to be outside of the Quote.
 
 ### R1: When feasible, minimize the KB/engine interface surface.
 
-Source: [README.md](README.md#rulings), ruling R1.
+Source: [README.md](README.md#rules), rule R1.
 
 > When feasible, minimize the KB/engine interface surface.
 

@@ -1,5 +1,9 @@
 # oe-review lens: Redundancy
 
+- **Covers:** the redundancy lens: one representation per thing, each fact stated once, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know the metatypes and `genl` from [taxonomy.md](../taxonomy.md).
+
 - **Scope:** one representation per thing, each fact stated once, and a search before every new term.
 - **Principles:** 6: P06, P08, P09, P16, P17, B06.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -78,7 +82,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> **Hand-listed gafs: run `oe-gaf-runs` on every KB change (mandatory OE review step; builders run it before pushing a KB change).** … A reviewer gives every REVIEW group a verdict: derive it (name the genl, metatype, type-level form or rule), drop it (ALREADY DERIVED), or keep it listed with the reason stated in a KB comment. Before proposing `(genl C P)`, read C's WOULD NEWLY BECOME list and ask of each member, and of any future member of C, whether it is P. If one is not, reject C, because deriving from it trades repetition for an overbroad inference. NO CLASSIFIER FOUND is not a pass: consider a rule over a relation such as `relationTypeByArity`. … The tool proposes; the reviewer decides (principles: factor out commonalities, state it once).
+> Hand-listed gafs get a verdict on every KB change (a mandatory OE review step; builders run the check before pushing a KB change). A reviewer looks for hand-listed groups of facts the change adds and asks whether one classifier would derive them. A reviewer gives every such group a verdict: derive it (name the genl, metatype, type-level form or rule), drop it (already derived), or keep it listed with the reason stated in a KB comment. Before proposing `(genl C P)`, list the members of C that the edge would newly make members of P. Ask of each such member, and of any future member of C, whether it is P. If one is not, reject C, because deriving from it trades repetition for an overbroad inference. Finding no classifier is not a pass: consider a rule over a relation such as `relationTypeByArity`. The reviewer decides (principles: factor out commonalities, state it once).
 
 ## Questions for the diff
 
@@ -88,7 +92,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 4. Argument constraints on predicates of arity 2 and up stay under **no silent side effects** (the declarations lens). This lens does not flag them as redundant.
 5. For repeated `(A P)` plus `(B P)` pairs, look for the intersection of A and B. If A or B is a `genl` of the other, drop the weaker fact instead.
 6. For a query of several literals that the diff asks repeatedly, consider a predicate of its own with a defining rule.
-7. Run `oe-gaf-runs` over the base and head, and give every REVIEW group a verdict.
+7. Look for hand-listed groups of facts the diff adds, ask whether one classifier would derive each group, and give every group a verdict.
 
 ## A finding contains
 

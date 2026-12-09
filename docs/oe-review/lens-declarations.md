@@ -1,5 +1,9 @@
 # oe-review lens: Declarations
 
+- **Covers:** the declarations lens: each new term's definitional block, the questions it asks of a diff, and its regression cases.
+- **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
+- **Assumes:** you know argument constraints from [argtypes.md](../argtypes.md) and the naming rules from [naming.md](../naming.md).
+
 - **Scope:** each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects.
 - **Principles:** 25: P12, P18, P19, P32, P47, D04, D06, B01, B02, B07, B08, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
@@ -22,7 +26,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L85–93.
 
 ### P18: no silent side effects
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; ruling R6 ([README.md](README.md#rulings)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; rule R6 ([README.md](README.md#rules)).
 
 > *Make an edit's consequences explicit*
 >
@@ -36,7 +40,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; ruling R6 ([README.md
 >
 > **Audit:** for every constraint a vocab PR leaves to derivation, ask whether it should hold after an edit to the facts it follows from. If so, state it. For every edit to a `genl` edge, list the arg constraints it changes on the terms below it.
 
-Ruling R6:
+Rule R6:
 
 > Unary predicates give types. Other predicates require types. Every predicate of arity 2 or more states its argument constraints, even where a genl parent implies them.
 
@@ -98,7 +102,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > Query the KB before asserting any vocabulary; grep the source only for authoring and provenance. vaelii is not Cyc: `genl` not genls, `arg` not argIsa, no `isa`. Read neighbouring declarations and copy their shape.
 
-**Ruling (2026-12-08):** query the KB first. A grep of the source does not stand in for the query.
+Query the KB first. A grep of the source does not stand in for the query.
 
 ### B02: a new upper term gets an entry in `predicates.clj`
 
@@ -106,13 +110,11 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > If you ADD a new upper-ontology term, it needs an entry in `src/vaelii/impl/predicates.clj`, or vocabulary-audit fails (check the current shape of that file's entries on develop first).
 
-### B07: no arg-family declaration names thing
+### B07: an arg-family declaration names thing almost never
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> No arg-family declaration names `thing`. An untyped position declares no type and gets a row, with its reason, in ontology_test's list of untyped positions.
-
-**Ruling (2026-12-08), superseding B07's "no":** typing a position `thing` is *almost never* right. It is right where the relation genuinely holds of anything: `sameAs`, `nameString`, `different`, `natFormula`. Positions such as the second argument of `runsOn` or `doneBy`, and `onNetwork`, `hostnameOf`, `custodianOf`, `input`, `output` and `shellAccessOf`, are expected to need a tighter type.
+> Typing a position `thing` is *almost never* right. It is right where the relation genuinely holds of anything: `sameAs`, `nameString`, `different`, `natFormula`. Otherwise the position names the tightest type, or stays untyped with a row, and its reason, in ontology_test's list of untyped positions. Positions such as the second argument of `runsOn` or `doneBy`, and `onNetwork`, `hostnameOf`, `custodianOf`, `input`, `output` and `shellAccessOf`, are expected to need a tighter type.
 
 ### B08: a conviction test asserts the constraint-only reading
 
@@ -293,7 +295,7 @@ L2435–2438:
 6. For each `unbounded_arity_predicate`, check that every position takes one type and that no position is optional. Unbounded arity suits a list of same-type arguments, as `different` and `commutativeInArgs` are; an optional argument gets a fixed-arity predicate of its own (vaelii `docs/oe-principles.md` L287–291, P39).
 7. For each batch of instance facts, check for a `…Specified` statement naming the facts the KB expects, or a stated reason why none fits.
 8. Check each spelling against its role and arity: snake_case for a type (arity 1), camelCase for a relation (arity 2 and up), `Fn` for a function, `Cx` for a context. vaelii has no `isa`, `genls` or `argIsa`.
-9. For each `(arg P n thing)`, flag it and ask for the reason the position holds of anything. It passes when the relation genuinely applies to every kind of thing (as `sameAs`, `nameString`, `different` and `natFormula` do); otherwise name the tightest type the KB's uses support. See B07's ruling.
+9. For each `(arg P n thing)`, flag it and ask for the reason the position holds of anything. It passes when the relation genuinely applies to every kind of thing (as `sameAs`, `nameString`, `different` and `natFormula` do); otherwise name the tightest type the KB's uses support. See B07.
 10. Check `arg` against `genlArg` for the predicate's relation kind, and every declared position against the predicate's arity.
 11. For each new upper-ontology term in an upstream draft, check its entry in `src/vaelii/impl/predicates.clj`.
 
