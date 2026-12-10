@@ -143,6 +143,8 @@ L358–364:
 10. For each test the diff adds or changes, check what the test claims about the KB. The test's setup and code go to the code review. Each new term has a test of an inference it should draw and a test of one it should not. A red test records a real gap and names its issue.
 11. For each declarative sentence that the diff adds to or changes in any comment (on a term, a context, a rule or a test), name the fact or rule that states it, or the reason vaelii cannot state it. A sentence that vaelii can state and the KB does not is a finding.
 12. For each possessive ("X's Y") in a comment the diff adds or changes, name the relation it claims (made by, owned by, part of, about) and query the KB for the fact that states it. An empty query is a finding, fixed by stating the fact or by rewriting the comment to claim only what the KB states.
+13. For each pair of `seeAlso` assertions the diff states in both directions between two terms, replace the pair with one `termsRelated` assertion between the two terms. `seeAlso` is one-way, so stating it both ways restates one link twice; `termsRelated` states that same link once.
+14. For each one-way `seeAlso` the diff states from a new term to an existing term, ask whether a reader who starts at the existing term should reach the new term. If so, the reference is symmetric: add a `termsRelated` assertion between the two terms, or a `seeAlso` back from the existing term to the new one. A `seeAlso` is read only from its first argument, so the existing term's own partners never surface the new term on their own.
 
 ## A finding contains
 
@@ -212,3 +214,18 @@ Pass:
 ```
 
 with the cutoff stated in `CxFeedImport`.
+
+### RA5: a seeAlso pair that wants termsRelated
+
+Flag:
+
+```clojure
+(seeAlso employs worksFor)
+(seeAlso worksFor employs)
+```
+
+Pass:
+
+```clojure
+(termsRelated employs worksFor)
+```
