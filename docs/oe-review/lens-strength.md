@@ -215,7 +215,7 @@ L864–868:
 8. For each new type, compare it with its siblings. Siblings sit at the same level and are described in the same terms, or a comment says why they differ.
 9. For each list of modelling options in the change description or comments, check that the first option is the one with the most entailments.
 10. For each rule that reads a denial through `genl` edges, check the edges' strength. Only a `:monotonic` edge contraposes.
-11. For each argument typed by a syntactic type (`sentence`, `expression`, `symbol`, a string type, or a quoted form), ask whether the relation holds of the expression itself or of what the expression means. When the relation is about meaning, a syntactic type makes two wordings of one content into two different values, and a fact proved about one wording does not reach the other. Name the content type the argument wants, or raise a `question` to mint one.
+11. For each argument typed by a syntactic type (`sentence`, `expression`, `symbol`, a string type, or a quoted form), ask whether the relation holds of the expression itself or of what the expression means. `sentence` names a closed formula, a syntactic object; `proposition` names what a sentence expresses. A position that holds what someone states, wants, claims, intends or requires, or what must hold, wants `proposition` or a spec of it, not `sentence`. A relation about the wording itself — quoting it, parsing it, storing a formula — keeps `sentence`. When the relation is about meaning, a syntactic type makes two wordings of one content into two different values, and a fact proved about one wording does not reach the other. Name the content type the argument wants, or raise a `question` to mint one.
 12. For each type constraint or `genl` the diff marks provisional or "tightest found", walk down from the named type and name the tighter type that every true filler belongs to, or the type to mint with its differentia. The mark is allowed; the finding is the looser type it marks, not the mark itself.
 
 ## A finding contains
@@ -298,7 +298,7 @@ Two conditions worded differently, `"stock is at least 10"` and `"stock >= 10"`,
 Pass:
 
 ```clojure
-(arg requires 2 requirement)
+(arg requires 2 proposition)
 ```
 
-`requirement` names the condition `requires` relates to, not the wording that states it.
+`proposition` names what a sentence expresses, not the sentence itself; both wordings above express one proposition.
