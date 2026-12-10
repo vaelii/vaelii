@@ -4,8 +4,8 @@
 - **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
 - **Assumes:** you know `comment`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
 
-- **Scope:** whether each decision states its reason, each comment states meaning, each definition is represented, and each declined option is banked.
-- **Principles:** 9: P01, P13, P43, P44, P45, P46, B04, B05, N4.
+- **Scope:** whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked.
+- **Principles:** 11: P01, P13, P43, P44, P45, P48, P49, P46, B04, B05, N4.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -48,7 +48,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332.
 
 > *Prefer representation over code over prose*
 >
-> **specPrinciple:** represent the definition, references in seeAlso, state the expected data first
+> **specPrinciple:** represent the definition, state the comment, references in seeAlso, state the expected data first
 >
 > Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
 >
@@ -68,6 +68,30 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
 > - Run `kb-integrity` over the new terms.
 >
 > **Audit:** apply those three steps to every new term.
+
+### P48: state the comment
+
+Source: vaelii develop `docs/oe-principles.md` L344–349.
+
+> *Each declarative sentence in a comment is a candidate fact*
+>
+> **genlPrinciple:** OE over code over text · **specPrinciple:** possessives are relations
+>
+> Ask whether vaelii can state each declarative sentence of a comment as a fact or a rule. The comment can be on a term, a context, a rule or a test. If vaelii can, state it, and keep the sentence only as a gloss of the stated fact. A claim made only in a comment is neither checked nor readable by the KB, so the claim can go false without any query noticing. **represent the definition** asks this question of a new term's comment, and state the comment asks it of every comment.
+>
+> **Audit:** list each declarative sentence a PR's comments add or change, with the fact that states it or the reason none can.
+
+### P49: possessives are relations
+
+Source: vaelii develop `docs/oe-principles.md` L351–356.
+
+> *"X's Y" asserts a relation between X and Y*
+>
+> **genlPrinciple:** state the comment
+>
+> Name the relation the possessive claims (made by, owned by, part of, about), and query the KB for the fact that states it. If the query comes back empty, state the fact, or rewrite the comment so it claims only what the KB states. A possessive leaves its relation unnamed, so the claim goes unexamined until a reviewer names the relation.
+>
+> **Example:** a context `CxFeedImport` holds the facts an importer reads from a feed. Its comment says "the feed's cutoff", which claims that the feed produces the cutoff. The importer takes the cutoff as a parameter, and the KB states the cutoff in `CxFeedImport`. The comment says "`CxFeedImport`'s cutoff" instead, a possessive the KB states.
 
 ### P46: bank the decision
 
@@ -117,11 +141,13 @@ L358–364:
 8. For each modelling decision the instructions did not state, check that the builder reported a CONFLICT rather than choosing.
 9. For each word that docs or comments use in two senses at one stratum, flag the second sense.
 10. For each test the diff adds or changes, check what the test claims about the KB. The test's setup and code go to the code review. Each new term has a test of an inference it should draw and a test of one it should not. A red test records a real gap and names its issue.
+11. For each declarative sentence that the diff adds to or changes in any comment (on a term, a context, a rule or a test), name the fact or rule that states it, or the reason vaelii cannot state it. A sentence that vaelii can state and the KB does not is a finding.
+12. For each possessive ("X's Y") in a comment the diff adds or changes, name the relation it claims (made by, owned by, part of, about) and query the KB for the fact that states it. An empty query is a finding, fixed by stating the fact or by rewriting the comment to claim only what the KB states.
 
 ## A finding contains
 
 Every finding carries the README's fields: lens, principle row, term, sentence with file and line, evidence, fix and kind.
-In this lens, the evidence is the missing reason, the sentence that can be represented together with its representation, or the declined decision with the negation to state.
+In this lens, the evidence is the missing reason, the sentence that can be represented together with its representation, the possessive together with its empty query, or the declined decision with the negation to state.
 
 ## Regression cases
 
@@ -150,3 +176,39 @@ Pass:
 ```
 
 with that reason in its comment.
+
+### RA3: a comment sentence the KB does not state
+
+Flag:
+
+```clojure
+(comment sled_dog "A dog bred and kept to pull sleds. Every sled dog is a working animal.")
+```
+
+with no `(genl sled_dog working_animal)` in the KB.
+
+Pass:
+
+```clojure
+(genl sled_dog working_animal)
+```
+
+with the comment's second sentence kept as a gloss of that edge.
+
+### RA4: a possessive the KB does not state
+
+Flag:
+
+```clojure
+(comment CxFeedImport "The facts an importer reads from a feed, from the feed's cutoff onward.")
+```
+
+with the cutoff a parameter the importer takes, and no fact relating the feed to the cutoff.
+
+Pass:
+
+```clojure
+(comment CxFeedImport "The facts an importer reads from a feed, from CxFeedImport's cutoff onward.")
+```
+
+with the cutoff stated in `CxFeedImport`.

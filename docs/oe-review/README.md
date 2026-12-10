@@ -7,14 +7,14 @@
 oe-review reviews an ontology-engineering (OE) change through nine lenses.
 Each lens is one reviewer holding one group of principles and asking that group's questions of the whole diff.
 The design follows a code review split into lenses, one reviewer per concern.
-The sources below hold 126 principle rows.
+The sources below hold 128 principle rows.
 Each row belongs to exactly one lens or to the not-a-lens list (see the coverage table).
 
 ## Why lenses
 
-One reviewer given every principle at once holds each rule as one line in a list of 126.
+One reviewer given every principle at once holds each rule as one line in a list of 128.
 A single rule, such as the rule against a time argument, is easy to skim past in a list that long.
-A lens holds between 6 and 29 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
+A lens holds between 6 and 25 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
 
 ## When it runs
 
@@ -67,7 +67,7 @@ A finding without a term, a sentence and evidence goes back to its lens.
 | [time-events](lens-time-events.md) | where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used | 11 |
 | [contexts](lens-contexts.md) | which context each fact, rule and term lives in, and whether a new context is needed | 12 |
 | [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 9 |
-| [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition is represented, and each declined option is banked | 9 |
+| [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked | 11 |
 
 ## Rules
 
@@ -119,9 +119,10 @@ The lens that holds each one quotes the text below.
 ## Sources
 
 - vaelii at tag v0.36.0: `docs/oe-principles.md`, `docs/oe-defenses.md`, and the chapters those docs and the rules point to: `time.md`, `contexts.md`, `argtypes.md`, `naming.md`, `from-prolog.md`, `inference.md` and `taxonomy.md`. Line numbers are at that tag.
+- vaelii develop: `docs/oe-principles.md` for P48 and P49, which no tag holds. Their line numbers are at the develop commit that adds them.
 - Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
-Where two sources word one principle differently, the lens quotes the upstream v0.36.0 text, and the coverage row lists every source.
+Where two sources word one principle differently, the lens quotes the upstream text, and the coverage row lists every source.
 A lens splits a quoted upstream sentence of 40 words or more into shorter sentences, to meet the prose check of `CONTRIBUTING.md` §3.10.
 Apart from those splits, each quote keeps the upstream wording.
 A chapter row covers every rule for KB authors inside its line range.
@@ -129,7 +130,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 
 ## Coverage table
 
-126 principles: 114 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
+128 principles: 116 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
 
 | ID | Principle | Sources | Lens |
 |---|---|---|---|
@@ -178,6 +179,8 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P45 | State a new term's definition as rules, not only in its comment | vaelii v0.36.0 `docs/oe-principles.md` L334–342 | [rationale](lens-rationale.md) |
 | P46 | If you think about something and decide not to do it, bank that decision | vaelii v0.36.0 `docs/oe-principles.md` L344–350 | [rationale](lens-rationale.md) |
 | P47 | Before adding instance data, state which data the KB expects | vaelii v0.36.0 `docs/oe-principles.md` L352–357 | [declarations](lens-declarations.md) |
+| P48 | Each declarative sentence in a comment is a candidate fact | vaelii develop `docs/oe-principles.md` L344–349 | [rationale](lens-rationale.md) |
+| P49 | "X's Y" asserts a relation between X and Y | vaelii develop `docs/oe-principles.md` L351–356 | [rationale](lens-rationale.md) |
 | R1 | When feasible, minimize the KB/engine interface surface. | rule R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | R8 | A symbol whose name carries most of its meaning is a candidate for a string. | rule R8 (this document) | [kinds](lens-kinds.md) |
 | R9 | Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one. | rule R9 (this document) | [contexts](lens-contexts.md) |
