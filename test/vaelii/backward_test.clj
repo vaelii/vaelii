@@ -305,3 +305,79 @@
                (preds (v/prove kb (list '?p Tom Bob) CxOpen)))))
       (testing "the candidate set for an open functor is every rule, read off the antecedent index"
         (is (contains? (set (res/concluding-rule-handles kb '?p CxOpen)) rh))))))
+
+(defn- motherhood!
+  "Store the shared declarations in `cx`: `motherOfX` takes a `female_x` first argument,
+  `female_x` and `male_x` are disjoint kinds of `animal_x`, and a bare `implies` concludes
+  `motherOfX` from `parentOfX` and from the undeclared `noteOfX`."
+  [kb {:keys [parentOfX motherOfX noteOfX female_x male_x animal_x]} cx]
+  (doseq [s [(list 'genl animal_x 'thing)
+             (list 'genl female_x animal_x)
+             (list 'genl male_x animal_x)
+             (list 'disjoint female_x male_x)
+             (list 'binary_predicate parentOfX)
+             (list 'binary_predicate motherOfX)
+             (list 'binary_predicate noteOfX)
+             (list 'arg parentOfX 1 animal_x)
+             (list 'arg motherOfX 1 female_x)
+             (list 'implies (list parentOfX '?parent '?kid) (list motherOfX '?parent '?kid))
+             (list 'implies (list noteOfX '?parent '?kid) (list motherOfX '?parent '?kid))]]
+    (v/assert kb s cx)))
+
+(defn- refusal
+  "`try-assert`'s refusal of `s` in `cx` as `[type violation]`, or `:stored`."
+  [kb s cx]
+  (try (v/try-assert kb s cx) :stored
+       (catch clojure.lang.ExceptionInfo e [(:type (ex-data e)) (:violation (ex-data e))])))
+
+(tu/deftest-kb ^:red a-backward-proof-does-not-answer-a-conclusion-whose-argument-is-of-a-disjoint-type
+  (testing (str "under the constraint-only reading, a backward proof does not answer a"
+                " conclusion whose argument holds a type disjoint from the declared one,"
+                " as the forward chainer holds that conclusion inert")
+    (tu/with-terms [parentOfX motherOfX noteOfX female_x male_x animal_x M K CxProbe]
+      (tu/without-entailing
+       (motherhood! kb {:parentOfX parentOfX :motherOfX motherOfX :noteOfX noteOfX
+                        :female_x female_x :male_x male_x :animal_x animal_x} CxProbe)
+       (v/assert kb (list male_x M) CxProbe)
+       (v/assert kb (list parentOfX M K) CxProbe)
+       (is (= [:definitional-clash :arg-type] (refusal kb (list motherOfX M K) CxProbe))
+           "try-assert refuses the sentence the rule concludes")
+       (is (empty? (v/prove kb (list motherOfX M K) CxProbe))
+           "the ground goal is not answered")
+       (is (empty? (v/prove kb (list motherOfX '?parent K) CxProbe))
+           "the open goal binds no male_x parent")))))
+
+(tu/deftest-kb ^:red a-backward-proof-does-not-bind-a-value-where-a-type-is-declared
+  (testing (str "in either reading, a backward proof does not answer a conclusion whose"
+                " declared female_x position holds the value 5, as the forward chainer"
+                " holds that conclusion inert")
+    (doseq [[reading run] [[:entailing #(tu/with-entailing (%))]
+                           [:constraint-only #(tu/without-entailing (%))]]]
+      (tu/with-terms [parentOfX motherOfX noteOfX female_x male_x animal_x K CxProbe]
+        (run
+         (fn []
+           (motherhood! kb {:parentOfX parentOfX :motherOfX motherOfX :noteOfX noteOfX
+                            :female_x female_x :male_x male_x :animal_x animal_x} CxProbe)
+           (v/assert kb (list noteOfX 5 K) CxProbe)
+           (is (= [:definitional-clash :arg-type] (refusal kb (list motherOfX 5 K) CxProbe))
+               (str reading " try-assert refuses the sentence the rule concludes"))
+           (is (empty? (v/prove kb (list motherOfX 5 K) CxProbe))
+               (str reading " the ground goal is not answered"))
+           (is (empty? (v/prove kb (list motherOfX '?parent K) CxProbe))
+               (str reading " the open goal does not bind 5"))))))))
+
+(tu/deftest-kb a-backward-proof-answers-a-conclusion-whose-argument-meets-its-declared-type
+  (testing "in either reading, a backward proof answers a conclusion whose female_x argument is a female_x"
+    (doseq [[reading run] [[:entailing #(tu/with-entailing (%))]
+                           [:constraint-only #(tu/without-entailing (%))]]]
+      (tu/with-terms [parentOfX motherOfX noteOfX female_x male_x animal_x F K CxProbe]
+        (run
+         (fn []
+           (motherhood! kb {:parentOfX parentOfX :motherOfX motherOfX :noteOfX noteOfX
+                            :female_x female_x :male_x male_x :animal_x animal_x} CxProbe)
+           (v/assert kb (list female_x F) CxProbe)
+           (v/assert kb (list parentOfX F K) CxProbe)
+           (is (seq (v/prove kb (list motherOfX F K) CxProbe))
+               (str reading " the ground goal is answered"))
+           (is (= #{{'?parent F}} (set (v/prove kb (list motherOfX '?parent K) CxProbe)))
+               (str reading " the open goal binds the female_x parent"))))))))
