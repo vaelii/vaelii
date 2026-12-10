@@ -250,6 +250,7 @@ L281–282:
 7. For each present-tense fact, check for an exact present or an upper bound on the present's start.
 8. For each calendar term, check six-integer `InstantFn` moments, half-open intervals, `precedes` for "before" between touching terms, and `intervalEqual` rather than `equals` for coinciding extents.
 9. For each existence-bounded relation of arity 2 and up, check `existenceBoundedInArg` on every position whose argument's existence bounds the tuple.
+10. For each relation the diff declares `time_invariant_relation` (bare, or wrapped in `set/monotonic`), try to name a real case where the relation's tuple stops holding, or starts holding, for its arguments while every argument still exists, because circumstances, plans, knowledge or other facts change. A time-invariant declaration holds of its arguments at every time they exist (README D12). A real case is a known counterexample: the declaration is false, and the relation is a `time_varying_relation` instead (vaelii `docs/oe-principles.md` L29–36, P03). When no real case can be named, the declaration stands.
 
 ## A finding contains
 
@@ -308,3 +309,25 @@ Pass:
 ```clojure
 (happens E1 (InstantFn 2000 1 15 0 0 0))
 ```
+
+### TE4: a circumstantial relation declared time-invariant
+
+Flag:
+
+```clojure
+(set/monotonic (time_invariant_relation requiresTask))
+(arg requiresTask 1 task)
+(arg requiresTask 2 task)
+```
+
+A project can drop a dependency when its plan changes, so `(requiresTask ?taskA ?taskB)` can stop holding while both tasks still exist. That is a real case, so `requiresTask` is a `time_varying_relation`.
+
+Pass:
+
+```clojure
+(set/monotonic (time_invariant_relation biologicalMotherOf))
+(arg biologicalMotherOf 1 organism)
+(arg biologicalMotherOf 2 organism)
+```
+
+`(biologicalMotherOf ?mother ?offspring)` cannot stop holding, or start holding, while both organisms exist: no change of circumstances gives an organism another biological mother. No real case is found, so the declaration stands.
