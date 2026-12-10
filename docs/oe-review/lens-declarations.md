@@ -298,6 +298,7 @@ L2435–2438:
 9. For each `(arg P n thing)`, flag it and ask for the reason the position holds of anything. It passes when the relation genuinely applies to every kind of thing (as `sameAs`, `nameString`, `different` and `natFormula` do); otherwise name the tightest type the KB's uses support. See B07.
 10. Check `arg` against `genlArg` for the predicate's relation kind, and every declared position against the predicate's arity.
 11. For each new upper-ontology term in an upstream draft, check its entry in `src/vaelii/impl/predicates.clj`.
+12. Before flagging a block for lacking a metatype, check whether that metatype's own `genl` chain admits the term's arity. A metatype under `binary_predicate`, such as `instance_relation_predicate`, applies only to a predicate of arity 2 (P32). The block's omission of that metatype is correct for a predicate of another arity, and is not a finding.
 
 ## A finding contains
 
@@ -372,3 +373,30 @@ Pass:
 ```clojure
 (genl warm_blooded animal)
 ```
+
+### DC4: a metatype whose genl chain forbids the term's arity
+
+`core.txt` states `(genl instance_relation_predicate binary_predicate)`, so only an arity-2 predicate can be an `instance_relation_predicate`.
+
+Flag:
+
+```clojure
+(ternary_predicate pricedAt)
+(instance_relation_predicate pricedAt)
+(arg pricedAt 1 item)
+(arg pricedAt 2 shop)
+(arg pricedAt 3 currency_amount)
+```
+
+`pricedAt` is ternary, so `(instance_relation_predicate pricedAt)` contradicts its declared arity.
+
+Pass:
+
+```clojure
+(ternary_predicate pricedAt)
+(arg pricedAt 1 item)
+(arg pricedAt 2 shop)
+(arg pricedAt 3 currency_amount)
+```
+
+The block carries no `instance_relation_predicate` mark. A ternary predicate cannot carry a metatype that `genl`s to `binary_predicate`, so the block is complete without it.
