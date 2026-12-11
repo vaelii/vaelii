@@ -272,7 +272,7 @@
 (set/monotonic (genl penguin bird))
 (set/monotonic (folk_species penguin))
 
-(comment person "An entity with social agency — a human, or any other agent that stands in social relations. Broader than human: a non-biological agent (a sentient construct) can be a person without being a mammal or an animal, which is what lets the social predicates (friendOf, knows, marriedTo, …) constrain their arguments to person and still admit it. A physical entity — an agent has a location and can act — but not, by itself, a living thing.")
+(comment person "A human, or a sentient construct, that stands in social relations such as friendship, acquaintance and marriage. Broader than human: a sentient construct can be a person without being a mammal or an animal, which is what lets the social predicates (friendOf, knows, marriedTo, …) constrain their arguments to person and still admit it. A person has a location, and is not, by itself, a living thing.")
 (set/monotonic (time_invariant_relation person))
 ;; A person is spatial but neither tangible nor intangible, so the separation from
 ;; sempiternal that reaches every tangible type does not reach it.  A person exists over
