@@ -3,7 +3,7 @@
 - **Covers:** `(believes Agent P)` — answered by proving `P` inside `Agent`'s own
   context rather than in the asker's, so agents may disagree without the KB
   contradicting itself. `modal_predicate` / `register-modal-predicate` open the same
-  machinery to `knows`, `desires`, `intends`. The **opacity** of `P`: which party's
+  machinery to `knows` (not `desires` or `intends`; see below). The **opacity** of `P`: which party's
   equality merges may rewrite a term inside a belief.
 - **Not here:** a modal *logic* — no K/T/4/5 schema, and a nested `(believes A (believes B P))`
   projects only where the marker is visible (see below); hypothetical worlds →
@@ -185,8 +185,8 @@ it is true.
 ## More than one modal predicate
 
 Which predicates project is a KB property, not a hard-coded set. `believes` ships granted
-in `CxUniverse`; `knows`, `desires`, `intends` are the same projection under a different
-predicate, and one assertion away:
+in `CxUniverse`; `knows` is the same projection under a different predicate, and one
+assertion away:
 
 ```clojure
 (v/register-modal-predicate kb 'knows)   ; grants (modal_predicate knows) in CxUniverse
@@ -199,6 +199,11 @@ predicate, and one assertion away:
 may read `knows` modally while another, seeing the same predicate, does not. An
 unregistered predicate is never projected, which is why the table is open but closed by
 default.
+
+`desires` and `intends` are not candidates. The projection proves `P` in the agent's own
+context, and that context holds what the agent believes; a marked `desires` or `intends`
+would answer every belief as a desire or an intention. Each is a relation between the agent
+and a sentence, read in the context the query is asked in.
 
 This scoping is also what governs **nested** belief. `(believes A (believes B P))` proves
 `(believes B P)` in `A`'s context, and the inner `believes` projects only if the grant is
