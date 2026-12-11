@@ -413,3 +413,18 @@
           "a stone is tangible and a program is intangible")
       (is (= [:arg-type] (problem-types (list 'runsProgram IndexerRun IndexerRun) CxDesk))
           "a run is causal and a program is acausal"))))
+
+(tu/deftest-kb running-software-that-is-an-agent-is-a-software-agent
+  (tu/with-terms [CxDesk Fixer CronJob]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'running_software Fixer) CxDesk)
+    (v/assert kb (list 'agent Fixer) CxDesk)
+    (v/assert kb (list 'running_software CronJob) CxDesk)
+    (testing "the intersection concludes the membership from both halves"
+      (is (tu/holds-ask (list 'software_agent Fixer) CxDesk)))
+    (testing "running software not known an agent is not concluded one"
+      (is (not (tu/holds-ask (list 'software_agent CronJob) CxDesk))))
+    (testing "a software agent is an agent and running software"
+      (is (tu/holds-genl 'software_agent 'agent CPT))
+      (is (tu/holds-genl 'software_agent 'running_software CPT)))))

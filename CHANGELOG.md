@@ -188,8 +188,13 @@ it — `git show v0.16.0:CHANGELOG.md`.
   *Migration:* none.
 - **`doneBy` and `runsOn` take a `causal` second argument.** A doer brings a happening
   about, so it is a cause, whether a person, a machine or a storm; a host does the
-  executing, whether a computer or a computational system. Both positions declared
+  executing, whether a computer or running software. Both positions declared
   `thing`. [oe-defenses.md](docs/oe-defenses.md) states the doer's defence over `causal`.
+  *Migration:* none.
+- **`software_agent` is running software that acts for ends of its own.** `CxTra`
+  declares `(intersection software_agent agent running_software)`, time-invariant. A
+  repair program that wants a failing build green is one; a cron job and a webhook are
+  not.
   *Migration:* none.
 - **`agent` is disjoint from `substance`, and from `plant` by default.**
   `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is

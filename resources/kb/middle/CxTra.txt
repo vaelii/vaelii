@@ -58,6 +58,20 @@
 ;; a run of it is running software.  The program is acausal, as every conceptual work
 ;; is.  A run of the program and the invocation that starts the run are causal.
 ;; computer_program is declared below, beside conceptual_work.
+;; A software agent is running software with ends of its own.  Holding an end and
+;; acting toward it separates a software agent from the rest of running_software:
+;; a cron job and a webhook run when triggered and serve their owner's ends.
+;; software_agent inherits running_software's separations and agent's.  It states
+;; none from party: the KB does not state whether a sentient construct, a person, is
+;; running software.
+(unary_predicate software_agent)
+(comment software_agent "Running software that acts for ends of its own: a running program that holds a goal and takes steps to bring it about. Running on a schedule or in answer to an event does not make a program a software agent.")
+(set/monotonic (time_invariant_relation software_agent))
+(positiveExampleComment software_agent "a repair program that wants a failing build green and takes steps to make it pass")
+(negativeExampleComment software_agent "a cron job: it runs at the times its owner set, for its owner's end")
+(negativeExampleComment software_agent "a webhook: it answers each request it receives, for its owner's end")
+(set/monotonic (intersection software_agent agent running_software))
+
 (unary_predicate software_tool)
 (comment software_tool "A computer program a run of which performs one bounded operation each time an agent invokes it.")
 (positiveExampleComment software_tool "a command-line program")
