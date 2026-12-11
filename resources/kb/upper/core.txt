@@ -1578,7 +1578,7 @@
 (set/monotonic (instance_relation_predicate believes))
 (set/monotonic (time_varying_relation believes))
 (arg believes 2 sentence)
-(arg believes 1 thing)   ;; a believer, whose type the upper ontology does not name
+(arg believes 1 agent)   ;; a believer holds a sentence true, an attitude of something with ends of its own
 (modal_predicate believes)
 
 (unary_predicate binary_predicate)

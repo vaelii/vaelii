@@ -31,8 +31,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `genl` edges to `causal` are gone. `(disjoint agent situation)` replaces
   `(disjoint person situation)`, so an organization is now separated from every situation
   as well. A thermostat, a plant turning toward the sun and a market are its negative
-  examples: each is goal-directed or causal without ends of its own. No argument
-  declaration names `agent` yet. The disjointness audit over the starter reads 46,056
+  examples: each is goal-directed or causal without ends of its own. The disjointness audit over the starter reads 46,056
   pairs, 37,950 disjoint (82.40%) and 3,459 unknown (7.51%).
   *Migration:* none.
 - **`party` is an agent that can hold rights and obligations.** `abstract.txt` declares
@@ -41,6 +40,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
   states the differentia: an animal or a software agent is an agent and not a party.
   `person`'s comment says what a person is, a human or a sentient construct standing in
   social relations, rather than defining a person by agency.
+  *Migration:* none.
+- **Argument positions that hold an acting party take `agent`.** Position 1 of
+  `memberOf`, `custodianOf`, `may`, `can`, `believes`, `agentHasTool` and `agentClaims`
+  declares `agent`, and so does position 2 of `performedBy`. An organization can be a
+  member or a custodian. A permission, a belief, a tool's use, a claim and an
+  intentional initiation each belong to something acting for ends of its own. `able` keeps `causal`,
+  and `can`, declared `(intersection can able may)`, takes `may`'s `agent`. The `CxTra`
+  rule reading `able` from a tool is guarded by `(agent ?agent)` rather than
+  `(causal ?agent)`.
   *Migration:* none.
 - **`agent` is disjoint from `substance`, and from `plant` by default.**
   `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is

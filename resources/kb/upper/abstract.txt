@@ -629,7 +629,7 @@
          "(performedBy ?happening ?doer) means that ?doer intentionally initiated ?happening.")
 (set/monotonic (instance_relation_predicate performedBy))
 (arg performedBy 1 happening)
-(arg performedBy 2 thing)   ;; an event's doer: a person, an animal, a machine or a process
+(arg performedBy 2 agent)   ;; intentional initiation is acting for an end, so the doer is an agent
 (genl performedBy doneBy)
 
 ;; --- input / output: what went into a happening and what it left behind -----

@@ -24,10 +24,10 @@
 ;; the kinds below them) are stated here too, with their comments, genl edges and
 ;; disjointness. A context that does not see CxTra reads none of them.
 ;;
-;; Among the computing relations, two positions declare `thing`. Position 1 of agentHasTool holds whatever can use a
-;; tool, and the upper ontology ships no type for that: registered_agent names a
-;; registered koinii participant (resources/kb/koinii/CxRegistry.txt). Position 3 of
+;; Among the computing relations, one position declares `thing`: position 3 of
 ;; toolArgType holds a type of any kind, so it declares (genlArg toolArgType 3 thing).
+;; Position 1 of agentHasTool declares `agent`, since using a tool is acting with it
+;; toward an end.
 ;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare `causal`,
 ;; which software and a physical tool share (the comment above agentHasTool says why).
 
@@ -213,7 +213,7 @@
 (comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent: ?agent can use ?tool, invoking it if it is software and wielding, wearing or riding it if it is not. ?tool is any causal thing, software or physical, e.g. a command-line program, a hammer or a jetpack.")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
-(arg agentHasTool 1 thing)
+(arg agentHasTool 1 agent)
 (arg agentHasTool 2 causal)
 
 (comment probesPredicate "(probesPredicate ?tool ?predicate) means that an invocation of ?tool can return evidence about a sentence whose predicate is ?predicate.")
@@ -226,10 +226,10 @@
 ;; toolEnablesAbility links a tool to the happening kinds whoever has the tool can be
 ;; the doer of, and the rule below reads able from it and agentHasTool.  The
 ;; rule is a default, so a monotonic (not (able ?agent ?kind)) defeats it, e.g. for
-;; a tool that is broken or withdrawn.  It is guarded by (causal ?agent): position 1 of
-;; agentHasTool declares thing and position 1 of able declares causal, so an
-;; unguarded rule would conclude causal of whatever has a tool.  The agent is the doer
-;; and the tool the instrument, so nothing here concludes able of the tool.
+;; a tool that is broken or withdrawn.  It is guarded by (agent ?agent): whatever uses a
+;; tool acts toward an end, so the doer the rule concludes able is an agent, which is
+;; also what position 1 of agentHasTool declares.  The agent is the doer and the tool
+;; the instrument, so nothing here concludes able of the tool.
 (comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is any causal thing, software or physical: a tool that fetches an image and returns what it shows enables image_viewing, and a jetpack enables flying.")
 (binary_predicate toolEnablesAbility)
 (set/monotonic (time_varying_relation toolEnablesAbility))
@@ -237,7 +237,7 @@
 (genlArg toolEnablesAbility 2 happening)
 
 (set/defaultRule (set/forwardRule
-  (implies (and (agentHasTool ?agent ?tool) (toolEnablesAbility ?tool ?kind) (causal ?agent))
+  (implies (and (agentHasTool ?agent ?tool) (toolEnablesAbility ?tool ?kind) (agent ?agent))
            (able ?agent ?kind))))
 ;; CxBiology concludes (not (able ?x flying)) of every penguin, at the class
 ;; of the penguin fact, so a known-true penguin with a jetpack would lose its flight to
@@ -545,10 +545,10 @@
   (implies (and (able ?principal ?kind) (deployAccessOf ?resource ?kind))
            (able ?principal (WriteAccessFn ?resource)))))
 
-(comment custodianOf "(custodianOf ?person ?thing) means that ?person is responsible for keeping ?thing in working order: the one to call when it breaks. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
+(comment custodianOf "(custodianOf ?agent ?thing) means that ?agent is responsible for keeping ?thing in working order: the one to call when it breaks. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
 (set/monotonic (instance_relation_predicate custodianOf))
 (set/monotonic (time_varying_relation custodianOf))
-(arg custodianOf 1 person)
+(arg custodianOf 1 agent)
 (arg custodianOf 2 thing)
 
 ;; ==== file paths ===============================================================
@@ -744,8 +744,8 @@
 (set/monotonic (reflexive subInformationOf))
 (genl subInformationOf intangiblePartOf)
 
-;; Position 1 names the presenting agent; the upper ontology ships no type for one
-;; (core.txt's believes states the same of its believer position), so it declares thing.
+;; Position 1 names the presenting agent, and presenting a sentence as true is a speech
+;; act of something with ends of its own, so it declares agent, as believes does.
 ;; Position 2 holds a sentex handle (sentexHandle H), which the engine mints with no
 ;; result type, so it declares thing too, as koinii's endorses does (CxSpeechActs), and
 ;; sentex_handle_term quoted, so a text KB writes it as an (ist Cx S) reference.
@@ -753,7 +753,7 @@
 (binary_predicate agentClaims)
 (set/monotonic (time_varying_relation agentClaims))
 (set/monotonic (instance_relation_predicate agentClaims))
-(arg agentClaims 1 thing)
+(arg agentClaims 1 agent)
 (arg agentClaims 2 thing)
 (quotedArg agentClaims 2 sentex_handle_term)
 (target_following_predicate agentClaims)
