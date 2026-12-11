@@ -123,6 +123,7 @@ L1429–1433:
 5. For each new point of contact between KB and engine (code keyed on a symbol, a new special predicate, a new hook), check whether existing vocabulary can state it. A new point of contact is a finding unless the PR states why the KB cannot carry it.
 6. For each theory revision, check that every commit leaves the KB consistent and that no commit leaves half a revision behind.
 7. Check for Prolog habits: clause order used as control, a literal used as a cut, `;` used as if-then-else, an open `unknown`.
+8. Find each notion the diff defines only in comment prose, or computes only in code outside the KB. Such code is a helper, bridge, script or test helper that answers a question the KB's own vocabulary names, such as whether something holds, is reached, or is done. For each one, ask whether the KB could state the notion as a rule or a reified predicate, using `set/inertRule` where the engine refuses to run it. A stated engine limitation does not decide where the ontology lives: the KB still states the definition in its natural form, and the limitation is an engine gap to surface and fix.
 
 ## A finding contains
 
@@ -174,3 +175,25 @@ Pass:
 Flag: a temporal network for a context built from the intervals that the context's own facts mention. One context with a hundred unrelated intervals breaks the network.
 
 Pass: a network whose intervals are chosen by the query.
+
+### EB4: a notion defined only in code outside the KB
+
+Flag:
+
+```clojure
+;; reachable? walks the leadsTo relation; a rule cannot express this because the engine has no recursive join.
+(defn reachable? [kb from to]
+  (walk-leads-to kb from to))
+```
+
+The comment states a reason a rule cannot express `reachable?`, but no rule or reified predicate states what `reachable?` means inside the KB.
+
+Pass:
+
+```clojure
+(genl leadsTo reachable)
+(transitive reachable)
+```
+
+The KB states what `reachable` means, and a query can answer it.
+Where the engine cannot run a definition, the definition is still stated, as an inert rule (`set/inertRule`), and the engine gap is filed as an issue.

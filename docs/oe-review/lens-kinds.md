@@ -166,19 +166,19 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > **Alternative:** a `rigid` type for predicates whose instances hold for as long as they exist, in the sense of the OntoClean literature.
 >
-> **Instead:** predicates are partitioned by how they behave over time: `time_invariant_predicate`, `time_agnostic_predicate` and `time_varying_predicate`. The classes take the modal reading: a time-invariant predicate holds of its arguments at every time they exist, and a time-varying one fails for some arguments at some time they exist.
+> **Instead:** predicates are partitioned by how they behave over time: `time_invariant_relation`, `time_agnostic_relation` and `time_varying_relation`. The classes take the modal reading: a time-invariant predicate holds of its arguments at every time they exist, and a time-varying one fails for some arguments at some time they exist.
 >
 > **Why:** the partition says the property in terms a reader already has, so nobody has to learn a term of art to use it. The modal reading beats the actual-time one because it licenses inference. Under the actual-time reading, a predicate that has never yet changed for any instance would count as time-invariant, and a single new fact would reclassify it. Under the modal reading, the class is a commitment about the predicate, and inheritance along `genl` can rely on it.
 
-### D13: defence: No `possibly_time_varying_predicate`
+### D13: defence: No `possibly_time_varying_relation`
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> **Alternative:** a class for predicates that may vary, mirroring `possibly_time_invariant_predicate`.
+> **Alternative:** a class for predicates that may vary, mirroring `possibly_time_invariant_relation`.
 >
 > **Instead:** no such class.
 >
-> **Why:** a predicate class is useful only if some property inherits through it. `possibly_time_invariant_predicate` carries time-invariance up `genl`, and `time_varying_predicate` carries variation down. A "possibly time-varying" predicate carries nothing in either direction: its genls may be invariant and its specs may be invariant. It would be a class nothing reads.
+> **Why:** a predicate class is useful only if some property inherits through it. `possibly_time_invariant_relation` carries time-invariance up `genl`, and `time_varying_relation` carries variation down. A "possibly time-varying" predicate carries nothing in either direction: its genls may be invariant and its specs may be invariant. It would be a class nothing reads.
 
 ## Questions for the diff
 
@@ -192,6 +192,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 8. For each new predicate or type named `can…` or `able…`, rewrite the term as `able`, `may` or `can` with an activity term.
 9. For each naming, argument-order or modelling choice, check that the stated reason cites KB content. A reason that cites how the name reads in English is a finding.
 10. For each boundary question the diff settles ("is X a Y?"), list the facts and rules true of each side. A side with nothing of its own is not worth representing.
+11. For each new relation whose comment defines it by a condition, ask whether the condition is necessary, sufficient, or both. A relation defined only by a necessary condition cannot express alternatives: several conditions, any one of which would satisfy it. A relation defined only by a sufficient condition cannot express joint requirements: several conditions that must all hold together. Name the case the relation cannot express, and check that the comment states that limit and what it costs, or that the KB has a companion relation for the other case (vaelii `docs/oe-principles.md` L230–241, P31).
 
 ## A finding contains
 
@@ -274,3 +275,22 @@ Flag:
 Argument 1 accepts a sentence's author or a message that bears the sentence, so `claims` overloads two relations.
 
 Pass: `agentClaims` relates an author to a sentence, and `carries` relates a message to the quoted sentence the message bears. Each argument names one kind.
+
+### K5: a relation defined only by a necessary condition
+
+Flag:
+
+```clojure
+(comment prerequisiteOf "(prerequisiteOf ?a ?b) means that ?b cannot hold unless ?a holds.")
+```
+
+A certification can follow from a training course or from prior experience, and either one is enough. Under this comment, two `prerequisiteOf` facts make both routes necessary, so the relation cannot say that either route would do, and the comment does not say so.
+
+Pass:
+
+```clojure
+(comment prerequisiteOf "(prerequisiteOf ?a ?b) means that ?b cannot hold unless ?a holds. It states a necessary condition only: two prerequisiteOf facts for one ?b make both conditions necessary, so a set of alternatives, any one of which would do, is stated with the companion relation its seeAlso names.")
+(seeAlso prerequisiteOf satisfiedByAnyOf)
+```
+
+The comment states the limit and names the companion relation for the case `prerequisiteOf` cannot express.

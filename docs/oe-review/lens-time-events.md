@@ -250,6 +250,8 @@ L281–282:
 7. For each present-tense fact, check for an exact present or an upper bound on the present's start.
 8. For each calendar term, check six-integer `InstantFn` moments, half-open intervals, `precedes` for "before" between touching terms, and `intervalEqual` rather than `equals` for coinciding extents.
 9. For each existence-bounded relation of arity 2 and up, check `existenceBoundedInArg` on every position whose argument's existence bounds the tuple.
+10. For each relation the diff declares `time_invariant_relation` (bare, or wrapped in `set/monotonic`), try to name a real case where the relation's tuple stops holding, or starts holding, for its arguments while every argument still exists, because circumstances, plans, knowledge or other facts change. A time-invariant declaration holds of its arguments at every time they exist (README D12). A real case is a known counterexample: the declaration is false, and the relation is a `time_varying_relation` instead (vaelii `docs/oe-principles.md` L29–36, P03). When no real case can be named, the declaration stands.
+11. For each comment or definition that relates when two things hold, using wording such as "cannot hold unless", "holds while", "once", "after" or "until", check that the text says whether the second thing must hold at the same moment as the first, at some earlier moment, or over what interval. The two readings name different relations. For each property declaration or argument in the diff that rests on that relation's reading, such as `asymmetric`, `transitive`, or a claim that one side can hold while the other does not, name the reading the declaration or argument needs: the declaration or argument is sound on one reading and may fail on the other. An unstated reading is a finding of kind `question` (vaelii `docs/oe-principles.md` L230–241, P31).
 
 ## A finding contains
 
@@ -308,3 +310,45 @@ Pass:
 ```clojure
 (happens E1 (InstantFn 2000 1 15 0 0 0))
 ```
+
+### TE4: a circumstantial relation declared time-invariant
+
+Flag:
+
+```clojure
+(set/monotonic (time_invariant_relation requiresTask))
+(arg requiresTask 1 task)
+(arg requiresTask 2 task)
+```
+
+A project can drop a dependency when its plan changes, so `(requiresTask ?taskA ?taskB)` can stop holding while both tasks still exist. That is a real case, so `requiresTask` is a `time_varying_relation`.
+
+Pass:
+
+```clojure
+(set/monotonic (time_invariant_relation biologicalMotherOf))
+(arg biologicalMotherOf 1 organism)
+(arg biologicalMotherOf 2 organism)
+```
+
+`(biologicalMotherOf ?mother ?offspring)` cannot stop holding, or start holding, while both organisms exist: no change of circumstances gives an organism another biological mother. No real case is found, so the declaration stands.
+
+### TE5: an unstated temporal reading behind a property declaration
+
+Flag:
+
+```clojure
+(comment enablesOutcome "(enablesOutcome ?condition ?outcome) means that ?outcome cannot hold unless ?condition holds.")
+(asymmetric enablesOutcome)
+```
+
+The comment does not say whether `?condition` must hold at the same moment as `?outcome` or at some earlier moment. The `asymmetric` declaration is sound only on the earlier-moment reading, and the comment does not name that reading.
+
+Pass:
+
+```clojure
+(comment enablesOutcome "(enablesOutcome ?condition ?outcome) means that ?condition holds at some moment before ?outcome first holds.")
+(asymmetric enablesOutcome)
+```
+
+The comment names the reading the `asymmetric` declaration needs: `?condition` holds strictly before `?outcome`, so no pair satisfies the relation in both orders.

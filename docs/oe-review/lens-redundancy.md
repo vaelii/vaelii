@@ -93,6 +93,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 5. For repeated `(A P)` plus `(B P)` pairs, look for the intersection of A and B. If A or B is a `genl` of the other, drop the weaker fact instead.
 6. For a query of several literals that the diff asks repeatedly, consider a predicate of its own with a defining rule.
 7. Look for hand-listed groups of facts the diff adds, ask whether one classifier would derive each group, and give every group a verdict.
+8. For each metatype membership the diff states for a term, whether bare or wrapped in a strength marker such as `set/monotonic` or `set/default`, list every other metatype membership the diff states for that same term. Check whether a `genl` edge runs between the two stated metatypes. A `genl` edge from the narrower metatype to the broader one entails the membership in the broader metatype, so that membership is dropped. A strength marker changes how strongly a membership is held. A strength marker does not change which membership is stated, so wrapping one side of the pair does not excuse it from this check.
 
 ## A finding contains
 
@@ -113,6 +114,23 @@ Flag:
 ```
 
 `core.txt` states `(genl instance_relation_predicate binary_predicate)`, so the first line is entailed by the second.
+
+Pass:
+
+```clojure
+(instance_relation_predicate worksFor)
+```
+
+RD1 also flags the wrapped form:
+
+Flag:
+
+```clojure
+(set/monotonic (binary_predicate worksFor))
+(instance_relation_predicate worksFor)
+```
+
+The wrapper states strength, not a different membership, so `core.txt`'s `(genl instance_relation_predicate binary_predicate)` still entails the first line.
 
 Pass:
 

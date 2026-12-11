@@ -298,6 +298,8 @@ L2435–2438:
 9. For each `(arg P n thing)`, flag it and ask for the reason the position holds of anything. It passes when the relation genuinely applies to every kind of thing (as `sameAs`, `nameString`, `different` and `natFormula` do); otherwise name the tightest type the KB's uses support. See B07.
 10. Check `arg` against `genlArg` for the predicate's relation kind, and every declared position against the predicate's arity.
 11. For each new upper-ontology term in an upstream draft, check its entry in `src/vaelii/impl/predicates.clj`.
+12. Before flagging a block for lacking a metatype, check whether that metatype's own `genl` chain admits the term's arity. A metatype under `binary_predicate`, such as `instance_relation_predicate`, applies only to a predicate of arity 2 (P32). The block's omission of that metatype is correct for a predicate of another arity, and is not a finding.
+13. For each new relation, read what its comment, and the comments and code that use it, say follows when it holds: what counts as done, blocked, owed, permitted or achieved. Check whether that consequence depends on a participant who is neither an argument of the relation nor fixed by the context the relation is stated in, such as whose plan, whose obligation or whose view it is. Two such participants would then share one fact, and a fact one of them adopted would bind the other (vaelii `docs/oe-principles.md` L230–241, P31). The fix names the missing participant as an argument, with its arg constraint (P32), or states the relation in a context per participant.
 
 ## A finding contains
 
@@ -372,3 +374,55 @@ Pass:
 ```clojure
 (genl warm_blooded animal)
 ```
+
+### DC4: a metatype whose genl chain forbids the term's arity
+
+`core.txt` states `(genl instance_relation_predicate binary_predicate)`, so only an arity-2 predicate can be an `instance_relation_predicate`.
+
+Flag:
+
+```clojure
+(ternary_predicate pricedAt)
+(instance_relation_predicate pricedAt)
+(arg pricedAt 1 item)
+(arg pricedAt 2 shop)
+(arg pricedAt 3 currency_amount)
+```
+
+`pricedAt` is ternary, so `(instance_relation_predicate pricedAt)` contradicts its declared arity.
+
+Pass:
+
+```clojure
+(ternary_predicate pricedAt)
+(arg pricedAt 1 item)
+(arg pricedAt 2 shop)
+(arg pricedAt 3 currency_amount)
+```
+
+The block carries no `instance_relation_predicate` mark. A ternary predicate cannot carry a metatype that `genl`s to `binary_predicate`, so the block is complete without it.
+
+### DC5: a relation whose consequence rests on a participant it does not name
+
+`stepOf`'s comment says a step not yet done holds up the task "for whoever is doing it," but neither argument names a worker.
+
+Flag:
+
+```clojure
+(arg stepOf 1 step)
+(arg stepOf 2 task)
+(comment stepOf "(stepOf ?step ?task) means that ?step is a step of ?task. A step not yet done holds up the task for whoever is doing it.")
+```
+
+Casey and Robin both do `Task1`. `(stepOf Step1 Task1)` is one fact, so Step1 held up for Casey holds Robin up too, even where Robin finished Step1 already.
+
+Pass:
+
+```clojure
+(arg stepOf 1 step)
+(arg stepOf 2 task)
+(arg stepOf 3 person)
+(comment stepOf "(stepOf ?step ?task ?worker) means that ?step is a step of ?task that holds up ?task for ?worker until ?worker finishes ?step.")
+```
+
+`?worker` names the participant the held-up consequence depends on, so Casey's and Robin's facts about `Task1` no longer collapse into one shared fact.
