@@ -82,6 +82,14 @@ A type defined as the union of two kinds, or an argument that accepts either of 
 
 **Audit:** for every union type, every argument typed by a union and every `or` in a definition, name the split or the common parent that removes the union, or state why neither exists.
 
+## one relation, one kind of fact
+*A relation's comment and its uses state the same kind of fact*
+A relation's comment defines one kind of fact, and every use of the relation states that kind. A relation whose uses need a second kind conflates two relations. A rule or query written for one kind then reads facts of the other kind, and concludes what nobody stated. Split the relation into one relation per kind, each with its own comment and arg constraints, and move each use to the relation whose kind the use states.
+
+**Audit:** for every relation a PR adds or uses, read the relation's comment, then name the kind of fact each use states. A use whose kind differs from the comment's kind is a finding: split the relation, or correct the use.
+
+**Example:** a "subgoal" relation's comment defined a world fact, a condition necessary for a goal to hold. The relation's uses stated a plan fact, a step an agent adopted toward the goal. A necessary condition holds whether or not any agent adopts it, and an adopted step can be unnecessary. The fix splits the relation into a necessary-condition relation and a plan-step relation.
+
 ## different-type genl
 *Beware predicate genls between differently typed args*
 `(genl P Q)` where P's args are typed more broadly than Q's can silently widen types: every P fact mints memberships Q's arg types require. Prefer a guarded rule:
