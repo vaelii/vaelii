@@ -32,8 +32,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `(disjoint person situation)`, so an organization is now separated from every situation
   as well. A thermostat, a plant turning toward the sun and a market are its negative
   examples: each is goal-directed or causal without ends of its own. No argument
-  declaration names `agent` yet. The disjointness audit over the starter reads 45,753
-  pairs, 37,702 disjoint (82.40%) and 3,424 unknown (7.48%).
+  declaration names `agent` yet.
+  *Migration:* none.
+- **`agent` is disjoint from `substance`, and from `plant` by default.**
+  `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is
+  an individual made of that stuff, not a portion of it. `(disjoint agent plant)` is a
+  default in CxUniverse, because Groot in *Guardians of the Galaxy* is a tree that acts for
+  ends of his own, and `CxRealWorld` restates it monotonic, as it does
+  `(disjoint animal vehicle)`. The disjointness audit over the starter reads 45,753 pairs,
+  37,734 disjoint (82.47%) and 3,392 unknown (7.41%), from 37,702 disjoint and 3,424
+  unknown before.
   *Migration:* none.
 
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"

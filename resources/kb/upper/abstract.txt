@@ -519,6 +519,15 @@
 ;; An agent bears properties and relations, and a situation is a state of affairs in
 ;; which objects bear them, so no agent is a situation.
 (set/monotonic (disjoint agent situation))
+;; An agent is an individual that holds ends of its own, and a substance is homogeneous
+;; stuff, such as water or iron, so no agent is a substance.  A creature made of gas or
+;; of liquid metal is an individual made of that stuff, not a portion of the stuff.
+(set/monotonic (disjoint agent substance))
+;; agent and plant are disjoint at the default strength rather than monotonic: Groot in
+;; Guardians of the Galaxy is a tree that acts for ends of his own, so a context for that
+;; film below CxWell may deny the default monotonic.  CxRealWorld restates the same
+;; separation monotonic, so the real world can never hold the overlap.
+(disjoint agent plant)
 
 ;; A body of people acts as one: a company hires; a court rules.  organization is
 ;; aspatial, and nothing separates aspatial from agent.
