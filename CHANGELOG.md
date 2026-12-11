@@ -31,7 +31,8 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `genl` edges to `causal` are gone. `(disjoint agent situation)` replaces
   `(disjoint person situation)`, so an organization is now separated from every situation
   as well. A thermostat, a plant turning toward the sun and a market are its negative
-  examples: each is goal-directed or causal without ends of its own. The disjointness audit over the starter reads 46,056
+  examples: each is goal-directed or causal without ends of its own. `agent` names a
+  kind, not a state, so a person asleep or in a coma is still one. The disjointness audit over the starter reads 46,056
   pairs, 37,950 disjoint (82.40%) and 3,459 unknown (7.51%).
   *Migration:* none.
 - **`party` is an agent that can hold rights and obligations.** `abstract.txt` declares

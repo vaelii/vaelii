@@ -506,7 +506,7 @@
 ;; An agent's ends are what separate it from the rest of causal: a rock, a storm and a
 ;; thermostat each cause, and none of them has an end of its own.  An agent can act, and
 ;; whatever acts can be a cause, so agent is below causal.
-(comment agent "A causal thing that acts for ends of its own. An agent has goals or desires, and it takes steps to bring them about. People, organizations and animals are agents. A program that holds a goal and acts toward the goal is an agent too. Goal-directed behaviour alone does not make an agent. A thermostat drives a reading toward a setpoint, and the setpoint is an end of whoever set the thermostat, not an end of the thermostat.")
+(comment agent "A causal thing that acts for ends of its own. An agent has goals or desires, and it takes steps to bring them about. People, organizations and animals are agents. A program that holds a goal and acts toward the goal is an agent too. Goal-directed behaviour alone does not make an agent. A thermostat drives a reading toward a setpoint, and the setpoint is an end of whoever set the thermostat, not an end of the thermostat. agent names a thing of a kind that acts for ends of its own, not a thing acting at the moment: a person in a coma or asleep is still an agent.")
 (unary_predicate agent)
 (set/monotonic (time_invariant_relation agent))
 (positiveExampleComment agent "a dog that wants its dinner and goes to its bowl")
