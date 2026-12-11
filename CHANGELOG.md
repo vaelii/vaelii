@@ -61,6 +61,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   repair program that wants a failing build green is one; a cron job and a webhook are
   not.
   *Migration:* none.
+- **A registered koinii participant is an `agent`.** `CxRegistry` places
+  `registered_agent` below `agent` instead of `thing`, so a registered id reads `agent`
+  and `causal` where `CxRegistry` is seen, and takes `agent`'s separations from
+  `situation`, `substance` and, by default, `plant`.
+  *Migration:* none.
 - **`agent` is disjoint from `substance`, and from `plant` by default.**
   `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is
   an individual made of that stuff, not a portion of it. `(disjoint agent plant)` is a
