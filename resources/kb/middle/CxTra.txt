@@ -901,12 +901,12 @@
 (quotedArg nameString 2 string)
 
 ;; ==== perception ==========================================================
-;; Arg 1 of every perception relation names the perceiver and declares `thing`: vaelii's
-;; `registered_agent` names a registered koinii participant
-;; (resources/kb/koinii/CxRegistry.txt), which is a membership mark for an adjudication
-;; registry rather than a general type for an entity with agency, and the upper ontology
-;; ships no such type.  `seeImage` and `watchVideo`'s second argument is a thing of any
-;; kind, so it declares `thing` too.
+;; Arg 1 of every perception relation names the perceiver and declares `causal`:
+;; taking something in through a sense changes the perceiver, and an acausal thing, such
+;; as a number, perceives nothing.  agent does not fit: an organization is an agent and
+;; has no senses.  No type of perceiver is stated, so causal is the tightest type that
+;; covers every perceiver.  `seeImage` and `watchVideo`'s second argument is a thing of any kind, so it
+;; declares `thing`.
 ;;
 ;; `sees` types its second argument `spatial`, and an image or a video need not be
 ;; located.  A genl edge from seeImage or watchVideo to sees would carry that declaration
@@ -918,14 +918,14 @@
          "(perceives ?perceiver ?perceived) means ?perceiver takes in ?perceived through some sense. The most general perception relation; sees specializes it, and seeImage and watchVideo reach it through sees for a spatial second argument.")
 (set/monotonic (instance_relation_predicate perceives))
 (set/monotonic (time_varying_relation perceives))
-(arg perceives 1 thing)
+(arg perceives 1 causal)
 (arg perceives 2 spatial)
 
 (comment sees
          "(sees ?seer ?seen) means ?seer takes in ?seen through sight. Spec of perceives.")
 (set/monotonic (instance_relation_predicate sees))
 (set/monotonic (time_varying_relation sees))
-(arg sees 1 thing)
+(arg sees 1 causal)
 (arg sees 2 spatial)
 (genl sees perceives)
 
@@ -933,7 +933,7 @@
          "(seeImage ?seer ?image) means ?seer takes in a static image through sight and perceives what it shows. Its second argument is the image itself, which need not be located, so it concludes sees only of a spatial image (the rule below).")
 (set/monotonic (instance_relation_predicate seeImage))
 (set/monotonic (time_invariant_relation seeImage))
-(arg seeImage 1 thing)
+(arg seeImage 1 causal)
 (arg seeImage 2 thing)
 (set/forwardRule
   (implies (and (seeImage ?x ?y) (spatial ?y))
@@ -943,7 +943,7 @@
          "(watchVideo ?watcher ?video) means ?watcher takes in a video, a temporal sequence of images, through sight. The video need not be located, so it concludes sees only of a spatial video (the rule below).")
 (set/monotonic (instance_relation_predicate watchVideo))
 (set/monotonic (time_invariant_relation watchVideo))
-(arg watchVideo 1 thing)
+(arg watchVideo 1 causal)
 (arg watchVideo 2 thing)
 (set/forwardRule
   (implies (and (watchVideo ?x ?y) (spatial ?y))

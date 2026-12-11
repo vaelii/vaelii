@@ -56,6 +56,10 @@ it — `git show v0.16.0:CHANGELOG.md`.
   executing, whether a computer or a computational system. Both positions declared
   `thing`. [oe-defenses.md](docs/oe-defenses.md) states the doer's defence over `causal`.
   *Migration:* none.
+- **A perceiver is `causal`.** Position 1 of `perceives`, `sees`, `seeImage` and
+  `watchVideo` declares `causal` instead of `thing`: an acausal thing perceives nothing,
+  and `agent` admits organizations, which have no senses.
+  *Migration:* none.
 - **`software_agent` is a computational system that acts for ends of its own.** `CxTra`
   declares `(intersection software_agent agent computational_system)`, time-invariant. A
   repair program that wants a failing build green is one; a cron job and a webhook are
