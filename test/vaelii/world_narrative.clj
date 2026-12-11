@@ -30,15 +30,15 @@
 
 ;; ---- the narrative schema -----------------------------------------------
 
+;; `agent` is the shipped type (abstract.txt), so the schema states no edge or comment
+;; of its own for it.
 (def type-hierarchy
-  '[(genl agent        thing)
-    (genl action       event)          ; an action is an event an agent performs
+  '[(genl action       event)          ; an action is an event an agent performs
     (genl mental_state thing)
     (genl goal         mental_state)])
 
 (def type-docs
-  '[(comment agent        "A being that acts with intent — the doer of a story.")
-    (comment action       "An event an agent deliberately performs.")
+  '[(comment action       "An event an agent deliberately performs.")
     (comment mental_state "An agent's inner state — a belief, a wish, a goal.")
     (comment goal         "A state of affairs an agent wants to bring about.")])
 
@@ -153,7 +153,7 @@
   (assert-all kb 'CxStories predicate-docs)
   (assert-all kb 'CxStories predicate-constraints)
   (assert-all kb 'CxStories predicate-types)
-  (doseq [t '[agent event action mental_state goal]]     ; uphold the unary_predicate invariant
+  (doseq [t '[event action mental_state goal]]     ; uphold the unary_predicate invariant
     (v/assert kb (list 'unary_predicate t) 'CxStories))
   ;; goal reasoning: wanting a goal + bringing about an event that achieves it ⇒ success
   (v/assert-rule kb '[(wants ?a ?g) (brings ?a ?e) (achieves ?e ?g)]
