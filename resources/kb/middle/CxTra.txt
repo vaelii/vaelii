@@ -285,9 +285,10 @@
 ;; runsOn: a tool, a file, a version or a name of a container is not thereby one of its
 ;; host, nor the reverse.
 ;;
-;; Position 2 of runsOn, and position 1 of onNetwork and of hostnameOf, declare `thing`.
-;; Each holds a computer or a computational system, one tangible and one intangible, and
-;; the upper ontology ships no type above the two but thing.  Position 2 of each
+;; Position 2 of runsOn declares `causal`: a host is a computer or a computational
+;; system, one tangible and one intangible, and causal is above both, since a host does
+;; the executing.  Position 1 of onNetwork and of hostnameOf declares `thing`: whatever a
+;; network addresses or a hostname names, a host, a device or a service.  Position 2 of each
 ;; clusterNode relation declares `computational_system`: a cluster's node is the operating
 ;; system install its node agent runs in, which runsOn a computer for a bare-metal node
 ;; and runsOn a hypervisor for a virtual one.
@@ -338,7 +339,7 @@
 (set/monotonic (instance_relation_predicate runsOn))
 (set/monotonic (time_varying_relation runsOn))
 (arg runsOn 1 computational_system)
-(arg runsOn 2 thing)
+(arg runsOn 2 causal)
 (set/monotonic (transitive runsOn))
 
 (unary_predicate kubernetes_cluster)

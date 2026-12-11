@@ -50,6 +50,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   rule reading `able` from a tool is guarded by `(agent ?agent)` rather than
   `(causal ?agent)`.
   *Migration:* none.
+- **`doneBy` and `runsOn` take a `causal` second argument.** A doer brings a happening
+  about, so it is a cause, whether a person, a machine or a storm; a host does the
+  executing, whether a computer or a computational system. Both positions declared
+  `thing`. [oe-defenses.md](docs/oe-defenses.md) states the doer's defence over `causal`.
+  *Migration:* none.
 - **`agent` is disjoint from `substance`, and from `plant` by default.**
   `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is
   an individual made of that stuff, not a portion of it. `(disjoint agent plant)` is a

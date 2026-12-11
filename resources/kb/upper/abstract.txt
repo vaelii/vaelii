@@ -622,7 +622,7 @@
          "(doneBy ?happening ?doer) means that ?doer brought about ?happening, intentionally or not.")
 (set/monotonic (instance_relation_predicate doneBy))
 (arg doneBy 1 happening)
-(arg doneBy 2 thing)   ;; an event's doer: a person, an animal, a machine or a process
+(arg doneBy 2 causal)   ;; whatever brings a happening about is a cause of it: a person, a machine, a storm
 (genl doneBy actor)
 
 (comment performedBy
