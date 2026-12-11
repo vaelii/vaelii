@@ -482,7 +482,7 @@
 (tu/deftest-kb cxtra-placement-naming-and-custody-are-time-varying-and-content-relations-classified
   (all-of-kind kb 'time_varying_relation
                '[toolEnablesAbility runsOn clusterNode onNetwork hasSeat hostnameOf
-                 discordChannelName nameString custodianOf holdsReadyLatch discordAccountId
+                 discordChannelName nameString custodianOf discordAccountId
                  agentClaims]
                'CxTra)
   (all-of-kind kb 'time_invariant_relation

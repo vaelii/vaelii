@@ -11,5 +11,5 @@
 {:renames        {}
  :context-merges {}
  :re-meanings    {}
- :retired        #{}
+ :retired        #{holdsReadyLatch}
  :api            {}}

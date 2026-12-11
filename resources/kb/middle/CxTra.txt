@@ -643,8 +643,7 @@
 ;; read back through pullRequestOf, value last.  Its status is its membership in the
 ;; status kinds below pull_request, and like any membership it holds over the time of the
 ;; context it is stated in.
-;; holdsReadyLatch says whose call it is that a repository's drafts are ready, and is not
-;; a grant.  Merging is an access kind, and a grant of it is (able ?principal
+;; Merging is an access kind, and a grant of it is (able ?principal
 ;; (MergeAccessFn ?repository)).  Every merge changes its repository's target branch, so
 ;; merge_access is below write_access, and a default rule of the form the admin and
 ;; deploy rules above take concludes write access over the same repository.  A role
@@ -697,12 +696,6 @@
 (arg pullRequestOf 1 forge_repository)
 (arg pullRequestOf 2 positive_integer)
 (arg pullRequestOf 3 pull_request)
-
-(comment holdsReadyLatch "(holdsReadyLatch ?person ?repository) means that a draft pull request of ?repository waits on ?person to mark it ready or clear it to be. Not a permission: it grants no ability over ?repository, and an ability holder need not hold it.")
-(set/monotonic (instance_relation_predicate holdsReadyLatch))
-(set/monotonic (time_varying_relation holdsReadyLatch))
-(arg holdsReadyLatch 1 person)
-(arg holdsReadyLatch 2 forge_repository)
 
 (unary_predicate merge_access)
 (comment merge_access "Merging a pull request into a repository under a grant. A merge changes the repository's target branch, so every merge is a write.")
