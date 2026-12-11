@@ -192,7 +192,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 8. For each new predicate or type named `can…` or `able…`, rewrite the term as `able`, `may` or `can` with an activity term.
 9. For each naming, argument-order or modelling choice, check that the stated reason cites KB content. A reason that cites how the name reads in English is a finding.
 10. For each boundary question the diff settles ("is X a Y?"), list the facts and rules true of each side. A side with nothing of its own is not worth representing.
-11. For each new relation whose comment defines it by a condition: (a) ask whether the condition is only necessary or only sufficient, and name the cases the relation then cannot express, such as several alternatives any one of which would satisfy it; check that the comment states that limit and its cost. (b) Ask whose relation it is: if the comment's consequences, such as what follows when the relation holds or what counts as done or blocked, depend on a participant that is neither an argument nor fixed by the context, then two such participants would share one fact, and the relation is missing an argument or a context. (c) When the condition relates when two things hold, such as "cannot hold unless", "holds while" or "after", ask whether the comment says the two hold at the same moment or one earlier than the other, and check that every argument the comment or a property declaration rests on, such as asymmetry or transitivity, is sound on the stated reading.
+11. For each new relation whose comment defines it by a condition, ask whether the condition is necessary, sufficient, or both. A relation defined only by a necessary condition cannot express alternatives: several conditions, any one of which would satisfy it. A relation defined only by a sufficient condition cannot express joint requirements: several conditions that must all hold together. Name the case the relation cannot express, and check that the comment states that limit and what it costs, or that the KB has a companion relation for the other case (vaelii `docs/oe-principles.md` L230–241, P31).
 
 ## A finding contains
 
@@ -276,7 +276,7 @@ Argument 1 accepts a sentence's author or a message that bears the sentence, so 
 
 Pass: `agentClaims` relates an author to a sentence, and `carries` relates a message to the quoted sentence the message bears. Each argument names one kind.
 
-### K5: a relation defined by an unstated limit, holder and timing
+### K5: a relation defined only by a necessary condition
 
 Flag:
 
@@ -284,13 +284,13 @@ Flag:
 (comment prerequisiteOf "(prerequisiteOf ?a ?b) means that ?b cannot hold unless ?a holds.")
 ```
 
-The comment gives only a necessary condition, so it does not say whether some alternative besides `?a` could also satisfy what `?b` needs. The comment does not name whose plan or process the prerequisite governs, though what counts as blocked depends on one. The comment does not say whether `?a` must hold at the same moment as `?b` or earlier, so an `asymmetric` or `transitive` declaration on `prerequisiteOf` would rest on an unstated reading.
+A certification can follow from a training course or from prior experience, and either one is enough. Under this comment, two `prerequisiteOf` facts make both routes necessary, so the relation cannot say that either route would do, and the comment does not say so.
 
 Pass:
 
 ```clojure
-(comment prerequisiteOf "(prerequisiteOf ?a ?b ?plan) means that in ?plan, ?a must hold before ?b can hold. ?a holding is necessary but not sufficient: a parallel condition in ?plan may also block ?b.")
-(arg prerequisiteOf 3 plan)
+(comment prerequisiteOf "(prerequisiteOf ?a ?b) means that ?b cannot hold unless ?a holds. It states a necessary condition only: two prerequisiteOf facts for one ?b make both conditions necessary, so a set of alternatives, any one of which would do, is stated with the companion relation its seeAlso names.")
+(seeAlso prerequisiteOf satisfiedByAnyOf)
 ```
 
-The comment states the limit (necessary but not sufficient) and the timing (before, not simultaneous), and the third argument names whose plan the relation governs.
+The comment states the limit and names the companion relation for the case `prerequisiteOf` cannot express.
