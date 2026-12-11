@@ -76,6 +76,8 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L206–216.
 
 > *No teleology in a type's definition*
 >
+> **specPrinciple:** kinds in arg constraints
+>
 > A type says what a thing *is*, not what it's for. A type defined by purpose, capacity for a role, or designer intent ("can serve as", "used for", "made to") sweeps in every idle instance. Most pacemakers are nobody's body part; most are old trash.
 >
 > **Audit:** if a type's comment defines membership by purpose or role, make it a relation (`bodyPartRoleOf ?thing ?body`), put the role's rules on the relation, and type its args by what the fillers are.

@@ -5,7 +5,7 @@
 - **Assumes:** you know `genl` edges and their strengths from [taxonomy.md](../taxonomy.md) and [inference.md](../inference.md).
 
 - **Scope:** whether each fact, edge, default and rule guard is in its strongest true form, and whether a list of options leads with the strongest.
-- **Principles:** 17: P02, P03, P07, P21, P22, P23, P40, P41, R13, C1, D10, B12, I1, I2, Y1, Y3, Y4.
+- **Principles:** 18: P02, P03, P07, P21, P22, P23, P40, P41, P50, R13, C1, D10, B12, I1, I2, Y1, Y3, Y4.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 Two directions meet in this lens. An argument constraint names the tightest type that every true filler belongs to. A broader type gives up a check, and a narrower type rejects a true fact. A rule guard names the most general class under which the rule's conclusion stays true. A narrower guard leaves out members the conclusion is true of, so the rule concludes less. Both cases apply strongest form: the constraint rejects every impossible filler and no true one, and the rule's antecedent is the weakest one that keeps the conclusion true.
@@ -120,6 +120,20 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L304–315.
 >
 > **Audit:** for every default-strength separation that has a monotonic copy in CxRealWorld, name the fictional work and the member that justify it. For every default-strength type `genl` edge, name the member that justifies it.
 
+### P50: kinds in arg constraints
+
+Source: vaelii develop `docs/oe-principles.md` L245–252.
+
+> *An arg constraint names a kind; a capacity that comes and goes is a time-varying fact*
+>
+> **genlPrinciple:** no teleology
+>
+> An arg constraint says what every filler of an argument is, so the type it names is rigid, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. State the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. An arg constraint concludes its type of every filler, so a constraint that names a capacity type concludes the capacity of a filler that has lost it.
+>
+> **Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant. Where the type is time-varying, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
+>
+> **Examples:** a person in a coma is still an agent. Agency is the kind, and acting right now is a time-varying fact about the person, so an argument that takes an agent names the agent kind. A per-sense type such as `seer` would be anti-rigid, because someone who goes blind goes on existing. The only differentia `seer` has is "can see", and `(able ?x seeing)` already states that (see **abilities factor out** and **differentia from near-misses**).
+
 ### R13: A list of modelling options leads with the inferentially strongest option.
 
 Source: [README.md](README.md#rules), rule R13.
@@ -217,6 +231,7 @@ L864–868:
 10. For each rule that reads a denial through `genl` edges, check the edges' strength. Only a `:monotonic` edge contraposes.
 11. For each argument typed by a syntactic type (`sentence`, `expression`, `symbol`, a string type, or a quoted form), ask whether the relation holds of the expression itself or of what the expression means. `sentence` names a closed formula, a syntactic object; `proposition` names what a sentence expresses. A position that holds what someone states, wants, claims, intends or requires, or what must hold, wants `proposition` or a spec of it, not `sentence`. A relation about the wording itself — quoting it, parsing it, storing a formula — keeps `sentence`. When the relation is about meaning, a syntactic type makes two wordings of one content into two different values, and a fact proved about one wording does not reach the other. Name the content type the argument wants, or raise a `question` to mint one.
 12. For each type constraint or `genl` the diff marks provisional or "tightest found", walk down from the named type and name the tighter type that every true filler belongs to, or the type to mint with its differentia. The mark is allowed; the finding is the looser type it marks, not the mark itself.
+13. For each argument constraint, check that the type it names is time-invariant. A capacity type, such as a type of things that can see or that act right now, is time-varying: a member loses the capacity and goes on existing. Name the kind the fillers belong to, and state the capacity as a time-varying fact (P50).
 
 ## A finding contains
 
@@ -302,3 +317,24 @@ Pass:
 ```
 
 `proposition` names what a sentence expresses, not the sentence itself; both wordings above express one proposition.
+
+### S5: an argument typed by a capacity that comes and goes
+
+Flag:
+
+```clojure
+(genl seer person)
+(comment seer "A person who can see.")
+(arg watches 1 seer)
+```
+
+`seer` is time-varying: a person who goes blind goes on existing. `(arg watches 1 seer)` concludes `seer` of every first argument of `watches`, including a person who watched a film last year and has since gone blind. The only differentia of `seer` is "can see".
+
+Pass:
+
+```clojure
+(arg watches 1 person)
+(able Ann seeing)
+```
+
+The argument takes the kind, and the capacity is a time-varying `able` fact.
