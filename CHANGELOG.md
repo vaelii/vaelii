@@ -160,6 +160,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* none.
 
+- **`agent` is a causal thing that acts for ends of its own.** `abstract.txt` declares
+  `agent` below `causal`, time-invariant, and places `person`, `organization` and `animal`
+  below it. `person` and `organization` reach `causal` through `agent`, so their direct
+  `genl` edges to `causal` are gone. `(disjoint agent situation)` replaces
+  `(disjoint person situation)`, so an organization is now separated from every situation
+  as well. A thermostat, a plant turning toward the sun and a market are its negative
+  examples: each is goal-directed or causal without ends of its own. No argument
+  declaration names `agent` yet. The disjointness audit over the starter reads 45,753
+  pairs, 37,702 disjoint (82.40%) and 3,424 unknown (7.48%).
+  *Migration:* none.
+
 ### Additive: inference
 
 - **The membership-fluent audit reports a moment where one subject holds two types a

@@ -63,7 +63,7 @@ An entry names the alternative, says what the KB states instead, and gives the r
 
 **Instead:** `abstract.txt` declares `thing` on the second argument of `doneBy` and of its spec `performedBy`.
 
-**Why:** a machine, a process or a storm brings events about as well as a person or an animal does. `agent` names a registered participant rather than something that can act, and no type below `thing` covers every doer. A narrower type on the position would conclude every doer a member of it under the assertive reading, a machine included. `performedBy`, the intentional case, carries the narrower claim.
+**Why:** a machine, a process or a storm brings events about as well as a person or an animal does. `agent` takes only a doer that acts for ends of its own, which a machine, a process and a storm do not, and no type below `thing` covers every doer. A narrower type on the position would conclude every doer a member of it under the assertive reading, a machine included. `performedBy`, the intentional case, carries the narrower claim.
 
 
 ### Food and body part overlap
