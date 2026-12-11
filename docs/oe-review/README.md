@@ -109,12 +109,12 @@ The lens that holds each one quotes the text below.
 - **P19 builder rule.** **Never skip the predicate:** any function you declare (reifiable or not) ships with its `functionCorrespondingPredicate` and the predicate's own declarations, in the same commit. If the predicate's name or argument order is not given, write CONFLICT rather than invent it.
 - **D12. No `rigid` term for users to learn.**
   - **Alternative:** a `rigid` type for predicates whose instances hold for as long as they exist, in the sense of the OntoClean literature.
-  - **Instead:** predicates are partitioned by how they behave over time: `time_invariant_predicate`, `time_agnostic_predicate` and `time_varying_predicate`. The classes take the modal reading: a time-invariant predicate holds of its arguments at every time they exist, and a time-varying one fails for some arguments at some time they exist.
+  - **Instead:** predicates are partitioned by how they behave over time: `time_invariant_relation`, `time_agnostic_relation` and `time_varying_relation`. The classes take the modal reading: a time-invariant predicate holds of its arguments at every time they exist, and a time-varying one fails for some arguments at some time they exist.
   - **Why:** the partition says the property in terms a reader already has, so nobody has to learn a term of art to use it. The modal reading beats the actual-time one because it licenses inference. Under the actual-time reading, a predicate that has never yet changed for any instance would count as time-invariant, and a single new fact would reclassify it. Under the modal reading, the class is a commitment about the predicate, and inheritance along `genl` can rely on it.
-- **D13. No `possibly_time_varying_predicate`.**
-  - **Alternative:** a class for predicates that may vary, mirroring `possibly_time_invariant_predicate`.
+- **D13. No `possibly_time_varying_relation`.**
+  - **Alternative:** a class for predicates that may vary, mirroring `possibly_time_invariant_relation`.
   - **Instead:** no such class.
-  - **Why:** a predicate class is useful only if some property inherits through it. `possibly_time_invariant_predicate` carries time-invariance up `genl`, and `time_varying_predicate` carries variation down. A "possibly time-varying" predicate carries nothing in either direction: its genls may be invariant and its specs may be invariant. It would be a class nothing reads.
+  - **Why:** a predicate class is useful only if some property inherits through it. `possibly_time_invariant_relation` carries time-invariance up `genl`, and `time_varying_relation` carries variation down. A "possibly time-varying" predicate carries nothing in either direction: its genls may be invariant and its specs may be invariant. It would be a class nothing reads.
 
 ## Sources
 
@@ -200,7 +200,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | D10 | defence: Metal is solid by default, and mercury is the stated exception | vaelii v0.36.0 `docs/oe-defenses.md` L96–102 | [strength](lens-strength.md) |
 | D11 | defence: `empty` and `nonempty` partition `unary_predicate` | vaelii v0.36.0 `docs/oe-defenses.md` L107–113 | [separations](lens-separations.md) |
 | D12 | defence: No `rigid` term for users to learn | this document | [kinds](lens-kinds.md) |
-| D13 | defence: No `possibly_time_varying_predicate` | this document | [kinds](lens-kinds.md) |
+| D13 | defence: No `possibly_time_varying_relation` | this document | [kinds](lens-kinds.md) |
 | B01 | query before asserting; vaelii's own metatypes | this document | [declarations](lens-declarations.md) |
 | B02 | a new upper term gets an entry in `predicates.clj` | this document | [declarations](lens-declarations.md) |
 | B03 | each upper fact in the file of its subject | this document | [contexts](lens-contexts.md) |

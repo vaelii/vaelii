@@ -166,19 +166,19 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > **Alternative:** a `rigid` type for predicates whose instances hold for as long as they exist, in the sense of the OntoClean literature.
 >
-> **Instead:** predicates are partitioned by how they behave over time: `time_invariant_predicate`, `time_agnostic_predicate` and `time_varying_predicate`. The classes take the modal reading: a time-invariant predicate holds of its arguments at every time they exist, and a time-varying one fails for some arguments at some time they exist.
+> **Instead:** predicates are partitioned by how they behave over time: `time_invariant_relation`, `time_agnostic_relation` and `time_varying_relation`. The classes take the modal reading: a time-invariant predicate holds of its arguments at every time they exist, and a time-varying one fails for some arguments at some time they exist.
 >
 > **Why:** the partition says the property in terms a reader already has, so nobody has to learn a term of art to use it. The modal reading beats the actual-time one because it licenses inference. Under the actual-time reading, a predicate that has never yet changed for any instance would count as time-invariant, and a single new fact would reclassify it. Under the modal reading, the class is a commitment about the predicate, and inheritance along `genl` can rely on it.
 
-### D13: defence: No `possibly_time_varying_predicate`
+### D13: defence: No `possibly_time_varying_relation`
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> **Alternative:** a class for predicates that may vary, mirroring `possibly_time_invariant_predicate`.
+> **Alternative:** a class for predicates that may vary, mirroring `possibly_time_invariant_relation`.
 >
 > **Instead:** no such class.
 >
-> **Why:** a predicate class is useful only if some property inherits through it. `possibly_time_invariant_predicate` carries time-invariance up `genl`, and `time_varying_predicate` carries variation down. A "possibly time-varying" predicate carries nothing in either direction: its genls may be invariant and its specs may be invariant. It would be a class nothing reads.
+> **Why:** a predicate class is useful only if some property inherits through it. `possibly_time_invariant_relation` carries time-invariance up `genl`, and `time_varying_relation` carries variation down. A "possibly time-varying" predicate carries nothing in either direction: its genls may be invariant and its specs may be invariant. It would be a class nothing reads.
 
 ## Questions for the diff
 
