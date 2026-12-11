@@ -6843,6 +6843,7 @@
        (with-bindings {#'feed/*enabled?* false
                        #'settle/*sweep?* false
                        #'chain/*drop-covered?* false
+                       #'chain/*drop-stale-placements?* false
                        ;; the suspensions, and the rollback's re-marks, flip labels no
                        ;; settle made
                        #'settle/*relabelled-before?* true

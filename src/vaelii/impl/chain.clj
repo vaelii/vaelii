@@ -2779,6 +2779,13 @@
                     (merge-with into acc r)))
                 nil jids))))
 
+(def ^:dynamic *drop-stale-placements?*
+  "Does the placement sync drop the justifications of the placements its routes no longer
+  give (`place-justified-with`'s `gone`)?  False inside `core/preview`'s batch, which
+  must hand the KB back at the same handles: a placement whose supporter the batch
+  suspends stays stored and goes OUT, and the rollback's settle keeps or drops it."
+  true)
+
 (defn- place-justified-with
   "`place-justified!`'s body: `verdict?` false reads no verdict and places no `defeat`."
   [kb members placements owns? within verdict?]
@@ -2809,7 +2816,7 @@
                         (placed-justifications kb (first members) members)))
         gone    (into [] (keep (fn [[jid k]] (when-not (contains? want k) jid))) have)
         added   (nm/sort-by-content-key (fn [[s pctx]] [s pctx]) (remove (set (vals have)) want))
-        _       (when (seq gone)
+        _       (when (and *drop-stale-placements?* (seq gone))
                   (drop-justifications! kb gone))
         made    (mapv (fn [[s pctx antes]] [s (justify-placed! kb s pctx antes)]) added)]
     (into [] (keep second) made)))
