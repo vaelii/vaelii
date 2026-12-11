@@ -5,7 +5,7 @@
 - **Assumes:** you know argument constraints from [argtypes.md](../argtypes.md) and the naming rules from [naming.md](../naming.md).
 
 - **Scope:** each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects.
-- **Principles:** 25: P12, P18, P19, P32, P47, D04, D06, B01, B02, B07, B08, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
+- **Principles:** 26: P12, P18, P19, P32, P47, P51, D04, D06, B01, B02, B07, B08, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -75,6 +75,18 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L352–357.
 > After the vocabulary exists, and before instance data goes in, state the metaknowledge of which data the KB wants. The `…Specified` predicates are the place to start. A statement such as `(predAllSpecified runsOn seat)` records that every seat's host is wanted. With that statement in the KB, a one-off sweep becomes a knowledge-acquisition requirement that the `predAllSpecified` audit checks.
 >
 > **Audit:** for a PR that adds a batch of instance facts, the PR also states which facts of that shape the KB expects, or says why no `…Specified` statement fits.
+
+### P51: one relation, one kind of fact
+
+Source: vaelii develop `docs/oe-principles.md` L95–101.
+
+> *A relation's comment and its uses state the same kind of fact*
+>
+> A relation's comment defines one kind of fact, and every use of the relation states that kind. A relation whose uses need a second kind conflates two relations. A rule or query written for one kind then reads facts of the other kind, and concludes what nobody stated. Split the relation into one relation per kind, each with its own comment and arg constraints, and move each use to the relation whose kind the use states.
+>
+> **Audit:** for every relation a PR adds or uses, read the relation's comment, then name the kind of fact each use states. A use whose kind differs from the comment's kind is a finding: split the relation, or correct the use.
+>
+> **Example:** a "subgoal" relation's comment defined a world fact, a condition necessary for a goal to hold. The relation's uses stated a plan fact, a step an agent adopted toward the goal. A necessary condition holds whether or not any agent adopts it, and an adopted step can be unnecessary. The fix splits the relation into a necessary-condition relation and a plan-step relation.
 
 ### D04: defence: `transitiveInArg` points the way Cyc's does
 
@@ -300,6 +312,7 @@ L2435–2438:
 11. For each new upper-ontology term in an upstream draft, check its entry in `src/vaelii/impl/predicates.clj`.
 12. Before flagging a block for lacking a metatype, check whether that metatype's own `genl` chain admits the term's arity. A metatype under `binary_predicate`, such as `instance_relation_predicate`, applies only to a predicate of arity 2 (P32). The block's omission of that metatype is correct for a predicate of another arity, and is not a finding.
 13. For each new relation, read what its comment, and the comments and code that use it, say follows when it holds: what counts as done, blocked, owed, permitted or achieved. Check whether that consequence depends on a participant who is neither an argument of the relation nor fixed by the context the relation is stated in, such as whose plan, whose obligation or whose view it is. Two such participants would then share one fact, and a fact one of them adopted would bind the other (vaelii `docs/oe-principles.md` L230–241, P31). The fix names the missing participant as an argument, with its arg constraint (P32), or states the relation in a context per participant.
+14. For each relation the diff adds or uses, name the kind of fact the relation's comment defines, then the kind each use states. A use of a second kind is a finding. The fix splits the relation into one relation per kind, each with its own comment and arg constraints (P51).
 
 ## A finding contains
 
@@ -426,3 +439,26 @@ Pass:
 ```
 
 `?worker` names the participant the held-up consequence depends on, so Casey's and Robin's facts about `Task1` no longer collapse into one shared fact.
+
+### DC6: one relation holding a world fact and a plan fact
+
+Flag:
+
+```clojure
+(comment subgoalOf "(subgoalOf ?sub ?goal) means that ?sub must hold for ?goal to hold.")
+(subgoalOf DraftAccepted PaperPublished)
+(subgoalOf PosterPrinted PaperPublished)
+```
+
+The comment defines a necessary condition, a world fact. `(subgoalOf PosterPrinted PaperPublished)` states a step one author adopted toward the goal, a plan fact. A paper is published without a poster, so a rule that reads `subgoalOf` as a necessary condition concludes a false requirement.
+
+Pass:
+
+```clojure
+(comment necessaryConditionFor "(necessaryConditionFor ?condition ?goal) means that ?goal holds only if ?condition holds.")
+(comment planStepFor "(planStepFor ?step ?goal ?agent) means that ?agent adopted ?step as a step toward ?goal.")
+(necessaryConditionFor DraftAccepted PaperPublished)
+(planStepFor PosterPrinted PaperPublished Ann)
+```
+
+Each relation states one kind of fact, and each use states the kind its relation's comment defines.

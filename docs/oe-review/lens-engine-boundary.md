@@ -5,7 +5,7 @@
 - **Assumes:** you know how rules fire from [inference.md](../inference.md).
 
 - **Scope:** whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale.
-- **Principles:** 9: P04, P33, P34, P35, P36, P37, R1, B11, A7.
+- **Principles:** 11: P04, P33, P34, P35, P36, P37, P52, P53, R1, B11, A7.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -36,13 +36,13 @@ Rule R12:
 
 ### P34: truth, not provability
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L287–290.
 
 > *Whether a sentence is true doesn't depend on how the engine proves it*
 >
 > **specPrinciple:** no pragmatic literals
 >
-> A KB author states true facts in their natural form, without knowing anything about the inference engine. The truth of a sentence doesn't depend on the order its conjuncts are written in, or on the path the engine takes to prove it ([from-prolog.md](../from-prolog.md#what-your-habits-will-do-here) covers clause order). Where the natural form costs too much or proves less, the gap is an engine limitation to surface and fix, not a reason to change what the KB says (see **ontology over quirk**). Example: a definition stated as two genl edges instead of an intersection proves that each member of the defined type is a member of both parents. It doesn't prove the converse, that a member of both parents is a member of the defined type. The missing converse is lost entailment, and the fix belongs in the engine. Failure to prove a sentence is not evidence of its negation.
+> A KB author states true facts in their natural form, without knowing anything about the inference engine. The truth of a sentence doesn't depend on the order its conjuncts are written in, or on the path the engine takes to prove it ([from-prolog.md](../from-prolog.md#what-your-habits-will-do-here) covers clause order). Where the natural form costs too much or proves less, the gap is an engine limitation to surface and fix, not a reason to change what the KB says (see **ontology over quirk**). Example: a definition stated as two genl edges instead of an intersection proves that each member of the defined type is a member of both parents. It doesn't prove the converse, that a member of both parents is a member of the defined type. The missing converse is lost entailment, and the fix belongs in the engine. Failure to prove a sentence is not evidence of its negation. Example: a rule that concludes "nothing of kind K holds" from an `(unknown …)` over a registry is sound only where the registry is the complete record of K. Such a rule states where its closed world comes from, for example a `closed_extent_predicate` or `closedExtentForArg` grant on the registry's predicate.
 
 ### P35: no pragmatic literals
 
@@ -92,6 +92,32 @@ Rule R3:
 
 > Quoted terms are opaque, so if you want any kind of inference or canonicalization (e.g. commutativity), it needs to be outside of the Quote.
 
+### P52: steps don't prove the goal
+
+Source: vaelii develop `docs/oe-principles.md` L103–109.
+
+> *Don't promote a plan decomposition to a truth condition without warrant*
+>
+> A rule `(implies (and A B) G)` that states a justified truth about the world may prove G, and an argument for G that uses the rule still argues G. An agent's adopted steps toward G carry no such warrant. Calling the steps subgoals does not make them jointly sufficient for G, so no rule concludes G from the steps being done. A separate status for G, such as "every subgoal done", kept beside the sentence G can disagree with G, and nothing reconciles the two. Where the implication is wanted, state it as a check that flags every step done while G does not hold. The check reports an incomplete decomposition and asserts nothing about G.
+>
+> **Audit:** for every rule that concludes a goal sentence, name the world fact that makes the rule's antecedent sufficient for the goal. A rule whose only warrant is that its antecedents are an agent's adopted steps becomes a check. For every status kept beside a sentence, ask whether the status can disagree with the sentence, and read the sentence instead where it can.
+>
+> **Example:** a plan listed the steps an agent adopted toward a goal, and a proposed rule concluded the goal once every listed step was done. Nobody had shown the steps complete, so the rule could assert a goal that does not hold. A check that flags every step done while the goal does not hold reports the incomplete decomposition, and the goal sentence stays the one record of whether the goal holds.
+
+### P53: falsify the antecedent
+
+Source: vaelii develop `docs/oe-principles.md` L45–53.
+
+> *Fix a cause by making its condition false, not by retracting a true rule*
+>
+> A causal rule `(implies C E)` that was true before a fix stays true after it. A fix that removes the cause makes C stop holding: retract the fact C rests on, or bound that fact's time so C holds only until the fix. The KB then keeps the rule, and the rule records why the fix matters. If C recurs, the rule fires again and concludes E. Retracting the rule instead asserts the false claim that C never led to E.
+>
+> One exception applies. A fix that changes the mechanism makes C no longer lead to E, even if C recurs. The rule is then true until the fix and false from the fix on. Bound the rule's time to the period that ends at the fix rather than deleting the rule, so the KB keeps the rule's history.
+>
+> **Audit:** for every rule a fix retracts, ask whether the rule was true until the fix. If the rule was true, the fix makes the antecedent false instead, or bounds the rule's time where the mechanism changed. A retracted rule comes with the reason the rule was never true.
+>
+> **Example:** a rule states that a service with an expired certificate refuses connections. Renewing the certificate makes the expiry fact stop holding, and the rule stays. When the certificate lapses again, the rule concludes the refusals again. A fix that removes the service's certificate check changes the mechanism, so that fix bounds the rule's time to the period that ends at the fix.
+
 ### R1: When feasible, minimize the KB/engine interface surface.
 
 Source: [README.md](README.md#rules), rule R1.
@@ -124,6 +150,9 @@ L1429–1433:
 6. For each theory revision, check that every commit leaves the KB consistent and that no commit leaves half a revision behind.
 7. Check for Prolog habits: clause order used as control, a literal used as a cut, `;` used as if-then-else, an open `unknown`.
 8. Find each notion the diff defines only in comment prose, or computes only in code outside the KB. Such code is a helper, bridge, script or test helper that answers a question the KB's own vocabulary names, such as whether something holds, is reached, or is done. For each one, ask whether the KB could state the notion as a rule or a reified predicate, using `set/inertRule` where the engine refuses to run it. A stated engine limitation does not decide where the ontology lives: the KB still states the definition in its natural form, and the limitation is an engine gap to surface and fix.
+9. For each rule that concludes a goal sentence, name the world fact that makes the rule's antecedent sufficient for the goal. A rule whose only warrant is that its antecedents are an agent's adopted steps is a finding, and so is a status kept beside a sentence that can disagree with the sentence. The fix is a check that flags an incomplete decomposition (P52).
+10. For each rule a fix retracts, ask whether the rule was true until the fix. A true causal rule stays, and the fix makes its antecedent false. Where the fix changed the mechanism, the rule's time is bounded to the period that ends at the fix (P53).
+11. For each rule that concludes a negative from an `(unknown …)` over a registry, name the fact that makes the registry the complete record, such as a `closed_extent_predicate` or `closedExtentForArg` grant (P34).
 
 ## A finding contains
 
@@ -197,3 +226,29 @@ Pass:
 
 The KB states what `reachable` means, and a query can answer it.
 Where the engine cannot run a definition, the definition is still stated, as an inert rule (`set/inertRule`), and the engine gap is filed as an issue.
+
+### EB5: adopted steps read as sufficient for the goal
+
+Flag:
+
+```clojure
+(implies (and (planStepFor DraftWritten PaperPublished Ann) (done DraftWritten)
+              (planStepFor DraftSubmitted PaperPublished Ann) (done DraftSubmitted))
+         (achieved PaperPublished))
+```
+
+The two steps are Ann's plan. No world fact makes a written and submitted draft sufficient for publication, so the rule asserts a goal that does not hold when a reviewer rejects the draft.
+
+Pass: no rule concludes `(achieved PaperPublished)` from the steps. A check lists each goal whose adopted steps are all done while the goal sentence does not hold, and reports each such goal as an incomplete decomposition. A rule whose antecedent a world fact makes sufficient also passes, as `(implies (and (paid ?order) (shipped ?order)) (fulfilled ?order))` does where an order's terms state that payment and shipment fulfil the order.
+
+### EB6: a true causal rule retracted to fix its cause
+
+Flag: a fix renews a service's expired certificate and retracts
+
+```clojure
+(implies (expiredCertificate ?service) (refusesConnections ?service))
+```
+
+The retraction asserts that an expired certificate never made the service refuse connections.
+
+Pass: the fix keeps the rule and retracts `(expiredCertificate ServiceA)`, or states the expiry in a time slice that ends at the renewal. When the certificate lapses again, the rule concludes the refusals again. A fix that removes the service's certificate check changes the mechanism, and that fix states the rule in a time slice that ends at the fix.
