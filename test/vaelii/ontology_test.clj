@@ -715,10 +715,9 @@
   ;; the entailing reading: the derivation is the subject
   (tu/with-entailing
     ;; The person/human split (#11): `human` is the biological type — a mammal — while
-    ;; `person` is the broad class of anything that stands in social relations.  A
-    ;; sentient construct is a person by the genl edge to `person`, and inherits none of
-    ;; the biology, so the social predicates constrain their arguments to `person` and
-    ;; still admit it.
+    ;; `person` is anything that stands in social relations.  A sentient construct is a
+    ;; person by the genl edge to `person`, and inherits none of the biology, so the
+    ;; social predicates constrain their arguments to `person` and still admit it.
     (tu/with-terms [sentientAndroid CmdrData Geordi]
       (v/assert kb (list 'genl sentientAndroid 'person) N)
       (v/assert kb (list sentientAndroid CmdrData) N)
