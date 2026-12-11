@@ -529,14 +529,28 @@
 ;; separation monotonic, so the real world can never hold the overlap.
 (disjoint agent plant)
 
-;; A body of people acts as one: a company hires; a court rules.  organization is
-;; aspatial, and nothing separates aspatial from agent.
-(set/monotonic (genl organization agent))
+;; --- party: an agent that can hold rights and obligations ------------------------
+;; Holding rights and obligations is what separates a party from the rest of agent: a
+;; dog acts for its own ends and owns nothing.  owns takes a party first, which states
+;; the differentia as a constraint.  party states no separation of its own: a human is
+;; a person and an animal, so party overlaps animal.
+(comment party "An agent that can hold rights and obligations: a party can own property and be a party to an agreement. People and organizations are parties. Animals and software agents are agents and not parties.")
+(unary_predicate party)
+(set/monotonic (time_invariant_relation party))
+(positiveExampleComment party "a person who owns a house")
+(positiveExampleComment party "a company that signs a lease")
+(negativeExampleComment party "a dog: it acts for its own ends and owns nothing")
+(negativeExampleComment party "a repair program that wants a failing build green: it acts for an end of its own and holds no rights")
+(set/monotonic (genl party agent))
 
-;; A person acts, whatever it is made of: a person decides and speaks.  person is
-;; core.txt's and stays uncommitted on tangible or intangible, and nothing separates it
-;; from agent.
-(set/monotonic (genl person agent))
+;; A body of people acts and holds rights as one: a company hires and owns a building.
+;; organization is aspatial, and nothing separates aspatial from party.
+(set/monotonic (genl organization party))
+
+;; A person holds rights and obligations, whatever it is made of: a person owns things
+;; and makes agreements.  person is core.txt's and stays uncommitted on tangible or
+;; intangible, and nothing separates it from party.
+(set/monotonic (genl person party))
 
 ;; An animal acts for its own ends: a dog wants its dinner and goes to its bowl.  animal
 ;; also reaches causal through organism and tangible.
