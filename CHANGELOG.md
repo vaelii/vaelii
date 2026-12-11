@@ -126,6 +126,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [integrity.md](docs/integrity.md#what-an-unstated-unbounded-kind-finding-means)
   *Migration:* none.
 
+### Breaking: shipped ontology
+
+- **`holdsReadyLatch` is removed.** `CxTra` no longer declares it, and
+  `resources/renames/unreleased.edn` retires it. Whose call a pull request waits on is
+  read from the merge grant: a ready pull request, not yet merged, of a repository where
+  `(able ?x (MergeAccessFn ?repository))` holds waits on ?x.
+  *Migration:* replace a query of `(holdsReadyLatch ?x ?r)` and a draft with
+  `(able ?x (MergeAccessFn ?r))`, `(pullRequestOf ?r ?n ?pr)` and `(ready_pr ?pr)`; a
+  stored `holdsReadyLatch` fact can be retracted.
+  *Breaks:* `holdsReadyLatch`
+
 ### Additive: shipped ontology
 
 - **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
