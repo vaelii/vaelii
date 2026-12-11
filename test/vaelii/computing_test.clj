@@ -9,7 +9,7 @@
   The twelve relations, their argument declarations and the seventeen kinds the relations
   are typed over are all stated in CxTra, so a context reads a kind's `genl` edges and
   its disjointness only where it sees the theory: CxUniverse and CxWell read none.
-  One default rule reads a causal agent's `able` from its tools.  An invocation and a
+  One default rule reads an agent's `able` from its tools.  An invocation and a
   receipt are events, and so causal whatever the tool."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
@@ -274,7 +274,7 @@
     (is (tu/stored-in-clash? kb (list 'toolName Grep "egrep") CxDesk)
         "a second, different name is stored as a member of a functional nogood")))
 
-(tu/deftest-kb a-tool-confers-what-it-enables-on-a-causal-agent-by-default
+(tu/deftest-kb a-tool-confers-what-it-enables-on-an-agent-by-default
   (tu/with-terms [CxDesk Viewer Rover Ghost]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
@@ -283,11 +283,11 @@
     (v/assert kb (list 'dog Rover) CxDesk)
     (v/assert kb (list 'agentHasTool Rover Viewer) CxDesk)
     (v/assert kb (list 'agentHasTool Ghost Viewer) CxDesk)
-    (testing "a causal agent that has the tool can be the doer of the kind"
+    (testing "an agent that has the tool can be the doer of the kind"
       (is (tu/holds-ask (list 'able Rover 'image_viewing) CxDesk)))
-    (testing "the rule is guarded, so an agent not known causal is concluded neither able nor causal"
-      (is (not (tu/holds-ask (list 'able Ghost 'image_viewing) CxDesk)))
-      (is (not (v/isa? kb Ghost 'causal CxDesk))))
+    (testing "position 1 of agentHasTool concludes whatever has a tool an agent, so the guard holds of it"
+      (is (v/isa? kb Ghost 'agent CxDesk))
+      (is (tu/holds-ask (list 'able Ghost 'image_viewing) CxDesk)))
     (testing "the tool itself is not concluded able"
       (is (not (tu/holds-ask (list 'able Viewer 'image_viewing) CxDesk))))
     (testing "a context that does not see the theory concludes nothing"
@@ -306,6 +306,7 @@
     (v/assert kb (list 'read_only_software_tool Viewer) CxDesk)
     (v/assert kb (list 'toolEnablesAbility Viewer 'image_viewing) CxDesk)
     (v/assert kb (list 'seat Pod) CxDesk)
+    (v/assert kb (list 'agent Pod) CxDesk)
     (v/assert kb (list 'agentHasTool Pod Viewer) CxDesk)
     (testing "running software is causal, and so temporal without a stated edge"
       (is (tu/holds-genl 'running_software 'causal CPT))
@@ -330,6 +331,7 @@
       (v/assert kb (list 'genlCx CxOdd 'CxWell) 'CxUniverse)
       (v/assert kb (list 'genlCx CxOdd CPT) 'CxUniverse)
       (v/assert kb (list 'seat Pod) CxOdd)
+      (v/assert kb (list 'agent Pod) CxOdd)
       (v/assert kb (list 'computer_program Slip) CxOdd)
       (v/assert kb (list 'machine Note) CxOdd)
       (is (empty? (problem-types (list 'agentHasTool Pod Slip) CxOdd)))

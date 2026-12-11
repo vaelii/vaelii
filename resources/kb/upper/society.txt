@@ -32,10 +32,10 @@
 (set/monotonic (time_varying_relation marriedTo))
 
 (comment memberOf
-         "(memberOf ?person ?organization) means that ?person belongs to ?organization. Membership in a body of people, which is not parthood: a member is not a component of the organization the way a wheel is of a car, and no mereological rule reaches it.")
+         "(memberOf ?agent ?organization) means that ?agent belongs to ?organization: a person in a club, or a company in a consortium. Membership in a body, which is not parthood: a member is not a component of the organization the way a wheel is of a car, and no mereological rule reaches it.")
 (set/monotonic (instance_relation_predicate memberOf))
 (set/monotonic (time_varying_relation memberOf))
-(arg memberOf 1 person)
+(arg memberOf 1 agent)
 (arg memberOf 2 organization)
 
 (comment owns
