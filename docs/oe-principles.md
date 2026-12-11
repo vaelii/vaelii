@@ -42,6 +42,16 @@ Write as if the KB is consistent. A theory revision is a single atomic, transact
 
 **Audit:** for a PR that revises a theory, check that the KB is consistent at every commit, and that no commit leaves half a revision behind.
 
+## falsify the antecedent
+*Fix a cause by making its condition false, not by retracting a true rule*
+A causal rule `(implies C E)` that was true before a fix stays true after it. A fix that removes the cause makes C stop holding: retract the fact C rests on, or bound that fact's time so C holds only until the fix. The KB then keeps the rule, and the rule records why the fix matters. If C recurs, the rule fires again and concludes E. Retracting the rule instead asserts the false claim that C never led to E.
+
+One exception applies. A fix that changes the mechanism makes C no longer lead to E, even if C recurs. The rule is then true until the fix and false from the fix on. Bound the rule's time to the period that ends at the fix rather than deleting the rule, so the KB keeps the rule's history.
+
+**Audit:** for every rule a fix retracts, ask whether the rule was true until the fix. If the rule was true, the fix makes the antecedent false instead, or bounds the rule's time where the mechanism changed. A retracted rule comes with the reason the rule was never true.
+
+**Example:** a rule states that a service with an expired certificate refuses connections. Renewing the certificate makes the expiry fact stop holding, and the rule stays. When the certificate lapses again, the rule concludes the refusals again. A fix that removes the service's certificate check changes the mechanism, so that fix bounds the rule's time to the period that ends at the fix.
+
 ## check where both sides are visible
 *Check a `…Specified` invariant in the most general contexts that see both assertions*
 An invariant such as `predAllSpecified` is checked in each maximal context that can see both the invariant assertion and the assertion being assessed. A narrower context can miss an assertion that the invariant governs.
