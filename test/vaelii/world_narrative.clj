@@ -30,8 +30,6 @@
 
 ;; ---- the narrative schema -----------------------------------------------
 
-;; `agent` is the shipped type (abstract.txt), so the schema states no edge or comment
-;; of its own for it.
 (def type-hierarchy
   '[(genl action       event)          ; an action is an event an agent performs
     (genl mental_state thing)
