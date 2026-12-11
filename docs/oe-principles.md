@@ -90,6 +90,14 @@ A relation's comment defines one kind of fact, and every use of the relation sta
 
 **Example:** a "subgoal" relation's comment defined a world fact, a condition necessary for a goal to hold. The relation's uses stated a plan fact, a step an agent adopted toward the goal. A necessary condition holds whether or not any agent adopts it, and an adopted step can be unnecessary. The fix splits the relation into a necessary-condition relation and a plan-step relation.
 
+## steps don't prove the goal
+*Don't promote a plan decomposition to a truth condition without warrant*
+A rule `(implies (and A B) G)` that states a justified truth about the world may prove G, and an argument for G that uses the rule still argues G. An agent's adopted steps toward G carry no such warrant. Calling the steps subgoals does not make them jointly sufficient for G, so no rule concludes G from the steps being done. A separate status for G, such as "every subgoal done", kept beside the sentence G can disagree with G, and nothing reconciles the two. Where the implication is wanted, state it as a check that flags every step done while G does not hold. The check reports an incomplete decomposition and asserts nothing about G.
+
+**Audit:** for every rule that concludes a goal sentence, name the world fact that makes the rule's antecedent sufficient for the goal. A rule whose only warrant is that its antecedents are an agent's adopted steps becomes a check. For every status kept beside a sentence, ask whether the status can disagree with the sentence, and read the sentence instead where it can.
+
+**Example:** a plan listed the steps an agent adopted toward a goal, and a proposed rule concluded the goal once every listed step was done. Nobody had shown the steps complete, so the rule could assert a goal that does not hold. A check that flags every step done while the goal does not hold reports the incomplete decomposition, and the goal sentence stays the one record of whether the goal holds.
+
 ## different-type genl
 *Beware predicate genls between differently typed args*
 `(genl P Q)` where P's args are typed more broadly than Q's can silently widen types: every P fact mints memberships Q's arg types require. Prefer a guarded rule:
