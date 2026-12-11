@@ -198,7 +198,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | D03 | defence: `orthogonal` for axes that cut across each other | vaelii v0.36.0 `docs/oe-defenses.md` L29–35 | [separations](lens-separations.md) |
 | D04 | defence: `transitiveInArg` points the way Cyc's does | vaelii v0.36.0 `docs/oe-defenses.md` L40–46 | [declarations](lens-declarations.md) |
 | D05 | defence: Abilities are event kinds, not an `ability` type | vaelii v0.36.0 `docs/oe-defenses.md` L51–57 | [kinds](lens-kinds.md) |
-| D06 | defence: An event's doer is a thing | vaelii v0.36.0 `docs/oe-defenses.md` L60–66 | [declarations](lens-declarations.md) |
+| D06 | defence: An event's doer is causal, and an intentional doer is an agent | vaelii Unreleased `docs/oe-defenses.md` L60–66 | [declarations](lens-declarations.md) |
 | D07 | defence: Food and body part overlap | vaelii v0.36.0 `docs/oe-defenses.md` L69–75 | [separations](lens-separations.md) |
 | D08 | defence: Biology properties have genls | vaelii v0.36.0 `docs/oe-defenses.md` L78–84 | [kinds](lens-kinds.md) |
 | D09 | defence: A kind may sit below a property | vaelii v0.36.0 `docs/oe-defenses.md` L87–93 | [kinds](lens-kinds.md) |
