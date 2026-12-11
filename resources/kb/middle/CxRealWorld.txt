@@ -3,11 +3,12 @@
 ;; instead of a context under CxRealWorld, so an exception a fiction states never
 ;; reaches what holds of the real world.
 ;;
-;; CxUniverse states (disjoint animal vehicle) at the default strength, so a fiction
-;; below CxWell may deny it monotonic and hold a term that is both an animal and a
-;; vehicle (the Catbus in My Neighbor Totoro): the denial defeats the default
-;; declaration there. This context restates
-;; the same separation monotonic, so the real world can never hold the overlap.
+;; CxUniverse states (disjoint animal vehicle) and (disjoint agent plant) at the default
+;; strength, so a fiction below CxWell may deny either monotonic and hold a term in both
+;; of its types: the Catbus in My Neighbor Totoro is an animal and a vehicle, and Groot in
+;; Guardians of the Galaxy is a plant and an agent.  The denial defeats the default
+;; declaration there.  This context restates each separation monotonic, so the real world
+;; can never hold the overlap.
 
 (genlCx CxRealWorld CxWell)
 
@@ -17,3 +18,4 @@
 (set/monotonic (cxTimeOf CxRealWorld Forever))
 
 (set/monotonic (disjoint animal vehicle))
+(set/monotonic (disjoint agent plant))
