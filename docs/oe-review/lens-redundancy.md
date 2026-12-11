@@ -108,7 +108,7 @@ Rule R16:
 
 > rules containing more than M terms are an OE smell.
 
-Thresholds: this lens holds N, the antecedent-literal threshold, and M, the term threshold. Neither is set yet.
+Thresholds: this lens holds N, the antecedent-literal threshold, and M, the term threshold. N is 5 and M is 20.
 
 ### B06: hand-listed GAF runs get a verdict
 
@@ -127,7 +127,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 7. Look for hand-listed groups of facts the diff adds, ask whether one classifier would derive each group, and give every group a verdict.
 8. For each metatype membership the diff states for a term, whether bare or wrapped in a strength marker such as `set/monotonic` or `set/default`, list every other metatype membership the diff states for that same term. Check whether a `genl` edge runs between the two stated metatypes. A `genl` edge from the narrower metatype to the broader one entails the membership in the broader metatype, so that membership is dropped. A strength marker changes how strongly a membership is held. A strength marker does not change which membership is stated, so wrapping one side of the pair does not excuse it from this check.
 9. For each new or changed rule, count each predicate's uses in the antecedent, with the literals inside `and`, `thereExists` and `unknown` counted. A predicate used three times, or two or more predicates used twice each, is a review trigger. Name the positive concept the uses join and the defining rule that derives it, or record the reason the rule needs each use (P09).
-10. For each new or changed rule, count its antecedent literals and its terms, with the literals and terms inside `and`, `thereExists` and `unknown` counted. A rule over N antecedent literals or M terms is a review trigger. Name the concepts its literals join and the defining rules that derive them, or record the reason the rule needs every literal. While N and M are not set, raise each large rule as a `question` (P55).
+10. For each new or changed rule, count its antecedent literals and its terms, with the literals and terms inside `and`, `thereExists` and `unknown` counted. A rule over N antecedent literals or M terms is a review trigger. Name the concepts its literals join and the defining rules that derive them, or record the reason the rule needs every literal. A rule with more than 5 antecedent literals or more than 20 terms is over the threshold (P55).
 
 ## A finding contains
 
@@ -222,7 +222,7 @@ Flag:
          (atFloodRisk ?s))
 ```
 
-The antecedent counts 8 literals, two of them inside `thereExists`. At any N below 8, the rule is a review trigger. Its literals join two concepts the KB has not named: the data center a service runs in, and a region inside a flood zone.
+The antecedent counts 8 literals, two of them inside `thereExists`. With N at 5, the rule is a review trigger. Its literals join two concepts the KB has not named: the data center a service runs in, and a region inside a flood zone.
 
 Pass:
 
