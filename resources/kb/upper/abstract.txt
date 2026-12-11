@@ -502,14 +502,36 @@
 ;; also keeps every tangible out of acausal.
 (set/monotonic (genl tangible causal))
 
-;; A body of people can be a cause too: a company hires; a court rules. organization
-;; is aspatial, and nothing separates aspatial from causal.
-(set/monotonic (genl organization causal))
+;; --- agent: a causal thing that acts for ends of its own ------------------------
+;; An agent's ends are what separate it from the rest of causal: a rock, a storm and a
+;; thermostat each cause, and none of them has an end of its own.  An agent can act, and
+;; whatever acts can be a cause, so agent is below causal.
+(comment agent "A causal thing that acts for ends of its own. An agent has goals or desires, and it takes steps to bring them about. People, organizations and animals are agents. A program that holds a goal and acts toward the goal is an agent too. Goal-directed behaviour alone does not make an agent. A thermostat drives a reading toward a setpoint, and the setpoint is an end of whoever set the thermostat, not an end of the thermostat.")
+(unary_predicate agent)
+(set/monotonic (time_invariant_relation agent))
+(positiveExampleComment agent "a dog that wants its dinner and goes to its bowl")
+(positiveExampleComment agent "a company that hires to grow")
+(positiveExampleComment agent "a repair program that wants a failing build green and takes steps to make it pass")
+(negativeExampleComment agent "a thermostat: its control loop serves its user's end, not one of its own")
+(negativeExampleComment agent "a plant turning toward the sun")
+(negativeExampleComment agent "a market settling a price")
+(set/monotonic (genl agent causal))
+;; An agent bears properties and relations, and a situation is a state of affairs in
+;; which objects bear them, so no agent is a situation.
+(set/monotonic (disjoint agent situation))
 
-;; A person can be a cause too, whatever it is made of: a person decides, speaks and
-;; acts.  person is core.txt's and stays uncommitted on tangible or intangible, and
-;; nothing separates it from causal.
-(set/monotonic (genl person causal))
+;; A body of people acts as one: a company hires; a court rules.  organization is
+;; aspatial, and nothing separates aspatial from agent.
+(set/monotonic (genl organization agent))
+
+;; A person acts, whatever it is made of: a person decides and speaks.  person is
+;; core.txt's and stays uncommitted on tangible or intangible, and nothing separates it
+;; from agent.
+(set/monotonic (genl person agent))
+
+;; An animal acts for its own ends: a dog wants its dinner and goes to its bowl.  animal
+;; also reaches causal through organism and tangible.
+(set/monotonic (genl animal agent))
 
 ;; --- causal_event / acausal_event: events by whether they can cause ------------
 ;; defined via intersection; its rules derive the genls and membership.

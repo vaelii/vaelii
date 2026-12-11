@@ -23,6 +23,19 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [preview.md](docs/preview.md#what-the-rollback-restores-and-what-it-does-not)
   *Migration:* none.
 
+### Additive: shipped ontology
+
+- **`agent` is a causal thing that acts for ends of its own.** `abstract.txt` declares
+  `agent` below `causal`, time-invariant, and places `person`, `organization` and `animal`
+  below it. `person` and `organization` reach `causal` through `agent`, so their direct
+  `genl` edges to `causal` are gone. `(disjoint agent situation)` replaces
+  `(disjoint person situation)`, so an organization is now separated from every situation
+  as well. A thermostat, a plant turning toward the sun and a market are its negative
+  examples: each is goal-directed or causal without ends of its own. No argument
+  declaration names `agent` yet. The disjointness audit over the starter reads 45,753
+  pairs, 37,702 disjoint (82.40%) and 3,424 unknown (7.48%).
+  *Migration:* none.
+
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
 
 | Area | Change |

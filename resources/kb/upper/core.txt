@@ -473,10 +473,8 @@
 ;; A person is not necessarily a massed body: a sentient construct can be a person with
 ;; no commitment either way on tangible or intangible.  A person has a location
 ;; (organism.txt's comment), so person is spatial and disjoint from every aspatial type.
-;; A person bears properties and relations, and a situation is a state of affairs in
-;; which objects bear them, so no person is a situation.
+;; abstract.txt separates person from situation through agent.
 (set/monotonic (genl person spatial))
-(set/monotonic (disjoint person situation))
 ;; A time is uninterrupted or intermittent, and an uninterrupted time is a moment or a
 ;; stretch, never both: an instant has no extent.  abstract.txt comments the five types and
 ;; places time under acausal; time.txt types its calendar results time_interval and its
