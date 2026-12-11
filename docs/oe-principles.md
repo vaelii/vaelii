@@ -205,6 +205,7 @@ For a boundary question ("are prosthetics body parts?"), list the facts and rule
 
 ## no teleology
 *No teleology in a type's definition*
+**specPrinciple:** kinds in arg constraints
 A type says what a thing *is*, not what it's for. A type defined by purpose, capacity for a role, or designer intent ("can serve as", "used for", "made to") sweeps in every idle instance. Most pacemakers are nobody's body part; most are old trash.
 
 **Audit:** if a type's comment defines membership by purpose or role, make it a relation (`bodyPartRoleOf ?thing ?body`), put the role's rules on the relation, and type its args by what the fillers are.
@@ -214,6 +215,15 @@ A type says what a thing *is*, not what it's for. A type defined by purpose, cap
 **Example:** a candidate `device` defined as "operates when powered" admits a brick warming in sunlight and a one-piece whistle. A `tool` defined as "used to perform work" admits a rock used as a hammer. `electronic_device`, "contains an electronic circuit", admits a dead phone and excludes the whistle. `machine`, "has parts that move relative to each other, driven by an energy source", admits a stopped clock.
 
 **Examples:** a type `necessarily_part_of_something` is purpose in disguise. A broad `body_part` meaning "anything that can do the work of a body part" takes in every prosthetic; the kind plus a role relation keeps the two apart.
+
+## kinds in arg constraints
+*An arg constraint names a kind; a capacity that comes and goes is a time-varying fact*
+**genlPrinciple:** no teleology
+An arg constraint says what every filler of an argument is, so the type it names is rigid, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. State the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. An arg constraint concludes its type of every filler, so a constraint that names a capacity type concludes the capacity of a filler that has lost it.
+
+**Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant. Where the type is time-varying, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
+
+**Examples:** a person in a coma is still an agent. Agency is the kind, and acting right now is a time-varying fact about the person, so an argument that takes an agent names the agent kind. A per-sense type such as `seer` would be anti-rigid, because someone who goes blind goes on existing. The only differentia `seer` has is "can see", and `(able ?x seeing)` already states that (see **abilities factor out** and **differentia from near-misses**).
 
 ## beware entity
 *Beware "entity" (a discrete, countable object)*
