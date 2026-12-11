@@ -53,6 +53,20 @@
 ;; computational system; it would be a type of its own, on the atemporal side.
 (set/monotonic (genl computational_system causal))
 
+;; A software agent is a computational system with ends of its own.  Holding an end and
+;; acting toward it separates a software agent from the rest of computational_system:
+;; a cron job and a webhook run when triggered and serve their owner's ends.
+;; software_agent inherits computational_system's separations and agent's.  It states
+;; none from party: the KB does not state whether a sentient construct, a person, is a
+;; computational system.
+(unary_predicate software_agent)
+(comment software_agent "A computational system that acts for ends of its own: a running program that holds a goal and takes steps to bring it about. Running on a schedule or in answer to an event does not make a program a software agent.")
+(set/monotonic (time_invariant_relation software_agent))
+(positiveExampleComment software_agent "a repair program that wants a failing build green and takes steps to make it pass")
+(negativeExampleComment software_agent "a cron job: it runs at the times its owner set, for its owner's end")
+(negativeExampleComment software_agent "a webhook: it answers each request it receives, for its owner's end")
+(set/monotonic (intersection software_agent agent computational_system))
+
 (unary_predicate software_tool)
 (comment software_tool "A computational system that performs one bounded operation each time an agent invokes it.")
 (positiveExampleComment software_tool "a command-line program")

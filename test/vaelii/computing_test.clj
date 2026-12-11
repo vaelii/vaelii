@@ -268,3 +268,18 @@
         (is (tu/holds-ask (list 'causal Note) CxOdd))
         (is (seq (filter #(some #{Note} (flatten (map :sentence (:sides %))))
                          (concat (v/contradictions kb) (v/conflicts kb)))))))))
+
+(tu/deftest-kb a-computational-system-that-is-an-agent-is-a-software-agent
+  (tu/with-terms [CxDesk Fixer CronJob]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'computational_system Fixer) CxDesk)
+    (v/assert kb (list 'agent Fixer) CxDesk)
+    (v/assert kb (list 'computational_system CronJob) CxDesk)
+    (testing "the intersection concludes the membership from both halves"
+      (is (tu/holds-ask (list 'software_agent Fixer) CxDesk)))
+    (testing "a computational system not known an agent is not concluded one"
+      (is (not (tu/holds-ask (list 'software_agent CronJob) CxDesk))))
+    (testing "a software agent is an agent and a computational system"
+      (is (tu/holds-genl 'software_agent 'agent CPT))
+      (is (tu/holds-genl 'software_agent 'computational_system CPT)))))
