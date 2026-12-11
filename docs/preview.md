@@ -70,6 +70,9 @@ the drop ([inference.md](inference.md)), and the covered justification and any s
 alone supports stay at their handles. The drop keeps its conclusion believed, so the answer
 reports no removal for the covered justification
 (`preview_test/a-preview-whose-settle-makes-a-tagged-rule-s-drop-leaves-the-kb-byte-identical`).
+The placement sync's drop of a placement its routes no longer give is off as well
+(`chain/*drop-stale-placements?*`). A placement whose supporter the batch suspends stays
+stored and goes OUT. The rollback's settle keeps it at its handle or drops it.
 
 The **rollback** settles with the sweep back on. That settle collects a conclusion the
 preview's own removals brought into being: removing a blocker releases an exception,
@@ -226,6 +229,7 @@ that throws after writing). The two entry points differ in **when** they roll ba
 | a `:remove` | `jtms/suspend-premise`, restored | suspended and settled, restored by a rollback; then a real teardown, never reached by one |
 | `settle`'s sweep | off for the batch | on, as for any write |
 | a tagged rule's drop | owed for the batch | owed for the adds, made in the committed phase |
+| the placement sync's stale drops | off for the batch | on, as for any write |
 | the change feed | off for the whole preview | off for the rollback; the batch's own event is never delivered |
 
 A swept record comes back only as new content at a new handle, so `edit!` asks every

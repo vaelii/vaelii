@@ -700,6 +700,36 @@
                (update (preview-diff (v/preview kb batch)) :removed #(into #{} (remove symbol?) %))))
         (is (= (preview-diff (v/preview kb batch)) (edit-diff kb batch)))))))
 
+(tu/deftest-kb a-preview-that-removes-a-placed-nogoods-supporter-keeps-it-at-its-handle
+  ;; the membership nogood over the two memberships is placed from the sibling_disjoint
+  ;; mark.  Suspending the mark takes the placement OUT.  A rollback that dropped the
+  ;; placement's record would re-derive it at a fresh handle, and the answer could not
+  ;; name the removal.
+  (tu/with-terms [whole_kind alpha_kind beta_kind Rex]
+    (v/assert kb (list 'genl whole_kind 'thing) 'CxUniverse)
+    (v/assert kb (list 'genl alpha_kind whole_kind) 'CxUniverse)
+    (v/assert kb (list 'genl beta_kind whole_kind) 'CxUniverse)
+    (let [mh (v/assert kb (list 'sibling_disjoint whole_kind) 'CxUniverse
+                       {:strength :monotonic})]
+      (v/assert kb (list alpha_kind Rex) 'CxUniverse {:strength :monotonic})
+      (v/assert kb (list beta_kind Rex) 'CxUniverse {:strength :monotonic})
+      (let [ch     (->> (v/sentexes-with-functor kb 'contradicts)
+                        (sort-by :context)
+                        first
+                        :id)
+            batch  {:remove [mh]}
+            before (content kb)
+            r      (v/preview kb batch)
+            gone   (first (filter #(= ch (:handle %)) (:believed-removed r)))]
+        (testing "the batch takes the placed nogood out of belief"
+          (is (some? ch))
+          (is (= :unsupported (:reason gone))))
+        (testing "the rollback keeps it stored at its handle"
+          (is (= before (content kb)))
+          (is (true? (v/believed? kb ch))))
+        (testing "the preview predicts the edit"
+          (is (= (preview-diff r) (edit-diff kb batch))))))))
+
 ;; ---- 12. the clash that withdraws nothing --------------------------------
 
 (tu/deftest-kb a-batch-that-opens-a-dilemma-reports-it-rather-than-a-withdrawal

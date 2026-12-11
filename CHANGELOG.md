@@ -12,6 +12,17 @@ call; 0.8.0 through 0.13.0 keep a subset. The full entry prose for a
 released version is in this file's git history, at the tag of the release that shipped
 it — `git show v0.16.0:CHANGELOG.md`.
 
+## Unreleased
+
+### Fix: inference
+
+- **A preview that removes a supporter of a placed nogood leaves the KB at the same
+  handles and reports the placed nogood's removal.** The placed `(contradicts …)` stays
+  stored and goes OUT while the batch is in force, and the rollback's settle keeps it at
+  its handle or drops it.
+  [preview.md](docs/preview.md#what-the-rollback-restores-and-what-it-does-not)
+  *Migration:* none.
+
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
 
 | Area | Change |
