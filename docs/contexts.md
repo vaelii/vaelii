@@ -188,9 +188,11 @@ Data hangs below CxWell.
   - **computing** — eleven relations over software tools, their invocations and
     receipts, media resources and DNS names, and the sixteen kinds the relations are
     typed over (`computational_system`, `software_tool`, `tool_invocation`,
-    `media_resource`, `ip_address` and the kinds below them), each with its comment,
-    its `genl` edges and its disjointness. A `computational_system` is `causal`, so every
-    software tool is, read-only ones included. `(toolEnablesAbility ?tool ?kind)` says
+    `media_resource`, `image`, `video`, `ip_address` and the kinds below them), each with
+    its comment, its `genl` edges and its disjointness. A `media_resource` is a hosted
+    file and is `causal`. The `image` or `video` it `carries` is `information`. A
+    `computational_system` is `causal`, so every software tool is, read-only ones
+    included. `(toolEnablesAbility ?tool ?kind)` says
     that whoever has `?tool` can be the doer of a happening of kind `?kind`, and the
     one computing rule, a default guarded by `causal`, reads `able` from it and
     `agentHasTool`. Both relations take a `causal` in the tool position, a kind
