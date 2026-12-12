@@ -502,14 +502,59 @@
 ;; also keeps every tangible out of acausal.
 (set/monotonic (genl tangible causal))
 
-;; A body of people can be a cause too: a company hires; a court rules. organization
-;; is aspatial, and nothing separates aspatial from causal.
-(set/monotonic (genl organization causal))
+;; --- agent: a causal thing that acts for ends of its own ------------------------
+;; An agent's ends are what separate it from the rest of causal: a rock, a storm and a
+;; thermostat each cause, and none of them has an end of its own.  An agent can act, and
+;; whatever acts can be a cause, so agent is below causal.
+(comment agent "A causal thing that acts for ends of its own. An agent has goals or desires, and it takes steps to bring them about. People, organizations and animals are agents. A program that holds a goal and acts toward the goal is an agent too. Goal-directed behaviour alone does not make an agent. A thermostat drives a reading toward a setpoint, and the setpoint is an end of whoever set the thermostat, not an end of the thermostat. agent names a thing of a kind that acts for ends of its own, not a thing acting at the moment: a person in a coma or asleep is still an agent.")
+(unary_predicate agent)
+(set/monotonic (time_invariant_relation agent))
+(positiveExampleComment agent "a dog that wants its dinner and goes to its bowl")
+(positiveExampleComment agent "a company that hires to grow")
+(positiveExampleComment agent "a repair program that wants a failing build green and takes steps to make it pass")
+(negativeExampleComment agent "a thermostat: its control loop serves its user's end, not one of its own")
+(negativeExampleComment agent "a plant turning toward the sun")
+(negativeExampleComment agent "a market settling a price")
+(set/monotonic (genl agent causal))
+;; An agent bears properties and relations, and a situation is a state of affairs in
+;; which objects bear them, so no agent is a situation.
+(set/monotonic (disjoint agent situation))
+;; An agent is an individual that holds ends of its own, and a substance is homogeneous
+;; stuff, such as water or iron, so no agent is a substance.  A creature made of gas or
+;; of liquid metal is an individual made of that stuff, not a portion of the stuff.
+(set/monotonic (disjoint agent substance))
+;; agent and plant are disjoint at the default strength rather than monotonic: Groot in
+;; Guardians of the Galaxy is a tree that acts for ends of his own, so a context for that
+;; film below CxWell may deny the default monotonic.  CxRealWorld restates the same
+;; separation monotonic, so the real world can never hold the overlap.
+(disjoint agent plant)
 
-;; A person can be a cause too, whatever it is made of: a person decides, speaks and
-;; acts.  person is core.txt's and stays uncommitted on tangible or intangible, and
-;; nothing separates it from causal.
-(set/monotonic (genl person causal))
+;; --- party: an agent that can hold rights and obligations ------------------------
+;; Holding rights and obligations is what separates a party from the rest of agent: a
+;; dog acts for its own ends and owns nothing.  owns takes a party first, which states
+;; the differentia as a constraint.  party states no separation of its own: a human is
+;; a person and an animal, so party overlaps animal.
+(comment party "An agent that can hold rights and obligations: a party can own property and be a party to an agreement. People and organizations are parties. Animals and software agents are agents and not parties.")
+(unary_predicate party)
+(set/monotonic (time_invariant_relation party))
+(positiveExampleComment party "a person who owns a house")
+(positiveExampleComment party "a company that signs a lease")
+(negativeExampleComment party "a dog: it acts for its own ends and owns nothing")
+(negativeExampleComment party "a repair program that wants a failing build green: it acts for an end of its own and holds no rights")
+(set/monotonic (genl party agent))
+
+;; A body of people acts and holds rights as one: a company hires and owns a building.
+;; organization is aspatial, and nothing separates aspatial from party.
+(set/monotonic (genl organization party))
+
+;; A person holds rights and obligations, whatever it is made of: a person owns things
+;; and makes agreements.  person is core.txt's and stays uncommitted on tangible or
+;; intangible, and nothing separates it from party.
+(set/monotonic (genl person party))
+
+;; An animal acts for its own ends: a dog wants its dinner and goes to its bowl.  animal
+;; also reaches causal through organism and tangible.
+(set/monotonic (genl animal agent))
 
 ;; --- causal_event / acausal_event: events by whether they can cause ------------
 ;; defined via intersection; its rules derive the genls and membership.
@@ -577,14 +622,14 @@
          "(doneBy ?happening ?doer) means that ?doer brought about ?happening, intentionally or not.")
 (set/monotonic (instance_relation_predicate doneBy))
 (arg doneBy 1 happening)
-(arg doneBy 2 thing)   ;; an event's doer: a person, an animal, a machine or a process
+(arg doneBy 2 causal)   ;; whatever brings a happening about is a cause of it: a person, a machine, a storm
 (genl doneBy actor)
 
 (comment performedBy
          "(performedBy ?happening ?doer) means that ?doer intentionally initiated ?happening.")
 (set/monotonic (instance_relation_predicate performedBy))
 (arg performedBy 1 happening)
-(arg performedBy 2 thing)   ;; an event's doer: a person, an animal, a machine or a process
+(arg performedBy 2 agent)   ;; intentional initiation is acting for an end, so the doer is an agent
 (genl performedBy doneBy)
 
 ;; --- input / output: what went into a happening and what it left behind -----

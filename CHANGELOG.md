@@ -23,6 +23,73 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [preview.md](docs/preview.md#what-the-rollback-restores-and-what-it-does-not)
   *Migration:* none.
 
+### Breaking: shipped ontology
+
+- **`holdsReadyLatch` is removed.** `CxTra` no longer declares it, and
+  `resources/renames/unreleased.edn` retires it. Whose call a pull request waits on is
+  read from the merge grant: a ready pull request, not yet merged, of a repository where
+  `(able ?x (MergeAccessFn ?repository))` holds waits on ?x.
+  *Migration:* replace a query of `(holdsReadyLatch ?x ?r)` and a draft with
+  `(able ?x (MergeAccessFn ?r))`, `(pullRequestOf ?r ?n ?pr)` and `(ready_pr ?pr)`; a
+  stored `holdsReadyLatch` fact can be retracted.
+  *Breaks:* `holdsReadyLatch`
+
+### Additive: shipped ontology
+
+- **`agent` is a causal thing that acts for ends of its own.** `abstract.txt` declares
+  `agent` below `causal`, time-invariant, and places `person`, `organization` and `animal`
+  below it. `person` and `organization` reach `causal` through `agent`, so their direct
+  `genl` edges to `causal` are gone. `(disjoint agent situation)` replaces
+  `(disjoint person situation)`, so an organization is now separated from every situation
+  as well. A thermostat, a plant turning toward the sun and a market are its negative
+  examples: each is goal-directed or causal without ends of its own. `agent` names a
+  kind, not a state, so a person asleep or in a coma is still one. The disjointness audit over the starter reads 46,056
+  pairs, 37,950 disjoint (82.40%) and 3,459 unknown (7.51%).
+  *Migration:* none.
+- **`party` is an agent that can hold rights and obligations.** `abstract.txt` declares
+  `party` below `agent`, time-invariant, and places `person` and `organization` below it,
+  so their direct `genl` edges to `agent` are gone. `owns` takes a `party` first, which
+  states the differentia: an animal or a software agent is an agent and not a party.
+  `person`'s comment says what a person is, a human or a sentient construct standing in
+  social relations, rather than defining a person by agency.
+  *Migration:* none.
+- **Argument positions that hold an acting party take `agent`.** Position 1 of
+  `memberOf`, `custodianOf`, `may`, `can`, `believes`, `agentHasTool` and `agentClaims`
+  declares `agent`, and so does position 2 of `performedBy`. An organization can be a
+  member or a custodian. A permission, a belief, a tool's use, a claim and an
+  intentional initiation each belong to something acting for ends of its own. `able` keeps `causal`,
+  and `can`, declared `(intersection can able may)`, takes `may`'s `agent`. The `CxTra`
+  rule reading `able` from a tool is guarded by `(agent ?agent)` rather than
+  `(causal ?agent)`.
+  *Migration:* none.
+- **`doneBy` and `runsOn` take a `causal` second argument.** A doer brings a happening
+  about, so it is a cause, whether a person, a machine or a storm; a host does the
+  executing, whether a computer or a computational system. Both positions declared
+  `thing`. [oe-defenses.md](docs/oe-defenses.md) states the doer's defence over `causal`.
+  *Migration:* none.
+- **A perceiver is `causal`.** Position 1 of `perceives`, `sees`, `seeImage` and
+  `watchVideo` declares `causal` instead of `thing`: an acausal thing perceives nothing,
+  and `agent` admits organizations, which have no senses.
+  *Migration:* none.
+- **`software_agent` is a computational system that acts for ends of its own.** `CxTra`
+  declares `(intersection software_agent agent computational_system)`, time-invariant. A
+  repair program that wants a failing build green is one; a cron job and a webhook are
+  not.
+  *Migration:* none.
+- **A registered koinii participant is an `agent`.** `CxRegistry` places
+  `registered_agent` below `agent` instead of `thing`, so a registered id reads `agent`
+  and `causal` where `CxRegistry` is seen, and takes `agent`'s separations from
+  `situation`, `substance` and, by default, `plant`.
+  *Migration:* none.
+- **`agent` is disjoint from `substance`, and from `plant` by default.**
+  `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is
+  an individual made of that stuff, not a portion of it. `(disjoint agent plant)` is a
+  default in CxUniverse, because Groot in *Guardians of the Galaxy* is a tree that acts for
+  ends of his own, and `CxRealWorld` restates it monotonic, as it does
+  `(disjoint animal vehicle)`. The two close 16 unknown pairs each for `agent` and
+  `person`: `substance` and its nine specs, `plant` and its five.
+  *Migration:* none.
+
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
 
 | Area | Change |

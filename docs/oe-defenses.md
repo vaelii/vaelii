@@ -57,13 +57,13 @@ An entry names the alternative, says what the KB states instead, and gives the r
 **Why:** an ability is an ability to take part in a kind of event, and the event vocabulary already carries the structure abilities need. `(genl flying travelling)` makes "can fly implies can travel" fall out of the event hierarchy with no parallel ability hierarchy to keep in step, and travelling being a `causal_event` is stated once, for the events and the abilities together.
 
 
-### An event's doer is a thing
+### An event's doer is causal, and an intentional doer is an agent
 
 **Alternative:** type `doneBy`'s second argument as `agent`, `animal` or `organism`, so that only something that can act brings an event about.
 
-**Instead:** `abstract.txt` declares `thing` on the second argument of `doneBy` and of its spec `performedBy`.
+**Instead:** `abstract.txt` declares `causal` on the second argument of `doneBy` and `agent` on the second argument of its spec `performedBy`.
 
-**Why:** a machine, a process or a storm brings events about as well as a person or an animal does. `agent` names a registered participant rather than something that can act, and no type below `thing` covers every doer. A narrower type on the position would conclude every doer a member of it under the assertive reading, a machine included. `performedBy`, the intentional case, carries the narrower claim.
+**Why:** a machine, a process or a storm brings events about as well as a person or an animal does. `agent` takes only a doer that acts for ends of its own, which a machine, a process and a storm do not. `agent` on `doneBy` would conclude every machine that does an event an agent under the assertive reading. Bringing a happening about is causing it, so every doer can be a cause, and `causal` covers them all. An acausal thing, such as a number or a time, does nothing. `performedBy` is intentional initiation, which is acting for an end, so its doer is an agent.
 
 
 ### Food and body part overlap

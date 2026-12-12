@@ -24,10 +24,10 @@
 ;; the kinds below them) are stated here too, with their comments, genl edges and
 ;; disjointness. A context that does not see CxTra reads none of them.
 ;;
-;; Among the computing relations, two positions declare `thing`. Position 1 of agentHasTool holds whatever can use a
-;; tool, and the upper ontology ships no type for that: registered_agent names a
-;; registered koinii participant (resources/kb/koinii/CxRegistry.txt). Position 3 of
+;; Among the computing relations, one position declares `thing`: position 3 of
 ;; toolArgType holds a type of any kind, so it declares (genlArg toolArgType 3 thing).
+;; Position 1 of agentHasTool declares `agent`, since using a tool is acting with it
+;; toward an end.
 ;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare `causal`,
 ;; which software and a physical tool share (the comment above agentHasTool says why).
 
@@ -52,6 +52,20 @@
 ;; machine, such as a Turing machine taken as a mathematical object, is not a
 ;; computational system; it would be a type of its own, on the atemporal side.
 (set/monotonic (genl computational_system causal))
+
+;; A software agent is a computational system with ends of its own.  Holding an end and
+;; acting toward it separates a software agent from the rest of computational_system:
+;; a cron job and a webhook run when triggered and serve their owner's ends.
+;; software_agent inherits computational_system's separations and agent's.  It states
+;; none from party: the KB does not state whether a sentient construct, a person, is a
+;; computational system.
+(unary_predicate software_agent)
+(comment software_agent "A computational system that acts for ends of its own: a running program that holds a goal and takes steps to bring it about. Running on a schedule or in answer to an event does not make a program a software agent.")
+(set/monotonic (time_invariant_relation software_agent))
+(positiveExampleComment software_agent "a repair program that wants a failing build green and takes steps to make it pass")
+(negativeExampleComment software_agent "a cron job: it runs at the times its owner set, for its owner's end")
+(negativeExampleComment software_agent "a webhook: it answers each request it receives, for its owner's end")
+(set/monotonic (intersection software_agent agent computational_system))
 
 (unary_predicate software_tool)
 (comment software_tool "A computational system that performs one bounded operation each time an agent invokes it.")
@@ -213,7 +227,7 @@
 (comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent: ?agent can use ?tool, invoking it if it is software and wielding, wearing or riding it if it is not. ?tool is any causal thing, software or physical, e.g. a command-line program, a hammer or a jetpack.")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
-(arg agentHasTool 1 thing)
+(arg agentHasTool 1 agent)
 (arg agentHasTool 2 causal)
 
 (comment probesPredicate "(probesPredicate ?tool ?predicate) means that an invocation of ?tool can return evidence about a sentence whose predicate is ?predicate.")
@@ -226,10 +240,10 @@
 ;; toolEnablesAbility links a tool to the happening kinds whoever has the tool can be
 ;; the doer of, and the rule below reads able from it and agentHasTool.  The
 ;; rule is a default, so a monotonic (not (able ?agent ?kind)) defeats it, e.g. for
-;; a tool that is broken or withdrawn.  It is guarded by (causal ?agent): position 1 of
-;; agentHasTool declares thing and position 1 of able declares causal, so an
-;; unguarded rule would conclude causal of whatever has a tool.  The agent is the doer
-;; and the tool the instrument, so nothing here concludes able of the tool.
+;; a tool that is broken or withdrawn.  It is guarded by (agent ?agent): whatever uses a
+;; tool acts toward an end, so the doer the rule concludes able is an agent, which is
+;; also what position 1 of agentHasTool declares.  The agent is the doer and the tool
+;; the instrument, so nothing here concludes able of the tool.
 (comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is any causal thing, software or physical: a tool that fetches an image and returns what it shows enables image_viewing, and a jetpack enables flying.")
 (binary_predicate toolEnablesAbility)
 (set/monotonic (time_varying_relation toolEnablesAbility))
@@ -237,7 +251,7 @@
 (genlArg toolEnablesAbility 2 happening)
 
 (set/defaultRule (set/forwardRule
-  (implies (and (agentHasTool ?agent ?tool) (toolEnablesAbility ?tool ?kind) (causal ?agent))
+  (implies (and (agentHasTool ?agent ?tool) (toolEnablesAbility ?tool ?kind) (agent ?agent))
            (able ?agent ?kind))))
 ;; CxBiology concludes (not (able ?x flying)) of every penguin, at the class
 ;; of the penguin fact, so a known-true penguin with a jetpack would lose its flight to
@@ -285,9 +299,10 @@
 ;; runsOn: a tool, a file, a version or a name of a container is not thereby one of its
 ;; host, nor the reverse.
 ;;
-;; Position 2 of runsOn, and position 1 of onNetwork and of hostnameOf, declare `thing`.
-;; Each holds a computer or a computational system, one tangible and one intangible, and
-;; the upper ontology ships no type above the two but thing.  Position 2 of each
+;; Position 2 of runsOn declares `causal`: a host is a computer or a computational
+;; system, one tangible and one intangible, and causal is above both, since a host does
+;; the executing.  Position 1 of onNetwork and of hostnameOf declares `thing`: whatever a
+;; network addresses or a hostname names, a host, a device or a service.  Position 2 of each
 ;; clusterNode relation declares `computational_system`: a cluster's node is the operating
 ;; system install its node agent runs in, which runsOn a computer for a bare-metal node
 ;; and runsOn a hypervisor for a virtual one.
@@ -338,7 +353,7 @@
 (set/monotonic (instance_relation_predicate runsOn))
 (set/monotonic (time_varying_relation runsOn))
 (arg runsOn 1 computational_system)
-(arg runsOn 2 thing)
+(arg runsOn 2 causal)
 (set/monotonic (transitive runsOn))
 
 (unary_predicate kubernetes_cluster)
@@ -545,10 +560,10 @@
   (implies (and (able ?principal ?kind) (deployAccessOf ?resource ?kind))
            (able ?principal (WriteAccessFn ?resource)))))
 
-(comment custodianOf "(custodianOf ?person ?thing) means that ?person is responsible for keeping ?thing in working order: the one to call when it breaks. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
+(comment custodianOf "(custodianOf ?agent ?thing) means that ?agent is responsible for keeping ?thing in working order: the one to call when it breaks. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
 (set/monotonic (instance_relation_predicate custodianOf))
 (set/monotonic (time_varying_relation custodianOf))
-(arg custodianOf 1 person)
+(arg custodianOf 1 agent)
 (arg custodianOf 2 thing)
 
 ;; ==== file paths ===============================================================
@@ -628,8 +643,7 @@
 ;; read back through pullRequestOf, value last.  Its status is its membership in the
 ;; status kinds below pull_request, and like any membership it holds over the time of the
 ;; context it is stated in.
-;; holdsReadyLatch says whose call it is that a repository's drafts are ready, and is not
-;; a grant.  Merging is an access kind, and a grant of it is (able ?principal
+;; Merging is an access kind, and a grant of it is (able ?principal
 ;; (MergeAccessFn ?repository)).  Every merge changes its repository's target branch, so
 ;; merge_access is below write_access, and a default rule of the form the admin and
 ;; deploy rules above take concludes write access over the same repository.  A role
@@ -682,12 +696,6 @@
 (arg pullRequestOf 1 forge_repository)
 (arg pullRequestOf 2 positive_integer)
 (arg pullRequestOf 3 pull_request)
-
-(comment holdsReadyLatch "(holdsReadyLatch ?person ?repository) means that a draft pull request of ?repository waits on ?person to mark it ready or clear it to be. Not a permission: it grants no ability over ?repository, and an ability holder need not hold it.")
-(set/monotonic (instance_relation_predicate holdsReadyLatch))
-(set/monotonic (time_varying_relation holdsReadyLatch))
-(arg holdsReadyLatch 1 person)
-(arg holdsReadyLatch 2 forge_repository)
 
 (unary_predicate merge_access)
 (comment merge_access "Merging a pull request into a repository under a grant. A merge changes the repository's target branch, so every merge is a write.")
@@ -744,8 +752,8 @@
 (set/monotonic (reflexive subInformationOf))
 (genl subInformationOf intangiblePartOf)
 
-;; Position 1 names the presenting agent; the upper ontology ships no type for one
-;; (core.txt's believes states the same of its believer position), so it declares thing.
+;; Position 1 names the presenting agent, and presenting a sentence as true is a speech
+;; act of something with ends of its own, so it declares agent, as believes does.
 ;; Position 2 holds a sentex handle (sentexHandle H), which the engine mints with no
 ;; result type, so it declares thing too, as koinii's endorses does (CxSpeechActs), and
 ;; sentex_handle_term quoted, so a text KB writes it as an (ist Cx S) reference.
@@ -753,7 +761,7 @@
 (binary_predicate agentClaims)
 (set/monotonic (time_varying_relation agentClaims))
 (set/monotonic (instance_relation_predicate agentClaims))
-(arg agentClaims 1 thing)
+(arg agentClaims 1 agent)
 (arg agentClaims 2 thing)
 (quotedArg agentClaims 2 sentex_handle_term)
 (target_following_predicate agentClaims)
@@ -886,12 +894,12 @@
 (quotedArg nameString 2 string)
 
 ;; ==== perception ==========================================================
-;; Arg 1 of every perception relation names the perceiver and declares `thing`: vaelii's
-;; `registered_agent` names a registered koinii participant
-;; (resources/kb/koinii/CxRegistry.txt), which is a membership mark for an adjudication
-;; registry rather than a general type for an entity with agency, and the upper ontology
-;; ships no such type.  `seeImage` and `watchVideo`'s second argument is a thing of any
-;; kind, so it declares `thing` too.
+;; Arg 1 of every perception relation names the perceiver and declares `causal`:
+;; taking something in through a sense changes the perceiver, and an acausal thing, such
+;; as a number, perceives nothing.  agent does not fit: an organization is an agent and
+;; has no senses.  No type of perceiver is stated, so causal is the tightest type that
+;; covers every perceiver.  `seeImage` and `watchVideo`'s second argument is a thing of any kind, so it
+;; declares `thing`.
 ;;
 ;; `sees` types its second argument `spatial`, and an image or a video need not be
 ;; located.  A genl edge from seeImage or watchVideo to sees would carry that declaration
@@ -903,14 +911,14 @@
          "(perceives ?perceiver ?perceived) means ?perceiver takes in ?perceived through some sense. The most general perception relation; sees specializes it, and seeImage and watchVideo reach it through sees for a spatial second argument.")
 (set/monotonic (instance_relation_predicate perceives))
 (set/monotonic (time_varying_relation perceives))
-(arg perceives 1 thing)
+(arg perceives 1 causal)
 (arg perceives 2 spatial)
 
 (comment sees
          "(sees ?seer ?seen) means ?seer takes in ?seen through sight. Spec of perceives.")
 (set/monotonic (instance_relation_predicate sees))
 (set/monotonic (time_varying_relation sees))
-(arg sees 1 thing)
+(arg sees 1 causal)
 (arg sees 2 spatial)
 (genl sees perceives)
 
@@ -918,7 +926,7 @@
          "(seeImage ?seer ?image) means ?seer takes in a static image through sight and perceives what it shows. Its second argument is the image itself, which need not be located, so it concludes sees only of a spatial image (the rule below).")
 (set/monotonic (instance_relation_predicate seeImage))
 (set/monotonic (time_invariant_relation seeImage))
-(arg seeImage 1 thing)
+(arg seeImage 1 causal)
 (arg seeImage 2 thing)
 (set/forwardRule
   (implies (and (seeImage ?x ?y) (spatial ?y))
@@ -928,7 +936,7 @@
          "(watchVideo ?watcher ?video) means ?watcher takes in a video, a temporal sequence of images, through sight. The video need not be located, so it concludes sees only of a spatial video (the rule below).")
 (set/monotonic (instance_relation_predicate watchVideo))
 (set/monotonic (time_invariant_relation watchVideo))
-(arg watchVideo 1 thing)
+(arg watchVideo 1 causal)
 (arg watchVideo 2 thing)
 (set/forwardRule
   (implies (and (watchVideo ?x ?y) (spatial ?y))

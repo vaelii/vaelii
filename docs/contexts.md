@@ -229,8 +229,7 @@ Data hangs below CxWell.
     ?number)`, with `pullRequestOf` its corresponding predicate, value last.
     Its status is its membership in time-varying kinds: `open_pr`, `merged_pr` and
     `closed_pr` partition `pull_request`, and `draft_pr` and `ready_pr` partition
-    `open_pr`. A membership takes no time argument. `(holdsReadyLatch ?person ?repository)`
-    says whose call it is that a repository's drafts are ready, and is not a grant.
+    `open_pr`. A membership takes no time argument.
     `merge_access` is below `write_access`, `(able ?principal (MergeAccessFn
     ?repository))` states a grant of it, with `mergeAccessOf` its functional
     corresponding predicate, and a default rule concludes write access over the same

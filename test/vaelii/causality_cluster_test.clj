@@ -271,8 +271,10 @@
       (is (v/ask? kb (list 'binary_predicate p) 'CxUniverse))
       (is (v/ask? kb (list 'instance_relation_predicate p) 'CxUniverse))
       (is (v/ask? kb (list 'arg p 1 'happening) 'CxUniverse) "the first position is the happening")))
-  (is (v/ask? kb '(arg doneBy 2 thing) 'CxUniverse)
-      "an unrestricted doer has an explicit bound")
+  (is (v/ask? kb '(arg doneBy 2 causal) 'CxUniverse)
+      "a doer is a cause, and need not be an agent")
+  (is (v/ask? kb '(arg performedBy 2 agent) 'CxUniverse)
+      "an intentional doer acts for an end, so it is an agent")
   (is (v/ask? kb '(genl performedBy doneBy) 'CxUniverse)
       "performedBy specializes doneBy"))
 
