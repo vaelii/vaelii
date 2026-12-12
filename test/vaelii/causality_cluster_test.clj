@@ -4,7 +4,7 @@
   "The situation/causality cluster: situation, fluent, happening,
   uninterrupted_situation, static_situation, event (the state-of-affairs hierarchy under
   temporal), and causal/acausal (whether a thing can occupy a cause slot), with every
-  event causal.
+  situation causal.
   The tests hold that the cluster loads, that the `intersection`-defined kinds get
   their genls and membership from the CxUniverse intersection rules, and that an event
   reads causal and clashes with acausal."
@@ -180,8 +180,13 @@
         (str p " declares its first position once")))
   (is (true? (v/ask? kb '(arg happens 1 temporal) 'CxUniverse))))
 
-;; ---- every event can be a cause -------------------------------------------
-;; An event changes the state of what realizes it, so every event can fill a cause slot.
+;; ---- every situation can be a cause ---------------------------------------
+;; An event changes what realizes it, and a static situation causes what it enables.
+
+(tu/deftest-kb situation-is-a-kind-of-causal
+  (is (true? (v/genl? kb 'situation 'causal 'CxUniverse)) "situation genl causal")
+  (doseq [k '[fluent happening uninterrupted_situation static_situation]]
+    (is (true? (v/genl? kb k 'causal 'CxUniverse)) (str k " reaches causal through situation"))))
 
 (tu/deftest-kb event-is-a-kind-of-causal
   (is (true? (v/genl? kb 'event 'causal 'CxUniverse)) "event genl causal")
@@ -210,6 +215,14 @@
         "an acausal thing is not concluded causal")
     (is (not (believes? kb (list 'event Record) 'CxUniverse))
         "nor an event")))
+
+(tu/deftest-kb a-static-situation-stated-acausal-is-a-clash
+  (tu/with-terms [DoorOpen]
+    (v/assert kb (list 'static_situation DoorOpen) 'CxUniverse)
+    (is (true? (v/ask? kb (list 'causal DoorOpen) 'CxUniverse))
+        "a static situation with no causal stated is concluded causal")
+    (is (true? (tu/stored-in-clash? kb (list 'acausal DoorOpen) 'CxUniverse))
+        "the acausal membership meets the derived causal across the partition of thing")))
 
 ;; ---- the divisions are declared disjoint ---------------------------------
 

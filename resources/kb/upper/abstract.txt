@@ -494,7 +494,7 @@
 (negativeExampleComment acausal "a cause")
 
 ;; core.txt states (partition thing causal acausal), (genl causal temporal), (genl
-;; atemporal acausal) and (genl event causal).
+;; atemporal acausal) and (genl situation causal).
 
 ;; Anything with mass can fill a cause slot: the rock dented the car. tangible is
 ;; core.txt's, and the edge is stated here beside causal's comment; with the partition it

@@ -504,11 +504,12 @@
 (set/monotonic (intersection static_situation uninterrupted fluent))
 (set/monotonic (intersection event uninterrupted happening))
 (set/monotonic (partition uninterrupted_situation static_situation event))
-;; Every event can be a cause: an event changes the state of what realizes it.  A
+;; Every situation can be a cause.  An event changes the state of what realizes it, and a
+;; static situation causes what it enables: a stale cache causes a wrong answer.  A
 ;; Cambridge change is the same event as its plainly phrased version, and that event is
 ;; causal; which participant is the cause is a separate question.  The partition of thing
-;; then keeps every event out of acausal.
-(set/monotonic (genl event causal))
+;; then keeps every situation out of acausal.
+(set/monotonic (genl situation causal))
 ;; A time is the time it is for as long as it exists, and a situation is the situation it
 ;; is: an event cannot stop being an event and go on existing.  So every spec of time and
 ;; every spec of situation is time-invariant, time and situation included.  The
