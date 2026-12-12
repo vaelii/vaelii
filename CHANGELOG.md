@@ -30,6 +30,24 @@ it — `git show v0.16.0:CHANGELOG.md`.
   the abstract content it carries, such as `information`, as `acausal`.
   *Breaks:* `causal_event`, `acausal_event`, `situation`, `event`, `tool_receipt`
 
+- **A pull request, a hosted repository, a Discord message and a communication channel
+  are causal.** People act on each of them, and each stays one object while its content
+  changes. In `CxTra.txt`, `pull_request`, `forge_repository` and `discord_message` are
+  placed below `causal` and `intangible` and no longer below `digital_artifact`. So none
+  of them, nor `open_pr`, `merged_pr`, `closed_pr`, `draft_pr` or `ready_pr`, reads
+  `information` or `acausal`. `communication_channel`, and `discord_channel` below it, is
+  placed below `causal` in place of `acausal`. The content each one holds stays
+  information: a codebase is a `conceptual_work`, and a message's text is `information`.
+  Each is stated disjoint from `situation`, `computational_system` and `organization`,
+  and each but `communication_channel` from `person`, which `aspatial` already keeps
+  apart from a channel. The partition of `thing` no longer separates these pairs.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* state the content as `information`. Relate the object to its content
+  with `carries`. A query that read one of these kinds as `information` reads the
+  content. Any of them stated `acausal` is now a clash.
+  *Breaks:* `pull_request`, `open_pr`, `merged_pr`, `closed_pr`, `draft_pr`, `ready_pr`,
+  `forge_repository`, `discord_message`, `communication_channel`, `discord_channel`
+
 ### Fix: inference
 
 - **A backward proof answers no conclusion the forward chainer holds inert for an argument

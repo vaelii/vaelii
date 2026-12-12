@@ -39,7 +39,7 @@
   (doseq [t '[discord_message DiscordMessageFn discordMessageOf discordMessageClaims]]
     (is (= 1 (count (v/sentexes-matching kb (list 'comment t '?c) CPT)))
         (str t " carries one comment in the theory")))
-  (is (holds-genl 'discord_message 'digital_artifact CPT))
+  (is (holds-genl 'discord_message 'causal CPT))
   (is (holds-ask '(quotedArg DiscordMessageFn 1 string) CPT))
   (is (holds-ask '(result DiscordMessageFn discord_message) CPT))
   (is (holds-ask '(functionCorrespondingPredicate DiscordMessageFn discordMessageOf 2) CPT))
@@ -51,6 +51,23 @@
     (is (holds-ask '(arg discordMessageClaims 1 discord_message) CPT))
     (is (holds-ask '(arg discordMessageClaims 2 thing) CPT))
     (is (following? 'discordMessageClaims))))
+
+;; A posted message is an object people reply to, edit and delete, so it can be a cause.
+;; Its text is information.
+(tu/deftest-kb a-message-is-causal-and-not-information
+  (is (holds-genl 'discord_message 'causal CPT))
+  (is (holds-genl 'discord_message 'intangible CPT))
+  (is (not (holds-genl 'discord_message 'information CPT)))
+  (is (not (holds-genl 'discord_message 'digital_artifact CPT)))
+  (is (not (holds-genl 'discord_message 'acausal CPT)))
+  (doseq [d '[situation computational_system person organization]]
+    (is (v/disjoint? kb 'discord_message d CPT) (str "a message is disjoint from " d)))
+  (tu/with-terms [CxDesk]
+    (desk! kb CxDesk)
+    (v/assert kb (list 'discordMessageOf "175928847299117063" message) CxDesk)
+    (is (holds-ask (list 'causal message) CxDesk) "a message named by its id reads causal")
+    (is (true? (tu/stored-in-clash? kb (list 'acausal message) CxDesk))
+        "a message stated acausal meets the derived causal across the partition of thing")))
 
 (tu/deftest-kb a-message-claims-a-sentex-by-handle
   (tu/with-terms [CxDesk Speaker]

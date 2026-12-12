@@ -225,9 +225,9 @@ Data hangs below CxWell.
     states a grant of it, with `fileLookupOf` its corresponding predicate. Lookup
     entails no read access.
   - **pull requests** — a `pull_request` of a `forge_repository` (both below
-    `digital_artifact`) is named by the reifiable `(PullRequestFn ?repository
-    ?number)`, with `pullRequestOf` its corresponding predicate, value last.
-    Its status is its membership in time-varying kinds: `open_pr`, `merged_pr` and
+    `causal` and `intangible`, and neither `information`) is named by the reifiable
+    `(PullRequestFn ?repository ?number)`, with `pullRequestOf` its corresponding
+    predicate, value last. Its status is its membership in time-varying kinds: `open_pr`, `merged_pr` and
     `closed_pr` partition `pull_request`, and `draft_pr` and `ready_pr` partition
     `open_pr`. A membership takes no time argument. `(holdsReadyLatch ?person ?repository)`
     says whose call it is that a repository's drafts are ready, and is not a grant.
@@ -253,11 +253,12 @@ Data hangs below CxWell.
     that a `discord_message`, named by its snowflake id as a string through the
     reifiable `DiscordMessageFn`, asserts sentex H; it is typed and marked as
     `agentClaims` is, so it does not outlive H, and records where a claim came from,
-    not that it is true. `(nameString ?thing ?name)` takes a thing of any kind and
-    a string, and a thing can have more than one name string.
+    not that it is true. A `discord_message` is `causal` and not `information`, and
+    its text is information it carries. `(nameString ?thing ?name)` takes a thing of
+    any kind and a string, and a thing can have more than one name string.
   - **Discord channel permissions** — a `communication_channel` is an established
-    logical route or shared venue for transmitting messages. Channels are aspatial,
-    temporal and acausal, and therefore intangible. An empty available venue is still
+    logical route or shared venue for transmitting messages. Channels are aspatial
+    and causal, and therefore intangible and temporal. An empty available venue is still
     a channel. A physical carrier,
     bare frequency, address or message content is not itself such a channel.
     `discord_channel` specializes this kind. `DiscordChannelFn` names a channel or thread by
