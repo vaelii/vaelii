@@ -450,20 +450,35 @@
   (when-let [dj? (and (symbol? t) (tax/separation-test tax t context))]
     (held-separation kb tax dj? (:types (types x)) t context)))
 
+(defn- negation-exists?
+  "Does a reader at `context` believe a sentex that says or entails `(not (t x))`?  Read
+  through the matcher, so a stored denial of a supertype of `t` answers too, and a closed
+  extent's negation as failure does not: this reads stored sentexes, not the provers.
+  `negation-handles`' emptiness, read without ordering the handles: `handle-namings` with
+  `all?` names every match, so an empty answer is an empty `matches-visible`."
+  [kb t x context]
+  (binding [res/*cut-every-fan?* true]
+    (boolean (seq (res/matches-visible kb (list 'not (list t x)) context)))))
+
 (defn- outside-declared-type?
   "Does `arg` fail the `(arg P n t)` demand, as seen from `context`?  The separated type
   for a symbol, true for a value provably outside `t` (`value-outside?`), else nil.
 
-  A symbol is read open-world: it violates the demand only when it believes a type the
-  taxonomy separates from `t` (`separated-type`).  A value is typed by what it is:
-  `value-kind` reads its EDN kind, which sits in the `genl` lattice of core.txt.  A `t` that
-  refines the value's kind (`(genl ip_address string)`) convicts only where `t` is separated
-  from one of its kinds.  A `t` outside the hierarchy is not judged, as in
-  `args-quoted-problem`.  A compound is not answered here: `convicting-result-type` reads its
-  function and `nested-input-problem` reads its inputs."
+  A symbol is read open-world: it violates the demand when it believes a type the taxonomy
+  separates from `t` (`separated-type`), or, under the constraint-only reading, when a
+  stored sentex denies `(t arg)` (`negation-exists?`, `::denied`).  A value is typed by its
+  EDN kind, which sits in core.txt's `genl` lattice.  A `t` that refines the value's kind
+  (`(genl ip_address string)`) convicts only where `t` is separated from one of its kinds;
+  a `t` outside the hierarchy is not judged, as in `args-quoted-problem`.  A compound is
+  answered by `convicting-result-type` and `nested-input-problem`, not here."
   [kb tax types arg t context]
   (if (checkable-term? arg)
-    (when (convicts-symbols?) (separated-type kb tax types arg t context))
+    (when (convicts-symbols?)
+      (or (separated-type kb tax types arg t context)
+          (when (and (not *assertive-arg-types?*)
+                     (symbol? t)
+                     (negation-exists? kb t arg context))
+            ::denied)))
     (let [ks (value-kinds arg)]
       (when (seq ks)
         (and (symbol? t)
@@ -551,14 +566,18 @@
 (defn- arg-type-violation
   "The `:arg-type` violation of `arg` at position `n` under a demand for `t`, its message
   ending in `clause`.  `out` is `outside-declared-type?`'s answer: a separated type names
-  the held type in `:disjoint-with`, and under the entailing reading marks the conviction
-  `:weighed?` (`entailment-covers?`)."
+  the held type in `:disjoint-with`, `::denied` names the believed denial, and under the
+  entailing reading a separated type marks the conviction `:weighed?`
+  (`entailment-covers?`)."
   [sentence arg t n out clause]
   (cond-> {:type :arg-type :sentence sentence :arg arg :expected t :position n
            ;; `pr-str`, so a convicted string reads as one — it prints the same as `str`
            ;; for every term that could already be convicted here
            :message (str "arg constraint: " (pr-str arg) " must be a " t
-                         (when (symbol? out) (str " — " arg " is a " out ", disjoint from " t))
+                         (cond
+                           (= ::denied out)
+                           (str " — " (pr-str (list 'not (list t arg))) " is believed")
+                           (symbol? out) (str " — " arg " is a " out ", disjoint from " t))
                          clause)}
     (symbol? out)             (assoc :disjoint-with out)
     (and (symbol? out) (entailment-covers? arg)) (assoc :weighed? true)))

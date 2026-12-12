@@ -344,7 +344,7 @@
       (is (empty? (filter #(= CxProbe (:context %)) (tu/premise-wff-problems kb)))
           "and the sweep reports nothing"))))
 
-(tu/deftest-kb ^:red a-premise-against-a-stated-denial-of-its-argument-type-is-reported
+(tu/deftest-kb a-premise-against-a-stated-denial-of-its-argument-type-is-reported
   (testing (str "https://github.com/vaelii/vaelii/issues/306: well-formedness tries to prove"
                 " the denial of what is asserted, and a stated (not (T x)) is such a proof;"
                 " the constraint-only reading reads only a separation from T, so it misses it")
@@ -361,6 +361,27 @@
       (is (= [(list (list GadgetFn relatesTo) Ann Bob)]
              (map :form (filter #(= CxProbe (:context %)) (tu/premise-wff-problems kb))))
           "the sweep reports the premise its argument's denial contradicts"))))
+
+(tu/deftest-kb a-premise-against-a-stated-argument-type-denial-is-reported-in-either-order
+  (testing (str "the denial may arrive after the premise, and retracting it admits the"
+                " premise again")
+    (tu/with-terms [gadget relatesTo GadgetFn Ann Bob CxProbe]
+      (doseq [s [(list 'genl gadget 'thing)
+                 (list 'binary_predicate relatesTo)
+                 (list 'unary_function GadgetFn)
+                 (list 'reifiable_function GadgetFn)
+                 (list 'arg GadgetFn 1 gadget)]]
+        (v/assert kb s CxProbe))
+      (let [premise (list (list GadgetFn relatesTo) Ann Bob)
+            denial  (list 'not (list gadget relatesTo))
+            guilty  (fn [] (map :form (filter #(= CxProbe (:context %))
+                                              (tu/premise-wff-problems kb))))]
+        (v/assert kb premise CxProbe)
+        (is (empty? (guilty)) "the premise alone is admitted")
+        (v/assert kb denial CxProbe {:strength :monotonic})
+        (is (= [premise] (guilty)) "the denial arriving last reports the premise")
+        (v/retract! kb (v/handle-of kb denial CxProbe))
+        (is (empty? (guilty)) "retracting the denial admits the premise again")))))
 
 (def ^:private undeclared-positions
   "The argument positions of arity **2 and up** that the shipped text contexts declare with

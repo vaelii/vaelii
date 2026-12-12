@@ -614,9 +614,9 @@
   argument declarations, as `{:context c :form f :problems [problem …]}` in premise order.
   Each premise is read as a KB file writes it (`text/premise-entries`), with every reified
   constant expanded to the application it denotes.  The `natFormula` rows are skipped.
-  That reading convicts an argument only for a type the taxonomy separates from the
-  declared one: a premise is reported when it contradicts its constraints.  Stores nothing
-  and draws no entailment."
+  That reading convicts an argument for a type the taxonomy separates from the declared
+  one, or for a stored `(not (T x))`: a premise is reported when it contradicts its
+  constraints.  Stores nothing and draws no entailment."
   [kb]
   (let [recs (:records kb)]
     (binding [argument/*assertive-arg-types?* false]

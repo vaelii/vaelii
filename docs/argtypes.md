@@ -267,10 +267,14 @@ Two things still convict, because no membership can be derived of them:
 - a **value**, which carries its type in its syntax — `5` is not a `string`;
 - a **function application**, typed by its function's declared `result`.
 
-The constraint-only reading (`VAELII_ASSERTIVE_ARG_TYPES=0`) derives nothing and convicts a
-symbol holding a type the taxonomy separates from the declared one, as
-[taxonomy.md](taxonomy.md) describes. A symbol whose types neither reach nor are separated
-from the declared type is admitted: its other type is unknown, and an unknown type stands.
+The constraint-only reading (`VAELII_ASSERTIVE_ARG_TYPES=0`) derives nothing. It convicts a
+symbol holding a type the taxonomy separates from the declared one, or one a stored denial
+of the declared type or of a supertype of it refutes, as [taxonomy.md](taxonomy.md)
+describes. Only a stored denial counts: a closed extent's negation as failure is an
+inference about the KB's contents, not a stored sentex, so it refutes no argument
+(`ontology_test/a-member-a-closed-extent-refutes-is-admitted-as-a-theory-revision`). A
+symbol whose types neither reach nor are separated from the declared type is admitted: its
+other type is unknown, and an unknown type stands.
 The separation is read over a route whose climbs from the two types the context sees over
 `:monotonic` edges (`clashes/strict-separating-keys`), as the clash reports read it. A
 climb over a `:default` edge is an edge reading the declared membership undercuts

@@ -54,6 +54,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#324](https://github.com/vaelii/vaelii/issues/324))
   [time.md](docs/time.md#the-calendar-clock)
 
+### Fix: argtypes
+
+- **Under the constraint-only reading, a stored `(not (T x))` convicts an argument declared
+  to be a `T`.** The premise sweep reports a premise whose argument's declared type a
+  believed denial refutes, where the reading had convicted only by a taxonomy separation. A
+  closed extent's negation as failure is not read, so a theory revision is still admitted.
+  ([#306](https://github.com/vaelii/vaelii/issues/306))
+  [argtypes.md](docs/argtypes.md#an-argument-constraint-derives-try-assert-refuses-a-separated-argument)
+
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
 
 | Area | Change |
