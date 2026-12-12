@@ -90,7 +90,7 @@
     (initially (AwakeFn Whiskers))
     (initially (IndoorsFn Whiskers))
 
-    (causal_event CatFallsAsleep) (causal_event CatWakes)
+    (event CatFallsAsleep) (event CatWakes)
 
     (happens CatFallsAsleep ThreeOClock)
     (initiates CatFallsAsleep (AsleepFn Whiskers) ThreeOClock)

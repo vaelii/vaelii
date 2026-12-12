@@ -9,8 +9,8 @@
   The eleven relations, their argument declarations and the sixteen kinds the relations
   are typed over are all stated in CxTra, so a context reads a kind's `genl` edges and
   its disjointness only where it sees the theory: CxUniverse and CxWell read none.
-  One default rule reads a causal agent's `able` from its tools; no rule
-  concludes an invocation causal or acausal from its tool."
+  One default rule reads a causal agent's `able` from its tools.  An invocation and a
+  receipt are events, and so causal whatever the tool."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -81,7 +81,8 @@
     (is (tu/holds-genl 'computational_system 'causal CPT))
     (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
     (is (tu/holds-genl 'write_capable_software_tool 'causal CPT))
-    (is (tu/holds-genl 'tool_receipt 'acausal_event CPT))
+    (is (tu/holds-genl 'tool_receipt 'event CPT))
+    (is (tu/holds-genl 'tool_receipt 'causal CPT))
     (is (tu/holds-genl 'tool_invocation 'event CPT))
     (is (tu/holds-genl 'ipv4_address 'ip_address CPT))
     (is (tu/holds-genl 'ipv6_address 'ip_address CPT))
@@ -114,15 +115,16 @@
         (is (v/isa? kb call 'event CxDesk))))
     (testing "the second argument of receipt is derived a tool_receipt"
       (is (v/isa? kb Slip 'tool_receipt CxDesk))
-      (is (v/isa? kb Slip 'acausal CxDesk)))
+      (is (v/isa? kb Slip 'causal CxDesk) "a tool receipt is an event, and so causal"))
     (testing "the first argument of resourceUrl is derived a media_resource"
       (is (v/isa? kb Clip 'media_resource CxDesk))
       (is (v/isa? kb Clip 'information CxDesk)))
-    ;; Two rewrites reach a rule concluding either side from a tool.  Unbounded, the node
+    ;; An invocation is an event, so causal whatever its tool.  Unbounded, the node
     ;; engine expands every CxWell rule concluding a spec of `causal`, about 30x per level.
-    (testing "no rule of the theory concludes either side of an invocation from its tool"
-      (doseq [call [CallOne CallTwo] side '[causal acausal]]
-        (is (false? (v/provable? kb (list side call) CxDesk {:max-depth 2})) (str call " " side))))
+    (testing "an invocation is causal as every event is, and never acausal"
+      (doseq [call [CallOne CallTwo]]
+        (is (true? (v/provable? kb (list 'causal call) CxDesk {:max-depth 2})) (str call " causal"))
+        (is (false? (v/provable? kb (list 'acausal call) CxDesk {:max-depth 2})) (str call " acausal"))))
     (testing "no clash is reported"
       (is (empty? (filter #(some #{CallOne CallTwo Grep Remove Slip Clip}
                                  (flatten (map :sentence (:sides %))))
@@ -254,14 +256,14 @@
     (testing "an acausal thing in a tool position is convicted under the constraint-only reading"
       (v/assert kb (list 'genlCx CxOdd 'CxWell) 'CxUniverse)
       (v/assert kb (list 'genlCx CxOdd CPT) 'CxUniverse)
-      (v/assert kb (list 'tool_receipt Slip) CxOdd)
+      (v/assert kb (list 'information Slip) CxOdd)
       (v/assert kb (list 'seat Pod) CxOdd)
       (is (= [:arg-type] (problem-types (list 'agentHasTool Pod Slip) CxOdd))
-          "a tool receipt is an acausal event")
+          "a piece of information is acausal")
       (is (= [:arg-type] (problem-types (list 'toolEnablesAbility Slip 'image_viewing) CxOdd))))
     (testing "and under the default reading, the declaration concludes an acausal tool causal, which clashes"
       (tu/with-entailing
-        (v/assert kb (list 'tool_receipt Note) CxOdd)
+        (v/assert kb (list 'information Note) CxOdd)
         (v/assert kb (list 'agentHasTool Pod Note) CxOdd)
         (is (tu/holds-ask (list 'causal Note) CxOdd))
         (is (seq (filter #(some #{Note} (flatten (map :sentence (:sides %))))

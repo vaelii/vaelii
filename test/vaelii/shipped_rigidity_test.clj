@@ -184,7 +184,7 @@
   (all-of-kind kb 'time_invariant_relation
                '[time uninterrupted_time intermittent_time time_interval time_point
                  situation uninterrupted_situation fluent happening event static_situation
-                 causal_event]
+                 spatial_event]
                'CxUniverse)
   (testing "a spec stated after the rules"
     (tu/with-terms [lunchHour lunchBreak]

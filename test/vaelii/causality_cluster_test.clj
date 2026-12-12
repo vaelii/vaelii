@@ -3,10 +3,11 @@
 (ns vaelii.causality-cluster-test
   "The situation/causality cluster: situation, fluent, happening,
   uninterrupted_situation, static_situation, event (the state-of-affairs hierarchy under
-  temporal), causal/acausal (whether a thing
-  can occupy a cause slot), and causal_event/acausal_event defined via `intersection`.
-  The tests hold that the cluster loads and that the `intersection`-defined kinds get
-  their genls and membership from the CxUniverse intersection rules."
+  temporal), and causal/acausal (whether a thing can occupy a cause slot), with every
+  event causal.
+  The tests hold that the cluster loads, that the `intersection`-defined kinds get
+  their genls and membership from the CxUniverse intersection rules, and that an event
+  reads causal and clashes with acausal."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -179,32 +180,36 @@
         (str p " declares its first position once")))
   (is (true? (v/ask? kb '(arg happens 1 temporal) 'CxUniverse))))
 
-;; ---- causal_event / acausal_event get their genls from intersection ------
+;; ---- every event can be a cause -------------------------------------------
+;; An event changes the state of what realizes it, so every event can fill a cause slot.
 
-(tu/deftest-kb intersection-defined-events-derive-their-genls
-  (is (v/ask? kb (list 'genl 'causal_event 'causal) 'CxUniverse)
-      "the intersection rule makes causal_event a causal")
-  (is (v/ask? kb (list 'genl 'causal_event 'event) 'CxUniverse)
-      "the intersection rule makes causal_event an event")
-  (is (v/ask? kb (list 'genl 'acausal_event 'acausal) 'CxUniverse)
-      "the intersection rule makes acausal_event an acausal")
-  (is (v/ask? kb (list 'genl 'acausal_event 'event) 'CxUniverse)
-      "the intersection rule makes acausal_event an event"))
+(tu/deftest-kb event-is-a-kind-of-causal
+  (is (true? (v/genl? kb 'event 'causal 'CxUniverse)) "event genl causal")
+  (is (true? (v/genl? kb 'spatial_event 'causal 'CxUniverse))
+      "a spec of event reaches causal through event"))
 
-;; ---- membership: a causal event is a causal_event ------------------------
-
-(tu/deftest-kb a-causal-event-instance-is-a-causal-event
+(tu/deftest-kb an-event-instance-reads-causal
   (tu/with-terms [Occurrence]
-    (v/assert kb (list 'causal Occurrence) 'CxUniverse)
     (v/assert kb (list 'event Occurrence) 'CxUniverse)
-    (is (believes? kb (list 'causal_event Occurrence) 'CxUniverse)
-        "something both causal and an event is concluded a causal_event")))
+    (is (true? (v/ask? kb (list 'causal Occurrence) 'CxUniverse))
+        "an event with no causal stated is concluded causal")
+    (is (not (v/ask? kb (list 'acausal Occurrence) 'CxUniverse))
+        "and is not concluded acausal")))
 
-(tu/deftest-kb an-acausal-non-event-is-not-a-causal-event
+(tu/deftest-kb an-event-stated-acausal-is-a-clash
+  (tu/with-terms [Noticing]
+    (v/assert kb (list 'event Noticing) 'CxUniverse)
+    (is (some? (v/handle-of kb (list 'event Noticing) 'CxUniverse)) "the event membership holds")
+    (is (true? (tu/stored-in-clash? kb (list 'acausal Noticing) 'CxUniverse))
+        "the acausal membership meets the derived causal across the partition of thing")))
+
+(tu/deftest-kb an-acausal-thing-is-neither-causal-nor-an-event
   (tu/with-terms [Record]
     (v/assert kb (list 'acausal Record) 'CxUniverse)
-    (is (not (believes? kb (list 'causal_event Record) 'CxUniverse))
-        "an acausal thing that is not an event is not a causal_event")))
+    (is (not (believes? kb (list 'causal Record) 'CxUniverse))
+        "an acausal thing is not concluded causal")
+    (is (not (believes? kb (list 'event Record) 'CxUniverse))
+        "nor an event")))
 
 ;; ---- the divisions are declared disjoint ---------------------------------
 
@@ -216,12 +221,13 @@
   (is (v/disjoint? kb 'static_situation 'event 'CxUniverse)
       "the specialization axis of situation is a partition"))
 
-(tu/deftest-kb causal-event-and-acausal-event-inherit-the-disjointness
-  ;; causal_event genl causal and acausal_event genl acausal (from the intersection
-  ;; rules), and causal is disjoint from acausal — so the two event kinds are disjoint by
-  ;; the genl closure of disjointness, with no separate declaration.
-  (is (= :disjoint (v/subsumption-status kb 'causal_event 'acausal_event))
-      "disjointness reaches the intersection-defined kinds through their genls"))
+(tu/deftest-kb event-and-acausal-inherit-the-disjointness
+  ;; event genl causal, and causal is disjoint from acausal, so event and every acausal
+  ;; kind are disjoint by the genl closure of disjointness, with no separate declaration.
+  (is (= :disjoint (v/subsumption-status kb 'event 'acausal))
+      "disjointness reaches event through its genl")
+  (is (true? (v/disjoint? kb 'event 'time 'CxUniverse))
+      "and reaches each acausal kind, time among them"))
 
 (tu/deftest-kb a-single-thing-cannot-be-both-causal-and-acausal
   (tu/with-terms [Thing]
@@ -452,30 +458,31 @@
 
 (tu/deftest-kb a-causal-event-causes-a-situation
   (tu/with-terms [Spark Blaze Ember]
-    (v/assert kb (list 'causal_event Spark) 'CxUniverse)
-    (v/assert kb (list 'causal_event Blaze) 'CxUniverse)
+    (v/assert kb (list 'event Spark) 'CxUniverse)
+    (v/assert kb (list 'event Blaze) 'CxUniverse)
     (v/assert kb (list 'static_situation Ember) 'CxUniverse)
     (v/assert kb (list 'causes Spark Blaze) 'CxUniverse)
     (v/assert kb (list 'causes Blaze Ember) 'CxUniverse)
     (is (not-any? (fn [c] (some #(= Spark (second (v/sentence-of (v/sentex kb %)))) (:nogood c)))
                   (v/contradictions kb))
-        "a causal event in the cause slot derives no membership that clashes")
+        "an event in the cause slot derives no membership that clashes")
     (is (true? (v/ask? kb (list 'causes Spark Blaze) 'CxUniverse)) "the causation is believed")
     (is (true? (v/ask? kb (list 'causes Spark Ember) 'CxUniverse))
         "a chain of causes is itself a cause")))
 
 (tu/deftest-kb an-acausal-cause-clashes-with-the-causal-membership-the-slot-derives
-  ;; The cause slot derives `(causal Receipt)` beside the stated `(acausal_event Receipt)`,
-  ;; and `(partition thing causal acausal)` places the clash between the two.
-  ;; Forced to the entailing reading: the constraint-only reading mints no `(causal Receipt)`.
+  ;; 3 PM causes nothing, though a clock striking 3 can.  The cause slot derives
+  ;; `(causal Afternoon)` beside the stated `(acausal Afternoon)`, and the partition of
+  ;; thing places the clash between the two.  Forced to the entailing reading: the
+  ;; constraint-only reading mints no `(causal Afternoon)`.
   (tu/with-entailing
-    (tu/with-terms [Receipt Blaze]
-      (v/assert kb (list 'acausal_event Receipt) 'CxUniverse)
+    (tu/with-terms [Afternoon Blaze]
+      (v/assert kb (list 'acausal Afternoon) 'CxUniverse)
       (v/assert kb (list 'situation Blaze) 'CxUniverse)
-      (v/assert kb (list 'causes Receipt Blaze) 'CxUniverse)
-      (let [causal (v/handle-of kb (list 'causal Receipt) 'CxUniverse)]
+      (v/assert kb (list 'causes Afternoon Blaze) 'CxUniverse)
+      (let [causal (v/handle-of kb (list 'causal Afternoon) 'CxUniverse)]
         (is (some? causal))
-        (is (some #(= #{causal (v/handle-of kb (list 'acausal_event Receipt) 'CxUniverse)}
+        (is (some #(= #{causal (v/handle-of kb (list 'acausal Afternoon) 'CxUniverse)}
                       (:nogood %))
                   (v/contradictions kb)))))))
 

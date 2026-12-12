@@ -1525,7 +1525,8 @@ of `uninterrupted` and `time`, and `time_point` and `time_interval` partition it
 `situation` is partitioned into `fluent` and `happening`. `uninterrupted_situation` is the
 intersection of `uninterrupted` and `situation`, and `static_situation` and `event`
 partition it. `static_situation` is the intersection of `uninterrupted` and `fluent`, and
-`event` the intersection of `uninterrupted` and `happening`.
+`event` the intersection of `uninterrupted` and `happening`. `event` is below `causal`:
+an event changes the state of what realizes it, so every event can be a cause.
 
 `spatiotemporal` is by definition the intersection of `physical` and `temporal`. `core.txt`
 places `spatiotemporal` and `nowhere_never` by `genl` edges, not by `intersection`. A

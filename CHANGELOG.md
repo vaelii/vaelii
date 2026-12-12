@@ -14,6 +14,19 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Breaking: shipped ontology
+
+- **Every event can be a cause.** `core.txt` states `(genl event causal)`: an event
+  changes the state of what realizes it, so every event reads `causal`, and the
+  partition of `thing` into `causal` and `acausal` makes an event stated `acausal` a
+  clash. `causal_event` and `acausal_event` are retired. `travelling` (`abstract.txt`)
+  and `tool_receipt` (`CxTra.txt`) are placed below `event`.
+  [taxonomy.md](docs/taxonomy.md#the-three-partitions-of-thing)
+  *Migration:* replace `causal_event` with `event`. An `acausal_event` assertion is now a
+  clash: state the event as an `event`, or state the abstract content it carries, such
+  as `information`, as `acausal`.
+  *Breaks:* `causal_event`, `acausal_event`, `event`, `tool_receipt`
+
 ### Fix: inference
 
 - **A preview that removes a supporter of a placed nogood leaves the KB at the same
