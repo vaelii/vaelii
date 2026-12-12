@@ -1442,25 +1442,6 @@
         (let [m (sx/mirror-literal fact)]
           (when-not (= m fact) m))))))
 
-(defn- commuting-components-of
-  "The components `fact`'s own predicate licences at its own arity, or nil: its
-  `commutative*` groups, and a `symmetric` binary literal's two argument positions, which
-  `sentex/sort-symmetric-args` sorts at storage.
-
-  Asked of the **fact** for `symmetric-mirror`'s reason: the fact's declaration makes its
-  permutations true; a super-predicate's mark says nothing about the sub.
-
-  The groups are read unscoped, for `mirrored-antecedent?`'s reason."
-  [kb fact]
-  (when (and (sequential? fact) (next fact))
-    (let [f   (nm/functor fact)
-          tax (reasoning/taxonomy kb)]
-      (when (and (symbol? f) (not (sx/variable? f)))
-        (let [groups (cond-> (vec (tax/commuting-groups tax f))
-                       (sx/symmetric-literal? fact #(contains? (tax/props tax :symmetric) %))
-                       (conj [:args [1 2]]))]
-          (sx/commuting-components groups (dec (count fact))))))))
-
 (defn- trigger-bindings
   "The binding maps a datum makes at one antecedent position, deduplicated: each reading
   `fact` unifies to (`res/match1-readings`), each its symmetric `mirror` unifies to, and
@@ -2108,7 +2089,7 @@
 (defn- delta-facts
   "The believed datums of `delta` with their sentences, `[[d sentence] …]` in handle order,
   or nil when one reads in another argument order (`symmetric-mirror`,
-  `commuting-components-of`)."
+  `rules/commuting-components-of`)."
   [kb delta]
   (let [tms    (reasoning/tms kb)
         blind? (res/belief-blind?)
@@ -2117,7 +2098,9 @@
                                   (when-let [f (:sentence (p/get-sentex (:records kb) d))]
                                     [d f]))))
                      (sort delta))]
-    (when-not (some (fn [[_ f]] (or (symmetric-mirror kb f) (commuting-components-of kb f))) facts)
+    (when-not (some (fn [[_ f]] (or (symmetric-mirror kb f)
+                                    (rules/commuting-components-of (reasoning/taxonomy kb) f)))
+                    facts)
       facts)))
 
 (defn- delta-lazy-rows
@@ -5706,7 +5689,7 @@
   [kb a]
   (let [lit (sx/read-literal a)]
     (when (and (sequential? lit) (not (sx/dotted? lit)))
-      (when-let [comps (commuting-components-of kb lit)]
+      (when-let [comps (rules/commuting-components-of (reasoning/taxonomy kb) lit)]
         (into []
               (keep (fn [positions]
                       (let [vs (into [] (keep #(let [t (nth lit %)]
@@ -7821,7 +7804,7 @@
         mirror   (symmetric-mirror kb fact)
         ;; and, at any arity, the components the fact's own predicate licences — read
         ;; once per datum for the same reason the mirror is
-        comps    (commuting-components-of kb fact)
+        comps    (rules/commuting-components-of (reasoning/taxonomy kb) fact)
         ;; a positive fact's predicate and its supertypes; a negative fact's `[:not q]` keys for
         ;; the specs `q` of its body's predicate, each the closure intersected with the rule-key
         ;; set, read from the smaller side (`rules/trigger-keys`)

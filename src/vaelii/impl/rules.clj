@@ -1625,3 +1625,18 @@
   [index pred]
   (into (set (reads/as-stored-rules-by-consequent-global index p/var-consequent-key))
         (reads/as-stored-rules-by-consequent-global index pred)))
+
+(defn commuting-components-of
+  "The components `literal`'s own predicate licences at its arity, or nil: its
+  `commutative*` groups and a `symmetric` binary literal's two argument positions.  Asked
+  of the literal, since a super-predicate's mark says nothing about the sub.  The groups
+  are read unscoped (`tax/commuting-groups` and `tax/props`), so a caller at any context
+  reads the same arrangement; `tax` is the KB's taxonomy."
+  [tax literal]
+  (when (and (sequential? literal) (next literal))
+    (let [f (nm/functor literal)]
+      (when (and (symbol? f) (not (sx/variable? f)))
+        (let [groups (cond-> (vec (tax/commuting-groups tax f))
+                       (sx/symmetric-literal? literal #(contains? (tax/props tax :symmetric) %))
+                       (conj [:args [1 2]]))]
+          (sx/commuting-components groups (dec (count literal))))))))

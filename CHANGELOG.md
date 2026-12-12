@@ -63,6 +63,23 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#306](https://github.com/vaelii/vaelii/issues/306))
   [argtypes.md](docs/argtypes.md#an-argument-constraint-derives-try-assert-refuses-a-separated-argument)
 
+### Fix: generators
+
+- **A forward rule that carries a generator's conclusion to a predicate the generator
+  reads is an edge of the generator cycle check, so a generator looping through one is
+  refused `:not-stratified`.** The walk reads the stored forward rules whose antecedents
+  the conclusion unifies with and tests each consequent against the generator's read
+  literals, where the check had followed only the `genl` and swap edges.
+  ([#307](https://github.com/vaelii/vaelii/issues/307))
+  [generators.md](docs/generators.md#what-is-refused)
+
+- **A generator whose conclusion loops back through a symmetric predicate's mirror is
+  refused `:not-stratified`.** The feed reads the conclusion at each argument arrangement
+  its own predicate licences, so the mirrored reading meets the generator's typed read at
+  the positions it arrives in, where the cut had tested only the written order.
+  ([#308](https://github.com/vaelii/vaelii/issues/308))
+  [generators.md](docs/generators.md#what-is-refused)
+
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
 
 | Area | Change |

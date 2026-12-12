@@ -5796,19 +5796,12 @@
   (let [p (rules/consequent-predicate (rules/innermost-rule sentence))]
     (when-not (sx/variable? p) p)))
 
-(defn- generator-reads
-  "The predicates whose arrival makes this generator **generate** — the antecedents of
-  every level but the innermost, less variable functors.  The innermost rule's antecedents
-  are excluded on purpose: they trigger the rule that was generated, which concludes a
-  fact, and a fact is not what makes the rule set grow."
-  [sentence]
-  (into #{} (comp (mapcat #(keep nm/functor (:antecedents %))) (remove sx/variable?))
-        (butlast (rules/nesting sentence))))
-
 (defn- generator-read-literals
-  "The literals whose arrival makes this generator generate (`generator-reads`), as written,
-  with the variables each typed read restricts: `[literals {variable #{type …}}]`.  A typed
-  read is a unary literal `(T ?v)` of a constant `T` on a level the literals come from."
+  "The literals whose arrival makes this generator generate, as written, with the variables
+  each typed read restricts: `[literals {variable #{type …}}]`.  The antecedents of every
+  level but the innermost: they trigger the rule that was generated, which concludes a
+  fact, and a fact is not what makes the rule set grow.  A typed read is a unary literal
+  `(T ?v)` of a constant `T` on a level the literals come from."
   [sentence]
   (let [antes (into [] (mapcat :antecedents) (butlast (rules/nesting sentence)))]
     [(filterv #(let [f (nm/functor %)] (and f (not (sx/variable? f)))) antes)
@@ -5862,27 +5855,83 @@
   [literal]
   (let [v (vec literal)] (assoc v 1 (v 2) 2 (v 1))))
 
+(defn- forward-steps
+  "The `[handle patterns]` steps one forward-rule expansion from the literal pattern `c`
+  makes: for each stored forward rule whose antecedent unifies with `c`, at the
+  arrangements `c`'s own commuting groups licence, the rule's consequent under the
+  bindings.  Every context, as `stored-generators` reads them, since a generator fires at
+  every context.  `res/match1-readings` supplies the `genl` fan and the swap edges, as it
+  does at the forward trigger.  A rule whose consequent is a rule is a generator, and the
+  generator graph (`generator-cycle`) carries that feed, so this walk skips it.  A
+  variable antecedent functor is possibly related and not probed."
+  [kb c]
+  (let [tax   (reasoning/taxonomy kb)
+        index (:index kb)
+        lit   (sx/read-literal c)
+        f     (nm/functor lit)
+        comps (rules/commuting-components-of (reasoning/taxonomy kb) c)]
+    (when (and (symbol? f) (not (sx/variable? f)))
+      (into []
+            (comp (mapcat #(reads/as-stored-rules-by-antecedent-global index %))
+                  (distinct)
+                  (keep (fn [h]
+                          (when-let [sx (p/get-sentex (:records kb) h)]
+                            (when (and (rules/forward-sentex? sx)
+                                       (not (rules/generator-sentex? sx)))
+                              (let [bs (into []
+                                             (comp (mapcat (fn [ante]
+                                                             (let [a (sx/read-literal ante)]
+                                                               (when-not (sx/variable? (nm/functor a))
+                                                                 (mapcat #(res/match1-readings kb % c)
+                                                                         (if comps
+                                                                           (sx/arrangements-over a comps)
+                                                                           [a]))))))
+                                                   (remove nil?)
+                                                   (distinct))
+                                             (:antecedent sx))]
+                                (when (seq bs)
+                                  [h (into [] (distinct (map #(res/substitute (:consequent sx) %) bs)))])))))))
+            (rules/trigger-keys tax lit index)))))
+
+(defn- forward-reach
+  "The literal patterns `concl` reaches through stored forward rules, `concl` included:
+  the walk `forward-steps` makes, each stored rule expanded at most once."
+  [kb concl]
+  (loop [frontier [concl], expanded #{}, out [concl]]
+    (if-let [c (peek frontier)]
+      (let [frontier (pop frontier)
+            steps    (remove (comp expanded first) (forward-steps kb c))]
+        (recur (into frontier (mapcat second steps))
+               (into expanded (map first steps))
+               (into out (mapcat second steps))))
+      out)))
+
 (defn- feeds?
-  "Can the generated conclusion `concl` arrive as one of the read `literals` of a generator
-  whose typed reads are `types`?  True for a read of a predicate `concl` arrives as
-  (`predicates-above`), swapped as it is read, where no argument is
-  `unsatisfiable-argument?` or the lengths differ.  A swapped read meets only a binary
-  conclusion and a binary read, as a swapped match does.  A type read of a predicate
-  `concl` arrives as straight cuts nothing: `concl` arrives as that read."
-  [kb concl [literals types]]
-  (let [[st sw] (predicates-above kb (nm/functor concl))
-        types   (update-vals types #(into #{} (remove st) %))
+  "Can the generated conclusion reach one of the read `literals` of a generator whose typed
+  reads are `types`?  `reach` is the conclusion and the patterns stored forward rules carry
+  it to (`forward-reach`).  A pattern arrives as a read of a predicate it arrives as
+  (`predicates-above`) at each arrangement its own commuting groups licence, when no
+  argument is `unsatisfiable-argument?` or the lengths differ.  A swapped read meets it
+  with arguments 1 and 2 exchanged.  It meets only a binary pattern against a binary read.
+  A type read of a predicate the pattern arrives as cuts nothing: the pattern arrives as
+  that read."
+  [kb reach [literals types]]
+  (let [up      (memoize #(predicates-above kb %))
+        forms   (memoize (fn [c]
+                           (if-let [comps (rules/commuting-components-of (reasoning/taxonomy kb) c)]
+                             (sx/arrangements-over c comps)
+                             [c])))
         arrives (fn [c l]
-                  (or (not= (count c) (count l))
-                      (not-any? (fn [[a r]] (unsatisfiable-argument? kb types a r))
-                                (map vector (rest c) (rest l)))))]
-    (boolean
-     (some (fn [l]
-             (let [g (nm/functor l)]
-               (or (and (st g) (arrives concl l))
-                   (and (sw g) (= 3 (count concl) (count l))
-                        (arrives (swap-first-two concl) l)))))
-           literals))))
+                  (let [[st sw] (up (nm/functor c))
+                        types'  (update-vals types #(into #{} (remove st) %))
+                        ok?     (fn [cc]
+                                  (or (not= (count cc) (count l))
+                                      (not-any? (fn [[a r]] (unsatisfiable-argument? kb types' a r))
+                                                (map vector (rest cc) (rest l)))))
+                        g       (nm/functor l)]
+                    (or (and (st g) (some ok? (forms c)))
+                        (and (sw g) (= 3 (count c) (count l)) (ok? (swap-first-two c))))))]
+    (boolean (some (fn [c] (some #(arrives c %) literals)) reach))))
 
 (defn- generated-conclusion
   "The literal a generator eventually concludes (`generated-conclusion-predicate`), as
@@ -5903,24 +5952,24 @@
   [kb inner context]
   (when (rules/generated-rule (rules/consequent inner))
     (when-let [concl (generated-conclusion-predicate inner)]
-      (let [own   [(generator-reads inner) (generator-read-literals inner)]
+      (let [own   (generator-read-literals inner)
             node  (into {::arriving [concl (generated-conclusion inner)]}
                         (map (fn [[h s]]
                                (let [s (sx/sentence-of s)]
                                  [h [(generated-conclusion-predicate s) (generated-conclusion s)
-                                     (generator-reads s) (generator-read-literals s)]])))
+                                     (generator-read-literals s)]])))
                         (stored-generators kb))
             gens  (into [] (comp (map first) (filter #(first (node %)))) (stored-generators kb))
-            up    (memoize #(apply into (predicates-above kb %)))
-            fed?  (fn [n [reads lits]]
-                    (let [[p cl] (node n)]
-                      (and (some reads (up p)) (or (nil? cl) (feeds? kb cl lits)))))
+            reach (memoize #(forward-reach kb %))
+            fed?  (fn [n lits]
+                    (let [[_ cl] (node n)]
+                      (and (some? cl) (feeds? kb (reach cl) lits))))
             path  (loop [frontier [::arriving] via {::arriving nil}]
                     (if-let [hit (first (filter #(fed? % own) frontier))]
                       (reverse (take-while some? (iterate via hit)))
                       (let [steps (for [n frontier, h gens
                                         :when (and (not (contains? via h))
-                                                   (fed? n (subvec (node h) 2 4)))]
+                                                   (fed? n (nth (node h) 2)))]
                                     [h n])
                             via'  (reduce (fn [m [h n]] (if (contains? m h) m (assoc m h n)))
                                           via steps)]
