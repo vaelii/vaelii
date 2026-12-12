@@ -184,7 +184,7 @@
   (all-of-kind kb 'time_invariant_relation
                '[time uninterrupted_time intermittent_time time_interval time_point
                  situation uninterrupted_situation fluent happening event static_situation
-                 causal_event]
+                 spatial_event]
                'CxUniverse)
   (testing "a spec stated after the rules"
     (tu/with-terms [lunchHour lunchBreak]
@@ -283,7 +283,7 @@
   (all-of-kind kb 'time_varying_relation '[dwelling] 'CxSocial)
   (all-of-kind kb 'time_invariant_relation
                '[computational_system command_line_tool mcp_tool information
-                 digital_artifact media_resource image video]
+                 digital_artifact media_resource image video tool_receipt]
                'CxTra)
   (all-of-kind kb 'time_varying_relation
                '[read_only_software_tool write_capable_software_tool]
@@ -294,7 +294,7 @@
                '[holdsAt happens initiates terminates clipped clippedBefore causes]
                'CxUniverse)
   (testing "CxTra's happening kinds are specs of situation"
-    (all-of-kind kb 'time_invariant_relation '[tool_invocation tool_receipt image_viewing]
+    (all-of-kind kb 'time_invariant_relation '[tool_invocation image_viewing]
                  'CxTra)))
 
 (tu/deftest-kb the-calendar-and-time-point-relations-are-time-invariant

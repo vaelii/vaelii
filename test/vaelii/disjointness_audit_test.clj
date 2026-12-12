@@ -393,8 +393,8 @@
         (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 33642 (got %d). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint))
-    (is (>= disjoint-% 82.39)
-        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.39%% (got %.2f%%). "
+    (is (>= disjoint-% 82.33)
+        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.33%% (got %.2f%%). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint-%))
     (is (:pass? verdict)

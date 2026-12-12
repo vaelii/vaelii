@@ -79,8 +79,8 @@
   the fox gets it.  Types first (so the arg checks bind), then the facts."
   '[(agent FoxF) (agent CrowF)
     (goal HasCheese)
-    (action Flatter1) (causal_event Flatter1)    ; a cause is causal (arg causes 1 causal)
-    (causal_event CrowSings) (causal_event CheeseFalls) (event FoxGetsCheese)
+    (action Flatter1) (event Flatter1)    ; a cause is causal (arg causes 1 causal)
+    (event CrowSings) (event CheeseFalls) (event FoxGetsCheese)
     (wants FoxF HasCheese)
     (does FoxF Flatter1)
     (causes Flatter1 CrowSings)          ; the causal chain, link by link
@@ -116,7 +116,7 @@
     (instantBefore RaceBegins HareLiesDown)     (instantBefore HareLiesDown TortoisePasses)
     (instantBefore TortoisePasses HareWakes)    (instantBefore HareWakes RaceEnds)
 
-    (causal_event HareNaps) (causal_event TortoiseGoesPast) (causal_event HareStirs)
+    (event HareNaps) (event TortoiseGoesPast) (event HareStirs)
 
     (happens HareNaps HareLiesDown)
     (initiates HareNaps (AsleepFn HareA) HareLiesDown)
