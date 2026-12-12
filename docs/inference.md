@@ -1545,6 +1545,11 @@ Four things about the structure of it:
 `defeated_goals_test` asserts it on both engines, and `ask` needs none of it — level 6
 expands no rule and reads belief.
 
+The same answer-level filter drops a conclusion the argument declarations hold inert. The
+conviction the forward chainer places the conclusion under is asked at the same moment,
+with the same two mechanisms, and an answer it holds is not produced
+([argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)).
+
 Both engines find a goal's candidate rules through `res/concluding-rule-handles` —
 the consequent index over the goal functor's spec closure, narrowed by the goal's argument
 heads, plus the variable-consequent catch-all. A goal whose **functor is a variable**, `(?p Tom ?y)`, names no bucket and

@@ -3388,10 +3388,14 @@
   "What a backward search from `prove` or `query` answers a literal it does not rewrite
   with: the prover registry's bounds (`provers/registry-bounds`) and the reader of a
   rewrite head after its body binds (`rewrite-query/head-reader`), `head-reader` where
-  the caller holds one.  Merged into the DFS's bounds and the node engine's opts alike."
+  the caller holds one.  The map also carries the pair both chainers ask of a rule's
+  conclusion (`checks/conclusion-check`).  Merged into the DFS's bounds and the node
+  engine's opts alike."
   ([kb context] (registry-leaf kb context (rewrite-query/head-reader kb context)))
   ([kb context head-reader]
-   (assoc (provers/registry-bounds kb context) :head-reader head-reader)))
+   (assoc (provers/registry-bounds kb context)
+          :head-reader head-reader
+          :conclusion-check (checks/conclusion-check kb context))))
 
 (defn- backward-within
   "One bounded run of the backward chainer over `goals` in `context`, as the anytime

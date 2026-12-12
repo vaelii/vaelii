@@ -313,6 +313,18 @@ the stored sentex
 A write that moves no hold reads none of the held conclusions (`lein perf --only
 assert-beside-held-firings`).
 
+A backward answer is filtered the same way. A rule's conclusion is checked where it
+becomes ground: a marker behind the antecedents in the DFS, and a conclusion recorded on
+the child node and asked in `step!` in the node engine. An answer the conviction holds is
+not produced, as a top-level answer or as an intermediate one a rule above reads. The
+check reads the query's context, as the defeat filter does. A conclusion no visible
+declaration reaches pays one closure read (`checks/argument-constrained?`), and a search
+memoizes the declaration and membership reads its conclusions share
+(`backward_test/a-backward-proof-does-not-answer-a-conclusion-whose-argument-is-of-a-disjoint-type`,
+`backward_test/a-backward-proof-does-not-bind-a-value-where-a-type-is-declared`,
+`backward_test/a-backward-proof-does-not-derive-from-a-conclusion-the-forward-chainer-holds-inert`,
+`backward_test/a-backward-proof-holds-a-conclusion-inert-in-every-arrival-order-and-releases-it`).
+
 The settle decides the hold again for every stored fact a write can move
 (`checks/refresh-argument-holds!`): the tuples under a declaration stored, removed or
 relabelled; under the constraint-only reading, the facts naming a term whose membership

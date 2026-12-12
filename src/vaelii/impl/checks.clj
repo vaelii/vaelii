@@ -4409,6 +4409,61 @@
   (when (and sx (argument/held? kb (:id sx)))
     (argument-conviction kb sx)))
 
+(defn argument-constrained?
+  "Does a stored argument declaration bind `pred`'s tuples in `context` — is a predicate in
+  `pred`'s visible `genl` closure marked as declaring one?  The push-time presence check a
+  backward chainer asks before it checks a conclusion's arguments, so a conclusion no
+  declaration reaches pays one closure read and no conviction read.  False for a variable
+  functor."
+  [kb pred context]
+  (and (sx/plain-symbol? pred)
+       (let [tax (reasoning/taxonomy kb)]
+         (and (argument/declares-any? tax)
+              (boolean (some #(seq (tax/props-over tax % pred context))
+                             (vals tax/arg-declaration-props)))))))
+
+(defn conclusion-conviction
+  "The argument conviction that holds the conclusion `sentence` derived in `context` inert,
+  or nil when the forward chainer believes the conclusion.  The arms are
+  `argument-conviction`'s, asked of a sentence and a context rather than a stored sentex.
+  `readers`, when given, is a volatile map the caller keeps for one search; it memoizes the
+  membership and declaration reads the search's conclusions share.  The backward chainers
+  drop a rule's answer when this answers, as the forward chainer holds the same conclusion
+  inert (docs/argtypes.md, \"An argument that fails its declared type is held inert\")."
+  ([kb sentence context] (conclusion-conviction kb sentence context nil))
+  ([kb sentence context readers]
+   (binding [*refuse-clashes?* false]
+     (let [chk  (checked-sentence kb sentence)
+           pred (nm/functor chk)]
+       (when (sx/plain-symbol? pred)
+         (let [types (if readers
+                       (caches/get-or! readers [::memberships context]
+                                       #(kb/membership-reader kb context))
+                       (kb/membership-reader kb context))
+               decls (if readers
+                       (caches/get-or! readers [::declarations pred context]
+                                       #(declaration-reader kb pred context))
+                       (declaration-reader kb pred context))]
+           (or (argument-problem kb chk context types decls held-inert?)
+               (let [q (args-quoted-problem kb chk context types decls)]
+                 (when (held-inert? q) q)))))))))
+
+(defn conclusion-check
+  "A `{:constrained? :convicted?}` pair over the conclusions one backward search derives in
+  `context`.  `:constrained?` takes a conclusion predicate and answers whether a visible
+  argument declaration binds its tuples (`argument-constrained?`); `:convicted?` takes a
+  ground conclusion and answers the conviction the forward chainer would hold it inert
+  under (`conclusion-conviction`).  Both memoize for the run: a query writes nothing, so a
+  predicate's declaration read stands for the whole search.  `prove-from` and the node
+  engine read the pair off their bounds."
+  [kb context]
+  (let [memo (volatile! {})]
+    {:constrained? (fn [pred]
+                     (caches/get-or! memo [::constrained pred]
+                                     #(argument-constrained? kb pred context)))
+     :convicted?   (fn [sentence]
+                     (conclusion-conviction kb sentence context memo))}))
+
 (defn- generated-only?
   "Is the stored rule `h` no premise, with every justification a generator's firing
   (`rules/generator-sentex?` of its informant)?"

@@ -32,6 +32,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Fix: inference
 
+- **A backward proof answers no conclusion the forward chainer holds inert for an argument
+  declaration.** A rule's conclusion is checked where it becomes ground in both engines, so
+  a convicted answer is not produced and a rule above it reads no answer from it.
+  ([#330](https://github.com/vaelii/vaelii/issues/330))
+  [argtypes.md](docs/argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)
+
 - **A preview that removes a supporter of a placed nogood leaves the KB at the same
   handles and reports the placed nogood's removal.** The placed `(contradicts …)` stays
   stored and goes OUT while the batch is in force, and the rollback's settle keeps it at

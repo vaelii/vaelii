@@ -330,7 +330,7 @@
   (try (v/try-assert kb s cx) :stored
        (catch clojure.lang.ExceptionInfo e [(:type (ex-data e)) (:violation (ex-data e))])))
 
-(tu/deftest-kb ^:red a-backward-proof-does-not-answer-a-conclusion-whose-argument-is-of-a-disjoint-type
+(tu/deftest-kb a-backward-proof-does-not-answer-a-conclusion-whose-argument-is-of-a-disjoint-type
   (testing (str "under the constraint-only reading, a backward proof does not answer a"
                 " conclusion whose argument holds a type disjoint from the declared one,"
                 " as the forward chainer holds that conclusion inert")
@@ -347,7 +347,7 @@
        (is (empty? (v/prove kb (list motherOfX '?parent K) CxProbe))
            "the open goal binds no male_x parent")))))
 
-(tu/deftest-kb ^:red a-backward-proof-does-not-bind-a-value-where-a-type-is-declared
+(tu/deftest-kb a-backward-proof-does-not-bind-a-value-where-a-type-is-declared
   (testing (str "in either reading, a backward proof does not answer a conclusion whose"
                 " declared female_x position holds the value 5, as the forward chainer"
                 " holds that conclusion inert")
@@ -381,3 +381,45 @@
                (str reading " the ground goal is answered"))
            (is (= #{{'?parent F}} (set (v/prove kb (list motherOfX '?parent K) CxProbe)))
                (str reading " the open goal binds the female_x parent"))))))))
+
+(tu/deftest-kb a-backward-proof-does-not-derive-from-a-conclusion-the-forward-chainer-holds-inert
+  (testing (str "a rule above a convicted conclusion reads no answer from it, as the forward"
+                " chainer holds the conclusion inert and fires no rule over it")
+    (tu/with-terms [parentOfX motherOfX noteOfX female_x male_x animal_x hasMotherX M F K CxProbe]
+      (tu/without-entailing
+       (motherhood! kb {:parentOfX parentOfX :motherOfX motherOfX :noteOfX noteOfX
+                        :female_x female_x :male_x male_x :animal_x animal_x} CxProbe)
+       (v/assert kb (list 'implies (list motherOfX '?parent '?kid)
+                          (list hasMotherX '?kid '?parent)) CxProbe)
+       (v/assert kb (list male_x M) CxProbe)
+       (v/assert kb (list parentOfX M K) CxProbe)
+       (v/assert kb (list female_x F) CxProbe)
+       (v/assert kb (list parentOfX F K) CxProbe)
+       (is (empty? (v/prove kb (list hasMotherX K M) CxProbe))
+           "the rule above the convicted conclusion is not fired backward")
+       (is (= [{}] (v/prove kb (list hasMotherX K F) CxProbe))
+           "the rule above the admissible conclusion is fired backward")))))
+
+(tu/deftest-kb a-backward-proof-holds-a-conclusion-inert-in-every-arrival-order-and-releases-it
+  (testing (str "the membership, the disjointness and the declaration reach the backward"
+                " answer whatever order they arrive in, and retracting either premise"
+                " answers the goal again")
+    (tu/with-terms [parentOfX motherOfX noteOfX female_x male_x animal_x M K CxProbe]
+      (tu/without-entailing
+       (v/assert kb (list male_x M) CxProbe)
+       (v/assert kb (list parentOfX M K) CxProbe)
+       (motherhood! kb {:parentOfX parentOfX :motherOfX motherOfX :noteOfX noteOfX
+                        :female_x female_x :male_x male_x :animal_x animal_x} CxProbe)
+       (is (empty? (v/prove kb (list motherOfX M K) CxProbe))
+           "the declarations arriving last hold the answer")
+       (let [m (v/handle-of kb (list male_x M) CxProbe)
+             d (v/handle-of kb (list 'arg motherOfX 1 female_x) CxProbe)]
+         (v/retract! kb m)
+         (is (= [{}] (v/prove kb (list motherOfX M K) CxProbe))
+             "retracting the membership answers the goal again")
+         (v/assert kb (list male_x M) CxProbe)
+         (is (empty? (v/prove kb (list motherOfX M K) CxProbe))
+             "the re-asserted membership holds the answer again")
+         (v/retract! kb d)
+         (is (= [{}] (v/prove kb (list motherOfX M K) CxProbe))
+             "retracting the declaration answers the goal again"))))))

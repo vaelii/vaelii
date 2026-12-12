@@ -3706,6 +3706,16 @@
 (defn- defeat-marker? [g] (and (vector? g) (= ::defeat (first g))))
 (defn- marker-goal    [g] (second g))
 
+;; ---- argument convictions on the goal stack ------------------------------
+;; A marker behind the antecedents checks the rule's conclusion where it becomes ground, as
+;; the forward chainer checks the conclusion where it places it. It sits behind the guard
+;; and the defeat marker, inside the scope, and is pushed only when the conclusion's
+;; predicate carries an argument declaration (`:constrained?` of `:conclusion-check`).
+
+(defn- ->conviction-marker [consequent] [::conviction consequent])
+(defn- conviction-marker? [g] (and (vector? g) (= ::conviction (first g))))
+(defn- marker-conclusion [g] (second g))
+
 ;; ---- answers belief has already decided against -------------------------
 ;; The proving levels agree with belief: a conclusion the JTMS holds defeated is not re-derived through
 ;; a rule, including a defeated premise reached by another route. Only `defeated`; `blocked` is swept and
@@ -3816,13 +3826,13 @@
   `solutions` so far) under `bounds`, a map of optional caps (nil runs to completion):
     :deadline `System/nanoTime` instant   :max-results   :max-depth   :max-term-growth
     :leaf-solver (see `leaf-solutions`)   :est-override (see `planned-antecedents`)
-    :truncated   an atom set true when `:max-depth` refuses a rule whose consequent unifies
+    :truncated   a `:max-depth` cut flag   :conclusion-check `checks/conclusion-check`'s pair
   Returns `{:solutions <vector> :status <kw> :stack <frames>}`; `:status` is `:complete`
   (`:stack` empty), else `:timeout` or `:capped` with a non-empty `:stack` to resume from;
   a leaf the deadline stops inside goes back marked `:unbounded-leaf?`."
   [kb rules-fn context
    {:keys [deadline max-results max-depth max-term-growth leaf-solver est-override truncated
-           head-reader]}
+           head-reader conclusion-check]}
    stack solutions]
   ;; One search scope per segment (`observe/with-search-scope`); the loop is eager, as the macro needs.
   ;; `prove-seq` opens a scope per call, which is sound because a query writes nothing. The defeated set is
@@ -3890,6 +3900,19 @@
                               :answer-vars answer-vars :names names :term-base term-base}))
                      solutions)
 
+              ;; the rule's conclusion is ground, and the forward chainer would hold it
+              ;; inert for an argument conviction: the answer is not produced, as a
+              ;; defeated answer is not
+              (conviction-marker? (first goals))
+              (recur (if (and conclusion-check
+                              ((:convicted? conclusion-check)
+                               (substitute (marker-conclusion (first goals)) bindings)))
+                       stack
+                       (conj stack {:goals (rest goals) :bindings bindings :seen seen
+                                    :depth depth :answer-vars answer-vars :names names
+                                    :term-base term-base}))
+                     solutions)
+
               ;; the expanded goal's subtree ends here: the conjuncts still queued behind
               ;; it are siblings, not descendants, and answer under the scope it started in
               (scope-marker? (first goals))
@@ -3953,7 +3976,13 @@
                         rule-frames (when-not cut?
                                       (for [rule (rules-fn g)
                                             :let [{:keys [antecedents consequent guard]}
-                                                  (freshen-rule rule names)]
+                                                  (freshen-rule rule names)
+                                                  ;; the push-time presence check: a
+                                                  ;; conclusion no declaration reaches pays
+                                                  ;; no marker
+                                                  constrained? (and conclusion-check
+                                                                    ((:constrained? conclusion-check)
+                                                                     (nm/functor consequent)))]
                                             [b head-step] (rule-head-matches kb g consequent bindings context
                                                                              head-reader)]
                                         ;; pushed onto the front of `rest-goals` in reverse, so a step costs this rule's goals only
@@ -3969,7 +3998,12 @@
                                                               ;; is asked about its answer
                                                               (cond-> defeatable?
                                                                 (conj (->defeat-marker g)))
-                                                              ;; behind both: the scope is
+                                                              ;; behind the guard and the defeat
+                                                              ;; marker, so an answer already
+                                                              ;; refused is not checked again
+                                                              (cond-> constrained?
+                                                                (conj (->conviction-marker consequent)))
+                                                              ;; behind all three: the scope is
                                                               ;; restored once this rule's own
                                                               ;; subtree is finished with it
                                                               (conj (->scope-marker seen)))))

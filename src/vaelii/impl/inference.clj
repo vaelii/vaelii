@@ -95,6 +95,7 @@
 ;;  :derived    [S …]  goals a rewrite above answered, written here — only the ones
 ;;                     belief could already have defeated (`res/defeated-index`), so it
 ;;                     is empty for every node of a KB with no defeat on those predicates
+;;  :conclusions [S …] rule conclusions it placed (`checks/conclusion-check`)
 ;;  :nvars      how many variables this node names, so a rule can be numbered past them
 ;;  :supports   the handles of the rules expanded above
 ;;  :tree-depth rewrites taken
@@ -160,12 +161,13 @@
   answer only the second exception admits.  `:derived` keeps apart paths that answered
   different goals, one of which may have used a goal belief defeated; it is empty for a KB
   with no defeat on the predicates in play."
-  [{:keys [literals answer-terms guards derived from] :as _node}]
+  [{:keys [literals answer-terms guards derived conclusions from] :as _node}]
   [(mapv :sentence literals)
    (mapv :depth literals)
    answer-terms
    (into #{} (map (fn [g] [(:rule g) (:terms g)])) guards)
    derived
+   conclusions
    from])
 
 ;; ---- the frontier order --------------------------------------------------
@@ -251,6 +253,7 @@
                 ;; nothing has been rewritten yet, so no answer of this node is a rule
                 ;; expansion's and belief has nothing to have decided against
                 :derived      []
+                :conclusions  []
                 :supports   #{}
                 :tree-depth 0
                 :context    context
@@ -262,6 +265,7 @@
                 :strategy    strat
                 :leaf-solver (:leaf-solver opts)
                 :head-reader (:head-reader opts)
+                :conclusion-check (:conclusion-check opts)
                 ;; the cost model the leaf is planned by, and only ever supplied with
                 ;; one — the index model is right for a stored-facts leaf (`solve-inline`)
                 :est-override (:est-override opts)
@@ -416,8 +420,9 @@
   each pending guard's numbering (`shift-back`).  The spliced conjunction goes through
   `collapse-repeats`.  A child whose residual asks the goal it rewrote again is not built
   (`restates-goal?`)."
-  [kb node context defeated head-reader]
-  (let [{:keys [literals guards supports tree-depth from nvars answer-terms derived]} node]
+  [kb node context defeated head-reader conclusion-check]
+  (let [{:keys [literals guards supports tree-depth from nvars answer-terms derived
+                conclusions]} node]
     (for [i     (range (long from) (count literals))
           :let  [{:keys [sentence depth]} (nth literals i)]
           :when (and (>= (long depth) 1) (not (sx/deferred-literal? sentence))
@@ -428,7 +433,10 @@
                                        (into [consequent] antecedents) nvars)]
           [b head-step] (res/rule-head-matches kb sentence (first shifted) res/no-bindings
                                                context head-reader)
-          :let  [carry (fn [l] (update l :sentence #(res/substitute % b)))
+          :let  [conclusion (res/substitute (first shifted) b)
+                 constrained? (and conclusion-check
+                                   ((:constrained? conclusion-check) (nm/functor conclusion)))
+                 carry (fn [l] (update l :sentence #(res/substitute % b)))
                  resid (mapv (fn [a] {:sentence (res/substitute a b)
                                       :depth    (dec (long depth))})
                              (cond-> (vec (rest shifted)) head-step (conj head-step)))
@@ -452,15 +460,17 @@
        :from         rewrite-from
        :answer-terms (push-terms answer-terms b vm-inv)
        :nvars        (count vm)
-       ;; The goal this rewrite is answering, carried into the child's namespace so the
-       ;; node that completes the argument can ask belief about the answer — the node
-       ;; engine's version of `res/prove`'s defeat marker, arrived at the same way the
-       ;; guards were: this is the last frame that still knows what was rewritten.
-       ;; Recorded only for a goal belief could have defeated, so a KB with no
-       ;; contradiction on that predicate carries an empty vector and no cost.
+       ;; The goal this rewrite answers is carried into the child's namespace, so the
+       ;; completing node can ask belief about the answer.  The conclusion this rewrite
+       ;; places forward is carried beside it, so the same node can ask the argument
+       ;; conviction the forward chainer holds it inert under.  A goal belief could not
+       ;; have defeated and a conclusion no declaration reaches are not recorded, so a
+       ;; KB with neither carries an empty vector and no cost.
        :derived      (cond-> (mapv #(push-term % b vm-inv) derived)
                        (res/defeatable-goal? defeated sentence)
                        (conj (push-term sentence b vm-inv)))
+       :conclusions  (cond-> (mapv #(push-term % b vm-inv) conclusions)
+                       constrained? (conj (push-term (first shifted) b vm-inv)))
        :guards       (cond-> (mapv (fn [g] (update g :terms push-terms b vm-inv)) guards)
                        guard (conj {:test  guard
                                     ;; the carrying rule — the guard's identity in
@@ -606,24 +616,29 @@
          (subvec literals (long from)))))
 
 (defn- node-solutions
-  "The solutions `node`'s conjunction has against the leaf, past its guards and belief's
-  defeats and in the asker's variables — realized, and with nothing recorded, so a
-  `step!` stopped inside it leaves the session as it found it."
-  [kb node context leaf-solver est-override defeated head-reader]
+  "The solutions `node`'s conjunction has against the leaf, in the asker's variables.  Each
+  answer passes the node's guards, belief's defeats and the argument convictions the
+  forward chainer holds a conclusion inert under.  The walk records nothing, so a `step!`
+  stopped inside it leaves the session as it found it."
+  [kb node context leaf-solver est-override defeated head-reader conclusion-check]
   (->> (solve-inline kb (mapv :sentence (:literals node)) context leaf-solver est-override head-reader)
        (filter (fn [s] (every? #(ask-guard % s) (:guards node))))
        (map res/resolve-bindings)
-       ;; A rewrite above answered a goal; belief may already have decided
-       ;; against that answer, and the proving levels agree with belief
-       ;; (`res/defeated-answer?`).  Asked here rather than at the rewrite
-       ;; for the guards' reason — this is the moment the argument is
-       ;; complete — and skipped outright for a node with nothing recorded,
-       ;; which is every node of a KB with no defeat in play.
+       ;; A rewrite above answered a goal; belief may already have decided against that
+       ;; answer, and the proving levels agree with belief (`res/defeated-answer?`),
+       ;; asked here where the argument is complete.
        (remove (fn [s]
                  (and (seq (:derived node))
                       (some #(res/defeated-answer?
                                kb defeated (res/substitute % s) context)
                             (:derived node)))))
+       ;; A rule's conclusion is not an answer where the forward chainer holds it
+       ;; inert, asked at the same moment and skipped when the node recorded none.
+       (remove (fn [s]
+                 (and (seq (:conclusions node))
+                      conclusion-check
+                      (some #((:convicted? conclusion-check) (res/substitute % s))
+                            (:conclusions node)))))
        ;; the node solves in its own namespace; `:answer-terms` says what
        ;; each of the asker's variables now stands for here, so reading the
        ;; answer out is resolving those terms and nothing more.  A rule's own
@@ -648,7 +663,7 @@
   `InterruptedException` and expands nothing."
   ([sess] (step! sess nil))
   ([{:keys [kb context queue nodes counter stats seen strategy leaf-solver est-override
-            proof? defeated truncated unenumerated head-reader]
+            proof? defeated truncated unenumerated head-reader conclusion-check]
      :as sess}
     dl]
    ;; An interrupted thread stops here, between two expansions, with the session intact:
@@ -674,7 +689,8 @@
                        (reset! truncated true))
                found (budget/interruptible
                       dl #(binding [provers/*unenumerated* unenumerated]
-                            (node-solutions kb node context leaf-solver est-override defeated head-reader)))]
+                            (node-solutions kb node context leaf-solver est-override defeated
+                                            head-reader conclusion-check)))]
            (if (identical? ::budget/interrupted found)
              (do (reset! queue q0) found)
              (let [;; Dedup keys on the **bindings**, with or without a proof: two
@@ -693,7 +709,7 @@
                    paid (boolean (seq sols))
                    bias (tactics/child-bias strategy paid)]
                (when-not (and (:first-result? strategy) paid)
-                 (doseq [kid (children kb node context defeated head-reader)]
+                 (doseq [kid (children kb node context defeated head-reader conclusion-check)]
                    (if (claim! sess (node-key kid))
                      (let [kid-id (swap! counter inc)
                            kid    (assoc kid :id kid-id :parent-id id)]
