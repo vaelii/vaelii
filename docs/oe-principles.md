@@ -78,6 +78,20 @@ Facts can keep stating `(A P)` plus `(B P)` for the same P, where neither A nor 
 **genlPrinciple:** factor out commonalities
 A query of several literals that gets asked repeatedly is a candidate for reification as a predicate of its own, with a defining rule. Whether the defining rule runs forward or backward is a separate decision.
 
+Repeated antecedent predicates are a review trigger, not a reason to reject a rule. A rule whose antecedent uses one predicate three times, or uses several predicates twice each, often joins a positive concept the KB has not named. Derive that concept with a defining rule of its own, and use the concept once in the rule. One predicate used twice is common, as in a transitivity rule, and is no trigger on its own.
+
+**Audit:** for every new or changed rule, count each predicate's uses in the antecedent, counted as **large rules are a smell** counts literals. For a predicate used three times, or for two or more predicates used twice each, name the positive concept the uses join and derive it, or state why the rule needs each use.
+
+## large rules are a smell
+*A rule with many antecedent literals or many terms is a review trigger*
+A rule whose antecedent has many literals, or whose text has many terms, often states several concepts at once that the KB has not named. The KB joins each unnamed concept again in every rule that needs it, and no query or fact can name the concept. A large rule is a review trigger, not a reason to reject the rule. Some true conditions need many literals, and a rule whose reviewer finds every literal needed stays as written.
+
+A count of a rule's antecedent literals includes the literals inside `and`, `thereExists` and `unknown`. A count of a rule's terms covers the whole rule, consequent included, and includes the terms inside `and`, `thereExists` and `unknown` too. The oe-review lens that holds this principle sets the threshold for each count.
+
+The fix names the concepts the literals join, and derives each concept with a defining rule of its own (see **reify a repeated join**). The large rule then uses each derived concept as one literal.
+
+**Audit:** for every new or changed rule, count its antecedent literals and its terms. For a rule over either threshold, name the concepts its literals join and derive each one, or state why the rule needs every literal.
+
 ## nesting values aren't individuals
 *If values want a hierarchy, they aren't individuals*
 Individuals take no genl. When an enumeration of individuals (`ReadAccess`, `WriteAccess`, …) starts wanting "write implies read", it was the wrong representation: make the distinctions predicates (`hasWriteAccess` genl `hasReadAccess`) or collections.
@@ -286,7 +300,7 @@ When the right form (an intersection, a partition, a definitional rule, removing
 
 ## truth, not provability
 *Whether a sentence is true doesn't depend on how the engine proves it*
-**specPrinciple:** no pragmatic literals
+**specPrinciple:** no pragmatic literals, avoid unknown
 A KB author states true facts in their natural form, without knowing anything about the inference engine. The truth of a sentence doesn't depend on the order its conjuncts are written in, or on the path the engine takes to prove it ([from-prolog.md](from-prolog.md#what-your-habits-will-do-here) covers clause order). Where the natural form costs too much or proves less, the gap is an engine limitation to surface and fix, not a reason to change what the KB says (see **ontology over quirk**). Example: a definition stated as two genl edges instead of an intersection proves that each member of the defined type is a member of both parents, but doesn't prove the converse, that a member of both parents is a member of the defined type. The missing converse is lost entailment, and the fix belongs in the engine. Failure to prove a sentence is not evidence of its negation. Example: a rule that concludes "nothing of kind K holds" from an `(unknown …)` over a registry is sound only where the registry is the complete record of K. Such a rule states where its closed world comes from, for example a `closed_extent_predicate` or `closedExtentForArg` grant on the registry's predicate.
 
 ## no pragmatic literals
@@ -295,6 +309,24 @@ A KB author states true facts in their natural form, without knowing anything ab
 A rule's antecedent states the conditions under which the rule's conclusion is true. A literal added only to suppress a false positive, prune a search or order a proof makes the rule state a condition its author does not believe. vaelii is not Prolog. When a rule fires where the rule should not, find the missing fact, declaration or check, and state that fact, declaration or check instead.
 
 **Audit:** for every literal in a new rule, ask whether the conclusion is false when the literal fails. A literal whose only job is steering the engine comes out, and the fact the literal stood in for goes in.
+
+## avoid unknown
+*State the positive fact where the data is complete, rather than conclude from an `unknown`*
+**genlPrinciple:** truth, not provability
+A conclusion drawn from `(unknown S)` rests on the absence of S. A justification has no out-list ([naf.md](naf.md#nothing-is-stored)), so the conclusion's justification names no handle for that absence. When S arrives, the TMS has no support to withdraw, and the conclusion goes only when a re-check re-decides the firing. Every consequence of the conclusion waits on that re-check too. Where the inference path can reach its conclusion without the `unknown`, re-architect the path.
+
+Prefer the positive fact, stated where the data is complete. The observer that read the complete record asserts the positive fact. The fact has a handle, so when new evidence leads the observer to retract the fact, the TMS takes every conclusion resting on the fact OUT. The fact's warrant is bounded by a watermark: the observation covers the record up to the last point the observer read completely. Past the watermark, a missing entry means "not observed yet", not "observed none". So the positive fact claims only what the observation covered.
+
+**Example:** an `unknown` inside an `unknown` fails in opposite directions on missing data. The rule below concludes that every reviewer of a change approved the change.
+```
+(implies (and (change ?c)
+              (unknown (thereExists ?r (and (reviewerOf ?r ?c)
+                                            (unknown (approved ?r ?c))))))
+         (fullyApproved ?c))
+```
+A reviewer assignment not yet recorded makes the inner `thereExists` fail, so the rule concludes `fullyApproved` too early. An approval not yet recorded makes the inner `unknown` hold, so the rule withholds `fullyApproved` from a change every reviewer approved. A `forall` antecedent desugars to the same nested form ([from-prolog.md](from-prolog.md#negation)). The first fix derives the positive concept the double negation hides, an outstanding review, and negates once: the review record asserts `(reviewPending ?r ?c)` for each requested review not yet approved, and the rule reads `(unknown (thereExists ?r (reviewPending ?r ?c)))`. The better fix states the positive fact where the data is complete. The importer that read the change's complete review record up to its watermark asserts `(fullyApproved ChangeA)`. When the importer reads a reviewer assigned after the watermark, the importer retracts the fact, and the TMS takes every conclusion resting on the fact OUT.
+
+**Audit:** for every rule with an `unknown` antecedent, derive a conclusion from an incomplete registry, then add the missing evidence. The conclusion and every consequence of it must lose support. Where they keep it, restate the inference path with a positive fact. An `unknown` nested inside another `unknown` is a finding unless the PR states why no positive concept replaces the inner one.
 
 ## ignorance-based solutions
 *Relevance comes from the query, not from what the KB happens to reify*

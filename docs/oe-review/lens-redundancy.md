@@ -5,7 +5,7 @@
 - **Assumes:** you know the metatypes and `genl` from [taxonomy.md](../taxonomy.md).
 
 - **Scope:** one representation per thing, each fact stated once, and a search before every new term.
-- **Principles:** 6: P06, P08, P09, P16, P17, B06.
+- **Principles:** 7: P06, P08, P09, P16, P17, P55, B06.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -34,13 +34,21 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
 
 ### P09: reify a repeated join
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L76–83; rule R17 ([README.md](README.md#rules)).
 
 > *Reify a query of several literals that gets asked often*
 >
 > **genlPrinciple:** factor out commonalities
 >
 > A query of several literals that gets asked repeatedly is a candidate for reification as a predicate of its own, with a defining rule. Whether the defining rule runs forward or backward is a separate decision.
+>
+> Repeated antecedent predicates are a review trigger, not a reason to reject a rule. A rule whose antecedent uses one predicate three times, or uses several predicates twice each, often joins a positive concept the KB has not named. Derive that concept with a defining rule of its own, and use the concept once in the rule. One predicate used twice is common, as in a transitivity rule, and is no trigger on its own.
+>
+> **Audit:** for every new or changed rule, count each predicate's uses in the antecedent, counted as **large rules are a smell** counts literals. For a predicate used three times, or for two or more predicates used twice each, name the positive concept the uses join and derive it, or state why the rule needs each use.
+
+Rule R17:
+
+> rules with repeated antecedent literal predicates are an OE smell, especially if there is a triple or multiple pairs.
 
 ### P16: DRY
 
@@ -78,6 +86,30 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
 >
 > **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
 
+### P55: large rules are a smell
+
+Source: vaelii develop `docs/oe-principles.md` L85–93; rules R15 and R16 ([README.md](README.md#rules)).
+
+> *A rule with many antecedent literals or many terms is a review trigger*
+>
+> A rule whose antecedent has many literals, or whose text has many terms, often states several concepts at once that the KB has not named. The KB joins each unnamed concept again in every rule that needs it, and no query or fact can name the concept. A large rule is a review trigger, not a reason to reject the rule. Some true conditions need many literals, and a rule whose reviewer finds every literal needed stays as written.
+>
+> A count of a rule's antecedent literals includes the literals inside `and`, `thereExists` and `unknown`. A count of a rule's terms covers the whole rule, consequent included, and includes the terms inside `and`, `thereExists` and `unknown` too. The oe-review lens that holds this principle sets the threshold for each count.
+>
+> The fix names the concepts the literals join, and derives each concept with a defining rule of its own (see **reify a repeated join**). The large rule then uses each derived concept as one literal.
+>
+> **Audit:** for every new or changed rule, count its antecedent literals and its terms. For a rule over either threshold, name the concepts its literals join and derive each one, or state why the rule needs every literal.
+
+Rule R15:
+
+> rules with more than N antecedent literals are an OE smell.
+
+Rule R16:
+
+> rules containing more than M terms are an OE smell.
+
+Thresholds: this lens holds N, the antecedent-literal threshold, and M, the term threshold. N is 5 and M is 20.
+
 ### B06: hand-listed GAF runs get a verdict
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
@@ -94,6 +126,8 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 6. For a query of several literals that the diff asks repeatedly, consider a predicate of its own with a defining rule.
 7. Look for hand-listed groups of facts the diff adds, ask whether one classifier would derive each group, and give every group a verdict.
 8. For each metatype membership the diff states for a term, whether bare or wrapped in a strength marker such as `set/monotonic` or `set/default`, list every other metatype membership the diff states for that same term. Check whether a `genl` edge runs between the two stated metatypes. A `genl` edge from the narrower metatype to the broader one entails the membership in the broader metatype, so that membership is dropped. A strength marker changes how strongly a membership is held. A strength marker does not change which membership is stated, so wrapping one side of the pair does not excuse it from this check.
+9. For each new or changed rule, count each predicate's uses in the antecedent, with the literals inside `and`, `thereExists` and `unknown` counted. A predicate used three times, or two or more predicates used twice each, is a review trigger. Name the positive concept the uses join and the defining rule that derives it, or record the reason the rule needs each use (P09).
+10. For each new or changed rule, count its antecedent literals and its terms, with the literals and terms inside `and`, `thereExists` and `unknown` counted. A rule over N antecedent literals or M terms is a review trigger. Name the concepts its literals join and the defining rules that derive them, or record the reason the rule needs every literal. A rule with more than 5 antecedent literals or more than 20 terms is over the threshold (P55).
 
 ## A finding contains
 
@@ -149,3 +183,54 @@ Flag:
 beside `(partition unary_predicate empty nonempty)`.
 
 Pass: a comment that says what membership in `empty` means, with an example, and leaves the partition to the assertion.
+
+
+### RD3: repeated antecedent predicates
+
+Flag:
+
+```clojure
+(implies (and (memberOf ?a ?team) (memberOf ?b ?team)
+              (locatedIn ?a ?city) (locatedIn ?b ?city)
+              (different ?a ?b))
+         (colocatedTeammate ?a ?b))
+```
+
+`memberOf` and `locatedIn` each appear twice, so the antecedent holds two pairs. Each pair joins a positive concept the KB has not named: two members of one team, and two things in one city.
+
+Pass:
+
+```clojure
+(implies (and (memberOf ?a ?team) (memberOf ?b ?team) (different ?a ?b))
+         (teammateOf ?a ?b))
+(implies (and (locatedIn ?a ?city) (locatedIn ?b ?city))
+         (sameCityAs ?a ?b))
+(implies (and (teammateOf ?a ?b) (sameCityAs ?a ?b))
+         (colocatedTeammate ?a ?b))
+```
+
+Each defining rule holds one pair, and the last rule uses each derived concept once.
+
+### RD4: a large rule
+
+Flag:
+
+```clojure
+(implies (and (service ?s) (hostedOn ?s ?h) (server ?h) (locatedIn ?h ?dc)
+              (dataCenter ?dc) (locatedIn ?dc ?region)
+              (thereExists ?z (and (floodZone ?z) (spatiallyWithin ?region ?z))))
+         (atFloodRisk ?s))
+```
+
+The antecedent counts 8 literals, two of them inside `thereExists`. With N at 5, the rule is a review trigger. Its literals join two concepts the KB has not named: the data center a service runs in, and a region inside a flood zone.
+
+Pass:
+
+```clojure
+(implies (and (hostedOn ?s ?h) (locatedIn ?h ?dc)) (hostedIn ?s ?dc))
+(implies (and (floodZone ?z) (spatiallyWithin ?region ?z)) (inFloodZone ?region))
+(implies (and (hostedIn ?s ?dc) (locatedIn ?dc ?region) (inFloodZone ?region))
+         (atFloodRisk ?s))
+```
+
+Each rule states one concept. The type literals come out where the arguments' constraints already conclude the types.

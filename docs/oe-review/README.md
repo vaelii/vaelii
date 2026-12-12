@@ -7,14 +7,14 @@
 oe-review reviews an ontology-engineering (OE) change through nine lenses.
 Each lens is one reviewer holding one group of principles and asking that group's questions of the whole diff.
 The design follows a code review split into lenses, one reviewer per concern.
-The sources below hold 132 principle rows.
+The sources below hold 134 principle rows.
 Each row belongs to exactly one lens or to the not-a-lens list (see the coverage table).
 
 ## Why lenses
 
-One reviewer given every principle at once holds each rule as one line in a list of 132.
+One reviewer given every principle at once holds each rule as one line in a list of 134.
 A single rule, such as the rule against a time argument, is easy to skim past in a list that long.
-A lens holds between 6 and 26 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
+A lens holds between 7 and 26 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
 
 ## When it runs
 
@@ -62,11 +62,11 @@ A finding without a term, a sentence and evidence goes back to its lens.
 | [kinds](lens-kinds.md) | whether each new type, relation or individual is justified, and whether its definition says what a member is | 15 |
 | [strength](lens-strength.md) | whether each fact, edge, default and rule guard is in its strongest true form, and whether a list of options leads with the strongest | 18 |
 | [separations](lens-separations.md) | disjoint, partition, covering, separating and orthogonal declarations, and what a change to them does to the pairs the KB rules out | 10 |
-| [redundancy](lens-redundancy.md) | one representation per thing, each fact stated once, and a search before every new term | 6 |
+| [redundancy](lens-redundancy.md) | one representation per thing, each fact stated once, and a search before every new term | 7 |
 | [declarations](lens-declarations.md) | each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects | 26 |
 | [time-events](lens-time-events.md) | where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used | 11 |
 | [contexts](lens-contexts.md) | which context each fact, rule and term lives in, and whether a new context is needed | 12 |
-| [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 11 |
+| [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 12 |
 | [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked | 11 |
 
 ## Rules
@@ -87,6 +87,11 @@ A rule that repeats an upstream principle shares that principle's row in the cov
 - **R11.** A fact meant for upstream goes in CxWell. A fact internal to one deployment goes in that deployment's own context, such as `CxExampleDeployment`.
 - **R12.** The optimal ontology wins over an engine quirk. A workaround that weakens the ontology needs the owner's explicit approval.
 - **R13.** A list of modelling options leads with the inferentially strongest option.
+- **R14.** `unknown` inside an `unknown` is almost always wrong.
+- **R15.** rules with more than N antecedent literals are an OE smell.
+- **R16.** rules containing more than M terms are an OE smell.
+- **R17.** rules with repeated antecedent literal predicates are an OE smell, especially if there is a triple or multiple pairs.
+- **R18.** `unknown` is anathema to TMS. Consider re-architecting the inference path to avoid it.
 - **C1.** Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true. Case: a reverse-bridge rule guarded by `(event ?e)` needed only `(happening ?e)`. `event` is a `happening` that is also `uninterrupted`, and the rule needed only that `?e` is not a time.
 
 ## Principles with no upstream chapter
@@ -120,7 +125,8 @@ The lens that holds each one quotes the text below.
 
 - vaelii at tag v0.36.0: `docs/oe-principles.md`, `docs/oe-defenses.md`, and the chapters those docs and the rules point to: `time.md`, `contexts.md`, `argtypes.md`, `naming.md`, `from-prolog.md`, `inference.md` and `taxonomy.md`. Line numbers are at that tag.
 - vaelii develop: `docs/oe-principles.md` for P48 and P49, which no tag holds. Their line numbers are at the develop commit that adds them.
-- vaelii develop: `docs/oe-principles.md` for P50–P53 and for the closed-world example in P34, which no tag holds. Their line numbers are at the commit that adds these coverage rows.
+- vaelii develop: `docs/oe-principles.md` for P50–P53, which no tag holds. Their line numbers are at the commit that adds these coverage rows.
+- vaelii develop: `docs/oe-principles.md` for P54 and P55, for the repeated-predicate trigger in P09, and for P34's closed-world example and `specPrinciple` line, which no tag holds. Their line numbers are at the commit that adds P54 and P55.
 - Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
 Where two sources word one principle differently, the lens quotes the upstream text, and the coverage row lists every source.
@@ -131,7 +137,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 
 ## Coverage table
 
-132 principles: 120 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
+134 principles: 122 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
 
 | ID | Principle | Sources | Lens |
 |---|---|---|---|
@@ -143,7 +149,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P06 | Search everywhere before minting a term | vaelii v0.36.0 `docs/oe-principles.md` L49–52 | [redundancy](lens-redundancy.md) |
 | P07 | Parent types: the tightest true one | vaelii v0.36.0 `docs/oe-principles.md` L54–57 | [strength](lens-strength.md) |
 | P08 | Name recurring meta-type combinations once | vaelii v0.36.0 `docs/oe-principles.md` L59–64 | [redundancy](lens-redundancy.md) |
-| P09 | Reify a query of several literals that gets asked often | vaelii v0.36.0 `docs/oe-principles.md` L66–69 | [redundancy](lens-redundancy.md) |
+| P09 | Reify a query of several literals that gets asked often | vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L76–83; rule R17 (this document) | [redundancy](lens-redundancy.md) |
 | P10 | If values want a hierarchy, they aren't individuals | vaelii v0.36.0 `docs/oe-principles.md` L71–75 | [kinds](lens-kinds.md) |
 | P11 | A union type or a disjunctive argument usually marks a needed refactor | vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 (this document) | [kinds](lens-kinds.md) |
 | P12 | Beware predicate genls between differently typed args | vaelii v0.36.0 `docs/oe-principles.md` L85–93 | [declarations](lens-declarations.md) |
@@ -167,7 +173,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P31 | Find a type's differentia from its complement | vaelii v0.36.0 `docs/oe-principles.md` L230–241 | [kinds](lens-kinds.md) |
 | P32 | Hypothesized vocabulary comes with its definitional assertions | vaelii v0.36.0 `docs/oe-principles.md` L243–245 | [declarations](lens-declarations.md) |
 | P33 | Ship the right ontology over an engine quirk | vaelii v0.36.0 `docs/oe-principles.md` L247–249; rule R12 (this document) | [engine-boundary](lens-engine-boundary.md) |
-| P34 | Whether a sentence is true doesn't depend on how the engine proves it | vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L287–290 | [engine-boundary](lens-engine-boundary.md) |
+| P34 | Whether a sentence is true doesn't depend on how the engine proves it | vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L301–304 | [engine-boundary](lens-engine-boundary.md) |
 | P35 | Never add a literal to a rule only to steer the engine | vaelii v0.36.0 `docs/oe-principles.md` L256–261; rule R2 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P36 | Relevance comes from the query, not from what the KB happens to reify | vaelii v0.36.0 `docs/oe-principles.md` L263–269; rule R5 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P37 | Inference and canonicalization stay outside a `Quote` | vaelii v0.36.0 `docs/oe-principles.md` L271–277; rule R3 (this document) | [engine-boundary](lens-engine-boundary.md) |
@@ -186,6 +192,8 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P51 | A relation's comment and its uses state the same kind of fact | vaelii develop `docs/oe-principles.md` L95–101 | [declarations](lens-declarations.md) |
 | P52 | Don't promote a plan decomposition to a truth condition without warrant | vaelii develop `docs/oe-principles.md` L103–109 | [engine-boundary](lens-engine-boundary.md) |
 | P53 | Fix a cause by making its condition false, not by retracting a true rule | vaelii develop `docs/oe-principles.md` L45–53 | [engine-boundary](lens-engine-boundary.md) |
+| P54 | State the positive fact where the data is complete, rather than conclude from an `unknown` | vaelii develop `docs/oe-principles.md` L313–329; rules R14 and R18 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| P55 | A rule with many antecedent literals or many terms is a review trigger | vaelii develop `docs/oe-principles.md` L85–93; rules R15 and R16 (this document) | [redundancy](lens-redundancy.md) |
 | R1 | When feasible, minimize the KB/engine interface surface. | rule R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | R8 | A symbol whose name carries most of its meaning is a candidate for a string. | rule R8 (this document) | [kinds](lens-kinds.md) |
 | R9 | Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one. | rule R9 (this document) | [contexts](lens-contexts.md) |
