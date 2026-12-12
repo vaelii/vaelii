@@ -754,15 +754,31 @@
 ;; (not (able ?principal (WriteAccessFn ?repository))), which defeats that
 ;; default; a default-strength denial does not.
 
+;; A hosted repository and a pull request are occurrences on a forge: people push to
+;; them, review them and merge them, and each stays one object while its content
+;; changes.  So each is causal and intangible, and neither is information.  The content
+;; each one holds is information: a repository's codebase is a conceptual_work, and a
+;; pull request's diff and description are information the pull request carries.
 (unary_predicate forge_repository)
 (comment forge_repository "A version-controlled repository as a forge hosts it, with its branches and the pull requests opened against it. Stays the same repository as commits land and branches move.")
 (set/monotonic (time_invariant_relation forge_repository))
-(set/monotonic (genl forge_repository digital_artifact))
+(set/monotonic (genl forge_repository causal))
+(set/monotonic (genl forge_repository intangible))
+;; A repository and a pull request are not states of affairs, running systems or agents.
+(set/monotonic (disjoint forge_repository situation))
+(set/monotonic (disjoint forge_repository running_software))
+(set/monotonic (disjoint forge_repository person))
+(set/monotonic (disjoint forge_repository organization))
 
 (unary_predicate pull_request)
 (comment pull_request "A request on a forge to merge a branch's commits into a branch of a repository, with its discussion and reviews. Stays the same request through every change of status and every push to its branch.")
 (set/monotonic (time_invariant_relation pull_request))
-(set/monotonic (genl pull_request digital_artifact))
+(set/monotonic (genl pull_request causal))
+(set/monotonic (genl pull_request intangible))
+(set/monotonic (disjoint pull_request situation))
+(set/monotonic (disjoint pull_request running_software))
+(set/monotonic (disjoint pull_request person))
+(set/monotonic (disjoint pull_request organization))
 
 ;; Every pull request is open, merged or closed, and every open one is a draft or ready
 ;; for review.  A pull request moves between these and stays the same request, so each
@@ -936,11 +952,17 @@
 
 ;; ---- Discord channels and permissions ---------------------------------------
 (unary_predicate communication_channel)
-(comment communication_channel "A logical route or shared venue established for transmitting messages. The channel has no spatial location and cannot itself be a cause. A channel may be one-way or reciprocal and may remain available without messages. A physical carrier, message content, or a bare frequency or address is not itself a communication channel.")
+(comment communication_channel "A logical route or shared venue established for transmitting messages. The channel has no spatial location. A channel can be a cause: people post in it, mute it and moderate it, and an outage of it stops its messages. A channel may be one-way or reciprocal and may remain available without messages. A physical carrier, message content, or a bare frequency or address is not itself a communication channel.")
 (set/monotonic (time_invariant_relation communication_channel))
 (set/monotonic (genl communication_channel aspatial))
+;; causal entails temporal; the temporal edge stays stated as documentation.
 (set/monotonic (genl communication_channel temporal))
-(set/monotonic (genl communication_channel acausal))
+(set/monotonic (genl communication_channel causal))
+;; A channel is not a state of affairs, a running system or an organization.  aspatial
+;; already keeps it apart from person, which is spatial.
+(set/monotonic (disjoint communication_channel situation))
+(set/monotonic (disjoint communication_channel running_software))
+(set/monotonic (disjoint communication_channel organization))
 (positiveExampleComment communication_channel "an established mailing list through which subscribers exchange messages")
 (positiveExampleComment communication_channel "an empty chat room that remains available for conversation")
 (positiveExampleComment communication_channel "a configured one-way logical link carrying telemetry")
@@ -1007,8 +1029,17 @@
 ;; provenance, and is not an argument.
 (unary_predicate discord_message)
 (comment discord_message "A message posted on Discord, fixed by its snowflake id. Discord holds its text and its author, and an edit or a deletion there does not make it a different message.")
+;; A message is an occurrence on Discord: people reply to it, edit it and delete it,
+;; and it stays one message while its text changes.  So it is causal and intangible, and
+;; not information.  Its text is information the message carries.
 (set/monotonic (time_invariant_relation discord_message))
-(set/monotonic (genl discord_message digital_artifact))
+(set/monotonic (genl discord_message causal))
+(set/monotonic (genl discord_message intangible))
+;; A message is not a state of affairs, a running system or an agent.
+(set/monotonic (disjoint discord_message situation))
+(set/monotonic (disjoint discord_message running_software))
+(set/monotonic (disjoint discord_message person))
+(set/monotonic (disjoint discord_message organization))
 
 (comment DiscordMessageFn "(DiscordMessageFn ?snowflake) means the Discord message whose snowflake id is ?snowflake, written as a decimal string. A snowflake is unique across Discord, so the id alone fixes the message. Does not say that the message can still be fetched.")
 (reifiable_function DiscordMessageFn)

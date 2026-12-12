@@ -19,13 +19,20 @@
       (is (boolean (v/genl? kb 'discord_channel 'communication_channel CxDesk)))
       (is (boolean (v/genl? kb 'communication_channel 'intangible CxDesk)))
       (is (boolean (v/genl? kb 'communication_channel 'aspatial CxDesk)))
-      (is (boolean (v/genl? kb 'communication_channel 'acausal CxDesk)))
+      (is (boolean (v/genl? kb 'communication_channel 'causal CxDesk)))
+      (is (not (v/genl? kb 'communication_channel 'acausal CxDesk)))
+      (is (not (v/genl? kb 'communication_channel 'information CxDesk)))
+      (is (boolean (v/genl? kb 'discord_channel 'causal CxDesk)))
+      (is (not (v/genl? kb 'discord_channel 'information CxDesk)))
+      (doseq [d '[situation running_software person organization]]
+        (is (v/disjoint? kb 'discord_channel d CxDesk) (str "a channel is disjoint from " d)))
       (is (boolean (v/genl? kb 'communication_channel 'temporal CxDesk)))
       (is (seq (v/ask kb (list 'discord_channel channel) CxDesk)))
       (is (seq (v/ask kb (list 'communication_channel channel) CxDesk)))
       (is (seq (v/ask kb (list 'temporal channel) CxDesk)))
       (is (seq (v/ask kb (list 'aspatial channel) CxDesk)))
-      (is (seq (v/ask kb (list 'acausal channel) CxDesk)))
+      (is (seq (v/ask kb (list 'causal channel) CxDesk)))
+      (is (empty? (v/ask kb (list 'acausal channel) CxDesk)))
       (is (seq (v/ask kb (list 'discordChannelOf "42" channel) CxDesk)))
       (is (seq (v/ask kb (list 'channelViewOf channel access) CxDesk)))
       (is (seq (v/ask kb (list 'genl access 'channel_view) CxDesk)))
@@ -36,6 +43,17 @@
         (v/assert kb (list 'able Ann (list 'ReadAccessFn channel)) CxDesk)
         (is (seq (v/ask kb (list 'able Ann 'read_access) CxDesk)))
         (is (seq (v/ask kb (list 'able Ann (list 'ReadAccessFn channel)) CxDesk)))))))
+
+;; A channel is a venue people post in, mute and moderate, so it can be a cause.
+(tu/deftest-kb a-channel-stated-acausal-is-a-clash
+  (tu/with-terms [CxDesk Lounge]
+    (v/assert kb (list 'genlCx CxDesk 'CxTra) 'CxUniverse)
+    (let [channel '(DiscordChannelFn "43")]
+      (v/assert kb (list 'communication_channel Lounge) CxDesk)
+      (is (true? (tu/stored-in-clash? kb (list 'acausal Lounge) CxDesk))
+          "a communication channel stated acausal meets the derived causal")
+      (is (true? (tu/stored-in-clash? kb (list 'acausal channel) CxDesk))
+          "a Discord channel stated acausal is a clash"))))
 
 (tu/deftest-kb permission-and-channel-names-are-scoped-to-their-observation-instants
   (tu/with-terms [CxDesk Ann]

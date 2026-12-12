@@ -263,8 +263,8 @@ its own representation, read back by `core-context/comment-of`. See
 [inference.md](inference.md).
 
 **`communication_channel`** ![kb](../.github/badges/cat-kb.svg): An established
-logical route or shared venue for transmitting messages. The kind is aspatial,
-temporal and acausal, and therefore intangible. A channel can be one-way or
+logical route or shared venue for transmitting messages. The kind is aspatial and
+causal, and therefore intangible and temporal. A channel can be one-way or
 reciprocal and can remain available
 without messages. A physical carrier, bare frequency, address or message content
 is not itself a channel. See [contexts.md](contexts.md#the-context-topology).

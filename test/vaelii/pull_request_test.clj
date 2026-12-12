@@ -33,8 +33,8 @@
   (doseq [t terms]
     (is (= 1 (count (v/sentexes-matching kb (list 'comment t '?c) CPT)))
         (str t " carries one comment in the theory")))
-  (is (holds-genl 'forge_repository 'digital_artifact CPT))
-  (is (holds-genl 'pull_request 'digital_artifact CPT))
+  (is (holds-genl 'forge_repository 'causal CPT))
+  (is (holds-genl 'pull_request 'causal CPT))
   (is (holds-genl 'merge_access 'write_access CPT))
   (is (holds-genl 'merge_access 'resource_access CPT))
   (testing "pull_request is existence-bounded through digital_artifact"
@@ -47,6 +47,28 @@
     (is (holds-ask '(genlArg mergeAccessOf 2 merge_access) CPT)))
   (is (holds-ask '(functionCorrespondingPredicate PullRequestFn pullRequestOf 3) CPT))
   (is (holds-ask '(functionCorrespondingPredicate MergeAccessFn mergeAccessOf 2) CPT)))
+
+;; A pull request and a repository are objects on a forge that people push to, review and
+;; merge, so each can be a cause.  The diff and the description are information.
+(tu/deftest-kb a-pull-request-and-its-repository-are-causal-and-not-information
+  (doseq [k '[forge_repository pull_request open_pr merged_pr closed_pr draft_pr ready_pr]]
+    (is (holds-genl k 'causal CPT) (str k " reaches causal"))
+    (is (holds-genl k 'intangible CPT) (str k " reaches intangible"))
+    (is (not (holds-genl k 'information CPT)) (str k " is not information"))
+    (is (not (holds-genl k 'digital_artifact CPT)) (str k " is not a digital artifact"))
+    (is (not (holds-genl k 'acausal CPT)) (str k " is not acausal"))
+    (doseq [d '[situation running_software person organization]]
+      (is (v/disjoint? kb k d CPT) (str k " is disjoint from " d))))
+  (tu/with-terms [CxDesk Repo]
+    (desk! kb CxDesk)
+    (let [pr (list 'PullRequestFn Repo 7)]
+      (v/assert kb (list 'forge_repository Repo) CxDesk)
+      (v/assert kb (list 'ready_pr pr) CxDesk)
+      (is (holds-ask (list 'causal pr) CxDesk) "a pull request ready for review reads causal")
+      (is (true? (tu/stored-in-clash? kb (list 'acausal Repo) CxDesk))
+          "a repository stated acausal meets the derived causal across the partition of thing")
+      (is (true? (tu/stored-in-clash? kb (list 'acausal pr) CxDesk))
+          "a pull request stated acausal is a clash"))))
 
 (tu/deftest-kb who-may-merge-pull-requests-of-a-repository
   (tu/with-terms [CxDesk Repo OtherRepo Maintainer Writer]
