@@ -81,8 +81,9 @@
     (is (tu/holds-genl 'computational_system 'causal CPT))
     (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
     (is (tu/holds-genl 'write_capable_software_tool 'causal CPT))
-    (is (tu/holds-genl 'tool_receipt 'event CPT))
-    (is (tu/holds-genl 'tool_receipt 'causal CPT))
+    (is (tu/holds-genl 'tool_receipt 'information CPT))
+    (is (tu/holds-genl 'tool_receipt 'acausal CPT))
+    (is (not (tu/holds-genl 'tool_receipt 'event CPT)))
     (is (tu/holds-genl 'tool_invocation 'event CPT))
     (is (tu/holds-genl 'ipv4_address 'ip_address CPT))
     (is (tu/holds-genl 'ipv6_address 'ip_address CPT))
@@ -115,7 +116,7 @@
         (is (v/isa? kb call 'event CxDesk))))
     (testing "the second argument of receipt is derived a tool_receipt"
       (is (v/isa? kb Slip 'tool_receipt CxDesk))
-      (is (v/isa? kb Slip 'causal CxDesk) "a tool receipt is an event, and so causal"))
+      (is (v/isa? kb Slip 'acausal CxDesk) "a tool receipt is information, and so acausal"))
     (testing "the first argument of resourceUrl is derived a media_resource"
       (is (v/isa? kb Clip 'media_resource CxDesk))
       (is (v/isa? kb Clip 'information CxDesk)))

@@ -147,7 +147,8 @@
 (comment tool_receipt "An attributed record that a tool invocation produced: what the tool returned, as evidence of the call. A sentence a receipt reports holds in the KB only where a separate assertion states it.")
 (positiveExampleComment tool_receipt "the captured output of one command run")
 (positiveExampleComment tool_receipt "the response to one web API request")
-(set/monotonic (genl tool_receipt event))
+(set/monotonic (time_invariant_relation tool_receipt))
+(set/monotonic (genl tool_receipt information))
 (disjoint tool_receipt tool_invocation)
 
 (unary_predicate ip_address)

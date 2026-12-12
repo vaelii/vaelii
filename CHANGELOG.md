@@ -20,7 +20,9 @@ it — `git show v0.16.0:CHANGELOG.md`.
   changes the state of what realizes it, so every event reads `causal`, and the
   partition of `thing` into `causal` and `acausal` makes an event stated `acausal` a
   clash. `causal_event` and `acausal_event` are retired. `travelling` (`abstract.txt`)
-  and `tool_receipt` (`CxTra.txt`) are placed below `event`.
+  is placed below `event`. `tool_receipt` (`CxTra.txt`) is placed below `information`,
+  so it reads `acausal`: a receipt is the record an invocation produced, and two
+  carriers of one receipt are one receipt.
   [taxonomy.md](docs/taxonomy.md#the-three-partitions-of-thing)
   *Migration:* replace `causal_event` with `event`. An `acausal_event` assertion is now a
   clash: state the event as an `event`, or state the abstract content it carries, such
