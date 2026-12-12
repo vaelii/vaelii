@@ -262,8 +262,8 @@ its own representation, read back by `core-context/comment-of`. See
 [inference.md](inference.md).
 
 **`communication_channel`** ![kb](../.github/badges/cat-kb.svg): An established
-logical route or shared venue for transmitting messages. The kind is aspatial,
-temporal and acausal, and therefore intangible. A channel can be one-way or
+logical route or shared venue for transmitting messages. The kind is aspatial and
+causal, and therefore intangible and temporal. A channel can be one-way or
 reciprocal and can remain available
 without messages. A physical carrier, bare frequency, address or message content
 is not itself a channel. See [contexts.md](contexts.md#the-context-topology).
@@ -733,6 +733,15 @@ instances of. See [web.md](web.md#working-on-it-lein-browser).
 `F` the case at instant `T`? Never stated and never stored: it is what inertia
 derives from the events a narrative gives, and it is backward-only, since a fluent
 holds at every moment between its start and its end. See [time.md](time.md).
+
+**`hosted_object` / `hostedBy`** ![kb](../.github/badges/cat-kb.svg): A
+`hosted_object` is an object a computational system holds and serves, which people
+act on through it: a pull request, a hosted repository, a Discord message or channel,
+or a hosted file. The kind is aspatial and causal, and therefore intangible and
+disjoint from `hollow` and `person`. It stays one object while its content changes,
+and that content is information it carries. `(hostedBy ?object ?system)` relates a
+hosted object to the `computational_system` that hosts it. See
+[contexts.md](contexts.md#the-context-topology).
 
 ## I
 

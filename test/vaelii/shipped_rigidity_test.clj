@@ -424,8 +424,9 @@
   ;; person's computational realization is not essential to it.
   (all-of-kind kb 'time_invariant_relation
                '[communication_channel computer conceptual_work discord_channel discord_message
-                 file_path_reference filesystem_namespace forge_repository kubernetes_namespace
-                 pull_request virtual_machine software_container kubernetes_cluster network]
+                 file_path_reference filesystem_namespace forge_repository hosted_object
+                 kubernetes_namespace pull_request virtual_machine software_container
+                 kubernetes_cluster network]
                'CxTra)
   (all-of-kind kb 'time_varying_relation '[seat construct] 'CxTra))
 
@@ -483,7 +484,7 @@
   (all-of-kind kb 'time_varying_relation
                '[toolEnablesAbility runsOn clusterNode onNetwork hasSeat hostnameOf
                  discordChannelName nameString custodianOf holdsReadyLatch discordAccountId
-                 agentClaims]
+                 agentClaims hostedBy]
                'CxTra)
   (all-of-kind kb 'time_invariant_relation
                '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims]

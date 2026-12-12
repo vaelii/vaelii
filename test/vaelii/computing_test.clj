@@ -6,7 +6,7 @@
   below CxUniverse.  CxWell does not see the theory, so a context below CxWell reads no
   computing relation, and a user's own context opts in by placing itself under CxTra.
 
-  The eleven relations, their argument declarations and the sixteen kinds the relations
+  The twelve relations, their argument declarations and the seventeen kinds the relations
   are typed over are all stated in CxTra, so a context reads a kind's `genl` edges and
   its disjointness only where it sees the theory: CxUniverse and CxWell read none.
   One default rule reads a causal agent's `able` from its tools.  An invocation and a
@@ -22,14 +22,14 @@
 
 (def ^:private binary-relations
   '[toolName toolInvoked resourceUrl receipt probesPredicate dnsResolvesTo agentHasTool
-    toolEnablesAbility])
+    toolEnablesAbility hostedBy])
 
 (def ^:private ternary-relations
   '[toolInvocationArg toolArgType toolArgComment])
 
 (def ^:private kinds
   '[computational_system software_tool command_line_tool mcp_tool read_only_software_tool
-    write_capable_software_tool information digital_artifact media_resource
+    write_capable_software_tool information digital_artifact hosted_object media_resource
     image video tool_invocation tool_receipt ip_address ipv4_address ipv6_address])
 
 ;; Each reader answers a boolean, so a failing `is` prints the question and not the KB.
@@ -84,6 +84,16 @@
     (is (tu/holds-genl 'tool_receipt 'information CPT))
     (is (tu/holds-genl 'tool_receipt 'acausal CPT))
     (is (not (tu/holds-genl 'tool_receipt 'event CPT)))
+    (is (tu/holds-genl 'media_resource 'hosted_object CPT) "a hosted copy is a hosted object")
+    (is (tu/holds-genl 'media_resource 'causal CPT) "a hosted copy is causal")
+    (is (tu/holds-genl 'media_resource 'intangible CPT))
+    (is (not (tu/holds-genl 'media_resource 'information CPT)) "a hosted copy is not information")
+    (doseq [d '[situation computational_system person organization]]
+      (is (v/disjoint? kb 'media_resource d CPT) (str "a hosted copy is disjoint from " d)))
+    (doseq [k '[image video]]
+      (is (tu/holds-genl k 'digital_artifact CPT) (str k " is a digital artifact"))
+      (is (tu/holds-genl k 'acausal CPT) (str k " is information, and so acausal"))
+      (is (not (tu/holds-genl k 'media_resource CPT)) (str k " is not the hosted copy")))
     (is (tu/holds-genl 'tool_invocation 'event CPT))
     (is (tu/holds-genl 'ipv4_address 'ip_address CPT))
     (is (tu/holds-genl 'ipv6_address 'ip_address CPT))
@@ -96,7 +106,7 @@
     (is (v/disjoint? kb 'ipv4_address 'ipv6_address CPT))))
 
 (tu/deftest-kb a-context-under-the-theory-derives-the-declared-argument-types
-  (tu/with-terms [CxDesk Grep Remove CallOne CallTwo Slip Clip]
+  (tu/with-terms [CxDesk Grep Remove CallOne CallTwo Slip Clip Pic]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
     (tu/with-entailing
@@ -105,7 +115,9 @@
       (v/assert kb (list 'toolInvoked CallOne Grep) CxDesk)
       (v/assert kb (list 'toolInvoked CallTwo Remove) CxDesk)
       (v/assert kb (list 'receipt CallOne Slip) CxDesk)
-      (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk))
+      (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk)
+      (v/assert kb (list 'image Pic) CxDesk)
+      (v/assert kb (list 'carries Clip Pic) CxDesk))
     (testing "a read-only tool and a write-capable tool are both causal"
       (is (v/isa? kb Grep 'causal CxDesk))
       (is (v/isa? kb Remove 'causal CxDesk))
@@ -117,9 +129,14 @@
     (testing "the second argument of receipt is derived a tool_receipt"
       (is (v/isa? kb Slip 'tool_receipt CxDesk))
       (is (v/isa? kb Slip 'acausal CxDesk) "a tool receipt is information, and so acausal"))
-    (testing "the first argument of resourceUrl is derived a media_resource"
+    (testing "the first argument of resourceUrl is derived a media_resource, a causal hosted copy"
       (is (v/isa? kb Clip 'media_resource CxDesk))
-      (is (v/isa? kb Clip 'information CxDesk)))
+      (is (v/isa? kb Clip 'causal CxDesk))
+      (is (not (v/isa? kb Clip 'information CxDesk)) "the hosted copy is not the picture"))
+    (testing "the image a hosted copy carries is information"
+      (is (v/isa? kb Pic 'information CxDesk))
+      (is (v/isa? kb Pic 'acausal CxDesk))
+      (is (not (v/isa? kb Pic 'media_resource CxDesk))))
     ;; An invocation is an event, so causal whatever its tool.  Unbounded, the node
     ;; engine expands every CxWell rule concluding a spec of `causal`, about 30x per level.
     (testing "an invocation is causal as every event is, and never acausal"
@@ -127,9 +144,62 @@
         (is (true? (v/provable? kb (list 'causal call) CxDesk {:max-depth 2})) (str call " causal"))
         (is (false? (v/provable? kb (list 'acausal call) CxDesk {:max-depth 2})) (str call " acausal"))))
     (testing "no clash is reported"
-      (is (empty? (filter #(some #{CallOne CallTwo Grep Remove Slip Clip}
+      (is (empty? (filter #(some #{CallOne CallTwo Grep Remove Slip Clip Pic}
                                  (flatten (map :sentence (:sides %))))
                           (concat (v/contradictions kb) (v/conflicts kb))))))))
+
+(tu/deftest-kb a-hosted-copy-stated-acausal-is-a-clash
+  (tu/with-terms [CxDesk Clip]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk)
+    (is (true? (tu/stored-in-clash? kb (list 'acausal Clip) CxDesk))
+        "a media resource stated acausal meets the derived causal across the partition of thing")))
+
+(def ^:private hosted-kinds
+  '[pull_request forge_repository discord_message media_resource discord_channel])
+
+(tu/deftest-kb a-hosted-object-is-aspatial-causal-and-intangible
+  (is (tu/holds-genl 'hosted_object 'aspatial CPT))
+  (is (tu/holds-genl 'hosted_object 'causal CPT))
+  (is (tu/holds-genl 'hosted_object 'intangible CPT))
+  (is (not (tu/holds-genl 'hosted_object 'information CPT)))
+  (doseq [d '[situation computational_system organization person]]
+    (is (boolean (v/disjoint? kb 'hosted_object d CPT))
+        (str "a hosted object is disjoint from " d)))
+  (testing "aspatial separates a hosted object from a person, who is spatial, unstated"
+    (is (not-any? #(v/premise? kb (:id %))
+                  (v/sentexes-matching kb '(disjoint hosted_object person) CPT))))
+  (doseq [k hosted-kinds]
+    (is (tu/holds-genl k 'hosted_object CPT) (str k " is a hosted object"))
+    (is (tu/holds-genl k 'aspatial CPT) (str k " is aspatial"))))
+
+(tu/deftest-kb hollow-is-disjoint-from-every-hosted-object-kind
+  (doseq [k (cons 'hosted_object hosted-kinds)]
+    (is (boolean (v/disjoint? kb 'hollow k CPT)) (str "hollow is disjoint from " k))))
+
+(tu/deftest-kb hostedBy-derives-a-hosted-object-and-its-computational-system
+  (tu/with-terms [CxDesk Note Farm]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (is (tu/holds-ask '(arg hostedBy 1 hosted_object) CPT))
+    (is (tu/holds-ask '(arg hostedBy 2 computational_system) CPT))
+    (tu/with-entailing
+      (v/assert kb (list 'hostedBy Note Farm) CxDesk))
+    (is (boolean (v/isa? kb Note 'hosted_object CxDesk)))
+    (is (boolean (v/isa? kb Note 'causal CxDesk)))
+    (is (boolean (v/isa? kb Farm 'computational_system CxDesk)))))
+
+(tu/deftest-kb a-hosted-object-stated-spatial-is-a-clash
+  (tu/with-terms [CxDesk Note Clip]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'hosted_object Note) CxDesk)
+    (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk)
+    (is (true? (tu/stored-in-clash? kb (list 'spatial Note) CxDesk))
+        "a hosted object stated spatial meets the aspatial it is placed under")
+    (is (true? (tu/stored-in-clash? kb (list 'spatial Clip) CxDesk))
+        "a media resource stated spatial is a clash")))
 
 (tu/deftest-kb a-context-that-does-not-see-the-theory-reads-only-its-decontextualized-marks
   (tu/with-terms [CxElsewhere Grep CallOne]
