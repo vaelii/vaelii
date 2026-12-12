@@ -32,34 +32,40 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 - **A pull request, a hosted repository, a Discord message and a communication channel
   are causal.** People act on each of them, and each stays one object while its content
-  changes. In `CxTra.txt`, `pull_request`, `forge_repository` and `discord_message` are
-  placed below `causal` and `intangible` and no longer below `digital_artifact`. So none
-  of them, nor `open_pr`, `merged_pr`, `closed_pr`, `draft_pr` or `ready_pr`, reads
-  `information` or `acausal`. `communication_channel`, and `discord_channel` below it, is
-  placed below `causal` in place of `acausal`. The content each one holds stays
-  information: a codebase is a `conceptual_work`, and a message's text is `information`.
-  Each is stated disjoint from `situation`, `computational_system` and `organization`,
-  and each but `communication_channel` from `person`, which `aspatial` already keeps
-  apart from a channel. The partition of `thing` no longer separates these pairs.
+  changes. `CxTra.txt` adds `hosted_object`, an object a computational system holds and
+  serves, which people act on through it. It is placed below `causal`, `aspatial` and
+  `intangible`, and stated disjoint from `situation`, `computational_system` and
+  `organization`; `aspatial` keeps it apart from `person` and from `hollow`, which
+  `abstract.txt` places below `spatiotemporal`. `(hostedBy ?object ?system)` relates a
+  `hosted_object` to the `computational_system` that hosts it. `pull_request`,
+  `forge_repository`, `discord_message` and `discord_channel` are placed below
+  `hosted_object`, and the first three no longer below `digital_artifact`. So none of
+  them, nor `open_pr`, `merged_pr`, `closed_pr`, `draft_pr` or `ready_pr`, reads
+  `information` or `acausal`. `communication_channel` is placed below `causal` in place
+  of `acausal`, and stated disjoint from `situation`, `computational_system` and
+  `organization`: a mailing list or a telemetry link need not be hosted. The content
+  each one holds stays information: a codebase is a `conceptual_work`, and a message's
+  text is `information`. The partition of `thing` no longer separates these pairs.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* state the content as `information`. Relate the object to its content
   with `carries`. A query that read one of these kinds as `information` reads the
-  content. Any of them stated `acausal` is now a clash.
+  content. Any of them stated `acausal` is now a clash, and so is a `hosted_object`
+  stated `spatial`.
   *Breaks:* `pull_request`, `open_pr`, `merged_pr`, `closed_pr`, `draft_pr`, `ready_pr`,
-  `forge_repository`, `discord_message`, `communication_channel`, `discord_channel`
+  `forge_repository`, `discord_message`, `communication_channel`, `discord_channel`,
+  `hosted_object`, `hostedBy`, `hollow`
 
 - **A hosted media file is causal, and the picture it holds is information.** In
-  `CxTra.txt`, `media_resource` is placed below `causal` and `intangible` and no longer
-  below `digital_artifact`. `image` and `video` are placed below `digital_artifact` and
-  no longer below `media_resource`, so they stay `information` and `acausal`. A
+  `CxTra.txt`, `media_resource` is placed below `hosted_object` and no longer below
+  `digital_artifact`. `image` and `video` are placed below `digital_artifact` and no
+  longer below `media_resource`, so they stay `information` and `acausal`. A
   `media_resource` relates to the image or video it holds through `carries`. The first
-  argument of `resourceUrl` stays `media_resource`. `media_resource` is stated disjoint
-  from `situation`, `computational_system`, `person` and `organization`.
+  argument of `resourceUrl` stays `media_resource`.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* state a hosted file as a `media_resource` and its picture as an `image`
   or `video`. Relate the two with `carries`. An `image` or `video` with a `resourceUrl`
-  is now a clash.
-  *Breaks:* `media_resource`, `image`, `video`, `resourceUrl`
+  is now a clash, and so is a `media_resource` stated `spatial`.
+  *Breaks:* `media_resource`, `image`, `video`, `resourceUrl`, `hosted_object`
 
 ### Fix: inference
 

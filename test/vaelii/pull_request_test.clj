@@ -48,6 +48,7 @@
 ;; merge, so each can be a cause.  The diff and the description are information.
 (tu/deftest-kb a-pull-request-and-its-repository-are-causal-and-not-information
   (doseq [k '[forge_repository pull_request open_pr merged_pr closed_pr draft_pr ready_pr]]
+    (is (holds-genl k 'hosted_object CPT) (str k " is a hosted object"))
     (is (holds-genl k 'causal CPT) (str k " reaches causal"))
     (is (holds-genl k 'intangible CPT) (str k " reaches intangible"))
     (is (not (holds-genl k 'information CPT)) (str k " is not information"))

@@ -185,12 +185,16 @@ Data hangs below CxWell.
   to one domain, and no starter context CxWell sees states that vocabulary. A context
   opts in by placing itself under CxTra, and a context that does not see CxTra reads
   none of its relations or kinds. CxTra holds eight vocabularies:
-  - **computing** — eleven relations over software tools, their invocations and
-    receipts, media resources and DNS names, and the sixteen kinds the relations are
-    typed over (`computational_system`, `software_tool`, `tool_invocation`,
-    `media_resource`, `image`, `video`, `ip_address` and the kinds below them), each with
-    its comment, its `genl` edges and its disjointness. A `media_resource` is a hosted
-    file and is `causal`. The `image` or `video` it `carries` is `information`. A
+  - **computing** — twelve relations over software tools, their invocations and
+    receipts, hosted objects, media resources and DNS names, and the seventeen kinds
+    the relations are typed over (`computational_system`, `software_tool`,
+    `tool_invocation`, `hosted_object`, `media_resource`, `image`, `video`, `ip_address`
+    and the kinds below them), each with its comment, its `genl` edges and its
+    disjointness. A `hosted_object` is an object a computational system holds and
+    serves, which people act on through it. It is `aspatial` and `causal`, and
+    `(hostedBy ?object ?system)` relates it to the `computational_system` that hosts
+    it. A `media_resource` is a hosted file and a `hosted_object`. The `image` or
+    `video` it `carries` is `information`. A
     `computational_system` is `causal`, so every software tool is, read-only ones
     included. `(toolEnablesAbility ?tool ?kind)` says
     that whoever has `?tool` can be the doer of a happening of kind `?kind`, and the
@@ -227,7 +231,7 @@ Data hangs below CxWell.
     states a grant of it, with `fileLookupOf` its corresponding predicate. Lookup
     entails no read access.
   - **pull requests** — a `pull_request` of a `forge_repository` (both below
-    `causal` and `intangible`, and neither `information`) is named by the reifiable
+    `hosted_object`, and neither `information`) is named by the reifiable
     `(PullRequestFn ?repository ?number)`, with `pullRequestOf` its corresponding
     predicate, value last. Its status is its membership in time-varying kinds: `open_pr`, `merged_pr` and
     `closed_pr` partition `pull_request`, and `draft_pr` and `ready_pr` partition
@@ -255,16 +259,18 @@ Data hangs below CxWell.
     that a `discord_message`, named by its snowflake id as a string through the
     reifiable `DiscordMessageFn`, asserts sentex H; it is typed and marked as
     `agentClaims` is, so it does not outlive H, and records where a claim came from,
-    not that it is true. A `discord_message` is `causal` and not `information`, and
-    its text is information it carries. `(nameString ?thing ?name)` takes a thing of
-    any kind and a string, and a thing can have more than one name string.
+    not that it is true. A `discord_message` is a `hosted_object` and not
+    `information`, and its text is information it carries. `(nameString ?thing
+    ?name)` takes a thing of any kind and a string, and a thing can have more than one
+    name string.
   - **Discord channel permissions** — a `communication_channel` is an established
     logical route or shared venue for transmitting messages. Channels are aspatial
     and causal, and therefore intangible and temporal. An empty available venue is still
     a channel. A physical carrier,
     bare frequency, address or message content is not itself such a channel.
-    `discord_channel` specializes this kind. `DiscordChannelFn` names a channel or thread by
-    its decimal-string snowflake, with `discordChannelOf` as its corresponding predicate.
+    `discord_channel` specializes this kind and `hosted_object`. `DiscordChannelFn`
+    names a channel or thread by its decimal-string snowflake, with `discordChannelOf`
+    as its corresponding predicate.
     `ChannelViewFn` names the happening kind of accessing that channel under
     `VIEW_CHANNEL`, with `channelViewOf` as its corresponding predicate. A
     `(able ?person (ChannelViewFn ?channel))` grant does not imply reading

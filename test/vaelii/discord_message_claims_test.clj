@@ -55,6 +55,7 @@
 ;; A posted message is an object people reply to, edit and delete, so it can be a cause.
 ;; Its text is information.
 (tu/deftest-kb a-message-is-causal-and-not-information
+  (is (holds-genl 'discord_message 'hosted_object CPT))
   (is (holds-genl 'discord_message 'causal CPT))
   (is (holds-genl 'discord_message 'intangible CPT))
   (is (not (holds-genl 'discord_message 'information CPT)))
