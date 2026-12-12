@@ -27,7 +27,7 @@
 
 (tu/deftest-kb a-cause-starts-no-later-than-its-effect
   (tu/with-terms [Spark Blaze]
-    (let [ctx (story! kb [(list 'causal_event Spark)
+    (let [ctx (story! kb [(list 'event Spark)
                           (list 'event Blaze)
                           (list 'causes Spark Blaze)])]
       (is (true? (v/ask? kb (list 'instantNotAfter (list 'StartFn Spark) (list 'StartFn Blaze)) ctx))
@@ -36,20 +36,20 @@
 (tu/deftest-kb an-effect-that-started-before-its-cause-is-an-inconsistency
   (tu/with-terms [Flattery Singing Rolling Destruction Shove Fall]
     (testing "an effect starting first is refuted"
-      (let [ctx (story! kb [(list 'causal_event Flattery)
+      (let [ctx (story! kb [(list 'event Flattery)
                             (list 'event Singing)
                             (list 'instantBefore (list 'StartFn Singing) (list 'StartFn Flattery))
                             (list 'causes Flattery Singing)])]
         (is (false? (consistent? kb ctx)))))
     (testing "a cause that starts first and lasts past the effect's start is consistent"
-      (let [ctx (story! kb [(list 'causal_event Rolling)
+      (let [ctx (story! kb [(list 'event Rolling)
                             (list 'event Destruction)
                             (list 'instantBefore (list 'StartFn Rolling) (list 'StartFn Destruction))
                             (list 'instantAfter (list 'EndFn Rolling) (list 'StartFn Destruction))
                             (list 'causes Rolling Destruction)])]
         (is (true? (consistent? kb ctx)))))
     (testing "and so is a cause and an effect that start together"
-      (let [ctx (story! kb [(list 'causal_event Shove)
+      (let [ctx (story! kb [(list 'event Shove)
                             (list 'event Fall)
                             (list 'instantEqual (list 'StartFn Shove) (list 'StartFn Fall))
                             (list 'causes Shove Fall)])]

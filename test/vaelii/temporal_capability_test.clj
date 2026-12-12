@@ -1949,7 +1949,7 @@
           f   (list StateFn Thing)]
       (v/assert kb (list 'result StateFn 'fluent) U)
       (doseq [s [(list 'time_point T1) (list 'time_point T2) (list 'instantBefore T1 T2)
-                 (list 'causal_event Start) (list 'happens Start T1)
+                 (list 'event Start) (list 'happens Start T1)
                  (list 'initiates Start f T1)]]
         (v/assert kb s ctx))
       (testing "CxChange inertia runs over the narrative: the started state holds at T2"
@@ -1967,7 +1967,7 @@
           t2  '(InstantFn 2000 9 1 12 0 0)]
       (v/assert kb (list 'result StateFn 'fluent) U)
       (doseq [s [(list 'time_point t1) (list 'time_point t2) (list 'instantBefore t1 t2)
-                 (list 'causal_event Start) (list 'happens Start t1)
+                 (list 'event Start) (list 'happens Start t1)
                  (list 'initiates Start f t1)]]
         (v/assert kb s ctx))
       (testing "CxChange inertia runs over the dated narrative: the started state holds at the later moment"
@@ -1983,7 +1983,7 @@
           f   (list StateFn Thing)]
       (v/assert kb (list 'result StateFn 'fluent) U)
       (doseq [s [(list 'time_point T1) (list 'time_point T2) (list 'instantBefore T1 T2)
-                 (list 'causal_event Start) (list 'happens Start T1)
+                 (list 'event Start) (list 'happens Start T1)
                  (list 'initiates Start f T1)]]
         (v/assert kb s ctx))
       (testing "CxChange inertia runs over the narrative: the started state holds at T2"
@@ -2898,7 +2898,7 @@
   "In `ctx`, state that `event` happened at `instant` and `effect` (initiates or
   terminates) `fluent` there."
   [kb ctx event effect fluent instant]
-  (doseq [s [(list 'causal_event event) (list 'happens event instant)
+  (doseq [s [(list 'event event) (list 'happens event instant)
              (list effect event fluent instant)]]
     (v/assert kb s ctx)))
 
@@ -4179,7 +4179,7 @@
                              [(list 'instantBefore T0 T1) (list 'instantBefore T1 T15)
                               (list 'instantBefore T15 T2) (list 'instantBefore T2 T3)
                               (list 'initially draft)
-                              (list 'causal_event Promote) (list 'causal_event Demote)
+                              (list 'event Promote) (list 'event Demote)
                               (list 'happens Promote T1)
                               (list 'initiates Promote ready T1)
                               (list 'terminates Promote draft T1)
@@ -4211,12 +4211,12 @@
          (let [f   (list StateFn Doc)
                ctx (narrative! kb
                                (concat
-                                [(list 'result StateFn 'fluent) (list 'causal_event Stop)
+                                [(list 'result StateFn 'fluent) (list 'event Stop)
                                  (list 'instantBefore T1 T2)]
                                 (for [t [T1 T2 Tx]] (list 'time_point t))
                                 (when vague? [(list 'indeterminate_term Tx)])
                                 (if started?
-                                  [(list 'causal_event Start) (list 'happens Start T1)
+                                  [(list 'event Start) (list 'happens Start T1)
                                    (list 'initiates Start f T1)]
                                   [(list 'initially f)])))
                row (str (if vague?
@@ -4246,7 +4246,7 @@
                              [(list 'instantBefore t0 t1) (list 'instantBefore t1 t15)
                               (list 'instantBefore t15 t2) (list 'instantBefore t2 t3)
                               (list 'initially draft)
-                              (list 'causal_event Promote) (list 'causal_event Demote)
+                              (list 'event Promote) (list 'event Demote)
                               (list 'happens Promote t1)
                               (list 'initiates Promote ready t1)
                               (list 'terminates Promote draft t1)
@@ -4282,7 +4282,7 @@
                              [(list 'instantBefore T0 T1) (list 'instantBefore T1 T15)
                               (list 'instantBefore T15 T2) (list 'instantBefore T2 T3)
                               (list 'initially draft)
-                              (list 'causal_event Promote) (list 'causal_event Demote)
+                              (list 'event Promote) (list 'event Demote)
                               (list 'happens Promote T1)
                               (list 'initiates Promote ready T1)
                               (list 'terminates Promote draft T1)
@@ -4317,7 +4317,7 @@
                   (for [t [T1 T2 T2b T3]] (list 'time_point t))
                   [(list 'instantBefore T1 T2) (list 'instantEqual T2 T2b)
                    (list 'instantBefore T2b T3)
-                   (list 'causal_event Start) (list 'causal_event Stop)
+                   (list 'event Start) (list 'event Stop)
                    (list 'happens Start T1) (list 'initiates Start f T1)
                    (list 'happens Stop T2) (list 'terminates Stop f T2)]))
      f T1 T3]))

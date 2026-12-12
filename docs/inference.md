@@ -1790,8 +1790,8 @@ collapse, and the test asserts that bound.
 
 **A residual that asks its own goal again builds no child** (`restates-goal?`). An
 `intersection` generates a rule whose consequent is a spec of each of its antecedents, so
-`(acausal ?x) ∧ (event ?x) ⇒ (acausal_event ?x)` answers the goal `(acausal X)` through
-`subsuming-unify` and splices `(acausal X)` back into the child. The same holds for a
+`(event ?x) ∧ (spatial ?x) ⇒ (spatial_event ?x)` answers the goal `(spatial X)` through
+`subsuming-unify` and splices `(spatial X)` back into the child. The same holds for a
 residual literal that asks a spec of the goal over the goal's arguments: `(closed_expression
 X)` in place of `(expression X)`. Such a child is dropped when the restating residual
 literal lands at a depth no larger than the goal's, the collapse raised no carried

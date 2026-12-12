@@ -493,9 +493,8 @@
 (positiveExampleComment acausal "the information a record or piece of evidence carries: a reading of it can cause, and the information itself causes nothing")
 (negativeExampleComment acausal "a cause")
 
-;; core.txt states (partition thing causal acausal), (genl causal temporal) and (genl
-;; atemporal acausal).  The partition also makes causal_event and acausal_event disjoint,
-;; by the genl closure of disjointness.
+;; core.txt states (partition thing causal acausal), (genl causal temporal), (genl
+;; atemporal acausal) and (genl situation causal).
 
 ;; Anything with mass can fill a cause slot: the rock dented the car. tangible is
 ;; core.txt's, and the edge is stated here beside causal's comment; with the partition it
@@ -511,24 +510,12 @@
 ;; nothing separates it from causal.
 (set/monotonic (genl person causal))
 
-;; --- causal_event / acausal_event: events by whether they can cause ------------
-;; defined via intersection; its rules derive the genls and membership.
-(comment causal_event "An event that is a cause: the intersection of causal and event.")
-(unary_predicate causal_event)
-(set/monotonic (intersection causal_event causal event))
-
-(comment acausal_event "An event that is not a cause: the intersection of acausal and event.")
-(unary_predicate acausal_event)
-(positiveExampleComment acausal_event "the act of observing")
-(positiveExampleComment acausal_event "the receiving of a message")
-(set/monotonic (intersection acausal_event acausal event))
-
 ;; --- travelling / flying: event kinds an ability names ------------------------
 ;; life.txt's able and abilityType take an event kind as their second argument:
 ;; (able Tweety flying) says Tweety can be the doer of a flying event.
 (comment travelling "A causal event of getting from one place to another under the doer's own power. flying is a kind of travelling; another way of travelling is stated as its own event kind below travelling.")
 (unary_predicate travelling)
-(set/monotonic (genl travelling causal_event))
+(set/monotonic (genl travelling event))
 
 (comment flying "A travelling event through the air under the doer's own power. A kind of travelling, so whatever can fly can travel without that being stated twice.")
 (unary_predicate flying)
@@ -536,7 +523,7 @@
 
 ;; --- causes: a causal thing brings a situation about ---------------------------
 (comment causes
-         "(causes ?cause ?effect) means that ?cause brings ?effect about. The cause is a causal thing: a causal event, a tangible or an organization. The effect is a situation: something that holds or happens, over any extent. A chain of causes is itself a cause.")
+         "(causes ?cause ?effect) means that ?cause brings ?effect about. The cause is a causal thing: an event, a tangible or an organization. The effect is a situation: something that holds or happens, over any extent. A chain of causes is itself a cause.")
 (implementationNote causes "Declared transitive, so the transitive prover answers a chain of causes at query time and stores no conclusion of it.")
 (set/monotonic (eternal_predicate causes))
 (positiveExampleComment causes "the flattery made the crow sing")
