@@ -22,10 +22,10 @@
 ;; agentHasTool and toolEnablesAbility. No rule concludes anything about an
 ;; invocation.
 ;;
-;; The sixteen computing kinds that the relations here are typed over
-;; (running_software, software_tool, tool_invocation, media_resource, ip_address and
-;; the kinds below them) are stated here too, with their comments, genl edges and
-;; disjointness. A context that does not see CxTra reads none of them.
+;; The seventeen computing kinds that the relations here are typed over
+;; (running_software, software_tool, tool_invocation, hosted_object, media_resource,
+;; ip_address and the kinds below them) are stated here too, with their comments, genl
+;; edges and disjointness. A context that does not see CxTra reads none of them.
 ;;
 ;; Among the computing relations, two positions declare `thing`. Position 1 of agentHasTool holds whatever can use a
 ;; tool, and the upper ontology ships no type for that: registered_agent names a
@@ -122,10 +122,32 @@
 ;; separation from sempiternal that reaches every tangible type does not reach it.
 (set/monotonic (disjoint digital_artifact sempiternal))
 
-;; A hosted file and the picture it holds are two things.  The hosted file is an
-;; occurrence on a server: it is uploaded, served, replaced and deleted, so it is causal.
-;; The picture is information, and two hosted copies of one picture are one picture.
-;; carries relates a media resource to the image or video it holds.
+;; A hosted object is held and served by running software, and people act on it
+;; through that system: they post it, edit it, review it, upload it and delete it.  So it
+;; can be a cause.  It stays one object while the content it holds changes, and that
+;; content is information it carries.  A communication channel in general is not a
+;; hosted object, since a mailing list or a telemetry link need not be hosted.
+;; A hosted object has no location in any space, though the hardware that stores it has
+;; one, so aspatial keeps it apart from every spatial kind, person and hollow among them.
+(unary_predicate hosted_object)
+(comment hosted_object "An object running software holds and serves, which people act on through it. It stays the same object while the content it holds changes.")
+(set/monotonic (time_invariant_relation hosted_object))
+(positiveExampleComment hosted_object "a pull request on a forge")
+(negativeExampleComment hosted_object "the text of a posted message, which is information the message carries")
+(set/monotonic (genl hosted_object causal))
+(set/monotonic (genl hosted_object aspatial))
+;; aspatial entails intangible; the intangible edge stays stated as documentation.
+(set/monotonic (genl hosted_object intangible))
+;; A hosted object is not a state of affairs, a running system or an organization.
+;; aspatial already keeps it apart from person, which is spatial.
+(set/monotonic (disjoint hosted_object situation))
+(set/monotonic (disjoint hosted_object running_software))
+(set/monotonic (disjoint hosted_object organization))
+
+;; A hosted file and the picture it holds are two things.  The hosted file is a hosted
+;; object: it is uploaded, served, replaced and deleted.  The picture is information, and
+;; two hosted copies of one picture are one picture.  carries relates a media resource to
+;; the image or video it holds.
 (unary_predicate media_resource)
 (comment media_resource "A file retrievable over a network at a URL: a hosted copy, which holds information such as an image, a video or a recording.")
 (set/monotonic (time_invariant_relation media_resource))
@@ -133,13 +155,7 @@
 (positiveExampleComment media_resource "a streamed film file")
 (positiveExampleComment media_resource "the audio file of a podcast episode")
 (negativeExampleComment media_resource "the picture a hosted file holds, which is information")
-(set/monotonic (genl media_resource causal))
-(set/monotonic (genl media_resource intangible))
-;; A hosted file is not a state of affairs, a running system or an agent.
-(set/monotonic (disjoint media_resource situation))
-(set/monotonic (disjoint media_resource running_software))
-(set/monotonic (disjoint media_resource person))
-(set/monotonic (disjoint media_resource organization))
+(set/monotonic (genl media_resource hosted_object))
 
 (unary_predicate image)
 (comment image "A static visual representation, as information. A media resource can carry one.")
@@ -196,6 +212,15 @@
 (forced_monotonic_predicate ip_address)
 (forced_monotonic_predicate ipv4_address)
 (forced_monotonic_predicate ipv6_address)
+
+;; ---- what hosts a hosted object -------------------------------------------
+;; A hosted object can stop being served, as a deleted message is, and go on being the
+;; object it is, so hostedBy is time-varying.
+(comment hostedBy "(hostedBy ?object ?system) means that ?system holds ?object and serves it, so people act on ?object through ?system, e.g. a forge's web service hosts a pull request and a chat service hosts a message.")
+(set/monotonic (instance_relation_predicate hostedBy))
+(set/monotonic (time_varying_relation hostedBy))
+(arg hostedBy 1 hosted_object)
+(arg hostedBy 2 running_software)
 
 ;; ---- a media resource's address ------------------------------------------
 (comment resourceUrl "(resourceUrl ?resource ?url) means that ?resource is retrievable at ?url, e.g. an https address.")
@@ -765,31 +790,19 @@
 ;; (not (able ?principal (WriteAccessFn ?repository))), which defeats that
 ;; default; a default-strength denial does not.
 
-;; A hosted repository and a pull request are occurrences on a forge: people push to
-;; them, review them and merge them, and each stays one object while its content
-;; changes.  So each is causal and intangible, and neither is information.  The content
-;; each one holds is information: a repository's codebase is a conceptual_work, and a
-;; pull request's diff and description are information the pull request carries.
+;; A hosted repository and a pull request are hosted objects on a forge: people push to
+;; them, review them and merge them, and neither is information.  The content each one
+;; holds is information: a repository's codebase is a conceptual_work, and a pull
+;; request's diff and description are information the pull request carries.
 (unary_predicate forge_repository)
 (comment forge_repository "A version-controlled repository as a forge hosts it, with its branches and the pull requests opened against it. Stays the same repository as commits land and branches move.")
 (set/monotonic (time_invariant_relation forge_repository))
-(set/monotonic (genl forge_repository causal))
-(set/monotonic (genl forge_repository intangible))
-;; A repository and a pull request are not states of affairs, running systems or agents.
-(set/monotonic (disjoint forge_repository situation))
-(set/monotonic (disjoint forge_repository running_software))
-(set/monotonic (disjoint forge_repository person))
-(set/monotonic (disjoint forge_repository organization))
+(set/monotonic (genl forge_repository hosted_object))
 
 (unary_predicate pull_request)
 (comment pull_request "A request on a forge to merge a branch's commits into a branch of a repository, with its discussion and reviews. Stays the same request through every change of status and every push to its branch.")
 (set/monotonic (time_invariant_relation pull_request))
-(set/monotonic (genl pull_request causal))
-(set/monotonic (genl pull_request intangible))
-(set/monotonic (disjoint pull_request situation))
-(set/monotonic (disjoint pull_request running_software))
-(set/monotonic (disjoint pull_request person))
-(set/monotonic (disjoint pull_request organization))
+(set/monotonic (genl pull_request hosted_object))
 
 ;; Every pull request is open, merged or closed, and every open one is a draft or ready
 ;; for review.  A pull request moves between these and stays the same request, so each
@@ -985,6 +998,7 @@
 (comment discord_channel "A communication space managed by Discord and fixed by its snowflake ID. Includes threads. It is not its messages, audience, or a connector subscription.")
 (set/monotonic (time_invariant_relation discord_channel))
 (set/monotonic (genl discord_channel communication_channel))
+(set/monotonic (genl discord_channel hosted_object))
 
 (comment DiscordChannelFn "(DiscordChannelFn ?snowflake) means the Discord channel or thread whose ID is the decimal string ?snowflake. Does not imply that it exists now or is readable.")
 (reifiable_function DiscordChannelFn)
@@ -1040,17 +1054,10 @@
 ;; provenance, and is not an argument.
 (unary_predicate discord_message)
 (comment discord_message "A message posted on Discord, fixed by its snowflake id. Discord holds its text and its author, and an edit or a deletion there does not make it a different message.")
-;; A message is an occurrence on Discord: people reply to it, edit it and delete it,
-;; and it stays one message while its text changes.  So it is causal and intangible, and
-;; not information.  Its text is information the message carries.
+;; A message is a hosted object on Discord: people reply to it, edit it and delete it,
+;; and it is not information.  Its text is information the message carries.
 (set/monotonic (time_invariant_relation discord_message))
-(set/monotonic (genl discord_message causal))
-(set/monotonic (genl discord_message intangible))
-;; A message is not a state of affairs, a running system or an agent.
-(set/monotonic (disjoint discord_message situation))
-(set/monotonic (disjoint discord_message running_software))
-(set/monotonic (disjoint discord_message person))
-(set/monotonic (disjoint discord_message organization))
+(set/monotonic (genl discord_message hosted_object))
 
 (comment DiscordMessageFn "(DiscordMessageFn ?snowflake) means the Discord message whose snowflake id is ?snowflake, written as a decimal string. A snowflake is unique across Discord, so the id alone fixes the message. Does not say that the message can still be fetched.")
 (reifiable_function DiscordMessageFn)

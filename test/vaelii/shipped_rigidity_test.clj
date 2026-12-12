@@ -426,7 +426,7 @@
   (all-of-kind kb 'time_invariant_relation
                '[communication_channel computer conceptual_work discord_channel discord_message
                  file_path_reference filesystem_namespace filesystem filesystem_object
-                 mount_namespace execution_environment forge_repository kubernetes_namespace
+                 mount_namespace execution_environment forge_repository hosted_object kubernetes_namespace
                  pull_request virtual_machine software_container kubernetes_cluster network
                  computer_program]
                'CxTra)
@@ -505,7 +505,7 @@
   (all-of-kind kb 'time_varying_relation
                '[toolEnablesAbility runsOn clusterNode onNetwork hasSeat hostnameOf
                  discordChannelName nameString custodianOf holdsReadyLatch discordAccountId
-                 agentClaims namesObject]
+                 agentClaims namesObject hostedBy]
                'CxTra)
   (all-of-kind kb 'time_invariant_relation
                '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims

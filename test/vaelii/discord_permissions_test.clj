@@ -22,6 +22,8 @@
       (is (boolean (v/genl? kb 'communication_channel 'causal CxDesk)))
       (is (not (v/genl? kb 'communication_channel 'acausal CxDesk)))
       (is (not (v/genl? kb 'communication_channel 'information CxDesk)))
+      (is (boolean (v/genl? kb 'discord_channel 'hosted_object CxDesk)))
+      (is (not (v/genl? kb 'communication_channel 'hosted_object CxDesk)))
       (is (boolean (v/genl? kb 'discord_channel 'causal CxDesk)))
       (is (not (v/genl? kb 'discord_channel 'information CxDesk)))
       (doseq [d '[situation running_software person organization]]

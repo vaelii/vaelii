@@ -737,6 +737,15 @@ instances of. See [web.md](web.md#working-on-it-lein-browser).
 derives from the events a narrative gives, and it is backward-only, since a fluent
 holds at every moment between its start and its end. See [time.md](time.md).
 
+**`hosted_object` / `hostedBy`** ![kb](../.github/badges/cat-kb.svg): A
+`hosted_object` is an object running software holds and serves, which people
+act on through it: a pull request, a hosted repository, a Discord message or channel,
+or a hosted file. The kind is aspatial and causal, and therefore intangible and
+disjoint from `hollow` and `person`. It stays one object while its content changes,
+and that content is information it carries. `(hostedBy ?object ?system)` relates a
+hosted object to the `running_software` that hosts it. See
+[contexts.md](contexts.md#the-context-topology).
+
 ## I
 
 **`ill_formed` (ontology type)** ![kb](../.github/badges/cat-kb.svg): The `reflection.txt` collection of formulas
