@@ -45,6 +45,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [preview.md](docs/preview.md#what-the-rollback-restores-and-what-it-does-not)
   *Migration:* none.
 
+### Fix: time
+
+- **A conjunction whose open `startOf` or `endOf` goal waits for the literal that binds
+  its calendar term answers with the planner on.** The calendar clock reports an endpoint
+  goal whose term slot is a variable as applicable at `provers/deferred-est`, where the
+  planner had costed it at the zero stored `startOf` facts and run it first.
+  ([#324](https://github.com/vaelii/vaelii/issues/324))
+  [time.md](docs/time.md#the-calendar-clock)
+
 ## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
 
 | Area | Change |

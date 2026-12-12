@@ -1038,12 +1038,14 @@ on a clock answer, and its firing names those handles.
 integers per term, with no closure and no network. A pair of terms reads no index, and a
 named interval adds one visible-match read per stated bound. `est-bindings` is 1: a
 check has the one empty solution or none, and an endpoint is a function of its interval.
-An instant ordering or interval relation with a variable beside a term of its kind, or an
-interval relation with one beside a named interval, is applicable at
+An instant ordering or interval relation with a variable beside a term of its kind, an
+interval relation with one beside a named interval, or an endpoint goal whose term slot is
+a variable and whose answer slot is a variable or an instant, is applicable at
 `provers/deferred-est` and answers nothing, so a conjunction or a forward rule binds the
 variable first: `[(holiday ?m) (during ?m (YearFn 2000))]` runs `holiday` first, and a
 rule arriving after its facts joins the same way
-(`calendar_test/a-rule-over-stated-bounds-fires-after-its-binder-in-any-order`).
+(`calendar_test/a-rule-over-stated-bounds-fires-after-its-binder-in-any-order`,
+`calendar_test/an-open-endpoint-goal-waits-for-the-literal-that-binds-its-term`).
 `completeness` is **50**. A KB may state `startOf` facts about a calendar term or interval
 relations between two of them, and the calculus provers entail more from those than the
 fields say, so the registry unions this prover in cheapest-first:
