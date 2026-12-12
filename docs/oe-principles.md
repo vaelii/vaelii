@@ -352,6 +352,16 @@ Any relation of arity 2 or more that takes an event takes it as argument 1.
 
 **Example:** `(output ?event ?thing)`, not `(productOf ?thing ?event)`. `doneBy ?event ?doer` follows the same convention.
 
+## events for comparisons across time
+*Reify events when a rule compares one time with another*
+A rule whose literals all hold at one time needs no reified event. State its facts in time slices, and the engine intersects the slices: the conclusion holds wherever every literal holds. The common case, such as one fact that holds while another holds, gets its time for free.
+
+A rule that compares one time with another needs reified events. "How long since" and "whether anything happened in between" are comparisons of this kind. A time-dependent predicate takes its time from the context, and a rule is refused `ist` in every position ([contexts.md](contexts.md#ist-find-or-create-in-a-context)). So a rule over context slices has no way to name the earlier slice. Reified events give the times through `happens`, and CxChange fluents carry what holds between them.
+
+**Example:** "the count has run for at least N days" compares the present with the moment the count started. The rule reads `(holdsAt (RunFn ?service ?start) ?now)` and `(happens ?start ?began)`, and measures from `?began` to `?now`. Written over slices alone, the rule would need the slice in which the run began, and no rule can name it.
+
+**Audit:** for every new rule, ask whether its conclusion at a time depends only on facts at that same time. If it does, state the rule without events. If it depends on an earlier time, state it over reified events and CxChange fluents.
+
 ## unbounded arity for same-type lists
 *Unbounded arity suits a list of same-type arguments, not optional arguments*
 An unbounded-arity predicate suits a relation over any number of arguments of one type, as `different` and `commutativeInArgs` are. Unbounded arity used for optional arguments makes rules hard to write and factors the relation poorly. Give each optional argument's relation a fixed-arity predicate of its own instead.
