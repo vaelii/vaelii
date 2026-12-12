@@ -5,7 +5,7 @@
 - **Assumes:** you know the time vocabulary from [time.md](../time.md).
 
 - **Scope:** where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used.
-- **Principles:** 11: P38, R10, D02, T1, T2, T3, T4, T5, T6, T7, X2.
+- **Principles:** 12: P38, P56, R10, D02, T1, T2, T3, T4, T5, T6, T7, X2.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -21,6 +21,20 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L279–285.
 > **Audit:** for every relation with an argument typed `event` (or a spec of it), the event is argument 1.
 >
 > **Example:** `(output ?event ?thing)`, not `(productOf ?thing ?event)`. `doneBy ?event ?doer` follows the same convention.
+
+### P56: events for comparisons across time
+
+Source: vaelii develop `docs/oe-principles.md` L355–363.
+
+> *Reify events when a rule compares one time with another*
+>
+> A rule whose literals all hold at one time needs no reified event. State its facts in time slices, and the engine intersects the slices: the conclusion holds wherever every literal holds. The common case, such as one fact that holds while another holds, gets its time for free.
+>
+> A rule that compares one time with another needs reified events. "How long since" and "whether anything happened in between" are comparisons of this kind. A time-dependent predicate takes its time from the context, and a rule is refused `ist` in every position ([contexts.md](../contexts.md#ist-find-or-create-in-a-context)). So a rule over context slices has no way to name the earlier slice. Reified events give the times through `happens`, and CxChange fluents carry what holds between them.
+>
+> **Example:** "the count has run for at least N days" compares the present with the moment the count started. The rule reads `(holdsAt (RunFn ?service ?start) ?now)` and `(happens ?start ?began)`, and measures from `?began` to `?now`. Written over slices alone, the rule would need the slice in which the run began, and no rule can name it.
+>
+> **Audit:** for every new rule, ask whether its conclusion at a time depends only on facts at that same time. If it does, state the rule without events. If it depends on an earlier time, state it over reified events and CxChange fluents.
 
 ### R10: A time-dependent predicate takes its time from the context, unless the predicate declares a `temporalIndexArg`.
 
@@ -252,6 +266,7 @@ L281–282:
 9. For each existence-bounded relation of arity 2 and up, check `existenceBoundedInArg` on every position whose argument's existence bounds the tuple.
 10. For each relation the diff declares `time_invariant_relation` (bare, or wrapped in `set/monotonic`), try to name a real case where the relation's tuple stops holding, or starts holding, for its arguments while every argument still exists, because circumstances, plans, knowledge or other facts change. A time-invariant declaration holds of its arguments at every time they exist (README D12). A real case is a known counterexample: the declaration is false, and the relation is a `time_varying_relation` instead (vaelii `docs/oe-principles.md` L29–36, P03). When no real case can be named, the declaration stands.
 11. For each comment or definition that relates when two things hold, using wording such as "cannot hold unless", "holds while", "once", "after" or "until", check that the text says whether the second thing must hold at the same moment as the first, at some earlier moment, or over what interval. The two readings name different relations. For each property declaration or argument in the diff that rests on that relation's reading, such as `asymmetric`, `transitive`, or a claim that one side can hold while the other does not, name the reading the declaration or argument needs: the declaration or argument is sound on one reading and may fail on the other. An unstated reading is a finding of kind `question` (vaelii `docs/oe-principles.md` L230–241, P31).
+12. For each new rule, ask whether its conclusion at a time depends only on facts that hold at that same time. A rule that compares one time with another, such as "how long since" or "whether anything happened in between", is a finding unless it reads reified events (`happens`) and CxChange fluents (`holdsAt`). A rule over time slices alone cannot name the earlier slice, because a rule is refused `ist` in every position (vaelii develop `docs/oe-principles.md` L355–363, P56).
 
 ## A finding contains
 
@@ -352,3 +367,32 @@ Pass:
 ```
 
 The comment names the reading the `asymmetric` declaration needs: `?condition` holds strictly before `?outcome`, so no pair satisfies the relation in both orders.
+
+### TE6: a comparison across time without events
+
+Flag:
+
+```clojure
+(set/backwardRule
+ (implies (and (observedThrough ?service ?now)
+               (countRunningSince ?service ?began)
+               (temporalDistance ?began ?now ?elapsed)
+               (quantityGreaterThanOrEqual ?elapsed ?minimum))
+          (countRunFor ?service ?minimum)))
+```
+
+`countRunningSince` carries the start as a time argument on an ordinary predicate, so the rule compares the present with an earlier moment and has no event to measure from.
+
+Pass:
+
+```clojure
+(set/backwardRule
+ (implies (and (observedThrough ?service ?now)
+               (holdsAt (RunFn ?service ?start) ?now)
+               (happens ?start ?began)
+               (temporalDistance ?began ?now ?elapsed)
+               (quantityGreaterThanOrEqual ?elapsed ?minimum))
+          (countRunFor ?service ?minimum)))
+```
+
+The run is a CxChange fluent started by the reified event `?start`, and `happens` gives the moment the measurement runs from.
