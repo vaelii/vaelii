@@ -327,6 +327,18 @@ indexes them by what a 0.36.0 caller changes.
   *Breaks:* `pull_request`, `open_pr`, `merged_pr`, `closed_pr`, `draft_pr`, `ready_pr`,
   `forge_repository`, `discord_message`, `communication_channel`, `discord_channel`
 
+- **A hosted media file is causal, and the picture it holds is information.** In
+  `CxTra.txt`, `media_resource` is placed below `causal` and `intangible` and no longer
+  below `digital_artifact`. `image` and `video` are placed below `digital_artifact` and
+  no longer below `media_resource`, so they stay `information` and `acausal`. A
+  `media_resource` relates to the image or video it holds through `carries`. The first
+  argument of `resourceUrl` stays `media_resource`. `media_resource` is stated disjoint
+  from `situation`, `running_software`, `person` and `organization`.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* state a hosted file as a `media_resource` and its picture as an `image`
+  or `video`. Relate the two with `carries`. An `image` or `video` with a `resourceUrl`
+  is now a clash.
+  *Breaks:* `media_resource`, `image`, `video`, `resourceUrl`
 
 ### Breaking: time
 

@@ -85,6 +85,15 @@
     (is (tu/holds-genl 'tool_receipt 'information CPT))
     (is (tu/holds-genl 'tool_receipt 'acausal CPT))
     (is (not (tu/holds-genl 'tool_receipt 'event CPT)))
+    (is (tu/holds-genl 'media_resource 'causal CPT) "a hosted copy is causal")
+    (is (tu/holds-genl 'media_resource 'intangible CPT))
+    (is (not (tu/holds-genl 'media_resource 'information CPT)) "a hosted copy is not information")
+    (doseq [d '[situation running_software person organization]]
+      (is (v/disjoint? kb 'media_resource d CPT) (str "a hosted copy is disjoint from " d)))
+    (doseq [k '[image video]]
+      (is (tu/holds-genl k 'digital_artifact CPT) (str k " is a digital artifact"))
+      (is (tu/holds-genl k 'acausal CPT) (str k " is information, and so acausal"))
+      (is (not (tu/holds-genl k 'media_resource CPT)) (str k " is not the hosted copy")))
     (is (tu/holds-genl 'tool_invocation 'event CPT))
     (is (tu/holds-genl 'ipv4_address 'ip_address CPT))
     (is (tu/holds-genl 'ipv6_address 'ip_address CPT))
@@ -97,7 +106,7 @@
     (is (v/disjoint? kb 'ipv4_address 'ipv6_address CPT))))
 
 (tu/deftest-kb a-context-under-the-theory-derives-the-declared-argument-types
-  (tu/with-terms [CxDesk Grep Remove CallOne CallTwo Slip Clip]
+  (tu/with-terms [CxDesk Grep Remove CallOne CallTwo Slip Clip Pic]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
     (tu/with-entailing
@@ -106,7 +115,9 @@
       (v/assert kb (list 'toolInvoked CallOne Grep) CxDesk)
       (v/assert kb (list 'toolInvoked CallTwo Remove) CxDesk)
       (v/assert kb (list 'receipt CallOne Slip) CxDesk)
-      (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk))
+      (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk)
+      (v/assert kb (list 'image Pic) CxDesk)
+      (v/assert kb (list 'carries Clip Pic) CxDesk))
     (testing "a read-only tool and a write-capable tool are both programs, and so acausal"
       (is (v/isa? kb Grep 'computer_program CxDesk))
       (is (v/isa? kb Grep 'acausal CxDesk))
@@ -119,9 +130,14 @@
     (testing "the second argument of receipt is derived a tool_receipt"
       (is (v/isa? kb Slip 'tool_receipt CxDesk))
       (is (v/isa? kb Slip 'acausal CxDesk) "a tool receipt is information, and so acausal"))
-    (testing "the first argument of resourceUrl is derived a media_resource"
+    (testing "the first argument of resourceUrl is derived a media_resource, a causal hosted copy"
       (is (v/isa? kb Clip 'media_resource CxDesk))
-      (is (v/isa? kb Clip 'information CxDesk)))
+      (is (v/isa? kb Clip 'causal CxDesk))
+      (is (not (v/isa? kb Clip 'information CxDesk)) "the hosted copy is not the picture"))
+    (testing "the image a hosted copy carries is information"
+      (is (v/isa? kb Pic 'information CxDesk))
+      (is (v/isa? kb Pic 'acausal CxDesk))
+      (is (not (v/isa? kb Pic 'media_resource CxDesk))))
     ;; An invocation is an event, so causal whatever its tool.  Unbounded, the node
     ;; engine expands every CxWell rule concluding a spec of `causal`, about 30x per level.
     (testing "an invocation is causal as every event is, and never acausal"
@@ -129,9 +145,17 @@
         (is (true? (v/provable? kb (list 'causal call) CxDesk {:max-depth 2})) (str call " causal"))
         (is (false? (v/provable? kb (list 'acausal call) CxDesk {:max-depth 2})) (str call " acausal"))))
     (testing "no clash is reported"
-      (is (empty? (filter #(some #{CallOne CallTwo Grep Remove Slip Clip}
+      (is (empty? (filter #(some #{CallOne CallTwo Grep Remove Slip Clip Pic}
                                  (flatten (map :sentence (:sides %))))
                           (concat (v/contradictions kb) (v/conflicts kb))))))))
+
+(tu/deftest-kb a-hosted-copy-stated-acausal-is-a-clash
+  (tu/with-terms [CxDesk Clip]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk)
+    (is (true? (tu/stored-in-clash? kb (list 'acausal Clip) CxDesk))
+        "a media resource stated acausal meets the derived causal across the partition of thing")))
 
 (tu/deftest-kb a-context-that-does-not-see-the-theory-reads-only-its-decontextualized-marks
   (tu/with-terms [CxElsewhere Grep CallOne]

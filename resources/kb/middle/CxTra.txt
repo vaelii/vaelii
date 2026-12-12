@@ -122,30 +122,41 @@
 ;; separation from sempiternal that reaches every tangible type does not reach it.
 (set/monotonic (disjoint digital_artifact sempiternal))
 
+;; A hosted file and the picture it holds are two things.  The hosted file is an
+;; occurrence on a server: it is uploaded, served, replaced and deleted, so it is causal.
+;; The picture is information, and two hosted copies of one picture are one picture.
+;; carries relates a media resource to the image or video it holds.
 (unary_predicate media_resource)
-(comment media_resource "A digital artifact retrievable over a network at a URL.")
+(comment media_resource "A file retrievable over a network at a URL: a hosted copy, which holds information such as an image, a video or a recording.")
 (set/monotonic (time_invariant_relation media_resource))
-(positiveExampleComment media_resource "a hosted photograph")
-(positiveExampleComment media_resource "a streamed film")
+(positiveExampleComment media_resource "a hosted photograph file")
+(positiveExampleComment media_resource "a streamed film file")
 (positiveExampleComment media_resource "the audio file of a podcast episode")
-(set/monotonic (genl media_resource digital_artifact))
+(negativeExampleComment media_resource "the picture a hosted file holds, which is information")
+(set/monotonic (genl media_resource causal))
+(set/monotonic (genl media_resource intangible))
+;; A hosted file is not a state of affairs, a running system or an agent.
+(set/monotonic (disjoint media_resource situation))
+(set/monotonic (disjoint media_resource running_software))
+(set/monotonic (disjoint media_resource person))
+(set/monotonic (disjoint media_resource organization))
 
 (unary_predicate image)
-(comment image "A media resource holding a static visual representation.")
+(comment image "A static visual representation, as information. A media resource can carry one.")
 (set/monotonic (time_invariant_relation image))
 (positiveExampleComment image "a photograph")
 (positiveExampleComment image "a diagram")
 (positiveExampleComment image "a scanned page")
-(set/monotonic (genl image media_resource))
+(set/monotonic (genl image digital_artifact))
 
 (unary_predicate video)
-(comment video "A media resource holding moving images, with or without audio.")
+(comment video "Moving images, with or without audio, as information. A media resource can carry one.")
 (set/monotonic (time_invariant_relation video))
 (positiveExampleComment video "a film clip")
 (positiveExampleComment video "a screen recording")
-(set/monotonic (genl video media_resource))
-;; A media resource can be neither an image nor a video, so the pair is a disjoint and
-;; not a partition of media_resource.
+(set/monotonic (genl video digital_artifact))
+;; A digital artifact can be neither an image nor a video, so the pair is a disjoint and
+;; not a partition of digital_artifact.
 (disjoint image video)
 
 (unary_predicate tool_invocation)
