@@ -14,6 +14,29 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Breaking: shipped ontology
+
+- **CxTra renames `computational_system` to `running_software`.** `running_software` is a
+  program running: an execution of a computer program in progress. Its genl edges, its
+  rigidity mark and its separations are unchanged. `resources/renames/unreleased.edn` records the rename, so
+  `upgrade --sync` rewrites a stored premise that names `computational_system`.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* replace `computational_system` with `running_software`.
+  *Breaks:* `computational_system`
+
+### Additive: shipped ontology
+
+- **CxTra states a program apart from a run of it, and relates a work to its copies and
+  performances.** `computer_program` is a `conceptual_work`, and so `acausal`.
+  `running_software` is placed below `spatial` as well. `(performanceOfWork ?performance
+  ?work)` relates a `temporal` performance to the `conceptual_work` it enacts, and its
+  spec `(runsProgram ?run ?program)` relates a `running_software` to the
+  `computer_program` it executes. `(copyOfWork ?copy ?work)` specializes `carries` for a
+  carrier that holds the whole of a work and was made to hold it. The three relations are
+  time-agnostic and not functional.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* none.
+
 ### Fix: performance
 
 - **A write whose exception re-check does not converge runs one settle round.** When the
