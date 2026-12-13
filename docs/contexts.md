@@ -236,7 +236,8 @@ Data hangs below CxWell.
     corresponding predicate, and a default rule concludes write access over the same
     repository.
   - **content and carriers** — `information` is content apart from its medium, and
-    `conceptual_work` is information composed as one work. `(carries ?carrier ?info)`
+    `conceptual_work` is information composed as one work, `temporal` because a work
+    begins to exist when it is made. `(carries ?carrier ?info)`
     types position 1 `temporal` and position 2 `information`, so a tangible paper copy
     and an intangible event, e.g. a bird's chirp, are both accepted; not functional in
     position 2, so one carrier holds more than one piece of information.

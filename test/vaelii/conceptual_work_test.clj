@@ -64,6 +64,10 @@
   (testing "a conceptual work is information, and information is the content, not the medium"
     (is (tu/holds-genl 'conceptual_work 'information CPT))
     (is (tu/holds-genl 'conceptual_work 'intangible CPT)))
+  (testing "a conceptual work begins when it is made, so it is temporal"
+    (is (tu/holds-genl 'conceptual_work 'temporal CPT))
+    (is (tu/holds-genl 'computer_program 'temporal CPT))
+    (is (not (v/disjoint? kb 'conceptual_work 'temporal CPT))))
   (testing "carries types a temporal carrier against the information it holds"
     (is (tu/holds-ask '(arg carries 1 temporal) CPT))
     (is (tu/holds-ask '(arg carries 2 information) CPT)))

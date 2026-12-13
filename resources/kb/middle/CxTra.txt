@@ -732,6 +732,10 @@
 (negativeExampleComment conceptual_work "a physical copy of a newspaper article, which carries the work")
 (negativeExampleComment conceptual_work "the information content of a cell's DNA, which is information that nobody composed")
 (set/monotonic (genl conceptual_work information))
+;; A work is made, so it is in time: a work begins to exist when it is made and stops
+;; existing when every copy and memory of it is lost.  Moby-Dick began in 1851, and a
+;; play whose every copy and every memory is lost no longer exists.
+(set/monotonic (genl conceptual_work temporal))
 
 ;; A program that is not running is a computer_program, a conceptual work, and acausal.
 ;; A run of it is running_software, which is causal, so the two kinds share no member.
