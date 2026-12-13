@@ -29,12 +29,8 @@
 ;; tool, and the upper ontology ships no type for that: registered_agent names a
 ;; registered koinii participant (resources/kb/koinii/CxRegistry.txt). Position 3 of
 ;; toolArgType holds a type of any kind, so it declares (genlArg toolArgType 3 thing).
-;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare `causal`,
-;; which software and a physical tool share (the comment above agentHasTool says why).
 
 ;; ---- the computing kinds: the types the relations below are typed over ----
-;; A software_tool is software that performs one bounded operation per invocation. It
-;; has no mass, so it is placed under running_software, which is intangible.
 (unary_predicate running_software)
 (comment running_software "A program running: an execution of a computer program in progress, which computes.")
 (set/monotonic (time_invariant_relation running_software))
@@ -46,23 +42,27 @@
 ;; Running software is not something that happens, and is not a form the KB represents.
 (disjoint running_software event)
 (disjoint running_software expression)
-;; Running software is the doer of what runs in it and of what its tools do, so it can
-;; be a cause.  Reading changes the reader's knowledge, so a read-only software tool is
-;; causal too.  The type covers software that runs.  An abstract machine, such as a
-;; Turing machine taken as a mathematical object, is not running software; it would be a
-;; type of its own, on the atemporal side.
+;; Running software can be a cause: a run of a program changes the state it writes, and
+;; a run that only reads changes what its caller knows.  The type covers software that
+;; runs.  An abstract machine, such as a Turing machine taken as a mathematical object,
+;; is not running software; it would be a type of its own, on the atemporal side.
 (set/monotonic (genl running_software causal))
 ;; Running software has no mass and has a location, the location of the hardware it runs
 ;; on.  core.txt states intangible and spatial orthogonal, so both edges hold.
 (set/monotonic (genl running_software spatial))
 (seeAlso running_software computer_program)
 
+;; A software_tool is a program: it stays one tool in each copy and each encoding, and
+;; a run of it is running software.  The program is acausal, as every conceptual work
+;; is.  A run of the program and the invocation that starts the run are causal.
+;; computer_program is declared below, beside conceptual_work.
 (unary_predicate software_tool)
-(comment software_tool "Running software that performs one bounded operation each time an agent invokes it.")
+(comment software_tool "A computer program a run of which performs one bounded operation each time an agent invokes it.")
 (positiveExampleComment software_tool "a command-line program")
 (positiveExampleComment software_tool "a Model Context Protocol tool")
 (positiveExampleComment software_tool "a web API endpoint")
-(set/monotonic (genl software_tool running_software))
+(negativeExampleComment software_tool "one run of a command-line program, which is running software")
+(set/monotonic (genl software_tool computer_program))
 (set/monotonic (time_invariant_relation software_tool))
 
 (unary_predicate command_line_tool)
@@ -79,8 +79,8 @@
 (positiveExampleComment mcp_tool "a calendar-lookup MCP tool")
 (set/monotonic (genl mcp_tool software_tool))
 
-;; Both kinds below are causal, through running_software: an invocation of either
-;; can change what its caller knows.
+;; Both kinds below are programs, and so acausal.  An invocation of either is an event,
+;; and so causal: it can change what its caller knows.
 (unary_predicate read_only_software_tool)
 (comment read_only_software_tool "A software tool whose invocation reads state and changes none of the state it reads.")
 (set/monotonic (time_varying_relation read_only_software_tool))
@@ -208,18 +208,20 @@
 (quotedArg toolArgComment 2 string)
 (quotedArg toolArgComment 3 string)
 
-;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare
-;; `causal`.  A tool can be software, a hammer or a jetpack.  Software is intangible
-;; and a hammer or a jetpack is tangible, and the two partition thing, so the
-;; declaration names a genl the two share: running software is causal (above),
-;; and so is everything tangible.  A narrower declaration such as software_tool would
-;; conclude every physical tool a software tool, which the disjointness then
-;; contradicts.
-(comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent: ?agent can use ?tool, invoking it if it is software and wielding, wearing or riding it if it is not. ?tool is any causal thing, software or physical, e.g. a command-line program, a hammer or a jetpack.")
+;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare `temporal`.
+;; A tool can be tangible, such as a machine, a hammer or a ridden animal, or
+;; intangible, such as a software tool or another program.  Tangible and intangible
+;; partition thing, so the declaration names a genl the two share: everything tangible
+;; is temporal, and a program is temporal as every conceptual work is.  A narrower
+;; declaration such as software_tool would conclude every physical tool a software
+;; tool, which the disjointness then contradicts.  An atemporal thing, such as a number,
+;; is no tool, and the declaration convicts it.  No type for a tool is declared: what
+;; makes a thing a tool is that it is available to an agent, which agentHasTool states.
+(comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent. ?tool is tangible or intangible: ?agent can wield, wear or ride a tangible ?tool, such as a machine, a hammer or a ridden animal, and can invoke runs of an intangible ?tool, such as a software tool or another program.")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
 (arg agentHasTool 1 thing)
-(arg agentHasTool 2 causal)
+(arg agentHasTool 2 temporal)
 
 (comment probesPredicate "(probesPredicate ?tool ?predicate) means that an invocation of ?tool can return evidence about a sentence whose predicate is ?predicate.")
 (set/monotonic (instance_relation_predicate probesPredicate))
@@ -235,10 +237,10 @@
 ;; agentHasTool declares thing and position 1 of able declares causal, so an
 ;; unguarded rule would conclude causal of whatever has a tool.  The agent is the doer
 ;; and the tool the instrument, so nothing here concludes able of the tool.
-(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is any causal thing, software or physical: a tool that fetches an image and returns what it shows enables image_viewing, and a jetpack enables flying.")
+(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is tangible or intangible: a program a run of which fetches an image and returns what it shows enables image_viewing, and a jetpack enables flying.")
 (binary_predicate toolEnablesAbility)
 (set/monotonic (time_varying_relation toolEnablesAbility))
-(arg toolEnablesAbility 1 causal)
+(arg toolEnablesAbility 1 temporal)
 (genlArg toolEnablesAbility 2 happening)
 
 (set/defaultRule (set/forwardRule
@@ -328,8 +330,8 @@
 (positiveExampleComment software_service "a mail transfer agent")
 
 ;; A virtual machine is not a container and neither is a service: a service runs in a
-;; container (runsOn) and is not one.  separating claims no coverage, since a software
-;; tool is running software that is none of the three.
+;; container (runsOn) and is not one.  separating claims no coverage, since a Kubernetes
+;; cluster is running software that is none of the three.
 (set/monotonic (separating running_software virtual_machine software_container software_service))
 
 (unary_predicate mcp_server)

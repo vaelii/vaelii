@@ -10,7 +10,8 @@
   are typed over are all stated in CxTra, so a context reads a kind's `genl` edges and
   its disjointness only where it sees the theory: CxUniverse and CxWell read none.
   One default rule reads a causal agent's `able` from its tools.  An invocation and a
-  receipt are events, and so causal whatever the tool."
+  receipt are events, and so causal whatever the tool.  A software tool is a computer
+  program, and so acausal; a run of it is running software."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -76,11 +77,12 @@
         (str k " carries no comment in CxUniverse"))
     (is (tu/holds-genl k 'thing CPT) (str k " reaches thing from the theory")))
   (testing "the placements"
-    (is (tu/holds-genl 'software_tool 'running_software CPT))
+    (is (tu/holds-genl 'software_tool 'computer_program CPT))
+    (is (not (tu/holds-genl 'software_tool 'running_software CPT)))
     (is (tu/holds-genl 'running_software 'intangible CPT))
     (is (tu/holds-genl 'running_software 'causal CPT))
-    (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
-    (is (tu/holds-genl 'write_capable_software_tool 'causal CPT))
+    (is (tu/holds-genl 'read_only_software_tool 'acausal CPT))
+    (is (tu/holds-genl 'write_capable_software_tool 'acausal CPT))
     (is (tu/holds-genl 'tool_receipt 'information CPT))
     (is (tu/holds-genl 'tool_receipt 'acausal CPT))
     (is (not (tu/holds-genl 'tool_receipt 'event CPT)))
@@ -106,9 +108,10 @@
       (v/assert kb (list 'toolInvoked CallTwo Remove) CxDesk)
       (v/assert kb (list 'receipt CallOne Slip) CxDesk)
       (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk))
-    (testing "a read-only tool and a write-capable tool are both causal"
-      (is (v/isa? kb Grep 'causal CxDesk))
-      (is (v/isa? kb Remove 'causal CxDesk))
+    (testing "a read-only tool and a write-capable tool are both programs, and so acausal"
+      (is (v/isa? kb Grep 'computer_program CxDesk))
+      (is (v/isa? kb Grep 'acausal CxDesk))
+      (is (v/isa? kb Remove 'acausal CxDesk))
       (is (v/isa? kb Grep 'intangible CxDesk)))
     (testing "the first argument of toolInvoked is derived a tool_invocation"
       (doseq [call [CallOne CallTwo]]
@@ -157,7 +160,7 @@
     (testing "the kinds are the theory's, so no context that does not see it reads a placement"
       (doseq [ctx [CxElsewhere 'CxWell 'CxUniverse] k kinds]
         (is (not (tu/holds-genl k 'thing ctx)) (str k " in " ctx)))
-      (is (not (v/isa? kb Grep 'causal CxElsewhere))))
+      (is (not (v/isa? kb Grep 'acausal CxElsewhere))))
     (testing "the default audit, read from CxWell, sweeps none of the kinds"
       (let [swept (into #{} (mapcat (juxt :a :b)) (:pairs-data (v/disjointness-audit kb)))]
         (is (not-any? swept kinds))))))
@@ -240,35 +243,39 @@
       (is (tu/holds-genl 'running_software 'temporal CPT))
       (is (not-any? #(v/premise? kb (:id %))
                     (v/sentexes-matching kb '(genl running_software temporal) CPT))))
-    (testing "a read-only software tool is causal, since reading changes the reader's knowledge"
-      (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
-      (is (not (tu/holds-genl 'read_only_software_tool 'acausal CPT)))
-      (is (tu/holds-ask (list 'causal Viewer) CxDesk))
-      (is (not (tu/holds-ask (list 'acausal Viewer) CxDesk))))
+    (testing "a read-only software tool is a program, and so acausal; the seat that has it is causal"
+      (is (tu/holds-genl 'read_only_software_tool 'acausal CPT))
+      (is (not (tu/holds-genl 'read_only_software_tool 'causal CPT)))
+      (is (tu/holds-ask (list 'acausal Viewer) CxDesk))
+      (is (not (tu/holds-ask (list 'causal Viewer) CxDesk))))
     (testing "a seat holding a tool can be the doer of the kind the tool enables"
       (is (tu/holds-ask (list 'causal Pod) CxDesk))
       (is (tu/holds-ask (list 'able Pod 'image_viewing) CxDesk)))
     (testing "no clash is reported"
       (is (empty? (filter #(some #{Viewer Pod} (flatten (map :sentence (:sides %))))
                           (concat (v/contradictions kb) (v/conflicts kb))))))
-    (testing "the tool position of both relations takes a causal thing"
-      (is (tu/holds-ask '(arg agentHasTool 2 causal) CPT))
-      (is (tu/holds-ask '(arg toolEnablesAbility 1 causal) CPT)))
-    (testing "an acausal thing in a tool position is convicted under the constraint-only reading"
+    (testing "the tool position of both relations takes a temporal thing"
+      (is (tu/holds-ask '(arg agentHasTool 2 temporal) CPT))
+      (is (tu/holds-ask '(arg toolEnablesAbility 1 temporal) CPT)))
+    (testing "an acausal program and a tangible tool are both well typed in a tool position"
       (v/assert kb (list 'genlCx CxOdd 'CxWell) 'CxUniverse)
       (v/assert kb (list 'genlCx CxOdd CPT) 'CxUniverse)
-      (v/assert kb (list 'information Slip) CxOdd)
       (v/assert kb (list 'seat Pod) CxOdd)
-      (is (= [:arg-type] (problem-types (list 'agentHasTool Pod Slip) CxOdd))
-          "a piece of information is acausal")
-      (is (= [:arg-type] (problem-types (list 'toolEnablesAbility Slip 'image_viewing) CxOdd))))
-    (testing "and under the default reading, the declaration concludes an acausal tool causal, which clashes"
-      (tu/with-entailing
-        (v/assert kb (list 'information Note) CxOdd)
-        (v/assert kb (list 'agentHasTool Pod Note) CxOdd)
-        (is (tu/holds-ask (list 'causal Note) CxOdd))
-        (is (seq (filter #(some #{Note} (flatten (map :sentence (:sides %))))
-                         (concat (v/contradictions kb) (v/conflicts kb)))))))))
+      (v/assert kb (list 'computer_program Slip) CxOdd)
+      (v/assert kb (list 'machine Note) CxOdd)
+      (is (empty? (problem-types (list 'agentHasTool Pod Slip) CxOdd)))
+      (is (empty? (problem-types (list 'agentHasTool Pod Note) CxOdd)))
+      (is (empty? (problem-types (list 'toolEnablesAbility Slip 'image_viewing) CxOdd))))))
+
+(tu/deftest-kb an-integer-in-a-tool-position-is-convicted
+  ;; A number is atemporal, so no agent has one available as a tool.
+  (tu/with-terms [CxDesk Pod]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'seat Pod) CxDesk)
+    (testing "under the constraint-only reading, an integer in either tool position is convicted"
+      (is (= [:arg-type] (problem-types (list 'agentHasTool Pod 91) CxDesk)))
+      (is (= [:arg-type] (problem-types (list 'toolEnablesAbility 91 'image_viewing) CxDesk))))))
 
 ;; ---- running software and the program it runs -------------------------------------
 
