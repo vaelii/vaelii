@@ -5,7 +5,7 @@
 - **Assumes:** you know argument constraints from [argtypes.md](../argtypes.md) and the naming rules from [naming.md](../naming.md).
 
 - **Scope:** each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects.
-- **Principles:** 26: P12, P18, P19, P32, P47, P51, D04, D06, B01, B02, B07, B08, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
+- **Principles:** 28: P12, P18, P19, P32, P47, P51, D04, D06, B01, B02, B07, B08, B13, B14, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -133,6 +133,18 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > arg derives; a write is never refused. A test asserting an :arg-type / :arg-genl conviction must test the constraint-only reading (check), not the default.
+
+### B13: one test fixture per disjoint filler kind
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> When a relation's argument can take fillers of disjoint kinds (tangible and intangible, a thing and a work), write one test fixture per kind. Assert each fixture's own kind, and assert that the KB does not derive the fixture into the other kind. A test with fixtures of one kind passes whatever the argument constraint derives of the other kind, so a constraint that derives the wrong kind goes unseen.
+
+### B14: a widened arg type states what the relation means for each filler kind
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> An arg-constraint change that widens a type to clear a clash or pass a test lists each kind of filler the new type admits, and says in one sentence what the relation means for each kind. If the sentences differ, the fix is a role relation or two relations, not a wider type. A derived-type clash on a fixture is a finding about meaning, not a typing nuisance. A wider type clears the clash and leaves one relation stating two kinds of fact.
 
 ### A1: argtypes.md: Relation-wide declarations; a unary predicate carries no `arg` declaration
 
@@ -313,6 +325,8 @@ L2435–2438:
 12. Before flagging a block for lacking a metatype, check whether that metatype's own `genl` chain admits the term's arity. A metatype under `binary_predicate`, such as `instance_relation_predicate`, applies only to a predicate of arity 2 (P32). The block's omission of that metatype is correct for a predicate of another arity, and is not a finding.
 13. For each new relation, read what its comment, and the comments and code that use it, say follows when it holds: what counts as done, blocked, owed, permitted or achieved. Check whether that consequence depends on a participant who is neither an argument of the relation nor fixed by the context the relation is stated in, such as whose plan, whose obligation or whose view it is. Two such participants would then share one fact, and a fact one of them adopted would bind the other (vaelii `docs/oe-principles.md` L230–241, P31). The fix names the missing participant as an argument, with its arg constraint (P32), or states the relation in a context per participant.
 14. For each relation the diff adds or uses, name the kind of fact the relation's comment defines, then the kind each use states. A use of a second kind is a finding. The fix splits the relation into one relation per kind, each with its own comment and arg constraints (P51).
+15. For each arg-constraint change that widens a position's type, list each kind of filler the new type admits, and find the diff's sentence saying what the relation means for each kind. A missing sentence is a finding. Sentences that differ are a finding, and the fix is a role relation or one relation per kind, not a wider type (B14, P51). A widening whose stated reason is a clash on a test fixture is a finding about the relation's meaning until those sentences agree.
+16. For each relation whose argument admits fillers of disjoint kinds, check that the tests have one fixture per kind. Each fixture asserts its own kind, and its test checks that the KB does not derive the fixture into the other kind (B13).
 
 ## A finding contains
 
@@ -462,3 +476,31 @@ Pass:
 ```
 
 Each relation states one kind of fact, and each use states the kind its relation's comment defines.
+
+### DC7: an argument type widened to clear a clash on one fixture
+
+`machine` is `tangible` and `software_tool` is `intangible` (`abstract.txt`, `CxTra.txt`), and `(partition thing tangible intangible)` holds (`core.txt`). Under `(arg agentHasTool 2 software_tool)`, the fact `(agentHasTool PenguinT Jetpack)` derives `(software_tool Jetpack)`, which clashes with `(machine Jetpack)`.
+
+Flag: the diff replaces `(arg agentHasTool 2 software_tool)` with
+
+```clojure
+;; Position 2 takes causal, so the machine fixture in the jetpack test no longer clashes with software_tool.
+(arg agentHasTool 2 causal)
+```
+
+and the diff's tests assert `(machine Jetpack)` and `(agentHasTool PenguinT Jetpack)`, with no software-tool fixture.
+
+The comment gives the clash as the reason for the wider type. The comment does not say what having a tool means for a machine or for a program. With a machine fixture alone, no test shows whether a software tool and a machine fill position 2 in the same sense.
+
+Pass: the diff replaces `(arg agentHasTool 2 software_tool)` with
+
+```clojure
+;; Position 2 admits two disjoint kinds of filler: software tools and machines.
+;; For a software tool, (agentHasTool ?agent ?tool) means that ?agent can use ?tool to be the doer of the happenings ?tool enables.
+;; For a machine, (agentHasTool ?agent ?tool) means that ?agent can use ?tool to be the doer of the happenings ?tool enables.
+(arg agentHasTool 2 causal)
+```
+
+and the diff's tests have one fixture per kind. The machine fixture asserts `(machine Jetpack)` and `(agentHasTool PenguinT Jetpack)`, and checks that the KB does not conclude `(software_tool Jetpack)`. The software-tool fixture asserts `(software_tool FetchTool)` and `(agentHasTool AgentA FetchTool)`, and checks that the KB does not conclude `(machine FetchTool)`.
+
+The two sentences agree, so one relation over the wider type states one kind of fact (P51). Where the two sentences differ, the lens flags the Pass form too, and the fix is a role relation or two relations.
