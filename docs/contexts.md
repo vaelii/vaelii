@@ -187,9 +187,9 @@ Data hangs below CxWell.
   none of its relations or kinds. CxTra holds eight vocabularies:
   - **computing** — eleven relations over software tools, their invocations and
     receipts, media resources and DNS names, and the sixteen kinds the relations are
-    typed over (`computational_system`, `software_tool`, `tool_invocation`,
+    typed over (`running_software`, `software_tool`, `tool_invocation`,
     `media_resource`, `ip_address` and the kinds below them), each with its comment,
-    its `genl` edges and its disjointness. A `computational_system` is `causal`, so every
+    its `genl` edges and its disjointness. `running_software` is `causal`, so every
     software tool is, read-only ones included. `(toolEnablesAbility ?tool ?kind)` says
     that whoever has `?tool` can be the doer of a happening of kind `?kind`, and the
     one computing rule, a default guarded by `causal`, reads `able` from it and
@@ -201,12 +201,12 @@ Data hangs below CxWell.
     CxUniverse reads that mark.
   - **hosts** — `computer` is hardware, an `electronic_device`, and
     `virtual_machine`, `software_container` and `software_service` (with its spec
-    `mcp_server`) are computational systems, separated from one another.
+    `mcp_server`) are `running_software`, separated from one another.
     `(runsOn ?system ?host)` is transitive, and no rule carries any other fact across
     it, so a fact about a container is not thereby one about its host.
     `kubernetes_cluster`, `network` and `kubernetes_namespace` group them, through
     `clusterNode` (with its specs `controlPlaneNode` and `workerNode`; a node is the
-    operating system install, a computational system that runs on a computer or a
+    operating system install, running software that runs on a computer or a
     hypervisor), `onNetwork` and `kubernetesNamespaceOf`. `(hostnameOf ?thing ?name)` is functional in neither
     position, so two systems that share a name are not thereby equal.
   - **access** — a grant is an ability: `(able ?principal (ShellAccessFn
@@ -290,8 +290,8 @@ Data hangs below CxWell.
   - **relationships and plural identity** — relationship vocabulary narrower than
     CxSocial's: `nestingPartnerOf` (a spec of CxSocial's `romanticPartnerOf` and
     `roommateOf`, and read by a rule from the two), `construct` (a person whose mind runs on a computational substrate,
-    `:monotonic`-disjoint from `organism`, `computational_system` and `organization`), its `seat` (the computational
-    system it runs in, related by the non-functional `hasSeat`), `founderOf` (a spec of
+    `:monotonic`-disjoint from `organism`, `running_software` and `organization`), its `seat` (the running
+    software it runs in, related by the non-functional `hasSeat`), `founderOf` (a spec of
     `originatorOf` naming the person who founded a construct), and the plurality terms: `singlet`, `plural_system` and
     `alter`, separated under `person`, with `alterOf` and `headmateOf` (read by a rule
     from `alterOf`, and not a spec of `knows`).

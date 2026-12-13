@@ -1157,7 +1157,7 @@
     (testing "#298: every disjoint neighbour is on the right, whichever argument its sentence was stored in"
       (is (right? "organism"))
       (is (right? "organization"))
-      (is (right? "computational_system")))
+      (is (right? "running_software")))
     (testing "the left flank holds only the argument edges"
       (is (left? "hasSeat"))
       (is (left? "founderOf")))))

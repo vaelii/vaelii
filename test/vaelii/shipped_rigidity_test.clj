@@ -282,7 +282,7 @@
   (all-of-kind kb 'time_agnostic_relation '[food] 'CxUniverse)
   (all-of-kind kb 'time_varying_relation '[dwelling] 'CxSocial)
   (all-of-kind kb 'time_invariant_relation
-               '[computational_system command_line_tool mcp_tool information
+               '[running_software command_line_tool mcp_tool information
                  digital_artifact media_resource image video tool_receipt]
                'CxTra)
   (all-of-kind kb 'time_varying_relation

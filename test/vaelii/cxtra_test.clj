@@ -35,16 +35,16 @@
 
 (tu/deftest-kb cxtra-holds-the-computing-and-the-perception-vocabulary
   (testing "a computing kind's placement holds in CxTra"
-    (is (tu/holds-genl 'software_tool 'computational_system 'CxTra)))
+    (is (tu/holds-genl 'software_tool 'running_software 'CxTra)))
   (testing "the perception chain holds in CxTra"
     (is (tu/holds-genl 'sees 'perceives 'CxTra)))
   (testing "neither placement holds in CxWell"
-    (is (not (tu/holds-genl 'software_tool 'computational_system 'CxWell)))
+    (is (not (tu/holds-genl 'software_tool 'running_software 'CxWell)))
     (is (not (tu/holds-genl 'sees 'perceives 'CxWell)))))
 
 (tu/deftest-kb a-context-under-cxwell-and-cxtra-reads-both-vocabularies
   (tu/with-terms [CxDesk]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk 'CxTra) 'CxUniverse)
-    (is (tu/holds-genl 'software_tool 'computational_system CxDesk))
+    (is (tu/holds-genl 'software_tool 'running_software CxDesk))
     (is (tu/holds-genl 'sees 'perceives CxDesk))))

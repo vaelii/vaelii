@@ -28,7 +28,7 @@
   '[toolInvocationArg toolArgType toolArgComment])
 
 (def ^:private kinds
-  '[computational_system software_tool command_line_tool mcp_tool read_only_software_tool
+  '[running_software software_tool command_line_tool mcp_tool read_only_software_tool
     write_capable_software_tool information digital_artifact media_resource
     image video tool_invocation tool_receipt ip_address ipv4_address ipv6_address])
 
@@ -76,9 +76,9 @@
         (str k " carries no comment in CxUniverse"))
     (is (tu/holds-genl k 'thing CPT) (str k " reaches thing from the theory")))
   (testing "the placements"
-    (is (tu/holds-genl 'software_tool 'computational_system CPT))
-    (is (tu/holds-genl 'computational_system 'intangible CPT))
-    (is (tu/holds-genl 'computational_system 'causal CPT))
+    (is (tu/holds-genl 'software_tool 'running_software CPT))
+    (is (tu/holds-genl 'running_software 'intangible CPT))
+    (is (tu/holds-genl 'running_software 'causal CPT))
     (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
     (is (tu/holds-genl 'write_capable_software_tool 'causal CPT))
     (is (tu/holds-genl 'tool_receipt 'information CPT))
@@ -89,8 +89,8 @@
     (is (tu/holds-genl 'ipv6_address 'ip_address CPT))
     (is (tu/holds-genl 'ip_address 'string CPT)))
   (testing "the separations"
-    (is (v/disjoint? kb 'computational_system 'event CPT))
-    (is (v/disjoint? kb 'computational_system 'expression CPT))
+    (is (v/disjoint? kb 'running_software 'event CPT))
+    (is (v/disjoint? kb 'running_software 'expression CPT))
     (is (v/disjoint? kb 'tool_receipt 'tool_invocation CPT))
     (is (v/disjoint? kb 'image 'video CPT))
     (is (v/disjoint? kb 'ipv4_address 'ipv6_address CPT))))
@@ -227,7 +227,7 @@
                 {:strength :monotonic})
       (is (not (tu/holds-ask (list 'able Rover 'image_viewing) CxDesk))))))
 
-(tu/deftest-kb a-computational-system-is-causal-so-a-tool-confers-what-it-enables-on-a-seat
+(tu/deftest-kb running-software-is-causal-so-a-tool-confers-what-it-enables-on-a-seat
   (tu/with-terms [CxDesk CxOdd Viewer Pod Slip Note]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
@@ -235,11 +235,11 @@
     (v/assert kb (list 'toolEnablesAbility Viewer 'image_viewing) CxDesk)
     (v/assert kb (list 'seat Pod) CxDesk)
     (v/assert kb (list 'agentHasTool Pod Viewer) CxDesk)
-    (testing "a computational system is causal, and so temporal without a stated edge"
-      (is (tu/holds-genl 'computational_system 'causal CPT))
-      (is (tu/holds-genl 'computational_system 'temporal CPT))
+    (testing "running software is causal, and so temporal without a stated edge"
+      (is (tu/holds-genl 'running_software 'causal CPT))
+      (is (tu/holds-genl 'running_software 'temporal CPT))
       (is (not-any? #(v/premise? kb (:id %))
-                    (v/sentexes-matching kb '(genl computational_system temporal) CPT))))
+                    (v/sentexes-matching kb '(genl running_software temporal) CPT))))
     (testing "a read-only software tool is causal, since reading changes the reader's knowledge"
       (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
       (is (not (tu/holds-genl 'read_only_software_tool 'acausal CPT)))
