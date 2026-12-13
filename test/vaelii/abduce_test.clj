@@ -49,6 +49,53 @@
         (is (nil? (v/handle-of kb (list wabPremise N) (:context r))))
         (is (not (v/provable? kb (list wabGoal N) CxTheory)))))))
 
+;; ---- a worked question: why is the cow not in her field? -----------------
+
+;; A cow is located in the field she lives in by default.  A relocation from a place
+;; excepts that default for the place, and a rule concludes that the relocated thing is
+;; not located there.  A UFO abduction is a relocation, stated as a genl edge between the
+;; two predicates.  CxFarm grants the UFO abduction and does not grant the relocation, so
+;; the one explanation CxFarm will assume for the absence is the UFO's.
+;;
+;; RED.  The first failing assertion is `(= #{ufo} (sentences r))`: the hypotheses come
+;; back empty and `:refused` lists the relocation sentence.  The backward search
+;; dead-ends on the relocation sentence and reports that sentence alone, and the
+;; abducibility check refuses the relocation sentence as ungranted.  The capability this
+;; test needs: a dead end on a predicate also offers, as candidates, the sentences of its
+;; granted `genl` specs over the same arguments.  `prove` already follows the edge: with
+;; the abduction stated as a fact, the relocation and the absence are both provable.  A
+;; forward rule in place of the genl edge passes this test today.
+(tu/deftest-kb ^:red alien-abduction
+  (tu/with-terms [relocatedFrom ufoAbductedFrom Bessie HomeField CxFarm]
+    (a-context kb CxFarm)
+    (v/assert kb (list 'cow Bessie) CxFarm)
+    (v/assert kb (list 'livesIn Bessie HomeField) CxFarm)
+    (v/assert kb (tu/except-rule (list relocatedFrom '?x '?place)
+                                 [(list 'livesIn '?x '?place)] (list 'locatedIn '?x '?place))
+              CxFarm)
+    (a-rule kb [(list relocatedFrom '?x '?place)] (list 'not (list 'locatedIn '?x '?place)) CxFarm)
+    (v/assert kb (list 'genl ufoAbductedFrom relocatedFrom) CxFarm)
+    (grant kb ufoAbductedFrom CxFarm)
+    (let [present (list 'locatedIn Bessie HomeField)
+          absent  (list 'not present)
+          ufo     (list ufoAbductedFrom Bessie HomeField)]
+      (testing "the expectation: she is in the field she lives in, and nothing says otherwise"
+        (is (v/provable? kb present CxFarm))
+        (is (not (v/provable? kb absent CxFarm))))
+      (let [r (v/abduce kb absent CxFarm)]
+        (testing "RED: why she is not there is that a UFO took her, assumed in the scratch context"
+          (is (= #{ufo} (sentences r)))
+          (is (= (:context r) (:context (first (:hypotheses r)))))
+          (is (seq (:solutions r)))
+          (is (empty? (:refused r)))
+          (is (= :complete (:status r))))
+        (testing "the abduction stays in the scratch context, and the expectation stands"
+          (is (nil? (:handle (first (:hypotheses r)))))
+          (is (nil? (v/handle-of kb ufo CxFarm)))
+          (is (nil? (v/handle-of kb ufo (:context r))))
+          (is (not (v/provable? kb absent CxFarm)))
+          (is (v/provable? kb present CxFarm)))))))
+
 ;; ---- the abducibility check ----------------------------------------------
 
 (tu/deftest-kb the-abducibility-check-refuses-and-reports-what-it-will-not-assume
