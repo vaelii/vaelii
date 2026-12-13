@@ -275,8 +275,9 @@
       (is (= [:arg-type] (problem-types (list 'agentHasTool Pod 91) CxDesk)))
       (is (= [:arg-type] (problem-types (list 'toolEnablesAbility 91 'image_viewing) CxDesk))))))
 
-(tu/deftest-kb running-software-is-spatial-and-causal
-  (testing "running software has a location and no mass"
+(tu/deftest-kb running-software-is-spatiotemporal-and-causal
+  (testing "running software has a location in physical space and in time, and no mass"
+    (is (tu/holds-genl 'running_software 'spatiotemporal CPT))
     (is (tu/holds-genl 'running_software 'spatial CPT))
     (is (tu/holds-genl 'running_software 'intangible CPT)))
   (testing "running software can be a cause"

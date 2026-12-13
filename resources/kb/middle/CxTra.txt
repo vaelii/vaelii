@@ -47,9 +47,10 @@
 ;; runs.  An abstract machine, such as a Turing machine taken as a mathematical object,
 ;; is not running software; it would be a type of its own, on the atemporal side.
 (set/monotonic (genl running_software causal))
-;; Running software has no mass and has a location, the location of the hardware it runs
-;; on.  core.txt states intangible and spatial orthogonal, so both edges hold.
-(set/monotonic (genl running_software spatial))
+;; Running software has no mass and has a location in physical space and time, the
+;; location of the hardware it runs on while it runs.  core.txt states intangible and
+;; spatiotemporal orthogonal, so both edges hold.
+(set/monotonic (genl running_software spatiotemporal))
 (seeAlso running_software computer_program)
 
 ;; A software_tool is a program: it stays one tool in each copy and each encoding, and
