@@ -336,6 +336,7 @@ In this lens, the evidence is the missing or wrong declaration, and the declarat
 ## Regression cases
 
 The lens flags each Flag form and passes each Pass form.
+Each Flag and Pass form shows only the sentences under test, and the rest of each term's block is taken as complete.
 
 ### DC1: a function with no corresponding predicate
 
