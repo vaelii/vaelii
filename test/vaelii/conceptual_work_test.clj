@@ -27,6 +27,13 @@
   [kb goal ctx v]
   (get (first (v/ask kb goal ctx)) v))
 
+(defn- problem-types
+  "The `:type` of each problem `check` reports for `sentence` in `ctx`, or of the argument
+  conviction `assert` holds it inert under, under the constraint-only reading."
+  [sentence ctx]
+  (tu/without-entailing
+   (mapv :type (tu/check-or-conviction tu/*kb* sentence ctx))))
+
 (defn- desk!
   "A fresh context below CxWell and CxTra, the way a user's context opts in."
   [ctx]
@@ -42,11 +49,12 @@
   (sx/sentex-handle (v/assert tu/*kb* sentence story)))
 
 (tu/deftest-kb the-kinds-and-relations-are-declared-in-the-theory
-  (doseq [k '[conceptual_work]]
+  (doseq [k '[conceptual_work computer_program]]
     (is (= 1 (count (v/sentexes-matching kb (list 'comment k '?c) CPT)))
         (str k " carries one comment in the theory"))
     (is (tu/holds-genl k 'thing CPT) (str k " reaches thing from the theory")))
-  (doseq [p '[carries subInformationOf agentClaims dataContent propositionalContent]]
+  (doseq [p '[carries copyOfWork performanceOfWork subInformationOf agentClaims dataContent
+              propositionalContent]]
     (is (tu/holds-ask (list 'binary_predicate p) CPT) (str p " is binary in the theory"))
     (is (= 1 (count (v/sentexes-matching kb (list 'comment p '?c) CPT)))
         (str p " carries one comment in the theory")))
@@ -114,6 +122,42 @@
       (is (not (tu/holds-ask (list 'instantNotAfter (list 'EndFn Article) (list 'EndFn Burning)) CxDesk))))
     (testing "the carrier still carries the work"
       (is (tu/holds-ask (list 'carries PaperCopy Article) CxDesk)))))
+
+;; ---- copyOfWork and performanceOfWork: a copy carries a work, a performance enacts it ----
+
+(tu/deftest-kb a-copy-of-a-work-carries-the-work
+  (testing "copyOfWork specializes carries and states both positions"
+    (is (tu/holds-genl 'copyOfWork 'carries CPT))
+    (is (tu/holds-ask '(arg copyOfWork 1 temporal) CPT))
+    (is (tu/holds-ask '(arg copyOfWork 2 conceptual_work) CPT)))
+  (tu/with-terms [CxDesk Novel PrintedCopy]
+    (desk! CxDesk)
+    (tu/with-entailing
+      (v/assert kb (list 'conceptual_work Novel) CxDesk)
+      (v/assert kb (list 'tangible PrintedCopy) CxDesk)
+      (v/assert kb (list 'copyOfWork PrintedCopy Novel) CxDesk))
+    (testing "a printed copy of a novel carries the novel"
+      (is (tu/holds-ask (list 'copyOfWork PrintedCopy Novel) CxDesk))
+      (is (tu/holds-ask (list 'carries PrintedCopy Novel) CxDesk)))
+    (testing "no clash is reported"
+      (is (empty? (filter #(some #{Novel PrintedCopy} (flatten (map :sentence (:sides %))))
+                          (concat (v/contradictions kb) (v/conflicts kb))))))))
+
+(tu/deftest-kb a-performance-of-a-work-takes-a-temporal-performance-and-a-work
+  (testing "performanceOfWork states both positions"
+    (is (tu/holds-ask '(arg performanceOfWork 1 temporal) CPT))
+    (is (tu/holds-ask '(arg performanceOfWork 2 conceptual_work) CPT)))
+  (tu/with-terms [CxDesk Play Staging Pebble]
+    (desk! CxDesk)
+    (v/assert kb (list 'conceptual_work Play) CxDesk)
+    (v/assert kb (list 'event Staging) CxDesk)
+    (v/assert kb (list 'stone Pebble) CxDesk)
+    (testing "a staging of a play is a well-typed performance of it"
+      (is (empty? (problem-types (list 'performanceOfWork Staging Play) CxDesk))))
+    (testing "a stone is not a conceptual work, so it is no work a performance enacts"
+      (is (= [:arg-type] (problem-types (list 'performanceOfWork Staging Pebble) CxDesk))))
+    (testing "a stone is not a conceptual work, so it is no work a copy holds"
+      (is (= [:arg-type] (problem-types (list 'copyOfWork Pebble Pebble) CxDesk))))))
 
 ;; ---- intangiblePartOf and subInformationOf -------------------------------------------
 

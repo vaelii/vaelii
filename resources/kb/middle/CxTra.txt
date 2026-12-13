@@ -3,7 +3,8 @@
 ;; abilities a tool confers, media resources and network names, computers and the
 ;; running software on them and how they group, access to a resource,
 ;; the file paths a file is looked up by, pull requests on a forge, their status and who
-;; may merge them, information content, its carriers, the sentences an agent claims
+;; may merge them, information content, its carriers, the copies and performances of a
+;; work, the programs a run of software runs, the sentences an agent claims
 ;; about it and the Discord messages that claim them, the strings that name a thing,
 ;; perception relations, and relationship and plural-identity vocabulary narrower than
 ;; CxSocial's. Sees the shared upper ontology via CxUniverse, and CxSocial. CxWell does
@@ -51,6 +52,10 @@
 ;; Turing machine taken as a mathematical object, is not running software; it would be a
 ;; type of its own, on the atemporal side.
 (set/monotonic (genl running_software causal))
+;; Running software has no mass and has a location, the location of the hardware it runs
+;; on.  core.txt states intangible and spatial orthogonal, so both edges hold.
+(set/monotonic (genl running_software spatial))
+(seeAlso running_software computer_program)
 
 (unary_predicate software_tool)
 (comment software_tool "Running software that performs one bounded operation each time an agent invokes it.")
@@ -728,12 +733,58 @@
 (negativeExampleComment conceptual_work "the information content of a cell's DNA, which is information that nobody composed")
 (set/monotonic (genl conceptual_work information))
 
+;; A program that is not running is a computer_program, a conceptual work, and acausal.
+;; A run of it is running_software, which is causal, so the two kinds share no member.
+(unary_predicate computer_program)
+(comment computer_program "A conceptual work whose content is instructions a computer can execute. It stays one program in each copy and each encoding; a copy of it on a disk carries it, and a run of it is a running_software.")
+(set/monotonic (time_invariant_relation computer_program))
+(positiveExampleComment computer_program "a text-search program")
+(positiveExampleComment computer_program "a web server's source code")
+(negativeExampleComment computer_program "a running web server process, which is a run of a program")
+(negativeExampleComment computer_program "a disk that holds a program's binary, which is a copy of the program")
+(set/monotonic (genl computer_program conceptual_work))
+(seeAlso computer_program running_software)
+
 (comment carries "(carries ?carrier ?info) means that the temporal ?carrier holds ?info in its medium: reading the medium in the right way gives ?info. A carrier and the information it holds are two things, so destroying a carrier destroys the carrier and not, by that alone, the information. Not functional in position 2: one carrier holds more than one piece of information, e.g. a tree's rings hold the tree's age and each year's rainfall.")
 (binary_predicate carries)
 (set/monotonic (instance_relation_predicate carries))
 (set/monotonic (time_agnostic_relation carries))
 (arg carries 1 temporal)
 (arg carries 2 information)
+
+;; copyOfWork, performanceOfWork and runsProgram are time-agnostic, as carries is: a disk
+;; overwritten stops holding the program it held and goes on existing, while a printed
+;; copy holds its work for as long as it exists.  An interpreter's run can load one
+;; program after another, while a staging of a play enacts that play for good.  None is
+;; functional: an anthology's printed copy holds several works, a concert plays several
+;; pieces, and an interpreter's run runs several programs.
+(comment copyOfWork "(copyOfWork ?copy ?work) means that the temporal ?copy holds the whole of ?work in some encoding and was made to hold it, e.g. a printed copy of Moby-Dick, an ebook file of it, or a program's binary on a disk. A carrier that holds information nobody made it to hold, e.g. a tree's rings holding the tree's age, carries that information and is no copy of it.")
+(set/monotonic (instance_relation_predicate copyOfWork))
+(set/monotonic (time_agnostic_relation copyOfWork))
+(arg copyOfWork 1 temporal)
+(arg copyOfWork 2 conceptual_work)
+(genl copyOfWork carries)
+(not (functional copyOfWork))
+
+;; Position 1 of performanceOfWork declares temporal, as carries' position 1 does.  A
+;; performance is in time, whether it is an event, such as a staging of a play, or
+;; running software, which is not an event.
+(comment performanceOfWork "(performanceOfWork ?performance ?work) means that ?performance enacts ?work, e.g. a staging of Hamlet, a playing of a symphony or a run of a program.")
+(set/monotonic (instance_relation_predicate performanceOfWork))
+(set/monotonic (time_agnostic_relation performanceOfWork))
+(arg performanceOfWork 1 temporal)
+(arg performanceOfWork 2 conceptual_work)
+(not (functional performanceOfWork))
+
+;; runsProgram states both positions, though its genl edge to performanceOfWork implies
+;; looser ones, so an edit to that edge leaves runsProgram's types as they are.
+(comment runsProgram "(runsProgram ?run ?program) means that the running software ?run executes the instructions of the computer program ?program.")
+(set/monotonic (instance_relation_predicate runsProgram))
+(set/monotonic (time_agnostic_relation runsProgram))
+(arg runsProgram 1 running_software)
+(arg runsProgram 2 computer_program)
+(genl runsProgram performanceOfWork)
+(not (functional runsProgram))
 
 (comment subInformationOf "(subInformationOf ?part ?whole) means that the information ?part is a component of the information ?whole, e.g. a chapter in a book or a frame in a video. A spec of intangiblePartOf, since information has no mass. Declared transitive, so a part of a part is a part.")
 (set/monotonic (instance_relation_predicate subInformationOf))

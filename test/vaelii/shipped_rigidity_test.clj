@@ -425,7 +425,8 @@
   (all-of-kind kb 'time_invariant_relation
                '[communication_channel computer conceptual_work discord_channel discord_message
                  file_path_reference filesystem_namespace forge_repository kubernetes_namespace
-                 pull_request virtual_machine software_container kubernetes_cluster network]
+                 pull_request virtual_machine software_container kubernetes_cluster network
+                 computer_program]
                'CxTra)
   (all-of-kind kb 'time_varying_relation '[seat construct] 'CxTra))
 
@@ -477,7 +478,8 @@
   ;; A plural system's alters can change, and a reusable medium can stop carrying what a
   ;; content-essential token cannot.
   (all-of-kind kb 'time_varying_relation '[alterOf headmateOf] 'CxTra)
-  (all-of-kind kb 'time_agnostic_relation '[carries] 'CxTra))
+  (all-of-kind kb 'time_agnostic_relation '[carries copyOfWork performanceOfWork runsProgram]
+               'CxTra))
 
 (tu/deftest-kb cxtra-placement-naming-and-custody-are-time-varying-and-content-relations-classified
   (all-of-kind kb 'time_varying_relation

@@ -240,6 +240,12 @@ Data hangs below CxWell.
     types position 1 `temporal` and position 2 `information`, so a tangible paper copy
     and an intangible event, e.g. a bird's chirp, are both accepted; not functional in
     position 2, so one carrier holds more than one piece of information.
+    `(copyOfWork ?copy ?work)` specializes `carries` for a carrier that holds the whole
+    of a `conceptual_work` and was made to hold it, e.g. a printed copy of a novel.
+    `(performanceOfWork ?performance ?work)` relates a `temporal` performance to the
+    work it enacts, and its spec `(runsProgram ?run ?program)` relates a
+    `running_software` to the `computer_program` it executes. `computer_program` is a
+    `conceptual_work`, and so `acausal`, while `running_software` is `causal`.
     `subInformationOf` specializes the upper ontology's `intangiblePartOf`,
     `tangiblePartOf`'s twin for things without mass, for a chapter in a book or a frame
     in a video.

@@ -269,3 +269,67 @@
         (is (tu/holds-ask (list 'causal Note) CxOdd))
         (is (seq (filter #(some #{Note} (flatten (map :sentence (:sides %))))
                          (concat (v/contradictions kb) (v/conflicts kb)))))))))
+
+;; ---- running software and the program it runs -------------------------------------
+
+(tu/deftest-kb running-software-is-spatial-and-causal
+  (testing "running software has a location and no mass"
+    (is (tu/holds-genl 'running_software 'spatial CPT))
+    (is (tu/holds-genl 'running_software 'intangible CPT)))
+  (testing "running software can be a cause"
+    (is (tu/holds-genl 'running_software 'causal CPT))))
+
+(tu/deftest-kb a-computer-program-is-an-acausal-conceptual-work
+  (is (= 1 (count (v/sentexes-matching kb '(comment computer_program ?c) CPT)))
+      "computer_program carries one comment in the theory")
+  (is (empty? (v/sentexes-matching kb '(comment computer_program ?c) 'CxUniverse)))
+  (testing "a program is a conceptual work, and so information and acausal"
+    (is (tu/holds-genl 'computer_program 'conceptual_work CPT))
+    (is (tu/holds-genl 'computer_program 'information CPT))
+    (is (tu/holds-genl 'computer_program 'acausal CPT)))
+  (testing "a program is not a run of it"
+    (is (v/disjoint? kb 'computer_program 'running_software CPT))))
+
+(tu/deftest-kb runs-program-is-a-typed-spec-of-performance-of-work
+  (is (tu/holds-ask '(binary_predicate runsProgram) CPT))
+  (is (= 1 (count (v/sentexes-matching kb '(comment runsProgram ?c) CPT)))
+      "runsProgram carries one comment in the theory")
+  (testing "runsProgram specializes performanceOfWork and states both positions"
+    (is (tu/holds-genl 'runsProgram 'performanceOfWork CPT))
+    (is (tu/holds-ask '(arg runsProgram 1 running_software) CPT))
+    (is (tu/holds-ask '(arg runsProgram 2 computer_program) CPT)))
+  (tu/with-terms [CxDesk IndexerRun Indexer]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (tu/with-entailing
+      (v/assert kb (list 'running_software IndexerRun) CxDesk)
+      (v/assert kb (list 'computer_program Indexer) CxDesk))
+    (testing "a run of a program loads with no argument problem"
+      (is (empty? (problem-types (list 'runsProgram IndexerRun Indexer) CxDesk))))
+    (tu/with-entailing
+      (v/assert kb (list 'runsProgram IndexerRun Indexer) CxDesk))
+    (testing "a run of a program is a performance of the program"
+      (is (tu/holds-ask (list 'runsProgram IndexerRun Indexer) CxDesk))
+      (is (tu/holds-ask (list 'performanceOfWork IndexerRun Indexer) CxDesk)))
+    (testing "no clash is reported"
+      (is (empty? (filter #(some #{IndexerRun Indexer} (flatten (map :sentence (:sides %))))
+                          (concat (v/contradictions kb) (v/conflicts kb))))))))
+
+(tu/deftest-kb runs-program-convicts-a-wrongly-typed-argument-under-the-constraint-only-reading
+  (tu/with-terms [CxDesk IndexerRun Indexer Pebble Recital]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'running_software IndexerRun) CxDesk)
+    (v/assert kb (list 'computer_program Indexer) CxDesk)
+    (v/assert kb (list 'stone Pebble) CxDesk)
+    (v/assert kb (list 'event Recital) CxDesk)
+    (testing "position 1 takes running software"
+      (is (= [:arg-type] (problem-types (list 'runsProgram Indexer Indexer) CxDesk))
+          "a program is acausal and running software is causal")
+      (is (= [:arg-type] (problem-types (list 'runsProgram Recital Indexer) CxDesk))
+          "an event is not running software"))
+    (testing "position 2 takes a computer program"
+      (is (= [:arg-type] (problem-types (list 'runsProgram IndexerRun Pebble) CxDesk))
+          "a stone is tangible and a program is intangible")
+      (is (= [:arg-type] (problem-types (list 'runsProgram IndexerRun IndexerRun) CxDesk))
+          "a run is causal and a program is acausal"))))
