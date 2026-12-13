@@ -232,10 +232,7 @@
       (is (not (tu/holds-ask (list 'able PenguinU 'flying) CxJet)))
       (is (tu/holds-ask (list 'not (list 'able PenguinU 'flying)) CxJet)))))
 
-(tu/deftest-kb software-penguin
-  ;; The software twin of jetpack-penguin: a program that enables flying is available to
-  ;; the penguin as the jetpack is, and the same rule reads the penguin's flight from it.
-  ;; The program stays a program, neither tangible nor a run of itself.
+(tu/deftest-kb software-penguin-flies-as-jetpack-penguin-does
   (tu/with-terms [CxWing PenguinS PenguinW Wingware]
     (v/assert kb (list 'genlCx CxWing 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxWing 'CxTra) 'CxUniverse)

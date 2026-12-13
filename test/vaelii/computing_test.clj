@@ -10,8 +10,7 @@
   are typed over are all stated in CxTra, so a context reads a kind's `genl` edges and
   its disjointness only where it sees the theory: CxUniverse and CxWell read none.
   One default rule reads a causal agent's `able` from its tools.  An invocation and a
-  receipt are events, and so causal whatever the tool.  A software tool is a computer
-  program, and so acausal; a run of it is running software."
+  receipt are events, and so causal whatever the tool."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -268,16 +267,13 @@
       (is (empty? (problem-types (list 'toolEnablesAbility Slip 'image_viewing) CxOdd))))))
 
 (tu/deftest-kb an-integer-in-a-tool-position-is-convicted
-  ;; A number is atemporal, so no agent has one available as a tool.
   (tu/with-terms [CxDesk Pod]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
     (v/assert kb (list 'seat Pod) CxDesk)
-    (testing "under the constraint-only reading, an integer in either tool position is convicted"
+    (testing "an integer is atemporal, so in either tool position it is convicted under the constraint-only reading"
       (is (= [:arg-type] (problem-types (list 'agentHasTool Pod 91) CxDesk)))
       (is (= [:arg-type] (problem-types (list 'toolEnablesAbility 91 'image_viewing) CxDesk))))))
-
-;; ---- running software and the program it runs -------------------------------------
 
 (tu/deftest-kb running-software-is-spatial-and-causal
   (testing "running software has a location and no mass"

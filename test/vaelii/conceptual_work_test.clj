@@ -127,8 +127,6 @@
     (testing "the carrier still carries the work"
       (is (tu/holds-ask (list 'carries PaperCopy Article) CxDesk)))))
 
-;; ---- copyOfWork and performanceOfWork: a copy carries a work, a performance enacts it ----
-
 (tu/deftest-kb a-copy-of-a-work-carries-the-work
   (testing "copyOfWork specializes carries and states both positions"
     (is (tu/holds-genl 'copyOfWork 'carries CPT))
