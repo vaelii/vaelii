@@ -765,7 +765,7 @@
 ;; program after another, while a staging of a play enacts that play for good.  None is
 ;; functional: an anthology's printed copy holds several works, a concert plays several
 ;; pieces, and an interpreter's run runs several programs.
-(comment copyOfWork "(copyOfWork ?copy ?work) means that the temporal ?copy holds the whole of ?work in some encoding and was made to hold it, e.g. a printed copy of Moby-Dick, an ebook file of it, or a program's binary on a disk. A carrier that holds information nobody made it to hold, e.g. a tree's rings holding the tree's age, carries that information and is no copy of it.")
+(comment copyOfWork "(copyOfWork ?copy ?work) means that the temporal ?copy holds the whole of ?work in some encoding and was made to hold it, e.g. a printed copy of Moby-Dick, an ebook file of it, or a program's binary on a disk. A set of volumes made to hold one work together is one copy of it, and each volume carries a part. A carrier that holds information nobody made it to hold, e.g. a tree's rings holding the tree's age, carries that information and is no copy of it.")
 (set/monotonic (instance_relation_predicate copyOfWork))
 (set/monotonic (time_agnostic_relation copyOfWork))
 (arg copyOfWork 1 temporal)
