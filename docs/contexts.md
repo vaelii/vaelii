@@ -244,7 +244,7 @@ Data hangs below CxWell.
     position 2, so one carrier holds more than one piece of information.
     `(copyOfWork ?copy ?work)` specializes `carries` for a carrier that holds the whole
     of a `conceptual_work` and was made to hold it, e.g. a printed copy of a novel.
-    `(performanceOfWork ?performance ?work)` relates a `temporal` performance to the
+    `(performanceOfWork ?performance ?work)` relates a `causal` performance to the
     work it enacts, and its spec `(runsProgram ?run ?program)` relates a
     `running_software` to the `computer_program` it executes. `computer_program` is a
     `conceptual_work`, and so `acausal`, while `running_software` is `causal`.

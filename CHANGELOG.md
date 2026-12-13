@@ -48,7 +48,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
 - **CxTra states a program apart from a run of it, and relates a work to its copies and
   performances.** `computer_program` is a `conceptual_work`, and so `acausal`.
   `running_software` is placed below `spatial` as well. `(performanceOfWork ?performance
-  ?work)` relates a `temporal` performance to the `conceptual_work` it enacts, and its
+  ?work)` relates a `causal` performance to the `conceptual_work` it enacts, and its
   spec `(runsProgram ?run ?program)` relates a `running_software` to the
   `computer_program` it executes. `(copyOfWork ?copy ?work)` specializes `carries` for a
   carrier that holds the whole of a work and was made to hold it. The three relations are

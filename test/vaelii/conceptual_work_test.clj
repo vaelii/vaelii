@@ -145,9 +145,9 @@
       (is (empty? (filter #(some #{Novel PrintedCopy} (flatten (map :sentence (:sides %))))
                           (concat (v/contradictions kb) (v/conflicts kb))))))))
 
-(tu/deftest-kb a-performance-of-a-work-takes-a-temporal-performance-and-a-work
+(tu/deftest-kb a-performance-of-a-work-takes-a-causal-performance-and-a-work
   (testing "performanceOfWork states both positions"
-    (is (tu/holds-ask '(arg performanceOfWork 1 temporal) CPT))
+    (is (tu/holds-ask '(arg performanceOfWork 1 causal) CPT))
     (is (tu/holds-ask '(arg performanceOfWork 2 conceptual_work) CPT)))
   (tu/with-terms [CxDesk Play Staging Pebble]
     (desk! CxDesk)
@@ -158,6 +158,8 @@
       (is (empty? (problem-types (list 'performanceOfWork Staging Play) CxDesk))))
     (testing "a stone is not a conceptual work, so it is no work a performance enacts"
       (is (= [:arg-type] (problem-types (list 'performanceOfWork Staging Pebble) CxDesk))))
+    (testing "a work is temporal but acausal, so it is no performance of another work"
+      (is (= [:arg-type] (problem-types (list 'performanceOfWork Play Play) CxDesk))))
     (testing "a stone is not a conceptual work, so it is no work a copy holds"
       (is (= [:arg-type] (problem-types (list 'copyOfWork Pebble Pebble) CxDesk))))))
 

@@ -772,13 +772,13 @@
 (genl copyOfWork carries)
 (not (functional copyOfWork))
 
-;; Position 1 of performanceOfWork declares temporal, as carries' position 1 does.  A
-;; performance is in time, whether it is an event, such as a staging of a play, or
-;; running software, which is not an event.
+;; Position 1 of performanceOfWork declares causal.  A performance changes something,
+;; whether it is an event, such as a staging of a play, or running software, which is
+;; not an event; a work is temporal and acausal, so no work is a performance of another.
 (comment performanceOfWork "(performanceOfWork ?performance ?work) means that ?performance enacts ?work, e.g. a staging of Hamlet, a playing of a symphony or a run of a program.")
 (set/monotonic (instance_relation_predicate performanceOfWork))
 (set/monotonic (time_agnostic_relation performanceOfWork))
-(arg performanceOfWork 1 temporal)
+(arg performanceOfWork 1 causal)
 (arg performanceOfWork 2 conceptual_work)
 (not (functional performanceOfWork))
 
