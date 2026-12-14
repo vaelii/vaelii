@@ -32,7 +32,7 @@
 
 ;; ---- the computing kinds: the types the relations below are typed over ----
 (unary_predicate running_software)
-(comment running_software "A program running: an execution of a computer program in progress, which computes.")
+(comment running_software "An execution of a computer program, such as a process, a virtual machine or a service, from its start to its end. It stays the same individual while it is paused or suspended and when it resumes: whether it is computing at a moment is a state of it, not part of what it is.")
 (set/monotonic (time_invariant_relation running_software))
 (positiveExampleComment running_software "a running Python interpreter")
 (positiveExampleComment running_software "a running database server process")
