@@ -266,6 +266,7 @@ Pass:
 ```clojure
 (comment work_unit "A computation that a scheduler runs to completion.")
 (positiveExampleComment work_unit "a process")
+(negativeExampleComment work_unit "a daemon process, which runs until its host stops and never completes")
 ```
 
 No general fact places processes below `work_unit`, and the KB has no individual process for a `positiveExample` to quote, so the string sibling is the strongest form the example has.

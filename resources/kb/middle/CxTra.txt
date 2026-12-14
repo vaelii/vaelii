@@ -223,7 +223,7 @@
 (positiveExampleComment agentHasTool "a carpenter and the hammer in the carpenter's toolbox")
 (positiveExampleComment agentHasTool "a rider and the horse the rider rides")
 (positiveExampleComment agentHasTool "a developer and a software tool the developer can invoke")
-(positiveExampleComment agentHasTool "an agent program and a second program it can invoke")
+(positiveExampleComment agentHasTool "a running agent process and a second program it can invoke runs of")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
 (arg agentHasTool 1 thing)
