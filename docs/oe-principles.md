@@ -154,7 +154,7 @@ When you're about to assert a constraint (especially `disjoint`), first check wh
 
 **Example:** a type X with only a social genl needs a hand-written `(disjoint X Y)`. If X also has a true physical genl P, and `(disjoint P Y)` holds upstream, the disjointness derives and the hand-written line is redundant. The gap is the missing genl, not the missing constraint.
 
-Classify before you constrain loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
+Classify before you constrain covers `genl` and the declarations like `genl`, `disjoint` among them. It loses to **no silent side effects** for `arg` and the declarations like `arg`: arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
 
 **Audit:** for every `disjoint` and every arg constraint, walk both terms up their genl chains. An explicit `disjoint` that a better classification entails is a smell. Where a better classification entails an arg constraint, add the missing genl and keep the arg constraint.
 
@@ -188,6 +188,8 @@ State it once loses to **no silent side effects** when the two conflict. Arg con
 *Make an edit's consequences explicit*
 **overridesPrinciple:** DRY, state it once, classify before you constrain
 When a constraint should hold however another part of the KB is later edited, state it directly on the term it constrains, even if the KB derives it today. A derived constraint changes whenever a fact it follows from changes, and the edit that changes it does not mention it. A stated constraint changes only through an edit that names it.
+
+**Scope:** this principle covers `arg` and the declarations like it, which state what a predicate's positions accept. It does not cover `genl` and the declarations like `genl`, `disjoint` among them: a `genl` or `disjoint` the KB derives follows **classify before you constrain** and is dropped.
 
 **Example:** state arg constraints on every predicate of arity 2 and up. A predicate inherits arg constraints through its `genl` edges, so an edit to those edges would change which arguments the predicate accepts. Stated on the predicate, its arg constraints stay the same when its `genl` edges change.
 
