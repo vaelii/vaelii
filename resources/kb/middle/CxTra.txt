@@ -237,7 +237,7 @@
 ;; agentHasTool declares thing and position 1 of able declares causal, so an
 ;; unguarded rule would conclude causal of whatever has a tool.  The agent is the doer
 ;; and the tool the instrument, so nothing here concludes able of the tool.
-(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is tangible or intangible: a program a run of which fetches an image and returns what it shows enables image_viewing, and a jetpack enables flying.")
+(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is tangible or intangible: a tangible ?tool enables the happening when its holder wields, wears or rides it, e.g. a jetpack enables flying, and an intangible ?tool enables it through a run of it, e.g. a program a run of which fetches an image and returns what it shows enables image_viewing.")
 (binary_predicate toolEnablesAbility)
 (set/monotonic (time_varying_relation toolEnablesAbility))
 (arg toolEnablesAbility 1 temporal)
