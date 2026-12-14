@@ -128,7 +128,7 @@ The lens that holds each one quotes the text below.
 - vaelii develop: `docs/oe-principles.md` for P50–P53, which no tag holds. Their line numbers are at the commit that adds these coverage rows.
 - vaelii develop: `docs/oe-principles.md` for P54 and P55, for the repeated-predicate trigger in P09, and for P34's closed-world example and `specPrinciple` line, which no tag holds. Their line numbers are at the commit that adds P54 and P55.
 - vaelii develop: `docs/oe-principles.md` for P56, which no tag holds. Its line numbers are at the commit that adds P56.
-- vaelii develop: `docs/oe-principles.md` for P15's sentence on `arg` and the declarations like `arg`, P16's and P17's arg-scoped sentences, and P18's Scope paragraph, which no tag holds. Their line numbers are at the commit that adds them.
+- vaelii develop: `docs/oe-principles.md` for P15's sentence on `arg` and the declarations like `arg`, P16's and P17's arg-scoped sentences, P18's Scope paragraph, and P44's general rule, Example and example Audit, which no tag holds. Their line numbers are at the commit that adds them.
 - Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
 Where two sources word one principle differently, the lens quotes the upstream text, and the coverage row lists every source.
@@ -184,7 +184,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P41 | Monotonic until a real fiction needs the overlap | vaelii v0.36.0 `docs/oe-principles.md` L304–315 | [strength](lens-strength.md) |
 | P42 | True and useful, not OE calligraphy | vaelii v0.36.0 `docs/oe-principles.md` L317–320 | [kinds](lens-kinds.md) |
 | P43 | References go in seeAlso/termsRelated, not comment prose | vaelii v0.36.0 `docs/oe-principles.md` L322–325 | [rationale](lens-rationale.md) |
-| P44 | Prefer representation over code over prose | vaelii v0.36.0 `docs/oe-principles.md` L327–332 | [rationale](lens-rationale.md) |
+| P44 | Prefer representation over code over prose | vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L407–414 | [rationale](lens-rationale.md) |
 | P45 | State a new term's definition as rules, not only in its comment | vaelii v0.36.0 `docs/oe-principles.md` L334–342 | [rationale](lens-rationale.md) |
 | P46 | If you think about something and decide not to do it, bank that decision | vaelii v0.36.0 `docs/oe-principles.md` L344–350 | [rationale](lens-rationale.md) |
 | P47 | Before adding instance data, state which data the KB expects | vaelii v0.36.0 `docs/oe-principles.md` L352–357 | [declarations](lens-declarations.md) |

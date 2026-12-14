@@ -32,11 +32,12 @@
 
 ;; ---- the computing kinds: the types the relations below are typed over ----
 (unary_predicate running_software)
-(comment running_software "An execution of a computer program, such as a process, a virtual machine or a service, from its start to its end. It stays the same individual while it is paused or suspended and when it resumes: whether it is computing at a moment is a state of it, not part of what it is.")
+(comment running_software "An execution of a computer program from its start to its end. It stays the same individual while it is paused or suspended and when it resumes: whether it is computing at a moment is a state of it, not part of what it is. No fact states that state, because no rule reads it.")
 (set/monotonic (time_invariant_relation running_software))
 (positiveExampleComment running_software "a running Python interpreter")
 (positiveExampleComment running_software "a running database server process")
 (positiveExampleComment running_software "a running web service")
+(positiveExampleComment running_software "a running virtual machine")
 (negativeExampleComment running_software "the hardware a program runs on, which is a separate thing")
 (set/monotonic (genl running_software intangible))
 ;; Running software is not something that happens.  Its separation from expression is
