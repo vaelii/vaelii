@@ -51,7 +51,6 @@
 ;; location of the hardware it runs on while it runs.  core.txt states intangible and
 ;; spatiotemporal orthogonal, so both edges hold.
 (set/monotonic (genl running_software spatiotemporal))
-(seeAlso running_software computer_program)
 
 ;; A software_tool is a program: it stays one tool in each copy and each encoding, and
 ;; a run of it is running software.  The program is acausal, as every conceptual work
@@ -750,7 +749,8 @@
 (negativeExampleComment computer_program "a running web server process, which is a run of a program")
 (negativeExampleComment computer_program "a disk that holds a program's binary, which is a copy of the program")
 (set/monotonic (genl computer_program conceptual_work))
-(seeAlso computer_program running_software)
+(set/monotonic (disjoint computer_program running_software))
+(termsRelated running_software computer_program)
 
 (comment carries "(carries ?carrier ?info) means that the temporal ?carrier holds ?info in its medium: reading the medium in the right way gives ?info. A carrier and the information it holds are two things, so destroying a carrier destroys the carrier and not, by that alone, the information. Not functional in position 2: one carrier holds more than one piece of information, e.g. a tree's rings hold the tree's age and each year's rainfall.")
 (binary_predicate carries)

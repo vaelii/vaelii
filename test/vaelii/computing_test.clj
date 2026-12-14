@@ -291,8 +291,12 @@
     (is (tu/holds-genl 'computer_program 'conceptual_work CPT))
     (is (tu/holds-genl 'computer_program 'information CPT))
     (is (tu/holds-genl 'computer_program 'acausal CPT)))
-  (testing "a program is not a run of it"
-    (is (v/disjoint? kb 'computer_program 'running_software CPT))))
+  (testing "a program is not a run of it, stated so no edit elsewhere removes it"
+    (is (v/disjoint? kb 'computer_program 'running_software CPT))
+    (is (seq (v/sentexes-matching kb '(disjoint computer_program running_software) CPT))))
+  (testing "a program and a run of it are related once, not by seeAlso each way"
+    (is (seq (v/sentexes-matching kb '(termsRelated running_software computer_program) CPT)))
+    (is (empty? (v/sentexes-matching kb '(seeAlso running_software computer_program) CPT)))))
 
 (tu/deftest-kb runs-program-is-a-typed-spec-of-performance-of-work
   (is (tu/holds-ask '(binary_predicate runsProgram) CPT))
