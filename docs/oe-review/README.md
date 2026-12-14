@@ -128,6 +128,7 @@ The lens that holds each one quotes the text below.
 - vaelii develop: `docs/oe-principles.md` for P50–P53, which no tag holds. Their line numbers are at the commit that adds these coverage rows.
 - vaelii develop: `docs/oe-principles.md` for P54 and P55, for the repeated-predicate trigger in P09, and for P34's closed-world example and `specPrinciple` line, which no tag holds. Their line numbers are at the commit that adds P54 and P55.
 - vaelii develop: `docs/oe-principles.md` for P56, which no tag holds. Its line numbers are at the commit that adds P56.
+- vaelii develop: `docs/oe-principles.md` for P15's sentence on `arg` and the declarations like `arg`, P16's and P17's arg-scoped sentences, and P18's Scope paragraph, which no tag holds. Their line numbers are at the commit that adds them.
 - Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
 Where two sources word one principle differently, the lens quotes the upstream text, and the coverage row lists every source.
@@ -156,10 +157,10 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P12 | Beware predicate genls between differently typed args | vaelii v0.36.0 `docs/oe-principles.md` L85–93 | [declarations](lens-declarations.md) |
 | P13 | Comments state the meaning, not the term again | vaelii v0.36.0 `docs/oe-principles.md` L95–98 | [rationale](lens-rationale.md) |
 | P14 | A modelling choice never rests on how a natural language reads | vaelii v0.36.0 `docs/oe-principles.md` L100–106 | [kinds](lens-kinds.md) |
-| P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119 | [separations](lens-separations.md) |
-| P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130 | [redundancy](lens-redundancy.md) |
-| P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145 | [redundancy](lens-redundancy.md) |
-| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; rule R6 (this document) | [declarations](lens-declarations.md) |
+| P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119; vaelii develop `docs/oe-principles.md` L148–159 | [separations](lens-separations.md) |
+| P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L161–170 | [redundancy](lens-redundancy.md) |
+| P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L172–185 | [redundancy](lens-redundancy.md) |
+| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L187–198; rule R6 (this document) | [declarations](lens-declarations.md) |
 | P19 | Don't skip the predicate | vaelii v0.36.0 `docs/oe-principles.md` L158–160; this document | [declarations](lens-declarations.md) |
 | P20 | A predicate named for an ability splits into `able` and an activity | vaelii v0.36.0 `docs/oe-principles.md` L162–168 | [kinds](lens-kinds.md) |
 | P21 | Tighten genls by walking down | vaelii v0.36.0 `docs/oe-principles.md` L170–175 | [strength](lens-strength.md) |

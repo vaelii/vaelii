@@ -52,7 +52,7 @@ Rule R17:
 
 ### P16: DRY
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L161–170.
 
 > *One thing, one representation*
 >
@@ -64,11 +64,11 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130.
 >
 > This is about vocabulary. Instance-level duplication can be fine for a good reason, e.g. two sources asserting the same fact, kept separately for provenance.
 >
-> DRY loses to **no silent side effects** when the two conflict: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
+> DRY loses to **no silent side effects** for `arg` and the declarations like `arg`: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
 
 ### P17: state it once
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L172–185.
 
 > *Don't state what the KB already derives*
 >
@@ -84,7 +84,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
 >
 > State it once loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where the predicate's `genl` edges derive them.
 >
-> **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
+> **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or, for an arg constraint, keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
 
 ### P55: large rules are a smell
 
