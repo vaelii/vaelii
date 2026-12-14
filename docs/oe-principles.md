@@ -135,7 +135,7 @@ T1 and T2 are named separately because Q's two arguments can have different type
 ## meaning, not name
 *Comments state the meaning, not the term again*
 **specPrinciple:** references in seeAlso
-A comment that restates the term's name adds nothing. Say what membership or the relation *means*, with examples, including the hard ones.
+A comment that restates the term's name adds nothing. Say what membership or the relation *means*, and give examples, including the hard ones, as the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings).
 
 ## no natural-language reading
 *A modelling choice never rests on how a natural language reads*
@@ -178,7 +178,7 @@ Two exceptions, each marked with a comment saying which one applies:
 - **Implementation:** the engine needs the fact stated, for example because it reads the fact directly and doesn't derive it, or because it must hold in a context that can't see the facts it follows from.
 - **Documentation:** stating it makes the KB easier to read or browse, for example the parent edges an intersection implies.
 
-The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, with examples, and leaves the structure to the assertions.
+The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, and leaves the examples to the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings) and the structure to the assertions.
 
 State it once loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where the predicate's `genl` edges derive them.
 
@@ -411,7 +411,7 @@ Knowledge stated in the KB beats knowledge enforced only in code, which beats kn
 
 **Example:** a term's examples climb the same ladder. An example in a `comment` ("such as a process") is the worst form: nothing marks it as an example. A `positiveExampleComment` is better, because it states that the string is an example, of which term, and of which kind. A `positiveExample` is better still, because `curation_test` proves its quoted sentence in the example's own context. A rule that concludes the membership is best.
 
-**Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it. For each example a PR adds to a comment ("such as", "for example", "e.g."), move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings.
+**Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it. For each example a PR adds to a comment ("such as", "for example", "e.g."), state it as a rule or fact where the KB can. Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings.
 
 ## represent the definition
 *State a new term's definition as rules, not only in its comment*

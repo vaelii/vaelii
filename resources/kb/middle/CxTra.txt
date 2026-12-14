@@ -37,7 +37,6 @@
 (positiveExampleComment running_software "a running Python interpreter")
 (positiveExampleComment running_software "a running database server process")
 (positiveExampleComment running_software "a running web service")
-(positiveExampleComment running_software "a running virtual machine")
 (negativeExampleComment running_software "the hardware a program runs on, which is a separate thing")
 (set/monotonic (genl running_software intangible))
 ;; Running software is not something that happens.  Its separation from expression is
@@ -219,7 +218,12 @@
 ;; tool, which the disjointness then contradicts.  An atemporal thing, such as a number,
 ;; is no tool, and the declaration convicts it.  No type for a tool is declared: what
 ;; makes a thing a tool is that it is available to an agent, which agentHasTool states.
-(comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent. ?tool is tangible or intangible: ?agent can wield, wear or ride a tangible ?tool, such as a machine, a hammer or a ridden animal, and can invoke runs of an intangible ?tool, such as a software tool or another program.")
+(comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent. ?tool is tangible or intangible: ?agent can wield, wear or ride a tangible ?tool, and can invoke runs of an intangible ?tool.")
+(positiveExampleComment agentHasTool "a machine")
+(positiveExampleComment agentHasTool "a hammer")
+(positiveExampleComment agentHasTool "a ridden animal")
+(positiveExampleComment agentHasTool "a software tool")
+(positiveExampleComment agentHasTool "another program")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
 (arg agentHasTool 1 thing)
@@ -239,7 +243,9 @@
 ;; agentHasTool declares thing and position 1 of able declares causal, so an
 ;; unguarded rule would conclude causal of whatever has a tool.  The agent is the doer
 ;; and the tool the instrument, so nothing here concludes able of the tool.
-(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is tangible or intangible: a tangible ?tool enables the happening when its holder wields, wears or rides it, e.g. a jetpack enables flying, and an intangible ?tool enables it through a run of it, e.g. a program a run of which fetches an image and returns what it shows enables image_viewing.")
+(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is tangible or intangible: a tangible ?tool enables the happening when its holder wields, wears or rides it, and an intangible ?tool enables it through a run of it.")
+(positiveExampleComment toolEnablesAbility "a jetpack enables flying")
+(positiveExampleComment toolEnablesAbility "a program a run of which fetches an image and returns what it shows enables image_viewing")
 (binary_predicate toolEnablesAbility)
 (set/monotonic (time_varying_relation toolEnablesAbility))
 (arg toolEnablesAbility 1 temporal)
@@ -766,7 +772,11 @@
 ;; program after another, while a staging of a play enacts that play for good.  None is
 ;; functional: an anthology's printed copy holds several works, a concert plays several
 ;; pieces, and an interpreter's run runs several programs.
-(comment copyOfWork "(copyOfWork ?copy ?work) means that the temporal ?copy holds the whole of ?work in some encoding and was produced from ?work, by copying it or by writing it down, e.g. a printed copy of Moby-Dick, an ebook file of it, or a program's binary on a disk. A set of volumes produced together from one work is one copy of it, and each volume carries a part. A carrier that holds information without having been produced from it, e.g. a tree's rings holding the tree's age, carries that information and is no copy of it.")
+(comment copyOfWork "(copyOfWork ?copy ?work) means that the temporal ?copy holds the whole of ?work in some encoding and was produced from ?work, by copying it or by writing it down. A set of volumes produced together from one work is one copy of it, and each volume carries a part. A carrier that holds information without having been produced from it carries that information and is no copy of it.")
+(positiveExampleComment copyOfWork "a printed copy of Moby-Dick")
+(positiveExampleComment copyOfWork "an ebook file of Moby-Dick")
+(positiveExampleComment copyOfWork "a program's binary on a disk")
+(negativeExampleComment copyOfWork "a tree's rings holding the tree's age")
 (set/monotonic (instance_relation_predicate copyOfWork))
 (set/monotonic (time_agnostic_relation copyOfWork))
 (arg copyOfWork 1 temporal)
@@ -777,7 +787,10 @@
 ;; Position 1 of performanceOfWork declares causal.  A performance changes something,
 ;; whether it is an event, such as a staging of a play, or running software, which is
 ;; not an event; a work is temporal and acausal, so no work is a performance of another.
-(comment performanceOfWork "(performanceOfWork ?performance ?work) means that ?performance enacts ?work, e.g. a staging of Hamlet, a playing of a symphony or a run of a program.")
+(comment performanceOfWork "(performanceOfWork ?performance ?work) means that ?performance enacts ?work.")
+(positiveExampleComment performanceOfWork "a staging of Hamlet")
+(positiveExampleComment performanceOfWork "a playing of a symphony")
+(positiveExampleComment performanceOfWork "a run of a program")
 (set/monotonic (instance_relation_predicate performanceOfWork))
 (set/monotonic (time_agnostic_relation performanceOfWork))
 (arg performanceOfWork 1 causal)
@@ -786,7 +799,9 @@
 
 ;; runsProgram states both positions, though its genl edge to performanceOfWork implies
 ;; looser ones, so an edit to that edge leaves runsProgram's types as they are.
-(comment runsProgram "(runsProgram ?run ?program) means that ?run is an execution of ?program: ?run carries out the instructions ?program states, e.g. a Python interpreter process running a search script, or a container process running a compiled server binary. One run can run more than one program: an interpreter process that loads one script after another runs each of them, and stays one run.")
+(comment runsProgram "(runsProgram ?run ?program) means that ?run is an execution of ?program: ?run carries out the instructions ?program states. One run can run more than one program: an interpreter process that loads one script after another runs each of them, and stays one run.")
+(positiveExampleComment runsProgram "a Python interpreter process running a search script")
+(positiveExampleComment runsProgram "a container process running a compiled server binary")
 (set/monotonic (instance_relation_predicate runsProgram))
 (set/monotonic (time_agnostic_relation runsProgram))
 (arg runsProgram 1 running_software)
