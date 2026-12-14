@@ -243,7 +243,7 @@ Data hangs below CxWell.
     and an intangible event, e.g. a bird's chirp, are both accepted; not functional in
     position 2, so one carrier holds more than one piece of information.
     `(copyOfWork ?copy ?work)` specializes `carries` for a carrier that holds the whole
-    of a `conceptual_work` and was made to hold it, e.g. a printed copy of a novel.
+    of a `conceptual_work` and was produced from it, e.g. a printed copy of a novel.
     `(performanceOfWork ?performance ?work)` relates a `causal` performance to the
     work it enacts, and its spec `(runsProgram ?run ?program)` relates a
     `running_software` to the `computer_program` it executes. `computer_program` is a

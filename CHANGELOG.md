@@ -51,7 +51,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ?work)` relates a `causal` performance to the `conceptual_work` it enacts, and its
   spec `(runsProgram ?run ?program)` relates a `running_software` to the
   `computer_program` it executes. `(copyOfWork ?copy ?work)` specializes `carries` for a
-  carrier that holds the whole of a work and was made to hold it. The three relations are
+  carrier that holds the whole of a work and was produced from it. The three relations are
   time-agnostic and not functional.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* none.
