@@ -219,11 +219,11 @@
 ;; is no tool, and the declaration convicts it.  No type for a tool is declared: what
 ;; makes a thing a tool is that it is available to an agent, which agentHasTool states.
 (comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent. ?tool is tangible or intangible: ?agent can wield, wear or ride a tangible ?tool, and can invoke runs of an intangible ?tool.")
-(positiveExampleComment agentHasTool "a machine")
-(positiveExampleComment agentHasTool "a hammer")
-(positiveExampleComment agentHasTool "a ridden animal")
-(positiveExampleComment agentHasTool "a software tool")
-(positiveExampleComment agentHasTool "another program")
+(positiveExampleComment agentHasTool "a machinist and the lathe the machinist operates")
+(positiveExampleComment agentHasTool "a carpenter and the hammer in the carpenter's toolbox")
+(positiveExampleComment agentHasTool "a rider and the horse the rider rides")
+(positiveExampleComment agentHasTool "a developer and a software tool the developer can invoke")
+(positiveExampleComment agentHasTool "an agent program and a second program it can invoke")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
 (arg agentHasTool 1 thing)
@@ -801,7 +801,7 @@
 ;; looser ones, so an edit to that edge leaves runsProgram's types as they are.
 (comment runsProgram "(runsProgram ?run ?program) means that ?run is an execution of ?program: ?run carries out the instructions ?program states. One run can run more than one program: an interpreter process that loads one script after another runs each of them, and stays one run.")
 (positiveExampleComment runsProgram "a Python interpreter process running a search script")
-(positiveExampleComment runsProgram "a container process running a compiled server binary")
+(positiveExampleComment runsProgram "a container process running a compiled server program")
 (set/monotonic (instance_relation_predicate runsProgram))
 (set/monotonic (time_agnostic_relation runsProgram))
 (arg runsProgram 1 running_software)

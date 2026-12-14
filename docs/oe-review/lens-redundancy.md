@@ -182,7 +182,7 @@ Flag:
 
 beside `(partition unary_predicate empty nonempty)`.
 
-Pass: a comment that says what membership in `empty` means, with an example, and leaves the partition to the assertion.
+Pass: a comment that says what membership in `empty` means, and leaves the example to an example line and the partition to the assertion.
 
 
 ### RD3: repeated antecedent predicates
