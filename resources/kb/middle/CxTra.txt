@@ -39,9 +39,9 @@
 (positiveExampleComment running_software "a running web service")
 (negativeExampleComment running_software "the hardware a program runs on, which is a separate thing")
 (set/monotonic (genl running_software intangible))
-;; Running software is not something that happens, and is not a form the KB represents.
+;; Running software is not something that happens.  Its separation from expression is
+;; derived: it is spatial, and an expression is aspatial.
 (disjoint running_software event)
-(disjoint running_software expression)
 ;; Running software can be a cause: a run of a program changes the state it writes, and
 ;; a run that only reads changes what its caller knows.  The type covers software that
 ;; runs.  An abstract machine, such as a Turing machine taken as a mathematical object,
@@ -749,7 +749,6 @@
 (negativeExampleComment computer_program "a running web server process, which is a run of a program")
 (negativeExampleComment computer_program "a disk that holds a program's binary, which is a copy of the program")
 (set/monotonic (genl computer_program conceptual_work))
-(set/monotonic (disjoint computer_program running_software))
 (termsRelated running_software computer_program)
 
 (comment carries "(carries ?carrier ?info) means that the temporal ?carrier holds ?info in its medium: reading the medium in the right way gives ?info. A carrier and the information it holds are two things, so destroying a carrier destroys the carrier and not, by that alone, the information. Not functional in position 2: one carrier holds more than one piece of information, e.g. a tree's rings hold the tree's age and each year's rainfall.")
