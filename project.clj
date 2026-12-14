@@ -87,7 +87,17 @@
                    :fuzz      (fn [m & _] (boolean (:fuzz m)))
                    :full-kb   (fn [m & _] (boolean (:full-kb m)))
                    :red       (fn [m & _] (boolean (:red m)))
-                   :all       (fn [m & _] (not (or (:multi-jvm m) (:fuzz m) (:full-kb m) (:red m))))}
+                   :all       (fn [m & _] (not (or (:multi-jvm m) (:fuzz m) (:full-kb m) (:red m))))
+                   ;; Added by `greenshift init lein`: exactly the tests named, one ns/var
+                   ;; per line, in the file -Dgreenshift.names gives (`greenshift run lein`
+                   ;; writes it). Plain `lein test` never reads it.
+                   :greenshift (let [names (delay (->> (.split ^String (slurp (or (System/getProperty "greenshift.names")
+                                                                                  (throw (ex-info "lein test :greenshift needs -Dgreenshift.names=FILE" {}))))
+                                                               "\n")
+                                                       (remove empty?) set))
+                                     nss   (delay (set (keep #(let [i (.indexOf ^String % "/")] (when (pos? i) (subs ^String % 0 i))) @names)))]
+                                 [(fn [ns & _] (contains? @nss (str ns)))
+                                  (fn [m & _] (contains? @names (str (ns-name (:ns m)) "/" (:name m))))])}
   ;; Leiningen's `:base` profile supplies the project JVM's `:jvm-opts` when the
   ;; project sets none, and `:base` appends `-XX:+TieredCompilation
   ;; -XX:TieredStopAtLevel=1` whenever the LEIN_JVM_OPTS environment variable
