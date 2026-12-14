@@ -785,7 +785,7 @@
 
 ;; runsProgram states both positions, though its genl edge to performanceOfWork implies
 ;; looser ones, so an edit to that edge leaves runsProgram's types as they are.
-(comment runsProgram "(runsProgram ?run ?program) means that the running software ?run executes the instructions of the computer program ?program.")
+(comment runsProgram "(runsProgram ?run ?program) means that ?run is an execution of ?program: ?run carries out the instructions ?program states, e.g. a Python interpreter process running a search script, or a container process running a compiled server binary. One run can run more than one program: an interpreter process that loads one script after another runs each of them, and stays one run.")
 (set/monotonic (instance_relation_predicate runsProgram))
 (set/monotonic (time_agnostic_relation runsProgram))
 (arg runsProgram 1 running_software)
