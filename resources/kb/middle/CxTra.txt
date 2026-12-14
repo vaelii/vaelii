@@ -60,7 +60,7 @@
 (comment software_tool "A computer program a run of which performs one bounded operation each time an agent invokes it.")
 (positiveExampleComment software_tool "a command-line program")
 (positiveExampleComment software_tool "a Model Context Protocol tool")
-(positiveExampleComment software_tool "a command-line search tool")
+(negativeExampleComment software_tool "a web API endpoint, which names a running service, not the program it runs")
 (negativeExampleComment software_tool "one run of a command-line program, which is running software")
 (set/monotonic (genl software_tool computer_program))
 (set/monotonic (time_invariant_relation software_tool))
