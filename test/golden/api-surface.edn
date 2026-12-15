@@ -117,6 +117,7 @@
   prove "[[conn goal] [conn goal context] [conn goal context opts]]",
   prove-within "[[conn goal budget] [conn goal context budget]]",
   provenance "[[conn handle]]",
+  provers "[[conn]]",
   qualitative-network "[[conn calculus context]]",
   qualitative-scenario "[[conn calculus context]]",
   qualitative-scenarios "[[conn calculus context limit]]",
@@ -352,6 +353,7 @@
   prove-within "[[kb goal budget] [kb goal context budget]]",
   provenance "[[kb handle]]",
   prover "[[spec]]",
+  provers "[[kb]]",
   qualitative-network "[[kb calculus context]]",
   qualitative-scenario "[[kb calculus context]]",
   qualitative-scenarios "[[kb calculus context limit]]",
@@ -548,6 +550,7 @@
    :prove
    :prove-within
    :provenance
+   :provers
    :qualitative-network
    :qualitative-scenario
    :qualitative-scenarios
@@ -694,6 +697,7 @@
    :prove
    :prove-within
    :provenance
+   :provers
    :qualitative-network
    :qualitative-scenario
    :qualitative-scenarios

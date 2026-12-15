@@ -79,18 +79,18 @@
         "and no membership is stored")))
 
 (tu/deftest-kb a-function-mapping-generates-an-inert-classification
-  (tu/with-terms [four_place_function fourPlaceFn]
+  (tu/with-terms [four_place_function fourPlace]
     (v/assert kb (list 'genl four_place_function 'fixed_arity_function) 'CxUniverse)
     (v/assert kb (list 'functionTypeByArity four_place_function 4) 'CxUniverse)
-    (v/assert kb (list 'function fourPlaceFn) 'CxUniverse)
-    (v/assert kb (list 'arity fourPlaceFn 4) 'CxUniverse)
+    (v/assert kb (list 'function fourPlace) 'CxUniverse)
+    (v/assert kb (list 'arity fourPlace 4) 'CxUniverse)
     (let [h (generated-inert kb 'function four_place_function 4)]
       (is (some? h))
       (when h
         (is (v/believed? kb h))
         (is (= #{} (:engines (v/sentex kb h))))))
-    (is (empty? (v/query kb (list four_place_function fourPlaceFn) 'CxUniverse {:max-depth 3})))
-    (is (empty? (v/sentexes-matching kb (list four_place_function fourPlaceFn) 'CxUniverse)))))
+    (is (empty? (v/query kb (list four_place_function fourPlace) 'CxUniverse {:max-depth 3})))
+    (is (empty? (v/sentexes-matching kb (list four_place_function fourPlace) 'CxUniverse)))))
 
 (tu/deftest-kb the-arity-policy-intersections-are-stated-inert
   (doseq [[kind policy class] '[[predicate fixed_arity fixed_arity_predicate]
@@ -149,14 +149,14 @@
   ;; A predicateTypeByArity fact is not a relationTypeByArity fact, so the relation-wide
   ;; generator generates nothing for it, and a function of that arity stays out of the
   ;; predicate type.
-  (tu/with-terms [four_place_predicate fourPlaceFn]
+  (tu/with-terms [four_place_predicate fourPlace]
     (v/assert kb (list 'genl four_place_predicate 'fixed_arity_predicate) 'CxUniverse)
     (v/assert kb (list 'predicateTypeByArity four_place_predicate 4) 'CxUniverse)
-    (v/assert kb (list 'function fourPlaceFn) 'CxUniverse)
-    (v/assert kb (list 'arity fourPlaceFn 4) 'CxUniverse)
+    (v/assert kb (list 'function fourPlace) 'CxUniverse)
+    (v/assert kb (list 'arity fourPlace 4) 'CxUniverse)
     (is (empty? (v/sentexes-matching kb (list 'relationTypeByArity four_place_predicate '?n)
                                      'CxUniverse)))
-    (is (empty? (v/query kb (list four_place_predicate fourPlaceFn) 'CxUniverse {:max-depth 3})))))
+    (is (empty? (v/query kb (list four_place_predicate fourPlace) 'CxUniverse {:max-depth 3})))))
 
 (tu/deftest-kb the-arity-generator-generates-the-class-from-one-mapping-fact
   ;; One mapping fact mints one forward rule and one backward converse, and both rest on
@@ -1195,7 +1195,7 @@
     ;; edges derive `relation` of what it classifies, and `(disjoint predicate function)`,
     ;; which the partition of `relation` derives, stores a wrong kind as a clash; neither
     ;; asks about arrival order.
-    (tu/with-terms [pairOf someThing someFn]
+    (tu/with-terms [pairOf someThing someRel]
       (v/assert kb (list 'arity pairOf 2) 'CxUniverse)
       (testing "the arity places the relation without deciding its kind"
         (is (v/isa? kb pairOf 'relation))
@@ -1215,8 +1215,8 @@
         (is (v/isa? kb someThing 'relation))
         (is (v/isa? kb someThing 'predicate)))
       (testing "and a relation of the wrong kind is stored as the contradiction it is"
-        (v/assert kb (list 'function someFn) 'CxUniverse)
-        (is (tu/stored-in-clash? kb (list 'instance_relation_predicate someFn) 'CxUniverse)
+        (v/assert kb (list 'function someRel) 'CxUniverse)
+        (is (tu/stored-in-clash? kb (list 'instance_relation_predicate someRel) 'CxUniverse)
             "predicate against function, not a missing argument type")))))
 
 ;; ---- the exact classes derive downward only ------------------------------

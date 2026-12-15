@@ -157,20 +157,25 @@ dimension's **base unit**, read out of the same table the normalization used.
 [duration.md](duration.md) follows the same contract, so a separation and a duration compare
 directly.
 
-Constraints spanning **more than one dimension** are refused rather than mixed: `problem`
-returns nil, and no metric goal is answered. Gaps in metres are not durations — the same
-dimension check `totalDuration` applies to its components. The interval network reading the refused
-problem is unsatisfiable in the component holding the intervals the constraints bound ("The
-interval algebra reads it"), so no Allen goal naming one of those intervals is answered in
-the context either, and every firing that rested on an Allen entailment over one is
-withdrawn until the refusal ends.
+Constraints spanning **more than one dimension** are not mixed into one network. Two
+`temporalDistance` facts that share an instant or a calendar moment and disagree on
+dimension are a conflict: the settle places one `(contradicts …)` over the pair
+(`stp/mixed-pair-regions`) and defeats the weaker fact by strength (`decide/verdict`). An
+equal-strength pair is a dilemma, and both facts stay believed. The metric network is
+built from the facts left believed, so a context whose weaker fact is defeated answers its
+metric goals in the surviving dimension. Gaps in metres are not durations — the same
+dimension check `totalDuration` applies to its components.
 
-That refusal is **reported** to the `(violations kb)` ledger as
-`:metric-temporal-mixed-dimensions`, naming the context, the dimensions and the base units
-they would have been summed in. `totalDuration` refusing a mismatched sum withdraws one
-goal; this refusal withdraws every metric goal in the context, the gaps stated outright
-included, and every Allen goal over an interval a constraint bounds, and one mis-spelt unit
-is enough to cause it. It is reported once per KB and context.
+When the facts left believed still span more than one dimension, `problem` returns nil and
+no metric goal is answered. The interval network reading the refused problem is
+unsatisfiable in the component holding the intervals the constraints bound ("The interval
+algebra reads it"). No Allen goal naming one of those intervals is answered in the context
+either, and every firing that rested on an Allen entailment over one is withdrawn until
+the conflict ends. No `(violations kb)` entry is filed for that state: it is no conflict
+among the facts, and `qualitative-network` names the dimensions under
+`:unsatisfiable-sources`. A mixed pair files the metric network's
+`:metric-temporal-inconsistency` entry instead ("An unsatisfiable network is a stored
+contradiction").
 
 ## Bind or check
 
@@ -267,12 +272,21 @@ conversion factor arriving *after* a rule has fired re-joins it
 A negative cycle is stored as one `(contradicts …)` per region (`stp/unsatisfiable-regions`).
 The distance graph has an edge `p → q` for every finite upper bound on `t(q) − t(p)`. A
 region is the constraints inside one strongly connected part of a stated component that
-holds a negative cycle, or one instant whose own constraint excludes zero. The settle of
-the write that closes the cycle places the sentence. It files
-one `:metric-temporal-inconsistency` entry naming the context, the unit, the instants of
-the region, any pair unsatisfiable as written, the instants on the cycle and the sentence.
-`try-assert` refuses the write that closes it. The placement, its justification, the entry
-and the refusal are the calculi's: [qcn.md](qcn.md#support-what-an-entailed-relation-rests-on).
+holds a negative cycle, one instant whose own constraint excludes zero, or a pair of
+constraints whose dimension keys differ and which share an instant or a calendar moment. A
+stated component whose constraints span more than one dimension is judged once per
+dimension key (`stp/rows-regions`), so a negative cycle within one dimension is a region
+beside the mixed pair's, and its entry stands while the pair's does. The settle of the
+write that closes the region places the sentence with the verdict the region's strengths
+give: a unique weakest member is defeated, and an equal-strength region is a dilemma. A
+region whose strictly stronger members are unsatisfiable alone places no verdict
+(`stp/stronger-unsat?`), since the weaker member does not decide its conflict. It files
+one `:metric-temporal-inconsistency` entry naming the context, the region's instants, any
+pair unsatisfiable as written, the instants on the cycle, the unit and the sentence; a
+mixed-dimension pair names its two `[dimension base-unit]` keys under `:dimensions` in
+place of the unit. `try-assert` refuses the write that closes it. The placement, its
+justification, the entry and the refusal are the calculi's:
+[qcn.md](qcn.md#support-what-an-entailed-relation-rests-on).
 
 A **stated component** is the instants the `temporalDistance` facts link, with each
 instant's constraints to a calendar moment and its `includesInstant` dates: the edges
@@ -282,7 +296,9 @@ every dated instant of a context lies in one strongly connected part with the ep
 simple cycle passes the epoch once, and every other edge on it is a stated constraint, so
 each negative cycle lies inside one stated component with its own dates. The region of a
 clash between two dated instants is the clash and the dates it rests on, however many
-other instants the context dates.
+other instants the context dates. A mixed-dimension pair is read in the stated component
+that holds both facts, and among the constraints naming one calendar moment
+(`stp/moment-rows`).
 
 The settle reads each component off its instants' argument index, so its cost is the
 component's constraints, and judges it in its own dimension. A constraint between two
@@ -387,12 +403,15 @@ four gaps the relation was read off. A conclusion drawn from `(before A B)` goes
 constraint behind it goes and stays when an unrelated interval's does, so a forward rule
 joining on a metrically-entailed relation is an ordinary firing.
 
-The calculus declares two predicate sets. `:sources` — `temporalDistance`, `startOf`,
-`endOf`, `dimensionOf`, `conversionFactor` — re-checks and re-joins the rules carrying an
-interval antecedent, since none of those is a predicate such a rule mentions. `:contexts` is
-the subset that puts an interval *into* a network and so names a context worth reading one
-at; a `conversionFactor` changes what a bound comes to, but a context holding one and no
-interval has nothing to narrow.
+The calculus declares two predicate sets. `:sources` — `temporalDistance`,
+`includesInstant`, `startOf`, `endOf`, `dimensionOf`, `conversionFactor`, the six instant
+predicates, and the membership predicates `time_point` and `temporal` — re-checks and
+re-joins every rule the moved network answers. `:contexts` is the subset that puts an
+interval *into* a network and so
+names a context worth reading one at; a `conversionFactor` changes what a bound comes to,
+but a context holding one and no interval has nothing to narrow. `time_point` is also a
+replacing source: a membership arriving turns a symbol thing's extent into its six point
+equalities, so the firing resting on that extent is re-decided.
 
 **A KB that registered no metric prover still pays the read**, as the qualitative networks
 do: a network is a property of the stored facts, so `qualitative-network` and

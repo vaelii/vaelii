@@ -643,7 +643,7 @@
   ;; that never happened after all, it says so again.  Nothing is arbitrated; the
   ;; conclusion is undercut, exactly as an excepted default is.
   (is (holds-at? kb indoors-cat 'SixOClock) "baseline: nothing ended it")
-  (v/assert kb '(causal_event CatLetOut) N)
+  (v/assert kb '(event CatLetOut) N)
   (v/assert kb '(happens CatLetOut FourOClock) N)
   (v/assert kb '(terminates CatLetOut (IndoorsFn Whiskers) FourOClock) N)
   (testing "the later event ends the state, and the moments after it lose the answer"

@@ -73,6 +73,8 @@
   negative, a keyword where a function belongs, a string where a boolean belongs."
   [[:max-ms            "a non-negative number of milliseconds"
     #(and (number? %) (not (neg? (double %))))]
+   [:rollback-max-ms   "a non-negative number of milliseconds"
+    #(and (number? %) (not (neg? (double %))))]
    [:max-depth         "a non-negative integer" nat-int?]
    [:max-results       "a non-negative integer" nat-int?]
    [:max-work          "a non-negative integer" nat-int?]

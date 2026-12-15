@@ -254,21 +254,31 @@ conclusion feeds a read of each predicate it arrives as, through the `genl` and 
 of any context, as a forward trigger walks them. Under `(genl sub marker)` a conclusion
 `(sub x)` arrives as `(marker x)`. Under `(genlInverse sub marker)` or
 `(inverse sub marker)`, a binary `(sub x y)` arrives as a binary read `(marker y x)`,
-with its arguments exchanged, and a longer one does not arrive. The conclusion must also
-be able to arrive as one of the reads, at the argument positions it arrives in. Take an
+with its arguments exchanged, and a longer one does not arrive. A conclusion also arrives
+through an **ordinary forward rule**: a stored forward rule whose antecedent unifies with
+the conclusion at an arrangement its predicate licences carries it to that rule's
+consequent, and the walk repeats from there. Each stored forward rule is expanded at most
+once from each frontier pattern it matches in one walk, and a pattern nested deeper than
+`res/default-max-term-growth` is reached but not expanded. The visited set and the bound
+read content, so the reach does not depend on the order the rules were stored in. A rule
+whose consequent is a rule is a generator, and the generator graph itself carries that
+feed. A rule whose antecedent functor is a variable is possibly related and not probed.
+The conclusion must also be able to arrive as one of the reads, at the argument positions
+it arrives in. A pattern is read at each arrangement its own predicate
+licences: its `commutative*` groups and a `symmetric` binary literal's two positions. A
+mirrored conclusion is therefore tested at the positions the mirror gives it. Take an
 argument that is an application `(F …)`, at a position where the read has a variable `?v`
 that another read `(T ?v)` types. That argument feeds nothing when a `(result F R)`
 visible at CxUniverse gives an `R` that a separation denies `T` of at every reader. The
 separation is read at CxUniverse, at `:monotonic`, and no stored
-`siblingDisjointException` spares the pair. An
-application denotes an instance of each result type of its function, and every reader
-denies it `T`. A type read of a predicate the conclusion arrives as cuts nothing, because
-the conclusion arrives as that read. Take a hypothetical generator that
-reads `(unqualified_kinship_predicate ?p)` and the edge `(genl ?p ?g)` on its generating
-level, and generates the rule concluding `(genl (GeneticKinFn ?p) (GeneticKinFn ?g))`. It
-would not feed itself: `GeneticKinFn`'s result `genetic_kinship_predicate` is
-time-invariant, and the `partition` of `relation` separates it from the time-agnostic
-unqualified inputs.
+`siblingDisjointException` spares the pair. An application denotes an instance of each
+result type of its function, and every reader denies it `T`. A type read of a predicate
+the conclusion arrives as cuts nothing, because the conclusion arrives as that read. Take
+a hypothetical generator that reads `(unqualified_kinship_predicate ?p)` and the edge
+`(genl ?p ?g)` on its generating level, and generates the rule concluding
+`(genl (GeneticKinFn ?p) (GeneticKinFn ?g))`. It would not feed itself: `GeneticKinFn`'s
+result `genetic_kinship_predicate` is time-invariant, and the `partition` of `relation`
+separates it from the time-agnostic unqualified inputs.
 The `result` facts and the separations are read when the generator arrives, as the
 stored generators are. A variable functor names no predicate, so a generator concluding
 one feeds nothing and a generator reading one is fed by nothing. A feed with no path back
@@ -285,7 +295,8 @@ arrival refuses. A feed a `result` or a separation cut opens when a fact the cut
 retracted or weakened, or when a `siblingDisjointException` over the separated pair is
 stated. A `genl` or swap edge stated later from a conclusion's predicate to a predicate a
 generator reads opens a feed the arrival's walk did not see. One to a type read also
-removes the cut that read made.
+removes the cut that read made. A forward rule stated later whose antecedent a conclusion
+matches opens a feed the same way.
 
 ## What this is not
 

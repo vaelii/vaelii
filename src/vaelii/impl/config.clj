@@ -359,6 +359,20 @@
   []
   (prop-bool "VAELII_DEV" false))
 
+(def font-spellings
+  "What `VAELII_FONT` reads: the shipped font, or the system mono stack.  Two spellings
+  rather than a family name, so a typo is refused instead of read as a family the browser
+  cannot find."
+  {"vaelii" :vaelii "system" :system})
+
+(defn web-font
+  "Which mono font the browser loads (`VAELII_FONT`, default `vaelii`).  `vaelii` loads
+  Vaelii Mono, whose private-use badge glyphs replace the drawn badge; `system` uses the
+  system mono stack and the drawn badge.  A value outside the two is refused at open.
+  docs/web.md, \"Rendering sentences\"."
+  []
+  (prop-enum "VAELII_FONT" font-spellings :vaelii "vaelii or system"))
+
 (defn profiler?
   "Should the sampling profiler's UI be started with the browser (`VAELII_PROFILER`,
   default off)?
@@ -603,6 +617,7 @@
    {:names ["VAELII_CACHE_SCALE"]                   :reader #'cache-scale                  :read-at :load}
    {:names ["VAELII_PRUNE_SUBSUMED_MINTS"]          :reader #'prune-subsumed-mints?        :read-at :load}
    {:names ["VAELII_DEV"]                           :reader #'web-dev?                     :read-at :load}
+   {:names ["VAELII_FONT"]                          :reader #'web-font                     :read-at :open}
    {:names ["VAELII_PROFILER"]                      :reader #'profiler?                    :read-at :open}
    {:names ["VAELII_PROFILER_PORT"]                 :reader #'profiler-port                :read-at :open}
    {:names ["VAELII_LOG_LEVEL"]                     :reader #'log-level                    :read-at :load}
@@ -667,6 +682,7 @@
    'truthy              "the vocabulary every boolean switch is read against, not a read"
    'falsy               "the same, for off"
    'log-level-spellings "the vocabulary `log-level` is read against"
+   'font-spellings      "the vocabulary `web-font` is read against"
    'asp-solver-spellings "the vocabulary `asp-solver` is read against"
    'asp-opt-strategies  "the vocabulary `asp-opt-strategy` is read against"
    'read-at-kinds       "the vocabulary a row's `:read-at` column is held to"

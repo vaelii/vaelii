@@ -2,19 +2,8 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.inference-parity-test
   "The criterion that decides whether the node engine is right: for every query here,
-  `:inference` returns exactly what `:dfs` returns.
-
-  Deduped and projected on **both** sides.  Dedup is the point of a claimed-key set, and
-  the DFS can return one solution twice by two derivations; it also returns the rule
-  variables its expansions bound, which name nothing the asker knows.  So the comparison
-  is `(distinct (map #(select-keys % query-vars) …))`, which is the shape `ask` already
-  hands back.
-
-  **Within the depth bound.**  The node engine terminates on `inference/*max-depth*` and
-  the DFS terminates on the data, so a derivation deeper than the bound is found by one
-  and not the other.  That is a real difference and not a bug to be tested away: every
-  shape here is given a bound that covers it, and `deeper-than-the-bound-is-not-found`
-  asserts the divergence itself rather than pretending it is absent."
+  `:inference` returns exactly what `:dfs` returns, deduped and projected on both sides,
+  within the depth bound.  See docs/inference.md, \"The two side by side\"."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.inference :as inf]
@@ -216,9 +205,8 @@
       (parity kb [(list commutesTo '?h '?w) (list worksAt '?p '?w)] CxJn))))
 
 (tu/deftest-kb a-rule-used-twice-on-one-path-agrees
-  ;; the structure that made the DFS disagree with itself: every rule in the KB is spelled
-  ;; from one pool of canonical variable names, and a node merges many instances into
-  ;; one substitution
+  ;; One rule used twice on a path: every rule in the KB is spelled from one pool of
+  ;; canonical variable names, and a node merges many instances into one substitution.
   (tu/with-terms [parentOf anc CxRn]
     (kinship! kb parentOf anc CxRn 3)
     (is (= 3 (count (parity kb (list anc 'TmpKin0Node '?z) CxRn))))))

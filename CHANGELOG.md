@@ -5,478 +5,464 @@ Notable changes to `vaelii`, newest first. Versions follow
 entry raises the minor. What each class means, and why a **Refusal** is patch-eligible,
 is [CONTRIBUTING.md §3](CONTRIBUTING.md).
 
-**Releases before 0.36.0 are summarized rather than reproduced.** Each one
+**Releases before 0.37.0 are summarized rather than reproduced.** Each one
 keeps its title and its class census, and each one from 0.14.0 on keeps every
 `*Breaks:*` token, so an upgrade across those releases is still a grep for the name you
 call; 0.8.0 through 0.13.0 keep a subset. The full entry prose for a
 released version is in this file's git history, at the tag of the release that shipped
 it — `git show v0.16.0:CHANGELOG.md`.
 
-## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
+## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
 | Area | Change |
 |---|---|
-| time and existence | `cxTimeOf` states a context's time and an unstated time reads unknown; a time-varying fact cannot hold at `Forever`; `CxRealWorld` states `Forever`; `startDate`, `endDate` and `existenceBoundedInArg`; an inferred `non_eternal_time_slice_context`; a result membership placed by the value's existence; an existence defeat and a read by time overlap |
-| inference | `(stored S)`, `(monotonic S)`, `(proxy_term T)`, `(calculus_predicate P)` and `(storedTupleLength P n)`; a generator's commuting antecedent in canonical order; a split re-checks its class; a naming-dropped conclusion recorded as a refusal |
-| shipped ontology | `CxTra` locates an alter where its plural system is; `measuresAgree` |
-| belief | sibling excepts read together; an except-reading copy carries its justification's class; a void forced-monotonic firing stored and logged at `:debug`; `belief-status`'s `:withdrawn?` reads a `genlCx` edge |
-| taxonomy | a defeated `siblingDisjointException` separates its pair; the edge witness names a believed supporter; an `unbounded_arity` membership binds a length; `exposed-clashes` below the exception |
-| contexts | an `except` whose argument is not a `(sentexHandle H)` is refused; a context NAT pair of one function at two arities orders nothing |
-| storage | the orphan sweep keeps a stated result membership; a retracted rule leaves the re-check index; the named-supporter family packed at layout 26; a mapped image released at `close!` |
-| performance | `premise-strength`'s slot read takes the read lock |
-| argtypes | a registered declaration functor is not a membership term |
-| browser | the light theme draws each run of terms on a band; proof, radial and flank edge labels kept apart |
-| tooling | `run` labels a `:no-choices` or `:no-backend` read as answered nothing; the suite runners print in the browser palette; lint rows name each check's scope |
+| shipped ontology | `(genl situation causal)`; `causal_event` and `acausal_event` retired; `travelling` below `event`; `tool_receipt` below `information` |
+| time | a `time_point` membership makes a symbol a moment; a `:default` temporal or sign fact defeated by the strictly stronger facts alone; a mixed-dimension `temporalDistance` pair placed as a region; an Allen entailment rechecked when a membership moves the point network; a default `time_point` defeat; the mixed-dimension metric keys |
+| inference | `diachronicallyDisjoint`; `:unmentioned` on `why-not`, `query-status`, `ask-within` and `prove-within`; a backward proof and level 7 drop a conclusion the argument declarations hold inert; a preview rollback bounded by `:rollback-max-ms` |
+| argtypes | a context application's arguments checked against `arg`, `genlArg`, `quotedArg` and `interArg`; a stored `(not (T x))` convicts under the constraint-only reading |
+| naming | `Cx` and `Fn` reserved markers; `_` and `-` in individuals and contexts; a function name is any `Fn` ending |
+| storage | a fork's mount reads the base's stored summary (index layout 29); a reindexed fork reopens over a base changed below its end; a fork mount over a sparse base reads its records |
+| integrity | the `:genl-arg-widening` pass reads `genlInverse` edges and marks the finding `:genl-inverse` |
+| qcn | a lifted fact's own class in the stronger-alone test |
+| taxonomy | a diachronic declaration move retests only the changed separations |
+| generators | the cycle check follows a forward rule's feed and a symmetric predicate's mirror, and reaches every frontier pattern |
+| browser | the Provers page and `(provers kb)` in place of the Network page; a zooming, resizing graph box; the handle badge's Vaelii Mono glyph; `∈` before a context |
+| performance | a settle reads a computed literal's answers once; the arity register names each kept structure's perf check; mutable closure walks, one separation-frame visibility fn, existence reads for cover denials, the starter restored from its dump |
+| tooling | one sync restates a rule held backward at `:monotonic`; `lein test-parallel` prints rerun lines; a memory claim is charged against the larger of `footprint -p` and the process RSS |
+| refusals | `(set/monotonic …)` and `(set/inert …)` inside an argument term are part of the term |
 
-Four entries are **Breaking** and one is a **Refusal**. Each carries its own
-`*Migration:*` line, and the table indexes them by what a 0.35.0 caller changes.
+Eight entries are **Breaking**. Each carries its own `*Migration:*` line, and the table
+indexes them by what a 0.36.0 caller changes.
 
 | If your code… | Then |
 |---|---|
-| reads `(monad_context ?c)` or `(atemporal ?c)`, or relies on `time_slice_context` under `temporal` | read `(cxTimeOf ?c Forever)`; a context that covers all time states `(cxTimeOf C Forever)`; a query for `(atemporal ?c)` of a context reads nothing |
-| relies on a membership in one of the eight classifier metatypes never losing a nogood | state `(forced_monotonic_predicate M)` in the KB's own context |
-| states a fact of an existence-bounded predicate in `CxRealWorld` | state it in a time slice of `CxRealWorld`, such as `(CxTimeFn CxRealWorld (IntervalAfterFn W))` |
-| states a positive fact of a `time_varying_relation` in a context that states `Forever` | state it in a slice of the context, or retract the `Forever` |
-| writes `(except 212)`, `(except Fido)` or another bare-integer except | write `(except (sentexHandle H))`, `(v/sentex-handle h)` from Clojure; a stored bare-integer except hid nothing and can be retracted |
+| states a situation `acausal`, or names `causal_event` or `acausal_event` | replace `causal_event` with `event`; state the abstract content, such as `information`, as `acausal`; `acausal_event` is retired |
+| relies on a symbol covered by a believed `time_point` membership having an extent | its six points equal the symbol; `(StartFn Noon)` and `(EndFn Noon)` as `Noon` are consistent, and a calculus goal whose argument holds a variable enumerates the network's nodes |
+| relies on a `:default` temporal or sign fact staying believed beside strictly stronger facts that conflict with it | the fact leaves belief, its region is reported, and a read through it is withheld; the next settle places the verdicts and `recover` does the same at open |
+| reads `:metric-temporal-mixed-dimensions` off the ledger, or relies on a mixed-dimension pair refusing the context's whole metric network | read `:metric-temporal-inconsistency` with `:dimensions`; the pair is a placed region and the network is built from the facts left believed |
+| asserts or reads a context application whose arguments violate the function's `arg` declarations | write an argument the declaration admits, or retract the declaration; a stored fact keeps its reading and `recover` rebuilds it |
+| names an individual starting with `Cx` or ending in `Fn`, a predicate ending in `Fn`, or a function that is not `Fn`-spelled | rename to a spelling that carries no marker, or open the KB with `:naming :warn` to store and log it |
+| reads `(:records kb)` or opens a fork over a base | `(:records kb)` holds the `SummaryRecords` wrapper; an index written under layout 26 or earlier is rebuilt from its records at open |
 
 ### Breaking: shipped ontology
 
-- **A context's time is what it states, and an unstated time is unknown.** `cxTimeOf` is
-  the one place a context's time lives: a stated time, a `CxTimeFn` slice's time met with
-  the time the context it slices states, or no time when neither is stated. A context
-  that states no time covers an unknown time, not `Forever`. `monad_context` is retired;
-  `cxMonadOf`, `genlMonad` and `CxTimeOfFn` still name the root of a `CxTimeFn` chain.
-  `time.txt` places `time_slice_context` under `temporal` and restores
-  `non_eternal_time_slice_context` as its spec: a context whose `cxTimeOf` is a time other
-  than `Forever`, or one holding an existence-bounded fact and stating no time. `core.txt`
-  places `relation` below `logical` and no context there, so
-  `(genl context logical)`, `(genl context nowhere_never)` and `(atemporal context)` no
-  longer hold of any context. A `context` is aspatial, acausal and sempiternal, and is
-  neither temporal nor atemporal.
-  [time.md](docs/time.md#a-context-at-a-time-cxtimefn-and-the-monad)
-  *Migration:* a query that read `(monad_context ?c)` reads `(cxTimeOf ?c Forever)`; a
-  context that covers all time states `(cxTimeOf C Forever)`. A query that read
-  `(atemporal ?c)` of a context reads nothing.
-  *Breaks:* `monad_context`, `time_slice_context`, `cxTimeOf`, `logical`, `atemporal`
+- **Every situation can be a cause.** `core.txt` states `(genl situation causal)`. An
+  event changes the state of what realizes it, and a static situation causes what it
+  enables. So every situation, event included, reads `causal`, and the partition of
+  `thing` into `causal` and `acausal` makes a situation stated `acausal` a clash.
+  `causal_event` and `acausal_event` are retired. `travelling` (`abstract.txt`) is
+  placed below `event`. `tool_receipt` (`CxTra.txt`) is placed below `information`, so
+  it reads `acausal`: a receipt is the record an invocation produced, and two carriers
+  of one receipt are one receipt.
+  [taxonomy.md](docs/taxonomy.md#the-three-partitions-of-thing)
+  *Migration:* replace `causal_event` with `event`. An `acausal_event` assertion is now a
+  clash, and so is a situation stated `acausal`: state the event as an `event`, or state
+  the abstract content it carries, such as `information`, as `acausal`.
+  *Breaks:* `causal_event`, `acausal_event`, `situation`, `event`, `tool_receipt`
 
-- **A time-varying fact cannot hold at `Forever`, and `try-assert` refuses a non-eternal
-  fact there.** A positive literal of a `time_varying_relation` in a context that states
-  `Forever` is defeated, as an existence-bounded one already was. `try-assert` refuses
-  either into such a context; `assert` stores the fact and places the defeat, so the
-  belief is the same whichever order the fact and the `Forever` arrive. A `result`
-  declaration of a time-varying type places no membership in a `Forever` context.
-  [time.md](docs/time.md#a-context-at-a-time-cxtimefn-and-the-monad)
-  *Migration:* state the fact in a slice of the context, or retract the `Forever`.
-  *Breaks:* a positive fact of a `time_varying_relation` stated in a `Forever` context
+### Breaking: time
 
-- **CxRealWorld states its time `Forever`.** `CxRealWorld.txt` states `(cxTimeOf
-  CxRealWorld Forever)`, so CxRealWorld covers all time. A fact of an existence-bounded
-  predicate stated there is defeated.
-  [time.md](docs/time.md#a-context-at-a-time-cxtimefn-and-the-monad)
-  *Migration:* state a fact of the real world at a time in a slice of CxRealWorld, such as
-  the present, `(CxTimeFn CxRealWorld (IntervalAfterFn W))`.
-  *Breaks:* `CxRealWorld`
+- **A symbol a believed `time_point` membership covers is a moment: its six points equal
+  it, and stating `(StartFn Noon)` and `(EndFn Noon)` as `Noon` is consistent.** The point
+  calculus's KB-reading narrowing reads the membership in the reader context's view and
+  equates the moment's six points with it, the pair supported by the membership's handle.
+  A symbol thing no membership covers keeps its extent, `(StartFn ?thing) < (EndFn
+  ?thing)`, which `time.txt` records as an inert rule whose stated exception is the
+  membership. The extent rests on the `arg StartFn 1 temporal` and `arg EndFn 1 temporal`
+  declarations and on the thing's `temporal` membership when one is stated, so a
+  conclusion drawn through it names them. A membership arriving after a rule's firing
+  re-joins the rules carrying a point antecedent, and a firing whose entailment it
+  replaced is withdrawn. The interval
+  network's point narrowing skips a moment, since a degenerate interval fits no Allen
+  signature at another interval's boundary. A calculus goal whose argument holds a
+  variable now enumerates the network's nodes for it
+  ([time.md](docs/time.md#the-points-of-a-temporal-thing),
+  [qcn.md](docs/qcn.md#a-network-can-have-a-second-reader)).
+  *Breaks:* `time_point`, `StartFn`, `EndFn`: a read naming a symbol a membership covers
+  now has its points equal to it and no extent. A calculus goal whose argument holds a
+  variable answered nothing and now enumerates the network's nodes.
+  *Migration:* none; the next read answers from the membership, and `recover` rebuilds the
+  same network.
 
-- **Eight classifier metatypes are no longer forced-monotonic.** `folk_species`,
-  `folk_biological_class`, `origin_type`, `spatiality_type`, `temporality_type`,
-  `type_type_by_order`, `arity_type` and `arity_independent` carry no
-  `forced_monotonic_predicate` declaration. A membership in one of them can lose a nogood,
-  a denial of one is weighed against it by strength, and a rule concluding one from
-  defeasible antecedents is not held void. On the shipped KB, belief changes only by the
-  eight declarations.
-  [nmtms.md](docs/nmtms.md#the-forced-monotonic-set)
-  *Migration:* a KB that needs a membership in one of the eight never to lose states
-  `(forced_monotonic_predicate M)` in its own context.
-  *Breaks:* `folk_species`, `folk_biological_class`, `origin_type`, `spatiality_type`,
-  `temporality_type`, `type_type_by_order`, `arity_type`, `arity_independent`
+### Breaking: inference
 
-### Refusal: contexts
+- **A `:default` fact that conflicts with strictly stronger temporal or sign facts alone
+  leaves belief, and the facts outside its region answer.** The settle places a region's
+  `(contradicts …)` with no verdict, then searches each `:default` member against the
+  region's strictly stronger facts. A conflict through the member is placed as its own
+  nogood with the member's `(defeat …)`. The member leaves belief and the remaining facts
+  answer. An equal-strength cycle defeats no member and stays reported. A read withholds a
+  goal whose answer would read a member of a region it believes.
+  *Breaks:* `ask`, `ask?`, `believed?` and `contradictions`: a `:default` temporal or
+  sign fact whose conflict the strictly stronger facts decide leaves belief, a read that
+  used to answer through it is withheld, and its region is reported. *Migration:* none;
+  the next settle places the verdicts and `recover` does the same at open
+  ([qcn.md](docs/qcn.md#support-what-an-entailed-relation-rests-on)).
 
-- **`assert` refuses an `except` whose argument is not a `(sentexHandle H)`.** `assert`
-  stored `(except 212)` or `(except Fido)`, and `try-assert` stored it too where the KB
-  holds no `(quotedArg except 1 sentex_handle_term)`. The stored except hid nothing: the
-  except reads name their target only by `(sentexHandle H)`. `assert`, `try-assert` and
-  `check` now refuse it as `:not-well-formed`.
-  [contexts.md](docs/contexts.md#except-removing-belief-down-a-context-subtree)
-  *Migration:* write `(except (sentexHandle H))`, `(except (v/sentex-handle h))` from
-  Clojure; a stored bare-integer except hid nothing and can be retracted.
-  *Breaks:* `(except <integer>)`, `:quoted-arg-type` on an `except`
+- **A mixed-dimension `temporalDistance` pair is a placed region, not a refusal of the
+  context's whole metric network.** Two `temporalDistance` facts that share an instant or
+  a calendar moment and disagree on dimension form a region of two. The settle places one
+  `(contradicts …)` over the pair, defeats the weaker fact by strength, and builds the
+  metric network from the facts left believed; an equal-strength pair is a dilemma and
+  both facts stay believed. `try-assert` refuses the write that closes the pair. The
+  `:metric-temporal-mixed-dimensions` kind is gone; the pair files the metric network's
+  `:metric-temporal-inconsistency` entry, which names the two dimensions under
+  `:dimensions`. A context whose believed facts still span two dimensions answers no
+  metric goal, as before. A negative cycle among one dimension's facts stays reported when
+  a mixed-dimension fact arrives in its component.
+  *Breaks:* the ledger's `:metric-temporal-mixed-dimensions` kind, and a context whose
+  mixed pair has a weaker fact, which answered no metric or Allen goal and now answers
+  from the surviving dimension. *Migration:* none; the next settle places the pair's
+  region and `recover` does the same at open, and a read branches on
+  `:metric-temporal-inconsistency` with `:dimensions`
+  ([stp.md](docs/stp.md#constraints-are-measures)).
 
-### Additive: shipped ontology
+- **`(diachronicallyDisjoint A B)` separates two types over the memberships whose
+  contexts' times meet, and `try-assert` refuses a write stating one term of both in
+  slices that share time.** The declaration fills a taxonomy index of its own; `disjoint?`
+  reads none of it, so `caterpillar` and `butterfly` stay not timlessly disjoint. The
+  membership family places the pair's nogood at a context that sees the two memberships
+  and the declaration and where `nat/times-meet?` holds of the two memberships' contexts'
+  times. `checks/disjoint-problems` asks the same of a write, under `:type :diachronic`:
+  `assert` stores the pair and the settle reports the clash, while `try-assert` throws
+  `:definitional-clash` with `:violation :diachronic`. `(genl disjoint
+  diachronicallyDisjoint)` keeps a `disjoint` pair clashing wherever both memberships
+  hold, whatever their times. The shipped KB states no individual of both types at one
+  time, so `disjointness-audit` is unchanged.
+  ([#259](https://github.com/vaelii/vaelii/issues/259))
+  [time.md](docs/time.md#a-diachronically-disjoint-pair)
+  *Breaks:* `try-assert` of a write stating one term of a diachronically disjoint pair in
+  slices whose times meet, which stored the pair and threw nothing, and `:diachronic` as a
+  `:violation` no caller read.
+  *Migration:* none; write the two memberships in slices that share no time, or use
+  `assert`, which stores the pair and reports the clash the settle places.
 
-- **A context states its time with `cxTimeOf`, and `CxTimeOfFn` reads it.**
-  `time.txt` makes `cxTimeOf` assertible, and `ContextPartsProver` answers it from the
-  believed `(cxTimeOf C T)` facts a reader sees and a slice's `natFormula` map time, met
-  together. It answers no time when neither is stated. A written `(CxTimeOfFn C)` mints
-  the application's constant; a named symbol time reaches that constant through the
-  correspondence merge, and a calendar time does not.
-  ([#317](https://github.com/vaelii/vaelii/issues/317))
-  [time.md](docs/time.md#a-context-at-a-time-cxtimefn-and-the-monad)
+### Breaking: argtypes
+
+- **A context application's arguments are checked against the function's argument
+  declarations before it reifies, and a read naming an application the declarations convict
+  is refused.** `assert`, `assert-inert` and `check` read `(arg CxTimeFn 2 time)` and the
+  `genlArg`, `quotedArg`, `interArg` and covering forms beside it at each argument
+  position. The declarations and the argument memberships are read through the `genlCx`
+  ancestors of the context the application reifies into, so a declaration stated in a
+  monad binds the slice's arguments. `(CxTimeFn CxStory CxStory)` and `(CxTimeFn CxStory
+  2000)` are refused `:arg-type`, while `(CxTimeFn CxStory (YearFn 2000))` stores. The
+  check runs under the constraint reading, since a context application is not stored as a
+  sentence. A read
+  naming an ill-typed application is refused `:arg-type` too, so a fact stored before its
+  declaration arrived answers by its `cx/` constant and not by the application.
+  ([#259](https://github.com/vaelii/vaelii/issues/259))
+  [context-nat.md](docs/context-nat.md#the-representation-reify-the-outer-function-keep-the-argument-structural)
+  *Breaks:* `assert`, `assert-inert` and `check` of a fact whose context application's
+  arguments violate the function's argument declarations, and a read naming such an
+  application, which answered empty or by its constant.
+  *Breaks:* `ask`, `ask?`, `query`, `prove`, `provable?`, `sentexes-matching`.
+  *Migration:* none; write an argument the declaration admits, or retract the declaration.
+  A KB holding such a fact keeps it, and `recover` rebuilds the same reading.
+
+### Breaking: naming
+
+- **A name starting with `Cx` must be a context, and a name ending in `Fn` must be
+  function-spelled.** `Cxstory` and `Cxavier` are refused as individuals, the bare `Fn`
+  as a function, and `fooFn` as a predicate. `Cx_foo` keeps the refusal it had. A context
+  name ending in `Fn` (`CxTimeFn`) stays a context. A reified constant's argument spelling is not judged,
+  since the engine mints its `nat/` name. [naming.md](docs/naming.md)
+  *Breaks:* `assert` of a name starting with `Cx` that is no context, and of a name
+  ending in `Fn` that is no function. *Migration:* rename the name to a spelling that
+  carries no marker, or open the KB with `:naming :warn` to store and log it.
+
+### Breaking: storage
+
+- **A durable fork's mount compares the base's stored summary and reads no base record.**
+  The index layout moves 26 to 29. A mount over an unchanged base reads no base record,
+  and a mount over a grown base reads the summary and the handles at or above the recorded
+  end. An index written under layout 26 or earlier is rebuilt from its records at open,
+  and an open that recovers rebuilds a summary a crash left short.
+  *Breaks:* `(:records kb)`, which now holds a `vaelii.impl.summary/SummaryRecords` wrapper
+  that forwards every `RecordStore` method and answers the optional capabilities for any
+  store (`ImageFingerprinting` only where the store has it), and an index written under
+  layout 26 or earlier. *Migration:* none.
+  [overlay.md](docs/overlay.md#a-base-changed-below-its-end) [indexing.md](docs/indexing.md)
+
+### Additive: integrity
+
+- **The `:genl-arg-widening` pass reads a binary predicate's visible `genlInverse`
+  edges beside its `genl` edges.** A `(genlInverse P Q)` edge compares P's declared type
+  at position 1 with Q's demanded type at position 2, and P's at position 2 with Q's at
+  position 1. The finding has the `genl` finding's shape plus `:genl-inverse true`, with
+  `:arg` naming P's position. An equal or narrower stated type is not reported.
+  `tax/direct-genl-inverses` reads the generals one visible `genlInverse` edge above a
+  predicate. The write-path argument check reads the `genl` closure alone, so a
+  `:genl-inverse` finding reports a declaration mismatch `assert` does not enforce.
+  ([#322](https://github.com/vaelii/vaelii/pull/322))
+  [integrity.md](docs/integrity.md#what-a-widening-finding-means)
   *Migration:* none.
 
-- **A value's existence is stated by `startDate` and `endDate`, and a relation's bounding
-  argument position by `existenceBoundedInArg`.** `time.txt` declares the two date
-  predicates with `birthDate` a spec of `startDate`, so a birth answers a start query.
-  `core.txt` declares `existenceBoundedInArg` as a forced-monotonic algebraic property of a
-  relation, parallel to `functionalInArg`, and `organism.txt` separates `person` from
-  `sempiternal`. A unary type is existence-bounded when it is `time_invariant_relation`, is
-  not `eternal_predicate`, and is disjoint from `sempiternal`; the bound is the member's
-  `timeOf`. [time.md](docs/time.md#the-time-a-thing-occupies)
+### Additive: inference
+
+- **`why-not`, `query-status`, `ask-within` and `prove-within` name a predicate the
+  asking context has never seen.** `:unmentioned` lists each such predicate with
+  `:stored-in` the contexts that store it out of the reader's view, `nil` when the KB
+  names it nowhere, or `:unscanned` when its postings exceed the walk's bound. A predicate counts as
+  mentioned when a stored sentex names it or a registry prover claims it by name. The
+  read is of stored vocabulary, not belief, so a defeated fact still names its predicate.
+  The key rides the first step of an anytime read and every `query-status` depth;
+  `why-not`'s sentence arity adds it beside `:not-stored` and `:closed-extent`.
+  [troubleshooting.md](docs/troubleshooting.md#a-query-answers-nothing)
   *Migration:* none.
 
-- **A context holding an existence-bounded fact and stating no time is inferred a
-  `non_eternal_time_slice_context`.** `special/deduce-time-slice` derives it in CxUniverse
-  from an existence-bounded fact believed at its own context, so a defeat or an `except`
-  of the fact there withdraws it. The inference is an entailment: if the context's time
-  were `Forever`, the fact would be false. A stated `Forever` and a
-  `non_eternal_time_slice_context` clash, and `assert` refuses whichever of the two
-  arrives second. Retracting the fact or a premise of the classification withdraws the
-  membership, and retracting a stated time restores it.
-  [time.md](docs/time.md#a-context-at-a-time-cxtimefn-and-the-monad) *Migration:* none.
+### Additive: naming
 
-- **A generator's firing reads a commuting antecedent in canonical order.** Both
-  arrangements of a commuting literal now substitute the same consequent, so a generator
-  that mints a rule from the pair mints one rule and both firings share one justification.
-  A rule concluding a fact keeps both arrangements.
-  [canonicalization.md](docs/canonicalization.md#a-generators-firing-reads-the-component-in-canonical-order)
+- **An individual may carry an underscore or a hyphen, a context may carry either, and a
+  function name ends in `Fn` with at least one character before it.** `Baby_Penguin` and
+  `South-Pole` are individuals, `CxStory_Time` and `CxStory-Time` contexts, and
+  `Start_Of_DayFn` and `Quantity_Fn` function-spelled. Sentences `assert` refused under
+  `:naming :strict` for these spellings now store.
+  [naming.md](docs/naming.md) *Migration:* none.
 
-- **In CxTra, an alter is located where its plural system is.** A forward rule concludes
-  `(locatedIn ?a ?place)` from `(alterOf ?a ?system)` and `(locatedIn ?system ?place)`, so
-  a system placed in a room places each of its alters there.
-  ([#316](https://github.com/vaelii/vaelii/issues/316))
-  [contexts.md](docs/contexts.md#the-context-topology) *Migration:* none.
+### Additive: storage
 
-- **`measuresAgree` compares two measures by whether they can denote one magnitude.**
-  `measure.txt` declares the predicate, and the quantity prover answers it from the same
-  unit table the other comparisons read. Two points agree when they are equal, a point and
-  an interval when the interval holds the point, and two intervals when they overlap. The
-  functional check already read this agreement, and `measuresAgree` states it as a
-  queryable predicate. [quantity.md](docs/quantity.md#comparison-semantics)
-
-- **`(stored S)` reads the stored sentexes on `S`'s own predicate.** `core.txt` declares
-  the query operator, and `StoredSentenceProver` answers it from `res/matches-visible`. No
-  closure, separation, computed answer or lazy-forward rule satisfies it, so a generator
-  over `(stored (disjoint ?a ?b))` reads each stated declaration, in both argument orders,
-  and no inherited or separated pair. The forward join
-  and the trigger read `S`'s key, and a fact on a spec of that predicate triggers nothing.
-  The planner prices the literal as `S`. An asserted `(stored S)`, one in a consequent, one
-  under a `not` and one over a non-literal are refused at assert.
-  [inference.md](docs/inference.md#a-stored-antecedent-reads-the-stored-sentexes)
-
-- **`(monotonic S)` reads the `genl` routes held at `:monotonic`.** `core.txt` declares
-  the query operator, and `MonotonicReadProver` answers it from
-  `tax/contrapositive-closure`. A forward rule's antecedent reads the closure alone and
-  records each pair as a `:strict` link, so a firing over a `:default` edge places nothing
-  and one whose `:monotonic` supporter is stated in another context lands below that
-  context. The rule index files it under `genl`, and the planner prices it as `genl`. An
-  asserted `(monotonic S)`, one in a consequent, one under a `not` and one over anything
-  but a `genl` literal are refused at assert.
-  [inference.md](docs/inference.md#a-monotonic-antecedent-reads-the-routes-held-at-monotonic)
-
-- **`(proxy_term T)` is a queryable check on a placeholder or indeterminate term.**
-  `core.txt` declares `proxy_term`'s extent complete, and `ProxyTermProver` answers a
-  ground goal from `provers/proxy-term?`, the read `determinateness` already made: a
-  stored membership of `proxy_term` or a subkind, or a reified constant that is a
-  built-in member. A rule reads it as a guard on a functional collision.
-  [inference.md](docs/inference.md)
-
-- **`(calculus_predicate P)` names a predicate a registered calculus answers.** `core.txt`
-  declares the predicate, and each registered `CalculusProver` answers it from its own
-  `:predicates`. The extent is closed, so `(not (calculus_predicate P))` holds of every
-  other predicate. `add-reasoner`, `add-prover`, `open-kb` and `fork` settle when the
-  registered calculi change and a rule reads the predicate, so a firing that read the
-  negation before the registration is withdrawn. [qcn.md](docs/qcn.md)
-
-- **`(storedTupleLength P n)` reads the lengths a predicate's facts are stored at.**
-  `core.txt` declares the predicate, and `StoredLengthProver` answers it from
-  `reads/as-stored-shape-lengths`: a positive fact of `P` with `n` arguments in any
-  context, believed or not. The first fact at a length, or the last one leaving, re-joins
-  every rule reading it, so a firing whose length is no longer stored is withdrawn.
-  [inference.md](docs/inference.md)
+- **A durable fork whose index half `reindex` rebuilt reopens over a base changed below
+  the end it recorded, and keeps every handle it minted.** The reopen posts the merged
+  records over the rebuilt index copy, and applies the same record rewrite and firings a
+  half holding differences gets. `:fork-base-overlap` remains for a fork whose bookkeeping
+  holds digests until a mount over its own base accepts it, and for a fork with no summary
+  over a base that grew.
+  [overlay.md](docs/overlay.md#a-base-changed-below-its-end)
+  *Migration:* none.
 
 ### Additive: browser
 
-- **The light theme draws each run of terms on a band in its role colour.** Under the light
-  theme every term and paren is drawn in the title ink, and each run of terms sits on a
-  band mixed 20% from the dark theme's role colour into the page background. The dark
-  theme keeps the role colours on the text and draws no band.
-  [web.md](docs/web.md#what-a-page-costs) *Migration:* none.
+- **The menubar's Network item and its `/network` page are replaced by Provers, and
+  `(provers kb)` answers the registry as data.** The page lists every prover registered on
+  the KB in registry order. Each row gives the predicate names it claims, the predicates
+  it reads, its cost tier, its completeness claim, and whether it is a built-in or was
+  registered on this KB. The read is served as the daemon op `:provers`, so the page works
+  under `--attach`. It answers a map per prover with `:name`, `:pred`, `:answers`,
+  `:sources`, `:cost`, `:completeness` and `:default?`.
+  [web.md](docs/web.md#the-provers-page)
+  [inference.md](docs/inference.md#the-pluggable-prover-engine-vaeliiimplprovers-ask)
+  *Migration:* none; the qualitative network remains in `qualitative-network`,
+  `qualitative-scenario` and `calculi`.
 
-### Fix: belief
+- **The Provers page plans a goal named in `q`, links each claimed functor to its term
+  page, and shows an evaluatable's arities and result slot.** The plan is the same
+  `query-plan` table `/levels` renders; `ctx` names its context. A census line counts the
+  registry by cost tier and completeness, and the reads column names `support-sources`
+  and the `SupportingProver` protocol it belongs to.
+  [web.md](docs/web.md#the-provers-page) *Migration:* none.
 
-- **Excepts stated in two sibling contexts hide a supporter from a context below both.**
-  An except in CxA hid one justification of a `genl` edge, and an except in CxB hid the
-  other. A context under both still reached over the edge, so `ask?` answered through it
-  there while `believed?` of the edge answered false. Placements, inherited
-  readings and subsumption routes read the same check, and now read the excepts of both
-  siblings together.
-  [contexts.md](docs/contexts.md#except-removing-belief-down-a-context-subtree)
-  *Migration:* none.
+- **The concept graph box zooms and resizes, and a dragged node redraws its edges.** A
+  press on a node and a drag moves it, and the box zooms and resizes with the page.
+  [web.md](docs/web.md#a-terms-shape-drawn) *Migration:* none.
 
-- **A defeat is in force at a reader that reads its winner through an except-reading
-  copy.** At a context whose except hides an equality, the copy of the fact the equality
-  respells, and every conclusion resting on it, read as `:default` when the reader weighed
-  a nogood. The nogood read as a dilemma there, and the member its stored `defeat` names
-  stayed believed. The copy now carries its justification's class at that reader.
-  [nmtms.md](docs/nmtms.md#a-defeat-is-scoped-to-its-vantage) *Migration:* none.
+- **The handle badge draws a shape per sentex family, and `VAELII_FONT` selects the mono
+  font.** With Vaelii Mono loaded the badge is one private-use glyph: a circle for a fact,
+  a square for a rule, a diamond for a meta-sentex; a ring means derived, a bar negation, a
+  dot a defeasible rule, and a split a rule running both ways. The web UI's estimates use
+  the shipped Italic face at 400. `VAELII_FONT=system` keeps
+  the system monospace stack and the drawn circle, and a font that fails to load falls
+  back to the drawn circle. [web.md](docs/web.md#rendering-sentences)
+  [operations.md](docs/operations.md) *Migration:* none.
 
-- **A fact in a context with a bounded time is read only where the reader's time overlaps
-  it.** `res/matches-visible` filters a stored positive fact whose context's believed
-  `cxTimeOf` does not overlap the reader's time. A fact in `CxStory` at `(YearFn 2000)`
-  therefore answers true from the 2000 slice and unknown from the 1950 and 2001 slices,
-  in either arrival order. A forward firing is placed only where every antecedent fact's
-  time overlaps the placement's, so a rule does not fire on a fact its conclusion's
-  context cannot see. `Forever` overlaps every time, and an empty meet shares time with
-  nothing. The filter is a read: the fact keeps its JTMS label and its justifications,
-  and a reader whose time does not overlap answers unknown. A KB that states no context
-  time pays one functor count per query and skips the filter. A firing that places a
-  `cxTimeOf` fact naming a time other than `Forever` turns the filter on for the rest of
-  its run, so the placements after it filter.
-  [time.md](docs/time.md#reading-a-fact-through-its-contexts-time) *Migration:* none.
-
-- **A fact whose context time extends beyond the value's existence is defeated.** A stated
-  `(cxTimeOf C Forever)`, or a bounded time that provably extends beyond the argument's
-  stated `timeOf`/`startDate`/`endDate`, makes an existence-bounded fact at `C` OUT. The check
-  reads each time's extent through the point order, so a named interval bounded by
-  `startOf`/`endOf` instants, a `TimeIntersectionFn`, an `IntervalAfterFn`/`IntervalBeforeFn`
-  and an intermittent time, read piece by piece, defeat a fact as a calendar term does.
-  `assert` stores the fact, and `special/deduce-existence-defeat` places a one-member
-  nogood over it, justified by the `cxTimeOf`, bound and classification facts and the
-  separation from `sempiternal`. The fact stays a premise, a read answers unknown, and
-  retracting the time restores the belief a KB without it gives. A `cxTimeOf`, a bound
-  (one stated by a spec of `startDate`, `endDate` or `timeOf` included), a classification,
-  a `genl` edge or a `genlCx` edge arriving or leaving re-derives the defeat, so every
-  arrival order gives one answer. In a KB marking no predicate existence-bounded, the
-  defeat and the slice inference read one count each per fact. A `{:strength :monotonic}`
-  fact is not defeated, and a fact in CxUniverse is not this case. The `:time` an
-  existence violation reports is the offending time, not the first time read.
-  [time.md](docs/time.md#the-time-a-thing-occupies) *Migration:* none.
-
-- **A `result` type of a minted value holds only while the value exists, in each unbroken
-  piece of the value's placement.** Each believed `result` places its own `(T K)`
-  membership, whichever context wrote the application, in `(CxTimeFn monad time)`: the
-  monad of the declaring context at the meet of that context's time and the value's
-  `timeOf`/`startDate`/`endDate` existence read from it, instead of CxUniverse. An
-  intermittent placement time places one membership in each unbroken piece, and an empty
-  one places none. A read before the value exists, or in a gap between two pieces,
-  therefore answers unknown, and a read after it answers true. A read at the declaration's
-  monad answers unknown, because the monad covers `Forever` and the value does not exist
-  forever; a read in a slice inside the interval answers true. A `(genl K T)` edge stays
-  in CxUniverse, since a type edge is not bounded by a value's existence. A declaration, a
-  context time, a bound (a `birthDate` included) or a `genlCx` edge above the declaring
-  context arriving or leaving re-places the memberships. So does a `timeOf`, a `partOf`,
-  an `intermittent_time`, or a `startOf`/`endOf` or interval relation naming a piece.
-  [nat.md](docs/nat.md#an-application-as-a-sentences-predicate) *Migration:* none.
-
-- **A firing concluding a forced-monotonic literal through a matched literal outside the
-  set is void.** A `:default` `(K P)` matched as `(unbounded_arity P)` through
-  `(genl K unbounded_arity_predicate)` no longer releases P's length, in any order, and a
-  denial of `(K P)` no longer leaves P released. A `forced_monotonic_predicate`
-  declaration of K admits the firing whether it arrives before or after it.
-  `core/violations` lists each such firing as `:forced-conclusion`, unless its rule
-  concludes the same sentence through a valid firing whose handles the conclusion's context
-  believes. The chainer logs each convicted firing at `:debug`.
-  [nmtms.md](docs/nmtms.md#the-forced-monotonic-set) *Migration:* a log reader watching for
-  the `:warn` line reads `core/violations` instead.
-
-- **A void firing stays stored when its conclusion's other support leaves.** Retracting the
-  antecedent or the rule of a valid firing deleted the conclusion together with a void
-  firing whose antecedents stood, so `core/violations` and `chain-report`'s `:void` count
-  depended on the order of writes. The conclusion now stays stored and unbelieved, as a KB
-  that never had the other support stores it.
-  [nmtms.md](docs/nmtms.md#the-forced-monotonic-set) *Migration:* none.
-
-- **`belief-status`'s `:withdrawn?` reads a `genlCx` edge over the reader's whole ancestor
-  set.** A `genlCx` edge can materialize from a route fact. A defeat against that fact
-  withdraws the edge at a reader that sees it across an excepted edge, and hides it from
-  `:believed?`. The two readings answer the edge alike. `justification-verdicts` and
-  `describe`'s explanation forest read the same ancestor set, so no justification of the
-  withdrawn edge reads `:supports` there and the forest names the defeat.
-  [nmtms.md](docs/nmtms.md)
+- **A sentence's context is written `∈` in the context's colour.** The separator between
+  a sentence and its context is U+2208, which Vaelii Mono carries, and it takes the
+  context role colour like the context name.
+  [web.md](docs/web.md#rendering-sentences) *Migration:* none.
 
 ### Fix: inference
 
-- **A split re-checks the class it took apart, and a departing `genl` edge re-joins its
-  rules over the pairs it moved.** `special/recheck-equality-edge` reads the class before
-  the delete and queues each rule whose sentence or stored `exceptWhen` names a term of it
-  (`special/names-constant?`), so a firing a split releases is re-derived. A departing
-  `genl` edge re-joins its closure rules over the pairs the edge moved
-  (`special/closure-edge-rejoins`) instead of in full, and a rule with a `different` guard
-  beside other re-checked conditions narrows to the classes an equality sentence names
-  (`special/different-moved-terms`). `inherit/rejoin-rules` leaves out a rule that reads a
-  preserved predicate through `(stored S)` alone, which no inherited claim satisfies.
-  [exceptions.md](docs/exceptions.md) [inference.md](docs/inference.md)
+- **A backward proof answers no conclusion the forward chainer holds inert for an argument
+  declaration.** A rule's conclusion is checked where it becomes ground in both engines, so
+  a convicted answer is not produced and a rule above it reads no answer from it.
+  ([#330](https://github.com/vaelii/vaelii/issues/330))
+  [argtypes.md](docs/argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)
 
-- **A conclusion the naming check drops under a holding guard is recorded as a refusal.**
-  The conclusion cannot be stored beside the guard defeat that would hide it, so
-  `chain/refuse-guarded!` records the firing when a block condition of its rule holds at
-  the placement. The re-check index re-asks the entry when the condition's query moves,
-  and a placement the condition does not hold at reports the naming violation.
-  [exceptions.md](docs/exceptions.md)
+- **A `preview`'s rollback runs under a bound, so a batch whose forward settle hits
+  `:max-derivations` answers instead of holding the writer for hours.** The rollback's
+  settle runs under the batch's `:max-derivations` and the new `:rollback-max-ms`, a wall
+  clock the caller sets. The audit and the record removal stay outside the bound, so a
+  stopped rollback holds no record the batch wrote. A stopped settle answers
+  `:rollback-truncated` with `:bounded? true` and leaves its unfinished re-checks on the
+  queue for the next settle; a rollback that cannot put the batch back refuses the preview
+  (`:rollback-failed`).
+  [preview.md](docs/preview.md#cost) *Migration:* none.
+
+- **A preview that removes a supporter of a placed nogood leaves the KB at the same
+  handles and reports the placed nogood's removal.** The placed `(contradicts …)` stays
+  stored and goes OUT while the batch is in force, and the rollback's settle keeps it at
+  its handle or drops it.
+  [preview.md](docs/preview.md#what-the-rollback-restores-and-what-it-does-not)
+  *Migration:* none.
+
+- **`prove`, `query` and level 7 drop a conclusion the argument declarations hold inert,
+  including one whose predicate the head match or an antecedent binds.** The forward
+  chainer and both backward chainers agree.
+  [argtypes.md](docs/argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)
+
+- **A retracted unit-table row queues the functional-measure pairs naming its unit, so
+  the clash the row excluded returns in every arrival order.** `integrate/sentex-removed!`
+  hands the departing row to `special/note-unit-row-left!`, which queues the stored tuple
+  members naming its unit (`tuple/note-members`); the settle then re-places the pair. The
+  clash returned before only when the row's arrival had left the placement owed.
+  [quantity.md](docs/quantity.md#a-functional-measure-slot) *Migration:* none.
+
+### Fix: time
+
+- **A conjunction whose open `startOf` or `endOf` goal waits for the literal that binds
+  its calendar term answers with the planner on.** The calendar clock reports an endpoint
+  goal whose term slot is a variable as applicable at `provers/deferred-est`, where the
+  planner had costed it at the zero stored `startOf` facts and run it first.
+  ([#324](https://github.com/vaelii/vaelii/issues/324))
+  [time.md](docs/time.md#the-calendar-clock)
+
+- **An Allen entailment is rechecked when a `time_point` or `temporal` membership moves the
+  point network, so a firing the entailment no longer supports is withdrawn and one it
+  supports again rejoins.** [time.md](docs/time.md#the-points-of-a-temporal-thing)
+
+- **A `:default` `time_point` membership that decides a conflict against strictly stronger
+  facts alone is defeated.** The point defeat search reads the narrowing's equalities and
+  extents. [time.md](docs/time.md#the-points-of-a-temporal-thing)
+
+- **A mixed-dimension `:metric` source names the same two `[dimension base-unit]` keys
+  under `:dimensions` as the `:metric-temporal-inconsistency` entry.**
+  [stp.md](docs/stp.md#an-unsatisfiable-network-is-a-stored-contradiction)
+
+### Fix: qcn
+
+- **A monotonic sub-predicate fact lifted by a default `genl` edge counts as strictly
+  stronger when the region tests whether its stronger facts alone are unsatisfiable.** The
+  test reads the fact's own class; the lifting edge is a ground.
+  [qcn.md](docs/qcn.md#support-what-an-entailed-relation-rests-on)
 
 ### Fix: taxonomy
 
-- **`contradictions` and a forward rule's `disjoint` or negated antecedent read the pair a
-  defeated `siblingDisjointException` leaves separated.** With a `:monotonic` denial
-  defeating a `:default` exception, `disjoint?` and `exposed-clashes` read the pair
-  separated, and `contradictions` now reports the dilemma over two memberships of it, in
-  every arrival order of the memberships, the exception and the denial. A denial in a
-  context below the exception's makes `contradictions` report the dilemma when read there.
-  A forward rule with a `disjoint` antecedent over the pair, or with a negated antecedent
-  the separation denies, now concludes at every context that believes the denial. The
-  conclusion is believed there in every arrival order of its facts, the rule, the
-  exception and the denial.
-  `chain-report` reports the firing as a `:separation` refusal at a context that believes
-  the exception, as before. Retracting the denial exempts the pair again.
-  [taxonomy.md](docs/taxonomy.md#disjointness)
-  [inference.md](docs/inference.md#a-disjoint-antecedent-reads-the-separations)
-  [inference.md](docs/inference.md#a-negated-antecedent-reads-a-separations-denial)
-  *Migration:* none.
-
-- **The edge witness names a believed supporter when the edge has one.** Two sentences
-  in one context can install the same edge: a `(genl sub super)` fact and a
-  `(covering super sub …)` declaration, or, for a swap edge, a `genlInverse` and an
-  `inverse` declaration. The content tie-break among them could name an OUT one, and the
-  justification a placement, an argument-type check or a prover seeds from the witness
-  then rested on an OUT premise. Where two supporters share a context, the witness reads
-  each one's label and drops the OUT ones, with or without a class read.
-  [taxonomy.md](docs/taxonomy.md)
-
-- **An `unbounded_arity` membership binds a relation's length.** `(arityMin P m)` beside
-  `(unbounded_arity_predicate P)` answered no length, so `arity/relation-length` returned
-  nil where the two declarations make P variable-arity with a floor of m. The three
-  `unbounded_arity` classes now post the `:var` binding the three `variable_arity` classes
-  post, in either arrival order of the two declarations, and retracting any of their
-  forced-monotonic declarations is refused as the other binding classes' is. A disk index
-  written under layout 23, the layout before the binding, holds no such binding and is
-  rebuilt from its records on open.
-  ([#311](https://github.com/vaelii/vaelii/issues/311))
-  [taxonomy.md](docs/taxonomy.md#arity)
-
-- **`exposed-clashes` reports a clash a denial of a `siblingDisjointException` exposes
-  below the exception's context.** With two memberships of a term, a separation and an
-  exception in CxUniverse, and the exception's denial in a context below it,
-  `exposed-clashes` reported nothing, while `contradictions` read at the denial's context
-  reported the dilemma. It now names the clash at the denial's context, for a
-  `sibling_disjoint` parent and a `partition` alike, in every arrival order, and retracting
-  the denial removes it.
-  [taxonomy.md](docs/taxonomy.md#disjointness)
-  [contexts.md](docs/contexts.md#context-scoped-constraint-checks)
-
-### Fix: contexts
-
-- **A context NAT pair of one function at two arities orders nothing instead of
-  throwing.** An equality or `contextsOrderedBothWays` naming such a pair, or a `genlCx`
-  edge between them leaving belief, ran the pair reorder position by position and threw
-  an untyped `IndexOutOfBoundsException` reading the longer expression against the
-  shorter. Such a pair shares no position, and the reorder skips it, as the other pair
-  suppliers skip it. [context-nat.md](docs/context-nat.md)
-
-### Fix: storage
-
-- **The orphan sweep keeps a stated result membership.** With `(result F T)` stated in a
-  named context, a `(T K)` stated in CxUniverse was retracted with `K`'s bookkeeping when
-  `K`'s last other use went. The sweep now counts a row as `K`'s bookkeeping only when the
-  mint placed it, in whichever context it placed it. The stated membership stays and keeps
-  `K`. [nat.md](docs/nat.md#rename-and-remove--keeping-the-11-invariant) *Migration:* none.
-
-- **A retracted rule leaves the re-check index.** A rule with a closed-extent negative
-  antecedent, a negated literal a `negates` declaration reaches, or an antecedent read
-  through a mention stayed posted after `retract!`. `edit-records!` also left a
-  separation's key, and both left a key whose declaration departed before the rule. A
-  write on a key the departed rule stayed under queued its handle for a re-check. Both
-  departures now retire every key the rule is posted under, whichever of the rule and a
-  declaration leaves first.
-  *Migration:* a disk index is rebuilt from its records on open (layout 26, below), which
-  drops a posting an earlier retraction left.
-  [exceptions.md](docs/exceptions.md)
-
-- **The columnar backends pack the named-supporter family.** `:memory-columnar`,
-  `:disk-columnar` and `:disk-snapshot` stored `:tax-named` (the `except` and `defeat`
-  facts naming a taxonomy supporter) as boxed sets in `dense-roots`' fallback. They now
-  pack it as a node trie, as they pack `:tax-support`, and `dense_routing_test` fails on
-  a registered family it does not classify. The index is at layout 26: a disk index
-  written under an earlier layout is rebuilt from its records on open.
-  [density.md](docs/density.md)
-
-- **A `:disk-snapshot` or `:pg-snapshot` image's mapped sections are released at `close!`
-  on JDK 22+.** The address space the image holds returns when the KB closes, not when the
-  collector reaches the mapping. `close!` writes the image before it releases the mapping,
-  and a release that fails logs a warning. JDK 21 keeps the collector's release.
-  [storage.md](docs/storage.md)
-
-### Fix: performance
-
-- **`premise-strength`'s slot read no longer blocks concurrent fetches.** The disk store
-  read the slot under the kind's write lock. It now takes the read lock `fetch` and
-  `premise-mark-read` take, so strength reads and record reads run in parallel on the disk
-  backends, and only an append or a compaction holds one. [storage.md](docs/storage.md)
+- **A diachronic declaration move retests only the types whose separations changed.**
+  [taxonomy.md](docs/taxonomy.md#the-belief-reconcile-is-scoped-to-the-moved-region)
 
 ### Fix: argtypes
 
-- **A registered declaration functor is not queued as a membership term.** `member-of`
-  treated any two-element `(F T)` declaration as the membership `(T x)`, so under
-  `VAELII_ASSERTIVE_ARG_TYPES=0` a wff declaration such as
-  `(non_eternal_time_slice_context CxStory)` queued its context under `::terms` and read it
-  unscoped. A functor the grammar writes as a sentence (`predicates/shape-of` non-nil) is
-  not a membership, and a type or an ordinary predicate still yields its argument.
-  [argtypes.md](docs/argtypes.md#where-it-lives)
+- **Under the constraint-only reading, a stored `(not (T x))` convicts an argument declared
+  to be a `T`.** The premise sweep reports a premise whose argument's declared type a
+  believed denial refutes, where the reading had convicted only by a taxonomy separation. A
+  closed extent's negation as failure is not read, so a theory revision is still admitted.
+  `assert` stores the sentence and a firing stores its conclusion, so the write does not
+  depend on which of the denial and the sentence arrives first.
+  ([#306](https://github.com/vaelii/vaelii/issues/306))
+  [argtypes.md](docs/argtypes.md#an-argument-constraint-derives-try-assert-refuses-a-separated-argument)
 
-### Fix: tooling
+- **A withheld mint a membership nogood holds is placed in the same settle that re-creates
+  it, so pruning answers a disjoint `:default` membership OUT in every arrival order.**
+  `chain/sync-edge-readings!` re-creates the withheld mint as an edge reading when a
+  membership nogood holds its type. `special/withheld-releases` draws the mint rule onto
+  the record after the membership family's planning read, so the record's term is queued
+  for placement (`membership/note-replan`) and a settle pass with a queued placement runs
+  another. Before, `(rock Fred)` answered IN in the 24 orders that end with it under
+  `VAELII_PRUNE_SUBSUMED_MINTS=1`.
+  [argtypes.md](docs/argtypes.md#pruning-what-the-kb-says-more-specifically--vaelii_prune_subsumed_mints-on)
 
-- **`run` labels a `:no-choices` or `:no-backend` read as answered nothing.** A solve read
-  takes `:no-choices` when its program grounds no choice, and `:no-backend` when no solver
-  is installed. The stderr line called such a read "stopped short of its answer", a phrase
-  naming a limit the read never reached. The line now reads `answered nothing`. Exit 3 is
-  unchanged. [operations.md](docs/operations.md)
+### Fix: generators
+
+- **A forward rule that carries a generator's conclusion to a predicate the generator
+  reads is an edge of the generator cycle check, so a generator looping through one is
+  refused `:not-stratified`.** The walk reads the stored forward rules whose antecedents
+  the conclusion unifies with and tests each consequent against the generator's read
+  literals, where the check had followed only the `genl` and swap edges.
+  ([#307](https://github.com/vaelii/vaelii/issues/307))
+  [generators.md](docs/generators.md#what-is-refused)
+
+- **A generator whose conclusion loops back through a symmetric predicate's mirror is
+  refused `:not-stratified`.** The feed reads the conclusion at each argument arrangement
+  its own predicate licences, so the mirrored reading meets the generator's typed read at
+  the positions it arrives in, where the cut had tested only the written order.
+  ([#308](https://github.com/vaelii/vaelii/issues/308))
+  [generators.md](docs/generators.md#what-is-refused)
+
+- **The generator cycle check reaches a forward rule from every frontier pattern that
+  triggers it, so `:not-stratified` does not depend on assertion order.** A pattern nested
+  deeper than `res/default-max-term-growth` stays in the reach as a feed candidate.
+  [generators.md](docs/generators.md#what-is-refused)
+
+### Fix: storage
+
+- **A fork mount over a sparse base reads the base's records instead of every handle in
+  the empty range.** [overlay.md](docs/overlay.md#a-base-that-grew-between-mounts)
+
+### Fix: refusals
+
+- **A `(set/monotonic …)` or `(set/inert …)` inside an argument term is part of the
+  term, so a quoted formula holding one asserts.** `(mentionsFormula Doc1 (Quote
+  (set/monotonic (dog Rex))))` was refused `:shape`; the check now reads the sentence's
+  formula positions — a connective's operands, a rule wrapper's rule, an `exceptWhen`'s
+  query and rule, a query wrapper's query — and stops at a literal, whose arguments are
+  terms. A wrapper in an antecedent, a consequent, a query or under `not` is still
+  refused `:shape`.
+  [kbs.md](docs/kbs.md#text-you-exported-yourself)
+  *Migration:* none.
 
 ### Fix: browser
 
-- **A proof or vantage drawing keeps its edge labels apart, and a vantage rule row is an
-  ink box.** Three blocked justifications for one conclusion put their `blocked` labels on
-  edges whose midpoints sit close enough that a label covered a rule box and another edge;
-  the same held for a vantage arrow's `via N contexts`. Both scenes now move each label
-  clear of every edge, node and label placed before it (`svg/clear-labels`), as the radial
-  and sign scenes already did. A vantage row whose stored sentence is a rule is drawn in
-  the proof drawing's rule colour instead of as a stated sentence.
-  [web.md](docs/web.md#the-proof-tree)
+- **A click on a graph node opens its term page again; a press and drag still moves it.**
+  [web.md](docs/web.md#a-terms-shape-drawn) *Migration:* none.
 
-- **A term page's radial graph keeps its edge labels apart.** Two relations of one term
-  leave the origin at close angles, so their midpoints are a few pixels apart. A label
-  placed against its own edge alone overlapped the other: `/term?q=comment` drew
-  `predAllQuotedSpecified` over `termsRelated`. The radial scene's labels are now moved
-  clear of every edge, node and label placed before them (`svg/clear-labels`), as the sign
-  network's already were. [web.md](docs/web.md#a-terms-shape-drawn)
+### Fix: tooling
 
-- **A term's neighbours by a symmetric predicate are drawn on one flank.** The engine
-  stores a symmetric sentence such as `disjoint` in canonical print order rather than the
-  order it was written: `/term?q=construct` drew `computational_system` on the left and
-  `organism` and `organization` on the right. A neighbour whose relations include a
-  predicate a believed `(symmetric P)` declares now goes on the right whatever argument
-  its sentence was stored in, and one also reached by a directional predicate goes with
-  the symmetric group. ([#298](https://github.com/vaelii/vaelii/issues/298))
-  [web.md](docs/web.md#a-terms-shape-drawn)
+- **One sync restates a rule held backward at `:monotonic` when the shipped files state
+  it forward at `:default`.** A store that held the rule backward at `:monotonic` kept
+  that strength through the sync, and the next sync retracted and restated it. The
+  strength is now lowered in the same sync, and a second sync's plan is empty.
+  [catalog.md](docs/catalog.md#a-loaded-kb-states-this-engines-shipped-contexts)
+
+### Internal: performance
+
+- **A settle re-decides a computed firing by comparing its bound answer against the
+  computed literal's answer set, read once per settle pass.** A recover that re-decides
+  every firing of a rule with computed antecedents costs the firing count, not the firing
+  count times the extent.
+  [inference.md](docs/inference.md#what-a-computed-answer-rests-on)
+
+- **The arity register names the perf check or probe that fails without each structure it
+  keeps, and the structures no perf check needs are deleted.** The arity length entries
+  name `arity-refresh-under-bound-chain` and the `arity-edge-move` and `arity-recover`
+  probes; the inert-shape record's queues name `mint-beside-binary-predicates`,
+  `bound-type-load` and the new `settle-beside-negates-declarations`. The per-functor
+  inert-length record and the class-reach entries are gone, and `check-derived-state.py`
+  fails a `decide.arity` row with no `:covered-by`. The taxonomy's flat `(arity P n)`
+  cache is deleted: `arity/declared-length` answers a reader from the `:declared`
+  bindings it sees, and the perf check
+  `declared-length-beside-unseen-declarations` holds the read to its ancestor set. The
+  index layout moves to 29, so an index written earlier is rebuilt from its records at
+  open.
+  [caches.md](docs/caches.md#the-derived-state-register)
+
+- **A closure walk, a separation frame and a cover denial each read less per operation.**
+  The closure walk keeps its visited set and stack in mutable collections, a separation
+  frame builds one entry-visibility fn and reads the except presence check and the
+  reader's `genlCx` ancestor set at most once, and a cover denial reads existence and a
+  one-literal prover instead of the conjunction planner.
+  [taxonomy.md](docs/taxonomy.md)
+
+- **A KB with no durable store restores the starter from a dump on a later start.** The
+  dump root is `vaelii.starter.dump` when set, else `~/.vaelii/starter-dump`, and a KB
+  with a durable store loads in full. [web.md](docs/web.md#the-starter-dump)
 
 ### Internal: tooling
 
-- **`lein lint`, `lein gate`, `perf`, `perf-ab`, `test-matrix`, `test-parallel`,
-  `test-backends`, `test-sweeps`, `test-shuffle`, `test-red`, `test-multi-jvm`,
-  `test-fuzz` and `check-siblings` print in the browser's colours, under title rules, and
-  show live progress on a terminal.** `lein perf` shows its gauge, an estimate of the time
-  left, each worker's check and each verdict's ratio against its bound, and closes with
-  the checks over their bound and the five passing checks nearest theirs. `lein gate`
-  shows lint's checks and the suite's shards live under their bars, then the uberjar and
-  perf stages. The matrix shows one row per configuration, `test-parallel` one per shard,
-  and the other suite runners one row per run in place of the ✔/✘ marks. `VAELII_THEME`
-  and `VAELII_PALETTE` pick the browser's theme and palette, and a log stays plain.
-  [operations.md](docs/operations.md)
+- **`lein test-parallel` prints each failing test's `lein test :only` line on every run.**
+  The block named each FAIL or ERROR by file and line only, and the rerun lines printed
+  only at a terminal, so a CI log never named a failing test's namespace.
+  ([#323](https://github.com/vaelii/vaelii/issues/323))
 
-- **`lein lint` prints a row per check in the order the checks started, as `<scope> ·
-  <verdict>`. Its drift check fails on a W-class finding, and its unused check on a
-  baseline entry the scan no longer finds.** An allowlist entry that matches nothing fails
-  the drift check too. *Migration:* put a W-class false positive on
-  `scripts/check-doc-drift-allowlist.txt`, and drop an unused-publics entry in the commit
-  that gives its var a caller. [CONTRIBUTING.md](CONTRIBUTING.md)
+- **A memory claim is charged against the larger of `footprint -p` and the process RSS.**
+  `footprint -p` can report less than a process's resident memory, so a server already
+  past its claim charged headroom it already held, and the slot count read lower than the
+  free memory admits.
+
+## 0.36.0 — 2026-12-01 — "Context time stated with `cxTimeOf` and an unstated time read as unknown, a time-varying fact refused at `Forever`, `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` query operators, sibling excepts read together, an `unbounded_arity` membership binding a relation's length, the handbook moving to its own repository"
+
+**44 entries** — 4 Breaking, 1 Refusal, 12 Additive, 25 Fix, 2 Internal. Context time is stated with `cxTimeOf`, and a context that states no time covers an unknown time. A time-varying fact cannot hold at `Forever`, and a fact whose context time extends beyond the value's existence is defeated. Three query operators read the store directly — `(stored S)`, `(monotonic S)` and `(storedTupleLength P n)` — beside `(proxy_term T)` and `(calculus_predicate P)`. A context below two sibling contexts reads both siblings' excepts together, and an `unbounded_arity` membership binds a relation's length. An `except` whose argument is not a `(sentexHandle H)` is refused, and `CxRealWorld` states its time `Forever`.
+
+*Breaks:* `monad_context`, `time_slice_context`, `cxTimeOf`, `logical`, `atemporal`, a positive fact of a `time_varying_relation` stated in a `Forever` context, `CxRealWorld`, `folk_species`, `folk_biological_class`, `origin_type`, `spatiality_type`, `temporality_type`, `type_type_by_order`, `arity_type`, `arity_independent`, `(except <integer>)`, `:quoted-arg-type` on an `except`
 
 ## 0.35.0 — 2026-11-23 — "Belief at a context read through the excepts it sees, taxonomy reads at each edge's own context, inherited firings kept beside a contrary, functional collisions by determinateness, genetic and unqualified kinship, `answer-sets` and run files"
 

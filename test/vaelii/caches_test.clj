@@ -671,6 +671,9 @@
                               "being one")
    "set-cache-limit"     "core.clj — the public setter wrapping `caches/set-limit`"
    "default-limit"       "quality.clj — how many findings a report lists"
+   "unmentioned-scan-limit" (str "quality.clj — how many term-index postings `unmentioned` "
+                                 "reads for one functor before it answers :stored-in "
+                                 ":unscanned; a per-read walk bound, nothing retained")
    "bounded-reach-limit" (str "inherit.clj — how far a `genl` reach is walked "
                               "before membership turns to a walk per term; the set is held "
                               "in the question's memo (`inherit/*memo*`), not a cache")
@@ -700,7 +703,6 @@
    "graph-side-budget"   "web.clj — how many expansions a term page's picture may spend"
    "graph-edge-budget"   (str "web.clj — how many more expansions one side of a term "
                               "page's picture may spend reading the edges among its nodes")
-   "matrix-node-limit"   "web.clj — how many nodes the network page will draw"
    "graph-row-limit"     (str "web.clj — how many direct neighbours one node of a term "
                               "page's picture may have and still have a row drawn; a "
                               "per-read bound, nothing retained")

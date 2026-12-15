@@ -10,6 +10,7 @@
             [vaelii.impl.except :as exc]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.naming :as nm]
+            [vaelii.impl.nat-read :as nat-read]
             [vaelii.impl.observe :as observe]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.qcn :as qcn]
@@ -46,18 +47,18 @@
 
   `narrowing` is the optional second reader — nil for a calculus that has none:
 
-    {:fn         (fn [kb context] → {:net … :support …} | nil)
-     :over-nodes (fn [nodes] → {:net … :support …} | nil)
+    {:fn         (fn [kb context nodes] → {:net … :support …} | nil)
+     :over-nodes (fn [kb context nodes] → {:net … :support …} | nil)
      :pair       (fn [kb context a b support?] → [#{base relations} #{handle}] | nil)
      :node?      which terms are nodes, when not every node is a symbol
      :bindings   the dynamic vars `:fn` reads, whose values key the resident network
      :sources    every predicate whose arrival or departure moves what it answers
-     :contexts   the subset that puts a NODE in the network, so names a reader context}
+     :contexts   the subset that puts a NODE in the network, so names a reader context
+     :replacing-sources  the sources whose arrival replaces a constraint, not narrows it}
 
-  `with-goal-nodes` runs `:over-nodes` over a goal's nodes too.  Any key may be absent.
+  `with-goal-nodes` runs both over a goal's nodes too; any key may be absent.
   `:sources` and `:contexts` fold into `:trigger-predicates` and `:context-predicates`.
-  `typed` is the predicates whose `arg` declarations are narrower than the network's
-  nodes, answered only over arguments those types admit (`solve-goal`).
+  `typed` is the predicates whose `arg` declarations are narrower than the network's nodes.
 
   The value carries its two pass caches and is registered in `built-calculi`."
   ([nm algebra denotation] (calculus nm algebra denotation nil))
@@ -74,6 +75,7 @@
             :node?      (or (:node? narrowing) node-term?)
             :trigger-predicates (into answered (:sources narrowing))
             :context-predicates (into answered (:contexts narrowing))
+            :replacing-sources (set (:replacing-sources narrowing))
             :pc-cache   (atom {})
             ;; apart from `:pc-cache`, so a plain query never propagates support
             :support-cache (atom {})}]
@@ -216,33 +218,59 @@
     (let [universe (:universe algebra)
           stated   (absorb-rows calc (stated-rows kb calc context nil))
           read-kb (if-let [f (:fn narrowing)]
-                    (absorb-narrowing stated (f kb context) universe)
+                    (absorb-narrowing stated (f kb context (nodes (:net stated))) universe)
                     stated)]
       (if-let [f (:over-nodes narrowing)]
-        (absorb-narrowing read-kb (f (nodes (:net read-kb))) universe)
+        (absorb-narrowing read-kb (f kb context (nodes (:net read-kb))) universe)
         read-kb))))
 
+(defn- touching
+  "`narrowed`'s `:net` and `:support` cut to the pairs naming a node of `nodes`.  A
+  KB-reading narrowing answers pairs for the whole KB, and the network here is one
+  `split` left satisfiable, so a pair naming no node of the extension is one the split
+  removed."
+  [narrowed nodes]
+  (let [keep? (fn [pair] (or (contains? nodes (first pair)) (contains? nodes (second pair))))]
+    (-> narrowed
+        (update :net #(some-> % (select-keys (filter keep? (keys %)))))
+        (update :support #(some-> % (select-keys (filter keep? (keys %))))))))
+
 (defn- with-goal-nodes
-  "`net` with the calculus's `:over-nodes` narrowing run again over its nodes and the
-  goal's `extra` ones when `extra` names a node `net` lacks, else `net` itself.  The new
-  pairs carry no support."
-  [{:keys [narrowing algebra]} net extra]
-  (let [f   (:over-nodes narrowing)
+  "`net` with the calculus's narrowings run again over its nodes and the goal's `extra`
+  ones when `extra` names a node `net` lacks, as `{:net … :support …}`; `{:net net
+  :support {}}` when it adds none.  `:fn` runs over the extended node set, so a goal-only
+  node's extent rests on the declarations that read it, and its answer is cut to the
+  pairs naming one of those nodes (`touching`).  `:over-nodes` runs over the nodes the
+  `:fn` leaves.  The narrowings' support for the new pairs is returned."
+  [kb context {:keys [narrowing algebra]} net extra]
+  (let [f   (or (:fn narrowing) (:over-nodes narrowing))
         ns  (when f (nodes net))
         new (when f (remove ns extra))]
     (if (seq new)
-      (:net (absorb-narrowing {:net net :support {}} (f (into ns new)) (:universe algebra)))
-      net)))
+      (let [all   (into ns new)
+            state (if-let [f (:fn narrowing)]
+                    (absorb-narrowing {:net net :support {}}
+                                      (some-> (f kb context all) (touching all))
+                                      (:universe algebra))
+                    {:net net :support {}})
+            state (if-let [f (:over-nodes narrowing)]
+                    (absorb-narrowing state (f kb context (into (nodes (:net state)) new))
+                                      (:universe algebra))
+                    state)]
+        {:net (:net state) :support (:support state)})
+      {:net net :support {}})))
 
 (defn- read-network
   "`build-network` of `calc` at `context`, resident on the KB's `:qcn` atom under the
-  change clock, keyed on the calculus, the context and the values of the narrowing's
-  `:bindings`.  A rebuild equal to the resident value in network, support and
-  unsatisfiable sources answers the resident value itself.  See docs/qcn.md, \"The
-  network is resident\"."
+  change clock, keyed on the calculus, the context, the values of the narrowing's
+  `:bindings` and the reading (`tax/*network-belief*`).  The region placement reads the
+  network at its label where a query reads belief.  A rebuild equal to the resident value
+  in network, support and unsatisfiable sources answers the resident value itself.  See
+  docs/qcn.md, \"The network is resident\"."
   [kb calc context]
   (observe/cached (:clock kb) (reasoning/qcn kb)
-                  (into [(:name calc) context] (map deref) (:bindings (:narrowing calc)))
+                  (into [(:name calc) context tax/*network-belief*]
+                        (map deref) (:bindings (:narrowing calc)))
                   (fn [stale]
                     (let [read (build-network kb calc context)]
                       (if (and stale
@@ -439,7 +467,7 @@
         pc      (if sat (tighten kb calc context sat extra) pc)
         net     (if (or (= :inconsistent pc) (some #(contains? blocked %) extra))
                   read
-                  (with-goal-nodes calc read extra))]
+                  (:net (with-goal-nodes kb context calc read extra)))]
     (if (identical? net read)
       [net pc false blocked]
       [net (tighten kb calc context net extra) true blocked])))
@@ -534,9 +562,11 @@
   (let [{:keys [net support]} (read-network kb calc context)
         {:keys [blocked] sat :net} (split kb calc context net)
         net     (or sat net)
-        support (qcn/drop-nodes support blocked)]
-    (tighten-with-support kb calc context (with-goal-nodes calc net (remove #(contains? blocked %) extra))
-                          support extra)))
+        support (qcn/drop-nodes support blocked)
+        {gnet :net gsupport :support}
+        (with-goal-nodes kb context calc net (remove #(contains? blocked %) extra))
+        support (merge-with into support gsupport)]
+    (tighten-with-support kb calc context gnet support extra)))
 
 ;; ---- what has moved since a caller last joined over this network ---------
 ;; docs/qcn.md, "The re-join is semi-naive, over the pairs that moved".
@@ -649,11 +679,11 @@
 
 (defn typed-admits?
   "Do the types `context` sees declared of `pred`'s two positions admit `x` and `y`
-  (`res/arg-admits-fn`)?  True for a `pred` that `calc` does not name `:typed`.  The
+  (`nat-read/arg-admits-fn`)?  True for a `pred` that `calc` does not name `:typed`.  The
   admission `solve-goal` asks of a positive goal, for a caller re-deciding one answer."
   [calc kb pred x y context]
   (or (not (contains? (:typed calc) pred))
-      (let [admits? (res/arg-admits-fn kb pred context)]
+      (let [admits? (nat-read/arg-admits-fn kb pred context)]
         (and (admits? x 0) (admits? y 1)))))
 
 (defn- solve-goal
@@ -662,7 +692,7 @@
   refutation `possible ∩ denotation(P) = ∅` for the negative, nothing for a goal naming a
   node of an unsatisfiable component, whose nodes no variable binds (`split`).  A positive
   goal on a `:typed` predicate also needs each argument admitted by its declared types
-  (`res/arg-admits-fn`).  The four goal shapes are docs/qcn.md's, \"Reading out\".
+  (`nat-read/arg-admits-fn`).  The five goal shapes are docs/qcn.md's, \"Reading out\".
 
   `pairs`, when given, enumerates those pairs in place of the nodes; only a caller that
   has acted on the answers it leaves out (`join-delta`) passes it, and it is ignored when
@@ -670,19 +700,20 @@
   ground goal the network leaves undecided."
   ([calc kb goal context] (solve-goal calc kb goal context nil true))
   ([calc kb goal context pairs pair?]
-   (let [neg?  (some? (negated-literal goal))
+   (let [neg?    (some? (negated-literal goal))
          [pred a b] (claimed-literal calc goal)
-         denot ((:denotation calc) pred)
-         extra (remove pvar? [a b])
+         denot   ((:denotation calc) pred)
+         nested? (fn [t] (and (not (pvar? t)) (not (sx/ground-term? t))))
+         extra   (remove #(or (pvar? %) (not (sx/ground-term? %))) [a b])
          [net pc extended? blocked] (tighten-for-goal kb calc context extra)
-         pairs (when-not extended? pairs)]
+         pairs   (when-not extended? pairs)]
      (when-not (or (= pc :inconsistent) (some #(contains? blocked %) extra))
        (let [admits? (when (and (not neg?) (contains? (:typed calc) pred))
-                       (res/arg-admits-fn kb pred context))
+                       (nat-read/arg-admits-fn kb pred context))
              decides? (fn [poss] (if neg?
                                    (empty? (set/intersection poss denot))
                                    (set/subset? poss denot)))
-             pair?   (and pair? (not-any? pvar? [a b]))
+             pair?   (and pair? (sx/ground-term? a) (sx/ground-term? b))
              holds?  (fn [x y]
                        (let [poss (constraint calc pc x y)
                              poss (cond->> poss
@@ -691,8 +722,33 @@
                          (and (seq poss)
                               (decides? poss)
                               (or (nil? admits?) (and (admits? x 0) (admits? y 1))))))
-             answer (fn [x y] (cond-> {} (pvar? a) (assoc a x) (pvar? b) (assoc b y)))]
-         (if pairs
+             answer (fn [x y] (cond-> {} (pvar? a) (assoc a x) (pvar? b) (assoc b y)))
+             cands  (fn [ns t bindings]
+                      (if (sx/ground-term? t)
+                        [[t bindings]]
+                        (keep (fn [n] (when-let [b (res/unify t n bindings)] [n b])) ns)))
+             unifies (fn [ns]
+                       (for [[_ ba] (cands ns a {})
+                             [_ bb] (cands ns b ba)
+                             :let [a' (res/substitute a bb)
+                                   b' (res/substitute b bb)]
+                             :when (holds? a' b')]
+                         bb))]
+         (cond
+           (or (nested? a) (nested? b))
+           (if pairs
+             (for [[x y] pairs
+                   :let [ba (res/unify a x)]
+                   :when ba
+                   :let [bb (res/unify b y ba)]
+                   :when bb
+                   :let [a' (res/substitute a bb)
+                         b' (res/substitute b bb)]
+                   :when (holds? a' b')]
+               bb)
+             (unifies (into (nodes net) extra)))
+
+           pairs
            ;; `(P ?x ?x)` reads only a diagonal pair, which `pairs` holds when the caller
            ;; adds it (`solve-with-support`)
            (let [same-var? (and (pvar? a) (pvar? b) (= a b))]
@@ -702,6 +758,8 @@
                               (or (not same-var?) (= x y))
                               (holds? x y))]
                (answer x y)))
+
+           :else
            ;; an open goal enumerates the nodes, so the network's own are needed here too
            (let [ns (into (nodes net) extra)]
              (cond
@@ -957,6 +1015,25 @@
                      :members (into #{} (mapcat #(get support %)) (keys net))})))
           (touched-components kb calc context touched))))
 
+(defn stronger-unsat?
+  "Is the region `region` of `calc` unsatisfiable from its strictly stronger members
+  alone?  A member is strictly stronger when its class is `:monotonic` or it is
+  forced-monotonic (`class-of`, `forced?`).  The region's facts are the believed facts of
+  the calculus's predicates whose own handle is strictly stronger and one of whose support
+  handles is in `:members`.  A `genl` edge lifting a sub-predicate fact is a ground, so its
+  class does not decide the fact's.  The facts left are intersected into a network over the
+  region's nodes and closed (`qcn/path-consistent`); nil when no fact is left."
+  [calc kb context region class-of forced?]
+  (let [strong? (fn [h] (or (= :monotonic (class-of h)) (forced? h)))
+        members (:members region)
+        keep?   (fn [[_ [h _ _]]]
+                  (let [hs (if (coll? h) h [h])]
+                    (and (strong? (first hs)) (some members hs))))
+        rows    (into [] (filter keep?) (stated-rows kb calc context nil))
+        net     (when (seq rows) (qcn/select-nodes (:net (absorb-rows calc rows)) (:nodes region)))]
+    (and (seq net)
+         (= :inconsistent (qcn/path-consistent net (nodes net) (:algebra calc))))))
+
 (defn solve-with-support
   "Entailed solutions for the positive literal `goal` in `context`, each paired with the
   handles it rests on: a seq of `[bindings #{handle}]`.  The diagonal at a node rests on
@@ -976,8 +1053,8 @@
                   (and (seq decls) (nil? pairs) (pvar? a) (pvar? b) (not= a b))
                   (concat (map #(assoc % b (get % a)) (solve-goal calc kb (list p a a) context nil false))))]
      (for [bnd sols
-           :let [x (if (pvar? a) (get bnd a) a)
-                 y (if (pvar? b) (get bnd b) b)
+           :let [x (res/substitute a bnd)
+                 y (res/substitute b bnd)
                  s (support calc kb context x y)]
            sup (cond (seq s)                     [s]
                      (and (= x y) (seq decls))   (mapcat #(res/declaration-supports kb decls %)

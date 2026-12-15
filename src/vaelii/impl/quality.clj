@@ -24,6 +24,8 @@
             [vaelii.impl.naming :as nm]
             [vaelii.impl.progress :as progress]
             [vaelii.impl.protocols :as p]
+            [vaelii.impl.provers :as provers]
+            [vaelii.impl.quasiquote :as quasiquote]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
@@ -817,3 +819,96 @@
                :let                [m (get quality key)]
                :when               m]
            (str "\n## " title "\n\n" ((render-arms key) m)))))
+
+(def unmentioned-scan-limit
+  "How many term-index postings a functor may have before `unmentioned` answers
+  `:stored-in :unscanned`.  The posting count decides the bound before any record is
+  read, so the order the handles arrived in cannot change the answer."
+  64)
+
+(defn- mentioned-functors
+  "The functor names a goal may name on a KB that stores no sentex naming them: the
+  formula heads, the engine's computed functors, the KB's registered evaluatables, and
+  the names the default provers claim in `applicable?`."
+  [kb]
+  (into (set provers/formula-heads)
+        (concat sx/deferred-predicates
+                (provers/evaluatable-preds kb)
+                (mapcat val provers/default-prover-functors))))
+
+(defn- formula-arguments
+  "The positions of `form` that hold formulas when its functor is a logical or structural
+  connective, else nil for an atomic formula.  `ist`'s context and the quantifiers'
+  binders are not formulas."
+  [form]
+  (case (first form)
+    (not unknown stored monotonic) (rest form)
+    (and or implies exceptWhen)    (rest form)
+    ist                            (drop 2 form)
+    (thereExists forall exists)    [(last form)]
+    nil))
+
+(defn- atomic-functors
+  "The functor of every atomic formula `goal` names, in walk order, each once.  A
+  conjunction vector, `ist`, `not`, `unknown`, `thereExists`, `forall` and the other
+  connectives are walked through; a variable or compound functor names nothing and is
+  skipped."
+  [goal]
+  (letfn [(walk [g]
+            (cond
+              (vector? g) (mapcat walk g)
+              (and (sequential? g) (seq g) (symbol? (first g))
+                   (not (sx/variable? (first g))))
+              (if-let [args (formula-arguments g)]
+                (mapcat walk args)
+                [(first g)])
+              :else nil))]
+    (distinct (walk goal))))
+
+(defn- stored-mention
+  "`::mentioned` when a stored sentex `context` sees mentions `f`; `:unscanned` when `f`
+  has more postings than `unmentioned-scan-limit`; else the sorted contexts of the
+  postings read.  The count decides the bound before any record is read, so which posting
+  a handle order puts first cannot change the answer.  A whole-store reader sees every
+  posting, so any posting is a mention and only the no-postings case reaches it."
+  [kb f context]
+  (let [tx       (reasoning/taxonomy kb)
+        whole?   (or (nil? context) (sx/variable? context)
+                     (and (nm/query-context? context) (not= 'CxNothing context)))
+        visible? (fn [c] (or whole? (tax/sees? tx context c)))
+        bounded  (vec (take (inc unmentioned-scan-limit)
+                            (reads/as-stored-with-term (:index kb) f)))]
+    (cond
+      (and whole? (seq bounded)) ::mentioned
+      (> (count bounded) unmentioned-scan-limit) :unscanned
+      :else
+      (loop [hs (seq bounded), ctxs #{}]
+        (if (nil? hs)
+          (not-empty (vec (sort-by nm/name-key ctxs)))
+          (let [sx (p/get-sentex (:records kb) (first hs))]
+            (if (and sx (visible? (:context sx)))
+              ::mentioned
+              (recur (next hs) (cond-> ctxs sx (conj (:context sx)))))))))))
+
+(defn unmentioned
+  "The predicates `goal` names that no stored sentex and no registry prover mentions, as a
+  vector of `{:predicate P :stored-in contexts | nil | :unscanned}` sorted by predicate
+  name, empty when every name is mentioned.  `:stored-in` lists the contexts that store a
+  posting none of which `context` sees; `nil` says the KB names the predicate nowhere;
+  `:unscanned` says the functor has more postings than `unmentioned-scan-limit`, which the
+  read does not scan.  The read is of stored vocabulary, not belief: defeating the one
+  fact about a predicate does not unname it.  `goal` is prepared as a read prepares it; a
+  `CxNothing` read omits the answer.  docs/api.md."
+  [kb goal context]
+  (if (= 'CxNothing context)
+    []
+    (let [mentioned (mentioned-functors kb)
+          goal      (quasiquote/prepare-goal-for-read kb goal context)]
+      (->> (atomic-functors goal)
+           (remove mentioned)
+           (keep (fn [f]
+                   (let [stored (stored-mention kb f context)]
+                     (when (not= ::mentioned stored)
+                       {:predicate f :stored-in stored}))))
+           (sort-by (comp nm/name-key :predicate))
+           vec))))

@@ -392,7 +392,9 @@
                    (p/sentex-ids recs))
         free (into #{} (keep (fn [[_ q kind]] (when (= :var kind) q))) rs)]
     (reduce (fn [m [h q kind n cx]]
-              (cond-> m (and (= :exact kind) (= 'CxUniverse cx) (not (free q))) (assoc-in [q h] n)))
+              (cond-> m (and (or (= :exact kind) (= :declared kind))
+                             (= 'CxUniverse cx) (not (free q)))
+                      (assoc-in [q h] n)))
             {} rs)))
 
 (defn- oracle

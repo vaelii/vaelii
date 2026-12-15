@@ -336,6 +336,25 @@
   (doseq [order (tu/permutations [0 1 2 3])]
     (sign-clash-in-order kb (vec order))))
 
+(tu/deftest-kb a-default-sign-beside-stronger-facts-is-not-defeated
+  ;; positive and negative of one quantity are monotonic and already inconsistent; the
+  ;; default zero adds nothing they leave, so it does not decide the conflict and no
+  ;; defeat is placed
+  (tu/with-terms [Balance]
+    (let [s1 (list 'signOf Balance 'SignPositive)
+          s2 (list 'signOf Balance 'SignNegative)
+          w  (list 'signOf Balance 'SignZero)]
+      (doseq [pos (range 3)]
+        (v/clear-violations! kb)
+        (let [order (vec (concat (take pos [s1 s2]) [w] (drop pos [s1 s2])))]
+          (run! #(v/assert kb % C {:strength (if (= % w) :default :monotonic)}) order)
+          (let [hs (mapv #(v/handle-of kb % C) [s1 s2 w])
+                ds (filterv #(v/believed? kb (:id %)) (v/sentexes-with-functor kb 'defeat))]
+            (is (empty? ds) (str order))
+            (is (every? #(v/believed? kb %) hs) (str order))
+            (is (= 1 (count (tu/contradictions-naming kb hs))) (str order)))
+          (run! #(v/retract! kb (v/handle-of kb % C)) [s1 s2 w]))))))
+
 (tu/deftest-kb two-stated-signs-that-disagree-are-a-contradiction-not-a-merge
   (tu/with-terms [Balance]
     (v/assert kb (list 'signOf Balance 'SignPositive) C)

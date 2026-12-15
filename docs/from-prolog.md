@@ -41,10 +41,10 @@ variable and `foo` is an atom. Here:
 | spelling | role | example |
 |---|---|---|
 | `?x` | a variable | the only variable form |
-| `CapitalCamelCase` | an **individual** | `Fido`, `Tom` |
+| `CapitalCamelCase`, underscores and hyphens allowed | an **individual** | `Fido`, `South-Pole` |
 | `camelCase` | a predicate | `parentOf`, `genl` |
 | `snake_case` | a type, which is a unary predicate | `physical_object` |
-| `Cx` + `CapitalCamelCase` | a context | `CxWell` |
+| `Cx` + `CapitalCamelCase`, underscores and hyphens allowed | a context | `CxWell` |
 
 These are not style. `assert` reads a symbol's role off its spelling and **refuses** a
 sentence that breaks one, with `ex-info` carrying `:type :naming`. A snake_case functor
@@ -96,6 +96,12 @@ Two things to know. `query` **without** `:max-depth` does not open a proof searc
 it answers from the prover registry, and the depth bound is what turns it into
 backchaining. And `prove` returns one solution per *derivation* where the node engine
 returns one per *answer*, so counting results is a question about which engine ran.
+
+**A misspelt predicate is named.** Prolog answers an unknown procedure with
+`existence_error`. Here a goal naming a predicate the KB nowhere stores answers `()`, the
+same as a true "no". `query-status` and `why-not` name it under `:unmentioned`, and
+`ask-within` / `prove-within` carry the key on their first step
+([troubleshooting.md](troubleshooting.md#a-query-answers-nothing)).
 
 A vector goal is a conjunctive join, planned rather than sequenced. Eight named levels
 sit between a raw index read and full backchaining, and `explain-levels` will tell you

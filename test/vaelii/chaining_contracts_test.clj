@@ -115,14 +115,10 @@
       (is (not truncated?)))))
 
 (tu/deftest-kb max-derivations-bounds-a-run-that-depth-alone-would-not
-  ;; A transitive closure over a line graph: every `path` fact beyond the direct
-  ;; edges is derived, and the full closure is far larger than the bound.  Depth
-  ;; alone would not stop it at 2 derivations.
-  ;;
-  ;; The bound is checked *between* agenda datums, not inside one firing, so a single
-  ;; datum's fan-out can overshoot it — `:max-derivations` is a backstop against a
-  ;; runaway run, not a precise quota.  Asserting well below the unbounded total is
-  ;; what tests it without over-claiming.
+  ;; A transitive closure over a line graph: every `path` fact beyond the direct edges
+  ;; is derived, and the full closure is far larger than the bound.  Depth alone would
+  ;; not stop it at 2 derivations.  A single datum's fan-out can overshoot the bound,
+  ;; so the assertion stays well below the unbounded total.
   (tu/with-terms [edge path A B C D E CxGraph]
     (v/assert kb (list 'genlCx CxGraph 'CxUniverse) 'CxUniverse)
     (v/assert kb (tu/fwd [(list edge '?x '?y)] (list path '?x '?y)) CxGraph)
@@ -149,25 +145,10 @@
       (is truncated? "a depth-1 bound cannot reach the two-hop path"))))
 
 (tu/deftest-kb a-recursive-rule-concluding-a-transitive-predicate-converges
-  ;; The `new?` check on `special/transitive-seeds` in `place-fact-conclusion`, and the
-  ;; only thing that exercises it.
-  ;;
-  ;; A declared-transitive predicate's closure is answered rather than stored, so a
-  ;; rule joined to one is re-driven by seeding the PARTNER antecedent's facts when a
-  ;; link arrives.  When the rule *concludes* that same predicate, those partner facts
-  ;; are the very ones whose firing concluded the link — so a re-derivation that
-  ;; re-seeded them would re-drive its own trigger, and the agenda in `chain` is a
-  ;; plain queue with no dedup.  Two `edge` facts are then enough to run to
-  ;; `:max-derivations`: the run truncates, warns, and returns a fixpoint it never
-  ;; reached, on a KB whose whole content is three derivable pairs.
-  ;;
-  ;; Seeding only for a NEW conclusion is what closes it, and it adds no work: a
-  ;; re-derivation adds a justification rather than a link, so the closure it would
-  ;; re-drive the join over is the one the join already ran against.
-  ;;
-  ;; The bound is well below the backstop and far above the answer, so the assertion
-  ;; is about convergence rather than about a count: without the `new?` check this reaches
-  ;; 500 with the closure still unfinished, and with it the run stops at three.
+  ;; A recursive rule concluding the declared-transitive predicate it also reads.  The
+  ;; `new?` check on the re-seed is the only thing that stops the run: without it the
+  ;; trigger re-seeds itself and the run reaches 500 derivations with the closure
+  ;; unfinished, on a KB whose whole content is three derivable pairs.
   (tu/with-terms [edge anc A B C CxDescent]
     (v/assert kb (list 'genlCx CxDescent 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'transitive anc) CxDescent {:strength :monotonic :chain? false})
@@ -614,12 +595,10 @@
             (is (= before (kb-state kb)))))))))
 
 (tu/deftest-kb a-stopped-forward-chain-places-a-defeat-only-under-keep
-  ;; The run concludes `(not (flies Tweety))` from monotonic content, against the default
-  ;; `(flies Tweety)` stored before it, and is stopped at the sixth mint along
-  ;; `minting-line!`.  Belief moves at the settle and not inside the run, so at either stop
-  ;; the denial is stored and `(flies Tweety)` is still IN.  Under the default the rollback
-  ;; removes the denial before its own settle, so that settle leaves the default believed;
-  ;; a denial left stored would take it out there, as the settle under `:keep` does.
+  ;; The run concludes `(not (flies Tweety))` from monotonic content against the default
+  ;; `(flies Tweety)` stored before it, and stops at the sixth mint along `minting-line!`.
+  ;; Belief moves at the settle, so at either stop the denial is stored and the default
+  ;; is still IN; the difference is what the rollback leaves for its settle.
   (tu/with-terms [flies penguin Tweety]
     (v/assert kb (tu/fwd [(list penguin '?x)] (list 'not (list flies '?x))) 'CxUniverse
               {:strength :monotonic :chain? false})

@@ -213,7 +213,9 @@
   ;; that owns it, and buffering the roots side so the backend still installs in batches.
   ;; Neither direction goes through `index-sentex`: no record is fetched, no path is
   ;; recomputed, no term is re-derived.  That is the whole difference from `reindex`.
-  (index-entries [_] (concat (trie-types/trie-entries trie) (p/kv-entries roots)))
+  (index-entries [_] (concat (trie-types/trie-entries trie)
+                             (remove (fn [[k _]] (and (vector? k) (= :base-summary (first k))))  ; records, not sentexes
+                                     (p/kv-entries roots))))
   (index-load [_ entries]
     (let [buf (volatile! (transient []))
           flush! (fn [] (let [b (persistent! @buf)]

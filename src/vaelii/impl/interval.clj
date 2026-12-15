@@ -153,8 +153,9 @@
 
 (defn- calendar-relations
   "The relation the calendar gives each pair of terms among `nodes` it gives an extent in
-  one frame (`calendar/relation`), as `{:net … :support {}}`, or nil when it gives none."
-  [nodes]
+  one frame (`calendar/relation`), as `{:net … :support {}}`, or nil when it gives none.
+  The calendar reads no KB, so `kb` and `context` go unread."
+  [_kb _context nodes]
   (let [ts  (vec (remove symbol? nodes))
         net (reduce (fn [m [a b]]
                       (if-let [r (cal/relation a b)]
@@ -168,20 +169,22 @@
   "What the point network determines about the interval relations, as
   `{:net {[i j] → #{base relations}} :support {[i j] → #{handle}}}`, over each thing X whose
   `(StartFn X)` is a node, X a `node?`, or whose stated `startOf` and `endOf` name two symbol
-  nodes (`stp/intervals-with-endpoints`), which then stand for its points beside its point
-  terms and support its pairs.  An endpoint comparison intersects every reading of the two
-  endpoints; a pair's relations are those whose `stp/endpoint-signature` the four admit,
-  supported by their support, and only narrowed pairs are recorded.  Each unsatisfiable
-  component (`qcn-kb/unsatisfiable-components`) answers `stp/unsatisfiable-narrowing` over
-  the things whose points it holds, supported by its culprits, its `:point` source naming
-  them and its pairs as written.  The comparisons are read off `qcn-kb/closed-network` and
-  the support off one `qcn-kb/closure-with-support` pass."
+  nodes (`stp/intervals-with-endpoints`).  A moment is skipped: a degenerate interval at a
+  boundary fits no Allen signature.  Each endpoint comparison intersects every reading of
+  its two endpoints; a pair's relations are those whose `stp/endpoint-signature` the four
+  admit, supported by their support, and only narrowed pairs are recorded.  Each
+  unsatisfiable component (`qcn-kb/unsatisfiable-components`) answers
+  `stp/unsatisfiable-narrowing` over the things whose points it holds, supported by its
+  culprits, its `:point` source naming them and its pairs as written."
   [kb context]
   (let [calc    pt/instants
         net     (qkb/network kb calc context)
         on-net  (qkb/nodes net)
-        pointed (into #{} (comp (keep tp/thing-of) (filter node?)) on-net)
-        stated  (into {} (filter (fn [[_ [[s e]]]] (and (on-net s) (on-net e))))
+        covered (tp/moment-symbols kb context)
+        moment? #(or (tp/moment-term? %) (and (symbol? %) (contains? covered %)))
+        pointed (into #{} (comp (keep tp/thing-of) (filter node?) (remove moment?)) on-net)
+        stated  (into {} (filter (fn [[i [[s e]]]]
+                                   (and (on-net s) (on-net e) (not (moment? i)))))
                       (stp/intervals-with-endpoints kb context (filter symbol? on-net)))
         things  (into pointed (keys stated))
         bad     (qkb/unsatisfiable-components calc kb context)
@@ -276,8 +279,9 @@
 
 (defn- both-narrowings
   "The metric and the point readings merged (`stp/merge-narrowings`), their unsatisfiable
-  sources listed metric first."
-  [kb context]
+  sources listed metric first.  The point reading builds the point network over its own
+  nodes, so the Allen network's `_nodes` go unread."
+  [kb context _nodes]
   (stp/merge-narrowings [(stp/allen-narrowing-with-support kb context)
                          (points-narrowing-with-support kb context)]))
 
@@ -287,7 +291,9 @@
   "Allen's interval algebra as a `vaelii.impl.qcn-kb` calculus over `node?`'s terms,
   narrowed by `both-narrowings` (`:sources` and `:contexts`: docs/stp.md), by
   `calendar-relations` over its nodes and a goal's, and for a ground query by
-  `order-relations`.  `subintervalOf` and `properSubintervalOf` are typed: the network
+  `order-relations`.  The `time_point` and `temporal` memberships the point narrowing
+  reads are sources; a `time_point` arrival replaces a symbol thing's extent, so it is a
+  replacing source.  `subintervalOf` and `properSubintervalOf` are typed: the network
   answers them only over arguments their declared types admit."
   (qkb/calculus :allen allen-algebra stp/interval-denotation
                 {:fn         both-narrowings
@@ -295,10 +301,13 @@
                  :pair       order-relations
                  :node?      node?
                  :bindings stp/allen-narrowing-bindings
-                 :sources  (into stp/allen-narrowing-sources (keys pt/instant-denotation))
+                 :sources  (into (into stp/allen-narrowing-sources
+                                       (keys pt/instant-denotation))
+                                 '#{time_point temporal})
                  :contexts (-> stp/network-predicates
                                (into stp/endpoint-predicates)
-                               (into (keys pt/instant-denotation)))}
+                               (into (keys pt/instant-denotation)))
+                 :replacing-sources '#{time_point}}
                 '#{subintervalOf properSubintervalOf}))
 
 (defn possible-allen-relations

@@ -15,6 +15,7 @@
   result."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
@@ -208,50 +209,8 @@
     (is (tu/stored-in-clash? kb (list byArity a (tu/tmp-ind)) 'CxUniverse))
     (is (tu/stored-in-clash? kb (list byType a (tu/tmp-ind)) 'CxUniverse))))
 
-(tu/deftest-kb the-arity-declaration-is-cached-and-follows-its-sentex
-  ;; `(arity P n)` is read on every assertion, so it is cached in the taxonomy beside
-  ;; `transitive` and `inverse` rather than re-queried.  A cache is only right if it
-  ;; goes when its sentex does — the same discipline every other declaration keeps.
-  (let [rel (tu/tmp-pred) a (tu/tmp-ind) b (tu/tmp-ind)]
-    (let [h (v/assert kb (list 'arity rel 2) 'CxUniverse)]
-      (is (= 2 (tax/declared-arity (reasoning/taxonomy kb) rel)) "cached on assert")
-      (is (tu/stored-in-clash? kb (list rel a) 'CxUniverse))
-      (testing "and retracting the declaration takes the constraint with it"
-        (v/retract! kb h)
-        (is (nil? (tax/declared-arity (reasoning/taxonomy kb) rel)))
-        (is (v/ask? kb (list rel a) 'CxUniverse) "the tuple stored under it is read IN")
-        (is (v/assert kb (list rel a b) 'CxUniverse)
-            "the arity the declaration named is admitted too — with nothing declared
-             the check is released, not inverted")))
-    (testing "and a rebuild from the records agrees with the live cache"
-      (let [h2 (v/assert kb (list 'arity (tu/tmp-pred) 3) 'CxUniverse)
-            sx (v/sentex kb h2)
-            p2 (second (:sentence sx))]
-        (v/recover kb)
-        (is (= 3 (tax/declared-arity (reasoning/taxonomy kb) p2))
-            "recover replays the declaration into the cache")))))
-
-(tu/deftest-kb a-rebuild-clears-the-arity-cache-before-replaying-it
-  ;; `recover` merges into what it clears, so a cache it forgets to clear can only ever
-  ;; *grow*: an entry whose sentex is gone would outlive the rebuild meant to re-derive
-  ;; it.  The same rule the other seven caches keep.
-  ;; The scenario needs the live cache to hold an entry whose record is gone, which a
-  ;; retraction never produces (it drops both).  `clear!` does exactly that — it wipes
-  ;; the stores and deliberately leaves the in-memory caches alone — so it is the shape
-  ;; a reset-and-reload takes, and the one that catches a cache `recover` forgot.
-  (tu/with-cleared-kb [kb2 tu/isolated-fresh]
-    (let [rel (tu/tmp-pred) a (tu/tmp-ind)]
-      (v/assert kb2 (list 'arity rel 2) 'CxUniverse)
-      (is (= 2 (tax/declared-arity (reasoning/taxonomy kb2) rel)))
-      (v/clear! kb2)
-      (v/recover kb2)
-      (is (nil? (tax/declared-arity (reasoning/taxonomy kb2) rel))
-          "the rebuild re-derives from the records, it does not top up")
-      (is (v/assert kb2 (list rel a) 'CxUniverse)
-          "and the constraint went with the declaration"))))
-
 (tu/deftest-kb two-arities-in-sibling-contexts-bind-no-reader
-  ;; Two contexts declaring different arities: the taxonomy cache answers each reader
+  ;; Two contexts declaring different arities: the scoped read answers each reader
   ;; with the declarations it sees, and a relation's length is read the same at every
   ;; context, so the two lengths leave the relation unbound at every reader.
   (tu/with-terms [CxLeft CxRight CxBoth]
@@ -262,12 +221,11 @@
       (v/assert kb (list 'genlCx CxBoth CxRight) 'CxUniverse)
       (v/assert kb (list 'arity rel 2) CxLeft)
       (v/assert kb (list 'arity rel 3) CxRight)
-      (let [tax (reasoning/taxonomy kb)]
-        (is (= 2 (tax/declared-arity tax rel CxLeft)) "sees only the binary one")
-        (is (= 3 (tax/declared-arity tax rel CxRight)) "sees only the ternary one")
-        (is (nil? (tax/declared-arity tax rel CxBoth))
-            "sees both, so has no settled answer")
-        (is (nil? (tax/declared-arity tax rel)) "and unscoped is the same"))
+      (is (= 2 (arity/declared-length kb rel CxLeft)) "sees only the binary one")
+      (is (= 3 (arity/declared-length kb rel CxRight)) "sees only the ternary one")
+      (is (nil? (arity/declared-length kb rel CxBoth))
+          "sees both, so has no settled answer")
+      (is (nil? (arity/declared-length kb rel)) "and unscoped is the same")
       (testing "and no reader is bound by the length it sees"
         (v/assert kb (list rel a) CxLeft)
         (is (v/ask? kb (list rel a) CxLeft))
@@ -277,15 +235,16 @@
         (is (v/ask? kb (list rel a) CxBoth) "unsettled constrains nothing")))))
 
 (tu/deftest-kb two-arities-for-one-predicate-constrain-nothing
-  ;; The cache holds what it was told, and it was told two different things.  Refusing
-  ;; on whichever was found first would be arbitrary — the same open-world stance the
-  ;; check takes toward a predicate nobody has declared at all.  (An ordinary KB never
-  ;; gets here: `(functional arity)` merges the two values instead, and CxUniverse
-  ;; ships that declaration.  A KB without it, or an import that stored both, does.)
+  ;; The declarations hold what the KB was told, and it was told two different things.
+  ;; Refusing on whichever was found first would be arbitrary — the same open-world
+  ;; stance the check takes toward a predicate nobody has declared at all.  (An ordinary
+  ;; KB never gets here: `(functional arity)` merges the two values instead, and
+  ;; CxUniverse ships that declaration.  A KB without it, or an import that stored both,
+  ;; does.)
   (let [rel (tu/tmp-pred) a (tu/tmp-ind) b (tu/tmp-ind)]
     (v/assert kb (list 'arity rel 2) 'CxUniverse)
     (v/assert kb (list 'arity rel 3) 'CxUniverse)
-    (is (nil? (tax/declared-arity (reasoning/taxonomy kb) rel))
+    (is (nil? (arity/declared-length kb rel))
         "unsettled, which is not the same as undeclared but constrains the same")
     (let [c (tu/tmp-ind)]
       (v/assert kb (list rel a b) 'CxUniverse)
@@ -294,7 +253,7 @@
       (is (v/ask? kb (list rel a b c) 'CxUniverse))
       (testing "and dropping one of them settles it again"
         (v/retract! kb (v/handle-of kb (list 'arity rel 3) 'CxUniverse))
-        (is (= 2 (tax/declared-arity (reasoning/taxonomy kb) rel)))
+        (is (= 2 (arity/declared-length kb rel)))
         (is (not (v/ask? kb (list rel a b c) 'CxUniverse)) "the ternary tuple goes OUT")
         (is (tu/stored-in-clash? kb (list rel a) 'CxUniverse))))))
 

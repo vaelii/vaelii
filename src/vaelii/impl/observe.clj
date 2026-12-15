@@ -5,15 +5,14 @@
   cycle. Two independent things ride on it: named observers of the stored fact set, and one
   counter saying that something changed.
 
-  Observers: the incremental rule-matcher (`vaelii.impl.rete`) keeps RAM alpha memories that
-  mirror the stored fact set. `kb/create-sentex` (add) and `integrate/sentex-removed!` (remove)
-  sit below `rete`, so they call the atoms here and `rete` installs itself into them when
-  engaged. When nothing is engaged the atoms hold nil and `notify-*` is a deref and a `nil?`
-  check. The observer is global, not per-KB; the installed functions dispatch on `kb`.
+  Observers: `kb/create-sentex` (add) and `integrate/sentex-removed!` (remove) call the
+  atoms here, and the incremental rule-matcher (`vaelii.impl.rete`) installs itself into
+  them when engaged. The observer is global, not per-KB; the installed functions dispatch
+  on `kb`.
 
-  The change clock (`note-change`), one per KB, is the coarse counter a cache keys on, and the resident
-  caches it serves (`cached`) declare themselves to `vaelii.impl.caches` at the bottom of
-  this file. See docs/inference.md."
+  The change clock (`note-change`), one per KB, is the coarse counter a cache keys on, and
+  the resident caches it serves (`cached`) declare themselves to `vaelii.impl.caches` at
+  the bottom of this file. See docs/inference.md."
   (:refer-clojure :exclude [])
   (:require [vaelii.impl.caches :as caches]
             [vaelii.impl.types.reasoning :as reasoning])
@@ -32,12 +31,9 @@
 (defn install!
   "Register the add/remove observers (called by `rete` when it engages).
 
-  Two atoms written in two steps, which is sound because both ends of the pair belong to
-  the writer: `rete/engage!` and `rete/disengage!` are the only callers, and the only
-  readers are `notify-add` / `notify-remove` at the store's own choke points and the
-  `installed?` check those two callers branch on — all of them on the writing thread, under the
-  single-writer contract (docs/storage.md).  Nothing beside the writer can land between
-  the two."
+  Two atoms written in two steps, which is sound because every caller and every reader is
+  the writing thread, under the single-writer contract (docs/storage.md).  Nothing beside
+  the writer can land between the two."
   [add-fn remove-fn]
   (reset! on-add add-fn)
   (reset! on-remove remove-fn))
@@ -67,13 +63,12 @@
 
 (def ^:dynamic *chain-fast-paths*
   "One switch over the placement-path fast paths forward chaining leans on — the
-  justification dedup index (`jtms/*dedup-cache*`), the `ensure-node` no-op skip, and
-  the single-context placement answer (`taxonomy/maximal-common-descendant-contexts`).
-  Each computes exactly what its reference path computes, so — like
-  `res/*arg-root-retrieval*` — this is a pure cost decision that must never change
-  the answer set.  Bind it **false** to run the reference paths, which is what
-  `chain_fast_paths_test` compares against, and what `vaelii.bench.pyramid`'s `-ref`
-  modes measure.  On by default."
+  justification dedup index (`jtms/*dedup-cache*`), the `ensure-node` no-op skip, the
+  single-context placement answer (`taxonomy/maximal-common-descendant-contexts`) and
+  the run's reach memo (`jtms/*reach-memo*`).  Each computes exactly what its reference
+  path computes, so this is a pure cost decision that must never change the answer set.
+  Bind it **false** to run the reference paths, which `chain_fast_paths_test` compares
+  against.  On by default."
   true)
 
 ;; ---- the change clock ----------------------------------------------------
@@ -226,10 +221,8 @@
 ;; ---- the published state: a settle's holds -----------------------------------
 ;;
 ;; A settle holds the belief it started from for every other thread and publishes what it
-;; decided in one step when it ends (`vaelii.impl.settle/settle`). The network records the
-;; labels the settle moves (`vaelii.impl.jtms/hold!`), and the held sets keep their value.
-;; The KB's `Clock` holds `{token owner-thread}` for each open hold on the KB, and closing
-;; one is a swap there: a reader switches from held to published belief in one step.
+;; decided in one step when it ends.  The KB's `Clock` holds `{token owner-thread}` for
+;; each open hold, and closing one is a swap there.  docs/nmtms.md.
 
 (defn- holds-of ^AtomicReference [^Clock c] (.-holds c))
 
@@ -325,12 +318,10 @@
 
 (deftype HeldAtom [^clojure.lang.Atom a ^AtomicReference held ^Clock clock]
   ;; `held` is nil, or `{:hold h :value v}`: the value `a` held when hold `h` began.  Every
-  ;; write goes to `a`; a deref answers `v` to a thread that reads `h`'s belief.
-  ;;
-  ;; A deref that answers `a`'s own value reads the registry before and after it, and
-  ;; reads again when a hold opened or closed in between: a settle writes the held sets only
-  ;; while its hold is open, so a value read with no hold open on either side is one no
-  ;; settle was deciding.
+  ;; write goes to `a`; a deref answers `v` to a thread that reads `h`'s belief.  A deref
+  ;; that answers `a`'s own value reads the registry before and after it, and reads again
+  ;; when a hold opened or closed in between, so a value it returns was never one a settle
+  ;; was deciding.
   clojure.lang.IDeref
   (deref [_]
     (let [p (.get held)]
@@ -388,14 +379,13 @@
 ;; ---- the stored-handle cache --------------------------------------------
 
 (def ^:dynamic *handle-cache*
-  "A mutable `{[sentence context] handle}` map, or nil (the default: off). A positive
+  "A mutable `{[sentence context] handle}` map, or nil (the default: off).  A positive
   lookup cache over `kb/find-sentex-handle` for forward chaining, where a conclusion reached
-  by k witnesses is looked up once per witness. Only hits are cached: a cached absence would
-  be wrong once a firing stores the sentence, and `integrate/sentex-removed!` clears an entry.
-  The key is the sentence as the caller spelled it, and canonicalization reads only the
-  `symmetric` predicate set (`resolution/kb-sentex`), so every entry carries that set as its
-  cache key and the map drops when the set is replaced. Bound per run (`chain/chain`). A
-  `java.util.HashMap`, because the engine is single-writer. See docs/inference.md."
+  by k witnesses is looked up once per witness.  Only hits are cached, and
+  `integrate/sentex-removed!` clears an entry.  The key is the sentence as the caller
+  spelled it; canonicalization reads only the `symmetric` predicate set, so every entry
+  carries that set as its cache key and the map drops when the set is replaced.  Bound per
+  run (`chain/chain`).  See docs/inference.md."
   nil)
 
 (def ^:private filled-under-key
@@ -479,23 +469,20 @@
   256)
 
 (def ^:dynamic *held-values*
-  "An atom, or nil. While one is bound, whatever `cached` derives inside that scope is held
-  fixed for the rest of it and the clock is not consulted again. A caller that writes while
-  it reads (forward chaining places each solution of a lazy join before the next is realized)
-  would otherwise re-derive per solution and join against states the other half never saw.
-  Bound where a step runs (`chain/process-datum`, `inference/step!`) and never wider; a
-  backward search binds it too (`with-search-scope`, `res/prove-seq`). See
-  docs/inference.md."
+  "An atom, or nil.  While one is bound, whatever `cached` derives inside that scope is held
+  fixed for the rest of it and the clock is not consulted again.  A caller that writes while
+  it reads would otherwise re-derive per solution and join against states the other half
+  never saw.  Bound where a step runs (`chain/process-datum`, `inference/step!`) and never
+  wider; a backward search binds it too (`with-search-scope`, `res/prove-seq`).  See
+  docs/inference.md, \"One search scope per run\"."
   nil)
 
 (defn clocked
   "The value of `k` in the resident `cache`, an atom of `{k {:value v :clock n}}`, with
-  `build` run whenever clock `c` has moved since `v` was derived. A nil `cache` runs
-  `build` every time. `build` is called with the stale value it replaces, or nil, for a
-  caller that derives the new answer from the old (`qcn-kb`'s warm-started pass). The clock
-  is read before `build` and the entry recorded under that reading. Nothing here is
-  content-keyed: the derivations over a resident value stay keyed on that value, so two KBs
-  reaching one network share one pass."
+  `build` run whenever clock `c` has moved since `v` was derived.  A nil `cache` runs
+  `build` every time.  `build` is called with the stale value it replaces, or nil, for a
+  caller that derives the new answer from the old.  The clock is read before `build` and
+  the entry recorded under that reading.  Nothing here is content-keyed."
   [c cache k build]
   (if (nil? cache)
     (build nil)
@@ -523,36 +510,6 @@
       (let [v (clocked c cache k build)]
         (when held (swap! held assoc pk v))
         v))))
-
-(defn newly-seen?
-  "Record `v` as the value now held under `k` in the resident `cache`, and answer whether it
-  is new there: true the first time, false while it is still the one held. A nil cache is no
-  memory, so everything is new. For a report that fires once per KB rather than once per
-  computation, since the derivations over a network are shared across KBs. Errs toward
-  reporting: a wholesale clear drops the entry, so a report can repeat and cannot go
-  missing. The marker is held under `[::seen k]` (`restore-seen!`)."
-  [cache k v]
-  (if (nil? cache)
-    true
-    (let [k [::seen k]]
-      (if (= v (get @cache k ::absent))
-        false
-        (do (swap! cache caches/assoc-bounded (caches/limit-of :resident resident-limit) k v)
-            true)))))
-
-(defn- seen-marker? [entry]
-  (let [k (key entry)] (and (vector? k) (= ::seen (nth k 0 nil)))))
-
-(defn restore-seen!
-  "Put the `newly-seen?` markers of the resident `cache` back to those `baseline`, a value
-  `cache` held earlier, holds, and keep every other entry as it stands. A rollback calls it
-  beside the ledger's restore, so a network whose entry the rollback dropped is reported
-  again."
-  [cache baseline]
-  (when cache
-    (swap! cache (fn [cur] (-> (into {} (remove seen-marker?) cur)
-                               (into (filter seen-marker?) baseline)))))
-  nil)
 
 (defonce ^{:private true
            :tag AtomicLong}
@@ -590,10 +547,9 @@
 (def ^:dynamic *reach-memo*
   "A per-query cache for the transitive-predicate closure's per-node neighbour lookups
   (`succs` / `preds-of`), an atom of `{[dir pred node context] -> set}`, or nil for none.
-  A rule with two transitive antecedents solves the second once per binding of the join
-  variable over nodes the bindings share. A backward search establishes one memo per search
-  step (`res/prove-from` segment, `inference/step!`), created fresh and never invalidated,
-  since a query mutates no belief. See docs/inference.md."
+  A backward search establishes one memo per search step (`res/prove-from` segment,
+  `inference/step!`), created fresh and never invalidated, since a query mutates no
+  belief.  See docs/inference.md."
   nil)
 
 (defmacro with-held-values
@@ -614,11 +570,9 @@
 
 ;; ---- what this extension point holds, declared -------------------------------------
 ;;
-;; One resident cache a reader can count, and three that are bound for the length of a
-;; step and garbage when it returns.  The three are registered all the same: a page
-;; listing only the countable ones would imply the engine holds nothing else, and
-;; "cannot be counted from outside a run" is a fact about the cache rather than a gap in
-;; the list.
+;; One resident cache a reader can count, and three bound for the length of a step and
+;; garbage when it returns.  The three are registered all the same, so a page listing the
+;; caches says when each can be counted.  docs/caches.md.
 
 (caches/register-cache
  {:cache    :resident
@@ -696,7 +650,7 @@
   :live (fn [kb] (let [now (change-clock (:clock kb))]
                    (count (filter #(and (map? %) (== now (long (:clock % -1))))
                                   (vals @(reasoning/qcn kb))))))
-  :note "networks and passes by `[calc ctx]`, each keyed by the change clock and rebuilt from its stale value; `newly-seen?` markers carry no clock"})
+  :note "networks and passes by `[calc ctx]`, each keyed by the change clock and rebuilt from its stale value; no report markers"})
 
 (caches/register-derived
  {:id :R7 :label "Search-step memos" :cache :closure-neighbours :kind :pass :keyed-by :node

@@ -114,6 +114,7 @@
             [vaelii.impl.columnar :as columnar]
             [vaelii.impl.decide :as decide]
             [vaelii.impl.decide.argument :as argument]
+            [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.dense-kv :as dense]
             [vaelii.impl.dense-roots :as dense-roots]
             [vaelii.impl.disk.backend :as disk]
@@ -129,6 +130,7 @@
             [vaelii.impl.overlay.mount :as mount]
             [vaelii.impl.overlay.rebase :as rebase]
             [vaelii.impl.plan :as plan]
+            [vaelii.impl.point :as pt]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.reads :as reads]
@@ -2602,6 +2604,26 @@
       (doall (for [_ (range 100)]
                (nanos (dotimes [_ 1000] (v/believed? kb h 'CxAerV))))))))
 
+(defn- declared-length-beside-unseen-declarations
+  "A thousand reads of `arity/declared-length` for one predicate at a reader that sees one
+  of its declarations, beside n declarations of it in sibling contexts the reader does not
+  see.  Every declaration states the same length, so the reader's answer is 2 at every n;
+  the read probes the reader's ancestor set (`tax/reader-contexts`), not the stored
+  contexts."
+  [n]
+  (let [kb (fresh-kb)
+        M  {:strength :monotonic}]
+    (v/assert kb '(genlCx CxDluV CxPerf) 'CxUniverse M)
+    (v/with-deferred-settle kb
+      (dotimes [i n]
+        (let [c (symbol (str "CxDluS" i))]
+          (v/assert kb (list 'genlCx c 'CxPerf) 'CxUniverse M)
+          (v/assert kb (list 'arity 'pDluRel 2) c M)))
+      (v/assert kb '(arity pDluRel 2) 'CxPerf M))
+    (doall (for [_ (range 100)]
+             (nanos (dotimes [_ 1000]
+                      (arity/declared-length kb 'pDluRel 'CxDluV)))))))
+
 (defn- firings-beside-a-target
   "`[kb t]`: n standing firings of the forward rule `(fbt_p ?x) ⇒ (fbt_q ?x)` in `CxPerf`,
   and `t`, the handle of one more fact `(fbt_p PFbtT)` stated after them, with each of
@@ -3031,6 +3053,31 @@
                      (v/assert kb (list 'conversionFactor (symbol (str "PcrUnit" i)) 'Kilogram 2)
                                'CxPerf))))
           n)))))
+
+(defn- redecided-computed-firings
+  "n firings of a rule with two expression-kind antecedents on one variable, then a `genl`
+  edge into `denotational_term`, which queues every firing for a re-check; timed per
+  firing over three readings.
+
+  The pass reads each open literal's answers once (`chain/*computed-answer-memo*`), so a
+  firing costs a set lookup.  A solve per firing reads here as growth.  Measured under
+  `--only` on 2026-12-12: 6.03x with a solve per firing, 0.45x and 0.51x with the memo."
+  [n]
+  (doall
+   (for [_ (range 3)]
+     (let [kb (fresh-kb)]
+       (v/with-deferred-settle kb
+         (v/assert kb '(genl denotational_term formula) 'CxPerf)
+         (v/assert kb '(genl denotational_term wff_expression) 'CxPerf)
+         (v/assert kb '(set/forwardRule
+                        (implies (and (formula ?x) (wff_expression ?x)) (rcf_out ?x)))
+                   'CxPerf)
+         (dotimes [i n]
+           (let [x (symbol (str "RCF" i))]
+             (v/assert kb (list 'formula x) 'CxPerf)
+             (v/assert kb (list 'wff_expression x) 'CxPerf))))
+       (let [kind (symbol (str "rcfkind" (System/nanoTime)))]
+         (/ (nanos (v/assert kb (list 'genl kind 'denotational_term) 'CxPerf)) n))))))
 
 (defn- preserved-reader-load
   "n pairs, a `(bigP pa_i pb_i)` claim and a `(genl pl_i pa_i)` edge under it, loaded in one
@@ -3694,7 +3741,7 @@
   [n]
   (let [kb (fresh-kb)
         m  {:strength :monotonic}]
-    (v/assert kb '(functional pgmFn) 'CxPerf m)
+    (v/assert kb '(functional pgm) 'CxPerf m)
     (v/assert kb '(anti_symmetric pgmAnti) 'CxPerf m)
     (v/assert kb '(genl binary_predicate pgm_rel) 'CxPerf m)
     (dotimes [i n]
@@ -4112,20 +4159,23 @@
 
   A withheld mint stores nothing, so `special/entail-arg-type` decides the withholding
   before the admission checks.  The checks' cover arm asks the provers once per cover
-  over the type (`checks/cover-problem`)."
+  over the type (`checks/cover-problem`).  The check binds pruning on: off, the mint is
+  stored and the admission checks run."
   [n]
-  (let [kb (fresh-kb)
-        M  {:strength :monotonic}
-        xs (mapv #(symbol (str "WmcX" %)) (range 200))]
-    (v/with-deferred-settle kb
-      (v/assert kb '(genl wmc_kind thing) 'CxPerf M)
-      (v/assert kb '(genl wmc_sub wmc_kind) 'CxPerf M)
-      (v/assert kb '(arg wmcRel 1 wmc_kind) 'CxPerf M)
-      (dotimes [i n]
-        (v/assert kb (list 'covering 'wmc_kind (symbol (str "wmc_a" i)) (symbol (str "wmc_b" i)))
-                  'CxPerf M))
-      (doseq [x xs] (v/assert kb (list 'wmc_sub x) 'CxPerf {})))
-    (doall (for [x xs] (nanos (v/assert kb (list 'wmcRel x 'WmcY) 'CxPerf {}))))))
+  (binding [argument/*assertive-arg-types?*  true
+            checks/*prune-subsumed-mints?* true]
+    (let [kb (fresh-kb)
+          M  {:strength :monotonic}
+          xs (mapv #(symbol (str "WmcX" %)) (range 200))]
+      (v/with-deferred-settle kb
+        (v/assert kb '(genl wmc_kind thing) 'CxPerf M)
+        (v/assert kb '(genl wmc_sub wmc_kind) 'CxPerf M)
+        (v/assert kb '(arg wmcRel 1 wmc_kind) 'CxPerf M)
+        (dotimes [i n]
+          (v/assert kb (list 'covering 'wmc_kind (symbol (str "wmc_a" i)) (symbol (str "wmc_b" i)))
+                    'CxPerf M))
+        (doseq [x xs] (v/assert kb (list 'wmc_sub x) 'CxPerf {})))
+      (doall (for [x xs] (nanos (v/assert kb (list 'wmcRel x 'WmcY) 'CxPerf {})))))))
 
 (defn- record-pass-beside-covers
   "One `v/record-arg-types` pass over 8 terms named by n facts each, per fact, beside 128
@@ -4340,7 +4390,9 @@
   fact `(rdc_p0 rdc_xI)` heading a forward chain of four firings, and n + 64 `genl` edges.
   Each fact mints two memberships.  With `reached?`, a rule
   `(rdc_p4 ?x) ∧ (rdc_on ?x) → (genl ?x rdc_kind)` and one `(rdc_on x)` make the chain
-  of the target the forward walk reads last end at a `genl` supporter."
+  of the target the forward walk reads last end at a `genl` supporter.  The reach's first
+  walk reads the targets' whole consequence closure, once, and the memo holds it across
+  writes.  The check asks it once, untimed, before the readings."
   [n reached?]
   (binding [argument/*assertive-arg-types?* true]
     (let [kb (fresh-kb)
@@ -4366,6 +4418,7 @@
         (let [t (first (into #{} (mapcat (comp deref val)) (exc/supporter-entries kb)))]
           (v/assert kb (list 'rdc_on (second (:sentence (v/sentex kb t)))) C {})))
       (v/record-arg-types kb)
+      (tax/genl? (reasoning/taxonomy kb) 'rdc_kind 'thing C)
       (loop [rep 0 prev [] out []]
         (if (= rep 6)
           out
@@ -4625,6 +4678,24 @@
     (doall
      (for [l (range (dec levels) -1 -1), i (range width)]
        (nanos (v/assert kb (list 'arity (ty l i) 1) 'CxPerf {:strength :monotonic}))))))
+
+(defn- settle-beside-negates-declarations
+  "n stored `(negates pNegA_i pNegB_i)` declarations whose sides state no length, then
+  five unrelated facts asserted, each timed through its settle and read per settle.
+
+  A `negates` declaration is read at the settle that stores or relabels it
+  (`arity/note-relabelled!`, `chain/sync-negates-lengths!`), and a settle that moves no
+  length and relabels no declaration reads none (`arity/moved?`).  A settle that reads
+  every stored declaration per write grows with n."
+  [n]
+  (let [kb (fresh-kb)]
+    (v/with-deferred-settle kb
+      (dotimes [i n]
+        (v/assert kb (list 'negates (symbol (str "pNegA" i)) (symbol (str "pNegB" i)))
+                  'CxPerf {})))
+    (settle/settle kb)
+    (doall (for [i (range 5)]
+             (nanos (v/assert kb (list 'pNegBody (symbol (str "PNB" i)) 'PNBHub) 'CxPerf {}))))))
 
 (defn- mint-release-after-genl-move
   "n types in a chain, each bound to two arguments, one `arg` declaration naming each, so
@@ -5099,14 +5170,14 @@
           m  {:strength :monotonic}]
       (v/assert kb '(genlCx CxGolL CxUniverse) 'CxUniverse m)
       (v/assert kb '(anti_symmetric golAbove) 'CxUniverse)
-      (v/assert kb '(functional golFn) 'CxUniverse)
+      (v/assert kb '(functional gol) 'CxUniverse)
       (v/assert kb '(genl gol_kind thing) 'CxUniverse m)
       (v/assert kb '(arg golDecl 1 gol_kind) 'CxUniverse m)
       (v/assert kb '(genl golSubAbove golAbove) 'CxGolL m)
       (v/with-deferred-settle kb
         (doseq [i (range n)]
           (v/assert kb (list 'golAbove (symbol (str "GolA" i)) (symbol (str "GolB" i))) 'CxGolL m)
-          (v/assert kb (list 'golFn (symbol (str "GolF" i)) (symbol (str "GolG" i))) 'CxGolL m)
+          (v/assert kb (list 'gol (symbol (str "GolF" i)) (symbol (str "GolG" i))) 'CxGolL m)
           (v/assert kb (list 'golDecl (symbol (str "GolD" i)) 'GolThing) 'CxGolL m)
           (v/assert kb (list 'golPlain (symbol (str "GolP" i)) 'GolThing) 'CxGolL)))
       (doall
@@ -6161,6 +6232,28 @@
                                        (symbol (str "PqsB" i)))
                               'CxPerfQsSide {}))))))
 
+(defn- qcn-time-point-arrival-over-standing-firings
+  "One assert of a `(time_point X)` membership in a context of its own, on a KB whose
+  forward rule over an entailed point relation stands on the n(n-1)/2 firings a chain of n
+  instants entails in a sibling context.  The arrival is a replacing source of the point
+  calculus, so the settle re-checks the rule's firings resting on the handles the removed
+  extent rested on (`recheck/support-candidates`).  The chain's firings rest on the
+  chain's facts and no extent, so the walk is empty and the join's read of the chain is
+  the growth the bound leaves room for."
+  [n]
+  (let [kb   (fresh-kb)
+        node #(symbol (str "PqtInst" %))]
+    (v/add-reasoner kb :point)
+    (doseq [c '[CxPerfQtChain CxPerfQtSide]]
+      (v/assert kb (list 'genlCx c 'CxPerf) 'CxUniverse {:strength :monotonic}))
+    (v/assert-rule kb ['(instantBefore ?x ?y)] '(pqtBefore ?x ?y) 'CxPerf
+                   {:direction :forward})
+    (doseq [i (range 1 n)]
+      (v/assert kb (list 'instantBefore (node (dec i)) (node i)) 'CxPerfQtChain {}))
+    (doall (for [i (range 60)]
+             (nanos (v/assert kb (list 'time_point (symbol (str "PqtNow" i)))
+                              'CxPerfQtSide {}))))))
+
 (defn- qcn-arrival-over-composed-exceptions
   "One assert of a spatial fact in a context of its own, on a KB whose forward rule stands
   on n firings and carries an exception on a relation the spatial calculus answers by
@@ -6311,6 +6404,22 @@
     (v/assert kb '(nonTangentialProperPart PrwP PrwQ) 'CxPerf {})
     (v/assert kb '(nonTangentialProperPart PrwQ PrwR) 'CxPerf {})
     (timed-closing-writes kb '(nonTangentialProperPart PrwR PrwP))))
+
+(defn- point-region-write
+  "One `instantBefore` that closes a strict cycle over n instants, timed and then
+  retracted, with the closing fact `:default` and the other n-1 `:monotonic`, with the
+  point prover alone registered.  The settle places the region and searches the weaker
+  member for a strict cycle over the stronger facts (`point/defeat-cycles`), so the write
+  is read against the region's size."
+  [n]
+  (let [kb   (fresh-kb)
+        node #(symbol (str "Ppw" %))
+        edge #(list 'instantBefore (node %) (node (mod (inc %) n)))]
+    (v/add-prover kb (pt/point-prover))
+    (v/with-deferred-settle kb
+      (doseq [i (range (dec n))]
+        (v/assert kb (edge i) 'CxPerf {:strength :monotonic})))
+    (timed-closing-writes kb (edge (dec n)))))
 
 ;; ---- a context NAT, a sign chain, a brave ask, a marked clique ------------
 
@@ -6822,6 +6931,43 @@
                    (vreset! spent 0)
                    (v/close! (v/fork b {:backend :disk-log :dir path}))
                    (quot @spent fork-n)))))
+      (finally
+        (disk/close-dir! path)
+        (delete-tree! dir)))))
+
+(defn- fork-mount
+  "A durable fork's mount over an unchanged base: `mount/mount-records`, which builds the
+  overlay record store and runs its acceptance pass, timed alone.  The base holds
+  `base-n` facts `(pfm_dog PfmD<i>)` and the fork `fork-n` of its own; the fork names no
+  base handle, so the mount's only question about the base is its stored summary.  Each
+  reading reopens the same fork over the same base, whose content end does not move.  The
+  base stays open, as `:fork-dirs` leaves it."
+  [base-n fork-n]
+  (let [dir   (doto (perf-disk-dir) (delete-tree!) (.mkdirs))
+        path  (.getAbsolutePath dir)
+        M     {:strength :monotonic}
+        fact  #(list 'pfm_dog (symbol (str "Pfm" %1 %2)))
+        base  (fresh-kb)
+        spent (volatile! 0)
+        timed (fn [f] (fn [& args]
+                        (let [t (System/nanoTime)]
+                          (try (apply f args) (finally (vswap! spent + (- (System/nanoTime) t)))))))
+        open  (fn []
+                (v/open-kb {:records :overlay :index :overlay
+                            :base-stores {:records (:records base) :index (:index base)
+                                          :clock (:clock base)}
+                            :overlay {:backend :disk-log :dir path}
+                            :recover? false}))]
+    (try
+      (dotimes [i base-n] (v/assert base (fact "D" i) 'CxPerf (assoc M :chain? false)))
+      (let [f (v/fork base {:backend :disk-log :dir path})]
+        (dotimes [i fork-n] (v/assert f (fact "F" i) 'CxPerf M))
+        (v/close! f))
+      (with-redefs [mount/mount-records (timed mount/mount-records)]
+        (doall (for [_ (range 8)]
+                 (do (vreset! spent 0)
+                     (v/close! (open))
+                     @spent))))
       (finally
         (disk/close-dir! path)
         (delete-tree! dir)))))
@@ -8736,6 +8882,13 @@
     :max-ratio 2.5
     :run       #(fork-remap % 100)}
 
+   {:name      :fork-mount-base-size
+    :group     :index
+    :claim     "a durable fork's reopen over an unchanged base costs the same at 16,000 base records as at 1,000 — the mount compares a stored summary"
+    :sizes     [1000 16000]
+    :max-ratio 2.0
+    :run       #(fork-mount % 100)}
+
    {:name      :intersect-selectivity
     :group     :index
     :claim     "narrowing a rare argument root against a hot one is flat in the hot posting's extent"
@@ -8873,10 +9026,10 @@
     :max-ms    (settle-unit-ms :fact)
     :run       record-pass-over-recorded-facts}
 
-   ;; Both ends measured 2026-10-24, CPU per fact, in a REPL at load 20-40.  Healthy: 0.95x
-   ;; (0.40 against 0.42 ms).  With the walk read afresh at each mint
-   ;; (`kb/held-forward-reach` reading no memo): 64x (90.5 against 1.42 ms), the targets'
-   ;; whole closure a mint.
+   ;; Both ends measured 2026-12-11 by `lein perf --only`, CPU per fact: 0.81x (1.025
+   ;; against 0.830 ms), the reach warmed before the readings.  With the walk read afresh
+   ;; at each mint (`kb/held-forward-reach` reading no memo): 64x (90.5 against 1.42 ms),
+   ;; the targets' whole closure a mint.
    {:name      :record-pass-beside-defeated-chains
     :group     :settle
     :claim     "64x the placed defeats heading forward chains costs under 1.5x per fact in a record-arg-types pass that mints, each within a mint's share of the hour"
@@ -8991,6 +9144,13 @@
     :sizes     [400 3200]
     :max-ratio 2.0
     :run       bound-type-load}
+
+   {:name      :settle-beside-negates-declarations
+    :group     :argtypes
+    :claim     "16x the stored negates declarations costs under 2x per settle for a fact that moves no length"
+    :sizes     [250 4000]
+    :max-ratio 2.0
+    :run       settle-beside-negates-declarations}
 
    ;; Both ends measured 2026-10-01.  Healthy 0.52x and 0.13x (0.267 ms against 0.512,
    ;; 0.291 against 2.160).  With a walk up from each such declaration's type, the
@@ -9942,6 +10102,13 @@
     :max-ratio 3.5
     :run       qcn-arrival-over-standing-firings}
 
+   {:name      :qcn-time-point-arrival-over-standing-firings
+    :group     :solvers
+    :claim     "an arriving time_point membership over 68x the standing firings of a point rule, the support walk empty"
+    :sizes     [16 128]
+    :max-ratio 3.5
+    :run       qcn-time-point-arrival-over-standing-firings}
+
    ;; Linear in the firings: the re-check an exception answered by composition owes takes
    ;; every firing of its rule on every arrival that moves the calculus (docs/exceptions.md,
    ;; "Five channels").  Measured 2026-09-28 under a load average near 25: 1.515 -> 3.205
@@ -10041,6 +10208,13 @@
     :sizes     [100 800]
     :max-ratio 2.5
     :run       rcc8-region-write}
+
+   {:name      :point-region-write
+    :group     :solvers
+    :claim     "8x the instants in one point region costs under 24x per closing write — the defeat search walks the region's cycle, not every member pair"
+    :sizes     [8 64]
+    :max-ratio 24.0
+    :run       point-region-write}
 
    ;; The metric twin of `qcn-network-residency`.  At 8x the instants it reads 10.46x and
    ;; 10.83x alone on 2026-11-21 (0.10 ms against 1.06), 17.09x and 17.47x with the matrix
@@ -10301,6 +10475,13 @@
     :max-ratio 2.0
     :run       arity-exempt-read}
 
+   {:name      :declared-length-beside-unseen-declarations
+    :group     :argtypes
+    :claim     "16x the `(arity P n)` declarations of one predicate in contexts a reader does not see costs under 2x per `declared-length` read of it"
+    :sizes     [16 256]
+    :max-ratio 2.0
+    :run       declared-length-beside-unseen-declarations}
+
    ;; A scan of every standing firing per except, in place of the target's consequence
    ;; closure, reads as growth here.  2.0 is the file's bound for a flat claim.
    {:name      :except-beside-unrelated-firings
@@ -10446,6 +10627,13 @@
     :sizes     [64 1024]
     :max-ratio 2.0
     :run       computed-reader-load}
+
+   {:name      :redecided-computed-firings
+    :group     :chaining
+    :claim     "16x the firings of a rule with two computed antecedents, re-decided by one settle, cost under 2x per firing"
+    :sizes     [64 1024]
+    :max-ratio 2.0
+    :run       redecided-computed-firings}
 
    {:name      :preserved-reader-load
     :group     :chaining

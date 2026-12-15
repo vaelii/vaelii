@@ -544,3 +544,23 @@
           (v/recover kb))
         (is (= live (record)) "and the re-fire over the extent rebuilds the same one")
         (is (v/ask? kb '(dpair DE DF) 'CxRefusedSub))))))
+
+(deftest a-firing-whose-input-a-stored-denial-refutes-stores-and-believes-its-conclusion
+  (tu/without-entailing
+   (tu/with-cleared-kb [kb tu/isolated-fresh]
+     (doseq [s '[(genl cgadget thing)
+                 (binary_predicate crelatesTo)
+                 (unary_function CGadgetFn)
+                 (reifiable_function CGadgetFn)
+                 (arg CGadgetFn 1 cgadget)]]
+       (v/assert kb s ctx {:strength :monotonic}))
+     (v/assert kb '(not (cgadget crelatesTo)) ctx {:strength :monotonic})
+     (v/assert kb '(set/forwardRule (implies (relOf ?r CAnn) (holds (CGadgetFn ?r)))) ctx)
+     (v/assert kb '(relOf crelatesTo CAnn) ctx)
+     (is (v/ask? kb '(holds (CGadgetFn crelatesTo)) ctx)
+         "the firing stored and believes the conclusion")
+     (is (empty? (filter #(= :arg-type (:violation %)) (v/violations kb)))
+         "and records no dropped conclusion")
+     (v/assert kb '(holds (CGadgetFn crelatesTo)) ctx)
+     (is (v/ask? kb '(holds (CGadgetFn crelatesTo)) ctx)
+         "the asserted sentence is believed too"))))

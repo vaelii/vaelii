@@ -548,13 +548,59 @@
         (is (true? (:bounded? r)) (pr-str opts))
         (is (= before (content kb)))))))
 
+(tu/deftest-kb a-preview-whose-rollback-a-bound-stops-answers-truncated
+  ;; the batch's forward hits `:max-derivations`, and the rollback's settle re-chains the
+  ;; two conclusions the `asleep` adds blocked; the wall clock stops that settle at once.
+  ;; The audit and the record removal run outside the bound, so no sentence the batch
+  ;; asserted survives.
+  (tu/with-terms [dog friendly asleep Rex Fido Spot CxStory]
+    (v/assert kb (vr/rule-sentence [(list dog '?x)] (list friendly '?x))
+              CxStory {:direction :forward})
+    (v/assert kb (list dog Rex) CxStory)
+    (v/assert kb (list dog Fido) CxStory)
+    (let [blocker (v/assert kb (list asleep Rex) CxStory)
+          before  (content kb)
+          r       (v/preview kb {:add [[(list dog Spot) CxStory]] :remove [blocker]}
+                             {:max-derivations 1 :rollback-max-ms 0})]
+      (is (true? (:bounded? r)) "the forward's cap cut it")
+      (is (true? (:rollback-truncated r)) "and the rollback's wall clock cut its settle")
+      (is (nil? (v/handle-of kb (list dog Spot) CxStory)) "the batch's add is gone")
+      (is (= before (content kb))))))
+
+(tu/deftest-kb a-rollback-that-cannot-put-the-batch-back-is-refused
+  ;; the rollback's settle throws, which is the failure the batch's own records cannot
+  ;; repair; the preview refuses rather than answering over a half-rolled-back store
+  (tu/with-terms [dog Rex CxStory]
+    (let [real  settle/settle
+          calls (atom 0)]
+      (with-redefs [settle/settle (fn [kb]
+                                    (if (= 1 (swap! calls inc))
+                                      (real kb)
+                                      (throw (ex-info "staged rollback fault"
+                                                      {:type :internal-error}))))]
+        (let [e (try (v/preview kb {:add [[(list dog Rex) CxStory]]} {:max-derivations 100})
+                     (catch clojure.lang.ExceptionInfo e e))]
+          (is (= :rollback-failed (:type (ex-data e))))
+          (is (some? (ex-cause e))))))))
+
+(tu/deftest-kb a-rollback-wall-clock-outside-its-domain-is-refused
+  (tu/with-terms [dog Rex CxStory]
+    (doseq [bad ["soon" -1 :never]]
+      (let [e (is (thrown? clojure.lang.ExceptionInfo
+                           (v/preview kb {:add [[(list dog Rex) CxStory]]}
+                                      {:rollback-max-ms bad})))]
+        (is (= :unknown-option (:type (ex-data e))) (pr-str bad))
+        (is (= :bad-value (:mismatch (ex-data e))) (pr-str bad))
+        (is (= :rollback-max-ms (:option (ex-data e))) (pr-str bad))))))
+
 ;; ---- 9. an empty batch --------------------------------------------------
 
 (tu/deftest-kb an-empty-batch-previews-nothing-and-moves-nothing
   (let [before (content kb)
         r      (v/preview kb {})]
     (is (= {:believed-added [] :believed-removed [] :refused [] :violations []
-            :contradictions [] :bounded? false :owed-releases 0 :release-path :deferred}
+            :contradictions [] :bounded? false :rollback-truncated false
+            :owed-releases 0 :release-path :deferred}
            r))
     (is (= before (content kb)))))
 
@@ -699,6 +745,36 @@
         (is (= {:added #{(list glides B)} :removed #{(list 'exceptWhen (list mammal '?var0) 'sentexHandle)}}
                (update (preview-diff (v/preview kb batch)) :removed #(into #{} (remove symbol?) %))))
         (is (= (preview-diff (v/preview kb batch)) (edit-diff kb batch)))))))
+
+(tu/deftest-kb a-preview-that-removes-a-placed-nogoods-supporter-keeps-it-at-its-handle
+  ;; the membership nogood over the two memberships is placed from the sibling_disjoint
+  ;; mark.  Suspending the mark takes the placement OUT.  A rollback that dropped the
+  ;; placement's record would re-derive it at a fresh handle, and the answer could not
+  ;; name the removal.
+  (tu/with-terms [whole_kind alpha_kind beta_kind Rex]
+    (v/assert kb (list 'genl whole_kind 'thing) 'CxUniverse)
+    (v/assert kb (list 'genl alpha_kind whole_kind) 'CxUniverse)
+    (v/assert kb (list 'genl beta_kind whole_kind) 'CxUniverse)
+    (let [mh (v/assert kb (list 'sibling_disjoint whole_kind) 'CxUniverse
+                       {:strength :monotonic})]
+      (v/assert kb (list alpha_kind Rex) 'CxUniverse {:strength :monotonic})
+      (v/assert kb (list beta_kind Rex) 'CxUniverse {:strength :monotonic})
+      (let [ch     (->> (v/sentexes-with-functor kb 'contradicts)
+                        (sort-by :context)
+                        first
+                        :id)
+            batch  {:remove [mh]}
+            before (content kb)
+            r      (v/preview kb batch)
+            gone   (first (filter #(= ch (:handle %)) (:believed-removed r)))]
+        (testing "the batch takes the placed nogood out of belief"
+          (is (some? ch))
+          (is (= :unsupported (:reason gone))))
+        (testing "the rollback keeps it stored at its handle"
+          (is (= before (content kb)))
+          (is (true? (v/believed? kb ch))))
+        (testing "the preview predicts the edit"
+          (is (= (preview-diff r) (edit-diff kb batch))))))))
 
 ;; ---- 12. the clash that withdraws nothing --------------------------------
 

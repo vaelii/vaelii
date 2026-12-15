@@ -52,13 +52,22 @@
   of some visited node's neighbour collection. A neighbour enters the walk when `keep?`
   (nil admits every one) holds of it and it is unvisited; the walk never sorts."
   [start nbrs hit? keep?]
-  (loop [seen #{start}, stack [start]]
-    (if-let [n (peek stack)]
-      (let [ns (nbrs n)]
-        (or (boolean (hit? ns))
-            (let [fresh (into [] (cond->> (remove seen ns) keep? (filter keep?)))]
-              (recur (into seen fresh) (into (pop stack) fresh)))))
-      false)))
+  (let [^java.util.HashSet seen  (java.util.HashSet.)
+        ^java.util.ArrayDeque stack (java.util.ArrayDeque.)]
+    (.add seen start)
+    (.push stack start)
+    (loop []
+      (if-let [n (.poll stack)]
+        (let [ns (nbrs n)]
+          (if (hit? ns)
+            true
+            (do (doseq [x ns]
+                  (when (and (not (.contains seen x))
+                             (or (nil? keep?) (keep? x)))
+                    (.add seen x)
+                    (.push stack x)))
+                (recur))))
+        false))))
 
 (defn- reachable?
   "Is `tgt` in the reflexive-transitive reach of `src` over adjacency map `adj`?  `depth`
@@ -247,11 +256,12 @@
     (atom {:genl (empty-relation) :genlCx (empty-relation)
            :equality (empty-equality)
            :disjoint #{} :disjoint-index {} :disjoint-metatypes #{} :metatype-members {}
+           :diachronic-index {}
            :sibling-disjoint #{} :sib-exception-index {}
            :covers {} :cover-parts {} :partitions #{}
            :props {} :compound-targets #{}
            :rewrite-view-consumers {:gen 0 :antecedents #{} :watched #{}}
-           :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :arity {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
+           :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
            :cache-dirty #{} :cache-ctxs {}
            :supporters empty-supporters
            :genl-kind (atom {})
@@ -1098,6 +1108,7 @@
     ;; `disjoint?` reads the adjacency (docs/taxonomy.md, "Disjointness")
     :disjoint (-> t (update :disjoint conj a)                      ; a = #{x y}
                   (index-symmetric :disjoint-index a true))
+    :diachronic (index-symmetric t :diachronic-index a true)       ; a = #{x y}
     :metatype (update t :disjoint-metatypes conj a)                ; a = m
     :member   (update-in t [:metatype-members a] (fnil conj #{}) b)  ; a = m, b = type
     ;; the marked parent alone: `separation-frame` reads the pairs off the genl closure
@@ -1122,7 +1133,6 @@
     ;; a `(genlInverse p q)` edge, held both ways round for the signed closure's two walks
     :genl-inverse (-> t (update-in [:genl-inverse-down b] (fnil conj #{}) a)
                       (update-in [:genl-inverse-up a] (fnil conj #{}) b))      ; a = p, b = q
-    :arity    (update-in t [:arity a] (fnil conj #{}) b)                          ; a = pred, b = n
     ;; a predicate or function may hold several positions, groups or orders at once
     :functional-in-arg (update-in t [:functional-in-arg a] (fnil conj #{}) b)      ; a = pred, b = n
     ;; a group is `[:rest f]` or `[:args [p1 p2 …]]` (docs/canonicalization.md)
@@ -1139,6 +1149,7 @@
   (case kind
     :disjoint (-> t (update :disjoint disj a)
                   (index-symmetric :disjoint-index a false))
+    :diachronic (index-symmetric t :diachronic-index a false)
     :metatype (update t :disjoint-metatypes disj a)
     :member   (update-in t [:metatype-members a] (fnil disj #{}) b)
     :sib-disjoint (update t :sibling-disjoint disj a)
@@ -1155,7 +1166,7 @@
     :inverse  (index-symmetric t :inverse a false)
     :negates  (index-symmetric t :negates a false)
     :genl-inverse (-> t (disj-in [:genl-inverse-down b] a) (disj-in [:genl-inverse-up a] b))
-    (:arity :functional-in-arg :commuting :meet :distinct) (disj-in t [kind a] b)))
+    (:functional-in-arg :commuting :meet :distinct) (disj-in t [kind a] b)))
 
 (defn- named-ops
   "`op` (`:post` or `:retire`) for each stored positive `except` and `defeat` naming
@@ -2392,7 +2403,7 @@
   writer's store can hold one; its key stays inactive."
   [[kind a b]]
   (case kind
-    (:disjoint :sib-exception :inverse) (some nm/value? a)      ; a = #{x y}
+    (:disjoint :diachronic :sib-exception :inverse) (some nm/value? a)      ; a = #{x y}
     (:metatype :sib-disjoint :distinct) (nm/value? a)
     :prop                               (nm/value? b)           ; b = pred
     (:genl-inverse :meet)               (or (nm/value? a) (nm/value? b))
@@ -2401,9 +2412,9 @@
     false))
 
 (defn- refresh-cache-support
-  "Reconcile the seven flat caches (`disjoint`, the disjoint metatypes and their members,
+  "Reconcile the six flat caches (`disjoint`, the disjoint metatypes and their members,
   the sibling-disjoint marks, the `siblingDisjointException` pairs, the predicate
-  properties, `inverse`, the declared arities) with current belief, as `refresh-relation`
+  properties, `inverse`) with current belief, as `refresh-relation`
   does for genl.  Each key in `ks` (`moved-keys`) and `:cache-dirty` is active iff some
   stored supporter is believed; install or uninstall its entry through `cache-install` /
   `cache-uninstall`, the assert path's own fns.  Every op is idempotent.  Discharges
@@ -2465,19 +2476,18 @@
 
 (defn clear-relations!
   "Drop every cache and the supporter cache, so `recover` rebuilds them from the durable
-  store and a stale entry (a disjoint pair, a property, an inverse, an arity, an equality
-  merge) cannot outlive its sentex.  The supporters are stored content in the index and
-  stay."
+  store and a stale entry (a disjoint pair, a property, an inverse, an equality merge)
+  cannot outlive its sentex.  The supporters are stored content in the index and stay."
   [tax]
   (swap! tax (comp #(update % :epoch (fnil inc 0)) assoc)
          :genl (empty-relation) :genlCx (empty-relation)
          :equality (empty-equality)
-         :disjoint #{} :disjoint-index {} :disjoint-metatypes #{} :metatype-members {}
+         :disjoint #{} :disjoint-index {} :diachronic-index {} :disjoint-metatypes #{} :metatype-members {}
          :sibling-disjoint #{} :sib-exception-index {}
          :covers {} :cover-parts {} :partitions #{}
          :props {} :compound-targets #{}
          :rewrite-view-consumers {:gen 0 :antecedents #{} :watched #{}}
-         :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :arity {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
+         :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
          :cache-dirty #{} :cache-ctxs {}
          :supporters empty-supporters
          :cache-moves (journal/restart nil)
@@ -2540,6 +2550,42 @@
   [tax t context]
   {:contexts (context-up tax context) :context context :supporter-visible? (visible-fn t)})
 
+(defn- reader-scope
+  "The inputs a supporter read at `context` takes once: nil for an unscoped `context`,
+  else the reader's `genlCx` ancestor set, or the supporter scope while an `except` or
+  placed `defeat` is stored (`supporter-filter-active?`)."
+  [tax t context]
+  (when (scoped-context? context)
+    (if (supporter-filter-active? t)
+      {:scope (supporter-scope tax t context)}
+      {:up (context-up tax context)})))
+
+(defn- visible-supporter?
+  "Does a reader with the read scope `s` (`reader-scope`) see the stored supporter `[h c]`?"
+  [s h c]
+  (if-let [scope (:scope s)]
+    (scope-admits-supporter? scope h c)
+    (or (nil? c) (contains? (:up s) c))))
+
+(defn reader-sees-supporter?
+  "Does a reader at `context` see the stored supporter `[h c]`?  Every supporter answers
+  for an unscoped `context`.  Otherwise the supporter is visible when its context is in
+  the reader's `genlCx` ancestor set, read through `scope-admits-supporter?` while an
+  `except` or placed `defeat` is stored (`supporter-filter-active?`).  The caller filters
+  belief."
+  [tax h c context]
+  (let [t @tax
+        s (reader-scope tax t context)]
+    (if s (visible-supporter? s h c) true)))
+
+(defn reader-contexts
+  "The contexts a supporter read at `context` reads: the reader's `genlCx` ancestor set,
+  or `p/every-context` for an unscoped `context`."
+  [tax context]
+  (if (scoped-context? context)
+    (context-up tax context)
+    p/every-context))
+
 (defn visible-supporters
   "The handles of flat-cache entry `k`'s recorded supporters a reader at `context` sees:
   each stated in `context`'s ancestor set or with no recorded context, read through
@@ -2547,17 +2593,12 @@
   (`supporter-filter-active?`).  Every supporter for an unscoped `context`.  The caller
   filters belief, except where that check reads it."
   [tax k context]
-  (let [t   @tax
-        sup (supporters-of t k)]
-    (cond
-      (empty? sup)                    #{}
-      (not (scoped-context? context)) (set (keys sup))
-      (supporter-filter-active? t)
-      (let [scope (supporter-scope tax t context)]
-        (into #{} (keep (fn [[h c]] (when (scope-admits-supporter? scope h c) h))) sup))
-      :else
-      (let [up (context-up tax context)]
-        (into #{} (keep (fn [[h c]] (when (or (nil? c) (contains? up c)) h))) sup)))))
+  (let [t @tax
+        sup (supporters-of t k)
+        s   (when (seq sup) (reader-scope tax t context))]
+    (if (nil? s)
+      (set (keys sup))
+      (into #{} (keep (fn [[h c]] (when (visible-supporter? s h c) h))) sup))))
 
 (defn flat-contexts
   "Every flat-cache entry's supporting contexts (`cache-contexts`), as one map.  A caller
@@ -2591,36 +2632,56 @@
   separation reads."
   [tax k]
   (case (first k)
-    (:disjoint :sib-exception) (set (second k))
+    (:disjoint :diachronic :sib-exception) (set (second k))
     :sib-disjoint              #{(second k)}
     :metatype                  (get-in @tax [:metatype-members (second k)] #{})
     :member                    #{(nth k 2)}
     :cover                     (let [[whole parts] (second k)] (conj (set parts) whole))
     nil))
 
-(defn- cache-entry-visible?
-  "Does a reader at `context` believe a supporter of the cached flat-cache entry `k`?
-  True for an unscoped `context`; `own-reading` reads each supporter at its own context."
-  [tax k context]
+(defn- entry-visibility
+  "`(fn [k])` answering whether flat-cache entry `k` has a supporter the reader at
+  `context` sees.  The whole-KB presence check and the reader's ancestor set are read at
+  build, at most once each.  A set `context` is the ancestor set itself; `own-reading`
+  reads each supporter at its own context; an unscoped `context` sees every supporter."
+  [tax context]
   (cond
+    (set? context)
+    (fn [k] (ctxs-visible? (get-in @tax [:cache-ctxs k]) context))
+
     (own-reading? context)
     (let [t @tax]
-      (or (not (supporter-filter-active? t))
-          (let [vis? (visible-fn t)]
-            (boolean (some (fn [[h c]] (or (nil? c) (vis? h c))) (supporters-of t k))))))
+      (if-not (supporter-filter-active? t)
+        (fn [_] true)
+        (let [vis? (visible-fn t)]
+          (fn [k] (boolean (some (fn [[h c]] (or (nil? c) (vis? h c)))
+                                 (supporters-of t k)))))))
 
     (not (scoped-context? context))
-    true
+    (fn [_] true)
 
     :else
     (let [t @tax]
       (if (supporter-filter-active? t)
         (let [scope (supporter-scope tax t context)]
-          (boolean
-           (some (fn [[h c]] (scope-admits-supporter? scope h c))
-                 (supporters-of t k))))
-        (ctxs-visible? (get-in t [:cache-ctxs k])
-                       (closure-of tax :genlCx :fwd context))))))
+          (fn [k] (boolean (some (fn [[h c]] (scope-admits-supporter? scope h c))
+                                 (supporters-of t k)))))
+        (let [up (closure-of tax :genlCx :fwd context)]
+          (fn [k] (ctxs-visible? (get-in t [:cache-ctxs k]) up)))))))
+
+(defn- delayed-entry-visibility
+  "`entry-visibility` at `context`, built at the first key asked, for a caller that may
+  test no entry."
+  [tax context]
+  (let [d (delay (entry-visibility tax context))]
+    (fn [k] ((force d) k))))
+
+(defn- cache-entry-visible?
+  "Does a reader at `context` believe a supporter of the cached flat-cache entry `k`?
+  A set `context` is the ancestor set itself (`ctxs-visible?`); an unscoped `context`
+  sees every supporter; `own-reading` reads each supporter at its own context."
+  [tax k context]
+  ((entry-visibility tax context) k))
 
 (defn types
   "Every node of an active `genl` edge, as a set: an edge with an IN supporter, a defeated
@@ -2643,28 +2704,29 @@
 
 (defn separation-inputs
   "What a separation or a cover over two types reads of `tax` besides the `genl` closures,
-  as one vector compared with `=`: the separating and covering declarations and, unless
-  `exceptions?` is false, the `siblingDisjointException` exemptions.  A declaration moving
-  replaces its kind's value, so an unchanged kind compares on identity
-  (`separation-moves`, `cover-moves`)."
+  as one vector compared with `=`: the separating, diachronically separating and covering
+  declarations and, unless `exceptions?` is false, the `siblingDisjointException`
+  exemptions.  A declaration moving replaces its kind's value, so an unchanged kind
+  compares on identity (`separation-moves`, `cover-moves`)."
   ([tax] (separation-inputs tax true))
   ([tax exceptions?]
    (let [t @tax]
      (cond-> [(:disjoint t) (:disjoint-metatypes t) (:metatype-members t)
-              (:sibling-disjoint t) (:partitions t) (:covers t)]
+              (:sibling-disjoint t) (:diachronic-index t) (:partitions t) (:covers t)]
        exceptions? (conj (:sib-exception-index t))))))
 
 (defn separation-moves
   "The types whose separations can differ between two `separation-inputs` values `old` and
-  `new`, as a set: the pair of each `disjoint` and `siblingDisjointException` entry one holds and the
-  other does not, the members of a disjoint metatype that moved and each member that
-  moved, a `sibling_disjoint` parent that moved, and the parts of a partition that moved.
-  A type whose global `genls` hold none of them reads the same separation of every
-  partner under both values.  A cover moving adds no type.  A kind's entries are read only
-  when the two values hold different ones."
+  `new`, as a set: the pair of each `disjoint`, `diachronicallyDisjoint` and
+  `siblingDisjointException` entry one holds and the other does not, the members of a
+  disjoint metatype that moved and each member that moved, a `sibling_disjoint` parent
+  that moved, and the parts of a partition that moved.  A type whose global `genls` hold
+  none of them reads the same separation of every partner under both values.  A cover
+  moving adds no type.  A kind's entries are read only when the two values hold different
+  ones."
   [old new]
-  (let [[dj mt mm sib parts _ exc]       old
-        [dj' mt' mm' sib' parts' _ exc'] new
+  (let [[dj mt mm sib dia parts _ exc]       old
+        [dj' mt' mm' sib' dia' parts' _ exc'] new
         moved   (fn [a b] (when-not (identical? a b)
                             (concat (remove #(contains? b %) a) (remove #(contains? a %) b))))
         changed (fn [a b] (when-not (identical? a b)
@@ -2674,6 +2736,7 @@
         (into (mapcat #(concat (get mm %) (get mm' %))) (moved mt mt'))
         (into (mapcat #(moved (get mm %) (get mm' %))) (changed mm mm'))
         (into (moved sib sib'))
+        (into (mapcat #(cons % (moved (get dia %) (get dia' %))) (changed dia dia')))
         (into (mapcat second) (moved parts parts'))
         (into (mapcat #(cons % (moved (get exc %) (get exc' %)))) (changed exc exc')))))
 
@@ -2682,7 +2745,7 @@
   `new` holds and the other does not, as a set.  Reads the cover declarations only when the two
   values hold different ones."
   [old new]
-  (let [a (nth old 5) b (nth new 5)]
+  (let [a (nth old 6) b (nth new 6)]
     (if (identical? a b)
       #{}
       (into #{} (filter #(not= (get a %) (get b %))) (concat (keys a) (keys b))))))
@@ -4367,6 +4430,11 @@
   ([tax a b handle ctx] (add-supported tax [:disjoint #{a b}] handle ctx)))
 (defn del-disjoint! [tax a b handle] (del-supported! tax [:disjoint #{a b}] handle))
 
+(defn add-diachronic
+  ([tax a b handle] (add-diachronic tax a b handle nil))
+  ([tax a b handle ctx] (add-supported tax [:diachronic #{a b}] handle ctx)))
+(defn del-diachronic! [tax a b handle] (del-supported! tax [:diachronic #{a b}] handle))
+
 ;; ---- sibling-disjoint exceptions: the exemption from the separation marks --------
 ;; docs/taxonomy.md, "Disjointness", the `siblingDisjointException` entry.
 
@@ -4489,10 +4557,9 @@
   every one."
   [tax part context]
   (let [ds (covers-naming tax part)]
-    (if (scoped-context? context)
-      (filterv (fn [[whole parts kind]]
-                 (cache-entry-visible? tax [:cover [whole parts] kind] context))
-               ds)
+    (if (and (scoped-context? context) (seq ds))
+      (let [vis? (delayed-entry-visibility tax context)]
+        (filterv (fn [[whole parts kind]] (vis? [:cover [whole parts] kind])) ds))
       (vec ds))))
 
 (defn- genls-at
@@ -4504,19 +4571,10 @@
         (or (scoped-context? context) (own-reading? context)) (genls tax t context)
         :else                     (genls-global tax t)))
 
-(defn- entry-visible-at?
-  "Does flat-cache entry `k` have a supporter `context` reads: stated in an ancestor set,
-  with no belief callback, or believed at a concrete context
-  (`cache-entry-visible?`)."
-  [tax k context]
-  (if (set? context)
-    (ctxs-visible? (get-in @tax [:cache-ctxs k]) context)
-    (cache-entry-visible? tax k context)))
-
 (defn- exemption
   "`(fn [x y])` → does a `siblingDisjointException` over the pair `x`, `y` exempt it from
   the separation marks for a reader at `context`: one with a supporter `context` reads
-  (`entry-visible-at?`), or, for an unscoped `context`, any stored one."
+  (`entry-visibility`), or, for an unscoped `context`, any stored one."
   [tax context]
   (let [idx (:sib-exception-index @tax)]
     (cond
@@ -4524,8 +4582,9 @@
       (constantly false)
 
       (or (set? context) (scoped-context? context) (own-reading? context))
-      (fn [x y] (and (contains? (get idx x) y)
-                     (entry-visible-at? tax [:sib-exception (hash-set x y)] context)))
+      (let [vis? (delayed-entry-visibility tax context)]
+        (fn [x y] (and (contains? (get idx x) y)
+                       (vis? [:sib-exception (hash-set x y)]))))
 
       :else
       (fn [x y] (contains? (get idx x) y)))))
@@ -4564,15 +4623,14 @@
       []
       (let [scoped? (or (set? context) (scoped-context? context))
             as      (genls-at tax t context)
+            vis?    (when scoped? (delayed-entry-visibility tax context))
             wholes  (if (< (count covers) (count as))
                       (filter #(contains? as %) (keys covers))
                       (filter #(contains? covers %) as))]
         (into []
               (mapcat (fn [whole]
                         (keep (fn [[parts kind]]
-                                (when (or (not scoped?)
-                                          (entry-visible-at?
-                                           tax [:cover [whole parts] kind] context))
+                                (when (or (not scoped?) (vis? [:cover [whole parts] kind]))
                                   [whole parts]))
                               (get covers whole))))
               wholes)))))
@@ -4745,21 +4803,21 @@
         all-as  (if scoped? (delay (genls-at tax a context)) (delay (genls-global tax a)))
         t       @tax
         members (:metatype-members t)
+        vis?    (when scoped? (delayed-entry-visibility tax context))
         pair-vis?   (if scoped?
-                      (fn [x y] (entry-visible-at? tax [:disjoint #{x y}] context))
+                      (fn [x y] (vis? [:disjoint #{x y}]))
                       (fn [_ _] true))
         meta-vis?   (if scoped?
-                      (fn [m] (entry-visible-at? tax [:metatype m] context))
+                      (fn [m] (vis? [:metatype m]))
                       (fn [_] true))
         member-vis? (if scoped?
-                      (fn [m ty] (entry-visible-at? tax [:member m ty] context))
+                      (fn [m ty] (vis? [:member m ty]))
                       (fn [_ _] true))
         sib-vis?    (if scoped?
-                      (fn [c] (entry-visible-at? tax [:sib-disjoint c] context))
+                      (fn [c] (vis? [:sib-disjoint c]))
                       (fn [_] true))
         part-vis?   (if scoped?
-                      (fn [whole ps kind]
-                        (entry-visible-at? tax [:cover [whole ps] kind] context))
+                      (fn [whole ps kind] (vis? [:cover [whole ps] kind]))
                       (fn [_ _ _] true))
         ;; `a`'s separable supertypes, each with what it is declared disjoint from
         seps  (let [didx (:disjoint-index t)]
@@ -5022,6 +5080,82 @@
       (caches/lru-put! lru k (boolean (some-> (separation-test tax a nil (constantly false))
                                               (apply [b])))))))
 
+(defn- unrel? [tax x y]
+  (and (not= x y) (not (genl?-global tax x y)) (not (genl?-global tax y x))))
+
+(defn diachronically-pair-separated?
+  "Does a `diachronicallyDisjoint` declaration separate the type `a` from the type `b`
+  over the unscoped closures: a supertype `x` of `a` and a different, unrelated supertype
+  `y` of `b` named by one declaration.  A superset over every reader, symmetric.  The time
+  meet is the caller's (`nat/times-meet?`)."
+  [tax a b]
+  (let [idx (:diachronic-index @tax)]
+    (boolean
+     (and (seq idx)
+          (let [as (genls-global tax a) bs (genls-global tax b)]
+            (some (fn [[x ys]]
+                    (and (contains? as x)
+                         (some #(and (contains? bs %) (unrel? tax x %)) ys)))
+                  idx))))))
+
+(defn diachronic-partners
+  "The types a `diachronicallyDisjoint` declaration separates the type `a` from over the
+  unscoped closures, as a set: the subtypes of each declared partner of a supertype of
+  `a`, less the types `genl`-related to `a`.  A superset over every reader; the time meet
+  is the caller's."
+  [tax a]
+  (let [idx (:diachronic-index @tax)]
+    (when (seq idx)
+      (let [as (genls-global tax a)]
+        (into #{}
+              (comp (filter (fn [[x _]] (contains? as x)))
+                    (mapcat second)
+                    (mapcat #(specs-global tax %))
+                    (remove #(or (genl?-global tax a %) (genl?-global tax % a))))
+              idx)))))
+
+(defn diachronic-test
+  "A predicate `type -> boolean` answering whether a `diachronicallyDisjoint` declaration
+  `context` reads separates `a` from the type: a supertype of `a` and a different,
+  unrelated supertype of the type named by one declaration the reader sees.  Nil when no
+  declaration reaches `a`.  The time meet is the caller's (`nat/times-meet?`)."
+  [tax a context]
+  (let [idx (:diachronic-index @tax)]
+    (when (seq idx)
+      (let [as  (genls-at tax a context)
+            vis? (delayed-entry-visibility tax context)]
+        (when (seq as)
+          (fn [b]
+            (let [bs (genls-at tax b context)]
+              (boolean
+               (some (fn [[x ys]]
+                       (and (contains? as x)
+                            (some (fn [y]
+                                    (and (contains? bs y)
+                                         (unrel? tax x y)
+                                         (vis? [:diachronic #{x y}])))
+                                  ys)))
+                     idx)))))))))
+
+(defn diachronic-separation-routes
+  "Each way a `diachronicallyDisjoint` declaration separates `a` from `b` over the
+  unscoped closures, as `{:keys #{[:diachronic #{x y}]} :pair [x y] :links [[sub super]]}`:
+  the declared pair, `x` a supertype of `a` and `y` a supertype of `b`, and the `genl`
+  subsumptions climbed, a reflexive one left out.  Empty when no declaration reaches both.
+  The time meet is the caller's (`chain/route-placements`)."
+  [tax a b]
+  (let [idx (:diachronic-index @tax)]
+    (when (seq idx)
+      (let [as (genls-global tax a) bs (genls-global tax b)]
+        (into []
+              (for [[x ys] idx
+                    :when (contains? as x)
+                    y ys
+                    :when (and (contains? bs y) (unrel? tax x y))]
+                {:keys  #{[:diachronic #{x y}]}
+                 :pair  [x y]
+                 :links (into [] (remove (fn [[s t]] (= s t))) [[a x] [b y]])}))))))
+
 (defn separating-pairs
   "Every ordered pair `[x y]`, `x` ≠ `y`, that a visible declaration separates through
   the four arms of `disjointness-test`: `separating-partners` with neither side given, so
@@ -5030,7 +5164,7 @@
   (let [scoped? (scoped-context? context)
         t       @tax
         exempt? (exemption tax context)
-        vis?    (if scoped? #(cache-entry-visible? tax % context) (fn [_] true))]
+        vis?    (if scoped? (delayed-entry-visibility tax context) (fn [_] true))]
     (concat
      (for [s (:disjoint t)
            :let  [[x y] (declared-pair s)]
@@ -5300,27 +5434,10 @@
   ([tax p q handle] (add-negates tax p q handle nil))
   ([tax p q handle ctx] (add-supported tax (negates-key p q) handle ctx)))
 (defn del-negates! [tax p q handle] (del-supported! tax (negates-key p q) handle))
-(defn add-arity
-  ([tax pred n handle] (add-arity tax pred n handle nil))
-  ([tax pred n handle ctx] (add-supported tax [:arity pred n] handle ctx)))
-(defn del-arity! [tax pred n handle] (del-supported! tax [:arity pred n] handle))
-
 (def exact-arity-classes
   "What each exact-arity class membership says the arity is: `sx/exact-arity-classes`,
-  read here by `kb/relation?` and the quality and integrity passes."
+  read here by the quality and integrity passes."
   sx/exact-arity-classes)
-
-(defn declared-arity
-  "The arity `pred` is declared with, or nil: anywhere, or (with `context`) declared from
-  a context the reader can see.  Nil when the visible declarations give two different
-  arities (docs/taxonomy.md, \"Predicate metadata reads\")."
-  ([tax pred] (declared-arity tax pred nil))
-  ([tax pred context]
-   (let [ns'  (get-in @tax [:arity pred])
-         seen (if (scoped-context? context)
-                (filterv #(cache-entry-visible? tax [:arity pred %] context) ns')
-                (vec ns'))]
-     (when (= 1 (count seen)) (first seen)))))
 
 (defn add-functional-in-arg
   ([tax pred n handle] (add-functional-in-arg tax pred n handle nil))
@@ -5343,15 +5460,14 @@
    (let [table (get @tax :functional-in-arg {})]
      (if (empty? table)
        #{}
-       (into #{}
-             (comp (filter table)
-                   (mapcat (fn [q]
-                             (for [n     (get table q)
-                                   :when (or (not (scoped-context? context))
-                                             (cache-entry-visible?
-                                              tax [:functional-in-arg q n] context))]
-                               [q n]))))
-             (if (some? context) (genls tax p context) (genls-global tax p)))))))
+       (let [vis? (when (scoped-context? context) (delayed-entry-visibility tax context))]
+         (into #{}
+               (comp (filter table)
+                     (mapcat (fn [q]
+                               (for [n     (get table q)
+                                     :when (or (not vis?) (vis? [:functional-in-arg q n]))]
+                                 [q n]))))
+               (if (some? context) (genls tax p context) (genls-global tax p))))))))
 
 (defn functional-in-arg-predicates
   "Every predicate carrying any `functionalInArg` mark, at any position, as a set: one map
@@ -5442,7 +5558,8 @@
      ;; the empty case first: a transitive walk asks this per node
      (if (or (empty? qs) (not (or (scoped-context? context) (own-reading? context))))
        qs
-       (into #{} (filter #(cache-entry-visible? tax (inverse-key p %) context)) qs)))))
+       (let [vis? (entry-visibility tax context)]
+         (into #{} (filter #(vis? (inverse-key p %))) qs))))))
 
 (defn inverse-of
   "The declared inverse of `p`, or nil: anywhere, or (with `context`) declared from a
@@ -5483,7 +5600,8 @@
    (let [qs (get-in @tax [:negates p] #{})]
      (if (or (empty? qs) (not (scoped-context? context)))
        qs
-       (into #{} (filter #(cache-entry-visible? tax (negates-key p %) context)) qs)))))
+       (let [vis? (entry-visibility tax context)]
+         (into #{} (filter #(vis? (negates-key p %))) qs))))))
 
 (defn negates-over
   "`[P R]` for each predicate `P` at or above `q` and each `R` declared to negate `P`:
@@ -5521,6 +5639,25 @@
   (let [t @tax]
     (and (empty? (get t :genl-inverse-up)) (empty? (get t :inverse)))))
 
+(defn- genl-inverse-neighbours
+  "The predicates one `genlInverse` edge away from `p`, through the edges visible from
+  `context` (every edge, for an unscoped one): `dir` `:down` the specs `x` of a
+  `(genlInverse x p)`, `:up` the generals `y` of a `(genlInverse p y)`."
+  [tax dir p context]
+  (let [xs (get-in @tax [(if (= dir :down) :genl-inverse-down :genl-inverse-up) p] #{})]
+    (if (or (empty? xs) (not (scoped-context? context)))
+      xs
+      (into #{} (filter #(cache-entry-visible?
+                          tax (if (= dir :down) (genl-inverse-key % p) (genl-inverse-key p %))
+                          context))
+            xs))))
+
+(defn direct-genl-inverses
+  "The generals `y` of each `(genlInverse p y)` visible from `context`, as a set: the
+  predicates one `genlInverse` edge above `p`, an `inverse` declaration not among them."
+  [tax p context]
+  (genl-inverse-neighbours tax :up p context))
+
 (defn- swap-hop
   "The predicates one swap edge away from `p`, through the edges visible from `context`
   (every edge, for an unscoped one).  `dir` `:down` reads the specs `x` of a `(genlInverse
@@ -5530,10 +5667,11 @@
   (let [xs (get-in @tax [(if (= dir :down) :genl-inverse-down :genl-inverse-up) p] #{})
         xs (if (or (empty? xs) (not (scoped-context? context)))
              xs
-             (into #{} (filter #(cache-entry-visible?
-                                 tax (if (= dir :down) (genl-inverse-key % p) (genl-inverse-key p %))
-                                 context))
-                   xs))
+             (let [vis? (entry-visibility tax context)]
+               (into #{} (filter #(vis? (if (= dir :down)
+                                          (genl-inverse-key % p)
+                                          (genl-inverse-key p %))))
+                     xs)))
         qs (inverses-of tax p context)]
     (if (empty? qs) xs (into xs qs))))
 
@@ -5800,8 +5938,9 @@
   (-> (caches/value-at kb [:taxonomy r]) (dissoc :moves :move-gen :shrinks :shrink-gen :grows :grow-gen)))
 
 (def ^:private flat-keys
-  [:disjoint :disjoint-index :disjoint-metatypes :metatype-members :sibling-disjoint
-   :sib-exception-index :covers :cover-parts :partitions :props :compound-targets :rewrite-view-consumers :inverse :negates :genl-inverse-down :genl-inverse-up :arity
+  [:disjoint :disjoint-index :diachronic-index
+   :disjoint-metatypes :metatype-members :sibling-disjoint
+   :sib-exception-index :covers :cover-parts :partitions :props :compound-targets :rewrite-view-consumers :inverse :negates :genl-inverse-down :genl-inverse-up
    :functional-in-arg :commuting :meet :distinct :cache-dirty :cache-ctxs])
 
 (caches/register-derived
@@ -5822,7 +5961,7 @@
   :retired-by {:declared :K :rule-indexed :K :removed :K :edge-belief :K :recover :R :image-install :R}
   :computed :write :imaged? :taxonomy :at (mapv #(vector :taxonomy %) flat-keys)
   :value (fn [kb] (select-keys (caches/value-at kb [:taxonomy]) flat-keys))
-  :note "disjointness, covers, partitions, predicate properties, compound-binding presence, inverses, arities, functional arguments and commuting pairs, with their contexts; plus the syntax-only positive rewrite-query consumer census, mirrored from rule antecedent/watch postings and rebuilt from those sparse postings at recovery"})
+  :note "disjointness, covers, partitions, predicate properties, compound-binding presence, inverses, functional arguments and commuting pairs, with their contexts; plus the syntax-only positive rewrite-query consumer census, mirrored from rule antecedent/watch postings and rebuilt from those sparse postings at recovery"})
 
 (caches/register-cache
  {:cache    :taxonomy-supporters

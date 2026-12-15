@@ -71,8 +71,22 @@ it decides whether to refuse ([contexts.md](contexts.md), [argtypes.md](argtypes
 
 ## A query answers nothing
 
-`()` is a legitimate answer, so nothing is thrown and nothing is logged. Four causes, in
+`()` is a legitimate answer, so nothing is thrown and nothing is logged. Five causes, in
 the order they are worth ruling out.
+
+**The goal names a predicate the KB has never seen.** A misspelt functor answers `()`
+exactly as a true "no" does, and `why-not` reports `:not-stored` for both. `query-status`
+names it under `:unmentioned`, with `:stored-in` the contexts that store it when the
+reader sees none of them, or `nil` when the KB names it nowhere:
+
+```clojure
+(:unmentioned (v/query-status kb '(parentof ?x Bob) 'CxWell {:max-depth 0}))
+;=> [{:predicate parentof, :stored-in nil}]
+```
+
+`why-not`'s sentence arity carries the same key, and `ask-within` / `prove-within` carry
+it on the first step. The read is of stored vocabulary, not belief: a defeated fact still
+names its predicate. [api.md](api.md#contract-notes-why-not).
 
 **The reading context does not see the fact.** A read sees what its context sees, up the
 `genlCx` ancestor set — so a fact in `CxNaturalWorld` is invisible from
@@ -223,7 +237,7 @@ without storing anything, and answers with the identical problem.
 | `:not-well-formed` | a malformed connective frame, such as a bare `(implies)`, a bare symbol or variable under `not` or a `set/*` wrapper, a bare variable as a rule's antecedent, exception or consequent literal (a derived sentence whose predicate a firing binds is `(?pred . ?args)`), or an `exceptWhen` around a fact ([exceptions.md](exceptions.md)) — or an `except` whose argument is not a `(sentexHandle H)` ([contexts.md](contexts.md#except-removing-belief-down-a-context-subtree)) — or a `thereExists`, `forall` or head `exists` whose binder is not a variable ([naf.md](naf.md)) — or an `or` somewhere the polycanonicalization cannot expand it away: a conclusion, a closed-query body, an `exceptWhen` query, under `not` ([canonicalization.md](canonicalization.md)) — or a combination of `set/*` wrappers the record cannot hold: two different directions, two different head wrappers, or a choice or constraint under a direction or `set/defaultRule` ([canonicalization.md](canonicalization.md#rule-wrappers-become-fields)) — or a predicate a prover computes and nothing stores: `different`, a query operator, an aggregate, `bravely`/`cautiously`, `totalDuration`/`overlapDuration` ([duration.md](duration.md)), or a `not` over one, which a rule antecedent or an `exceptWhen` query is refused for too ([naf.md](naf.md)) — or an individual or a value in a position that names a type, such as either side of `genl`, or one that names a predicate or a function, such as the argument of `transitive` or either side of `inverse` ([taxonomy.md](taxonomy.md#well-formedness-vaeliiimplwff)) — or a symbol as `interArgEqual`'s trigger value, which takes a number, string, keyword, boolean or character ([argtypes.md](argtypes.md#a-type-conditioned-on-an-argument-value-interargequal)) — or a `TimeIntersectionFn` of calendar times that share no time, in the sentence or the context slot ([time.md](time.md)) |
 | `:not-range-restricted` | a rule variable in the consequent that no antecedent binds — asked per alternative of a disjunctive antecedent, and the message names the disjunct |
 | `:disjunction-too-wide` | a disjunctive antecedent over the 16-alternative cap; the message names the count — [canonicalization.md](canonicalization.md) |
-| `:arg-type` / `:arg-genl` | an `arg` / `genlArg` constraint convicted an input of a function application inside an argument; a convicted fact is stored and held inert — [argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert) |
+| `:arg-type` / `:arg-genl` | an `arg` / `genlArg` constraint convicted an input of a function application inside an argument; a convicted fact is stored and held inert — or a context application's argument, which `assert`, `assert-inert`, `check` and a read naming it refuse and never store — [argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert), [context-nat.md](context-nat.md) |
 | `:disjoint` / `:functional` / `:asymmetric` | a definitional clash that names no stored member; a clash naming its members is stored, and `contradictions` or `conflicts` reports it — [nmtms.md](nmtms.md#1-order-independence) |
 | `:cover` | a `covering` declaration every part of which is now denied of a term the whole holds — [taxonomy.md](taxonomy.md) |
 | `:definitional-clash` | `try-assert` only: the sentence, or a membership its argument declarations mint, clashes with believed content; an argument fails its declared type; a rule variable two argument constraints demand separated types of (`:violation :arg-variable`); an argument declaration is broken by a stored tuple or would convict a stored rule; a fact's length breaks its relation's binding, or a binding, `genl` edge, metatype route or `except` of a binding would break stored tuples' length (`:violation :arity`); an `irreflexive` mark over stored self tuples; a self tuple of an `irreflexive` relation or a converse of an `anti_symmetric` one (`:violation :irreflexive` / `:anti-symmetric`); a read answers the sentence's complement `:monotonic` through `:monotonic` edges (`:violation :complement`); or the write is a member of a conflicted region of a temporal, qualitative or sign network (`:violation :unsatisfiable-network`). `assert` stores it, an argument conviction or a convicted rule held inert, and `check` does not report the clash — [api.md](api.md#refusing-a-clash) |
@@ -524,7 +538,7 @@ so one vocabulary reads both.
 | `:arg-constraint-kind` | `try-assert`'s `:violation`: `genlArg` on a predicate declared `instance_relation_predicate`, whichever arrived first; `assert` stores both | [taxonomy.md](taxonomy.md#the-declarations-are-checked-against-each-other) |
 | `:arg-genl` | a `genlArg` constraint convicted an input of a function application inside an argument; a convicted fact is stored and held inert — see [An `arg` constraint never convicts](#an-arg-constraint-never-convicts) | [argtypes.md](argtypes.md) |
 | `:arg-position` | `try-assert`'s `:violation`: an argument declaration names a position past its predicate's bound length, or a binding, `genl` edge or `:monotonic` metatype route would strand a stored one so; `assert` stores both, and `kb-quality`'s `:declarations` lists the stranded declaration | [taxonomy.md](taxonomy.md#the-declarations-are-checked-against-each-other) |
-| `:arg-type` | an `arg` constraint convicted an input of a function application inside an argument; a convicted fact is stored and held inert — see [`assert` refused it](#assert-refused-it) | [argtypes.md](argtypes.md) |
+| `:arg-type` | an `arg` constraint convicted an input of a function application inside an argument; a convicted fact is stored and held inert — or a context application's argument, which the write entry points and a read naming it refuse — see [`assert` refused it](#assert-refused-it) | [argtypes.md](argtypes.md), [context-nat.md](context-nat.md) |
 | `:arg-variable` | the `:conviction` of a rule held inert, and `try-assert`'s `:violation`: two argument constraints demand separated types of one rule variable | [argtypes.md](argtypes.md#a-rule-whose-variable-no-term-can-fill-is-held-inert) |
 | `:arity` | `try-assert`'s `:violation`: the fact's length breaks the length its relation's binding answers, and `:detail` names the binding; or a binding, `genl` edge or `:monotonic` metatype route would break the length of stored tuples, and `:detail :shapes` names each length with its count; or the sentence is an `except` of a binding (`:detail :excepted`) | [taxonomy.md](taxonomy.md) |
 | `:asymmetric` | a definitional clash with a predicate declared `asymmetric` | [exceptions.md](exceptions.md) |
@@ -561,6 +575,7 @@ so one vocabulary reads both.
 | `:damaged-frame` | a frame inside a log the open reads whole — `tokens.log`, the index's `kv.log`, the operation log — does not decode, and frames follow it; the refusal names the file, the byte offset and the frame | [storage.md](storage.md) |
 | `:definitional-clash` | `try-assert` refused a sentence that would open a clash with believed content, whose argument-type mints would, whose argument holds a separated type, whose complement is believed `:monotonic`, whose length breaks its relation's binding, that is a self tuple of an `irreflexive` relation or a converse of an `anti_symmetric` one, a declaration a stored tuple breaks (an argument declaration, a length binding, a `genl` edge's length, a metatype route, an `irreflexive` mark) or an `except` of a binding, or that makes a registered calculus's network unsatisfiable; `:violation` names the clash kind and `:clashes-with` the other members | [api.md](api.md#refusing-a-clash) |
 | `:derived-only` | a `defeat` literal in an asserted sentence, its negation, a rule or an `exceptWhen` query; only the engine derives a defeat | [glossary.md](glossary.md#d) |
+| `:diachronic` | a definitional clash between two types declared `diachronicallyDisjoint` whose memberships hold in contexts whose times meet — see [`assert` refused it](#assert-refused-it) | [time.md](time.md#a-diachronically-disjoint-pair) |
 | `:disjoint` | a definitional clash between two disjoint types — see [`assert` refused it](#assert-refused-it) | [exceptions.md](exceptions.md) |
 | `:disjunction-too-wide` | a disjunctive antecedent over the alternative cap | [canonicalization.md](canonicalization.md) |
 | `:disk-locked` | another JVM holds the directory's single-writer lock — see [The disk KB will not open](#the-disk-kb-will-not-open) | [storage.md](storage.md) |
@@ -571,7 +586,7 @@ so one vocabulary reads both.
 | `:exception-not-closed` | an `exceptWhen` reads a variable no antecedent binds, or the anonymous wildcard `_`, which binds nothing | [exceptions.md](exceptions.md) |
 | `:export-busy` | an export is already running, and one runs at a time | [catalog.md](catalog.md) |
 | `:forbidden-context` | a write op under a token-table grant places a sentence in, or removes or annotates a sentex stored in, a context the grant's `:writes` does not name; `:context` names it, and a `do/` imperative is refused to every grant but an admin one | [operations.md](operations.md#the-token-table) |
-| `:fork-base-overlap` | a fork that has written anything was remounted over a base that gained a record at a handle the fork minted (open the base with `:fork-dirs`); over a base that changed below the end its summary records, when its index half was rebuilt by `reindex` or its bookkeeping holds digests in place of content; or, for a fork with no summary, over a base that grew; its records and removals would hide the base's sentences; `:handles` names the handles at issue | [overlay.md](overlay.md#a-base-changed-below-its-end) |
+| `:fork-base-overlap` | a fork that has written anything was remounted over a base that gained a record at a handle the fork minted (open the base with `:fork-dirs`); over a base that changed below the end its summary records, when its bookkeeping holds digests in place of content; or, for a fork with no summary, over a base that grew; its records and removals would hide the base's sentences; `:handles` names the handles at issue | [overlay.md](overlay.md#a-base-changed-below-its-end) |
 | `:frozen-base` | a write reached the overlay's base, which is mounted read-only, or an `import!` under `:rebase?` named a fork whose base is the stores of the KB it was forked from | [overlay.md](overlay.md) |
 | `:functional` | a second value for a predicate declared `functional`, or for the position a `functionalInArg` declaration names — see [`assert` refused it](#assert-refused-it) | [equality.md](equality.md) |
 | `:handle-ceiling` | a handle past the dense TMS's int-keyed ceiling | [density.md](density.md) |
@@ -637,6 +652,7 @@ so one vocabulary reads both.
 | `:reserved-term` | a term operation was given a non-symbol, a variable, or a namespaced symbol outside `lex/` | [api.md](api.md#contract-notes-term-operations) |
 | `:reset` | the sandbox page's row saying how much a reset discarded | [web.md](web.md) |
 | `:role-change` | a rename, merge or copy named a new term spelled for another role than the old one: a type for an individual, a context for a predicate | [api.md](api.md#contract-notes-term-operations) |
+| `:rollback-failed` | a `preview`'s rollback threw while putting the batch back, so the store may hold part of it; the preview refuses rather than answering over that store | [preview.md](preview.md#the-rollback-is-one-implementation) |
 | `:shape` | not an s-expression at all — see [`assert` refused it](#assert-refused-it) | [api.md](api.md) |
 | `:shipped-term` | a rename, merge or remove named a term the shipped upper or middle ontology names; merge another term into it instead | [api.md](api.md#contract-notes-term-operations) |
 | `:short-transfer` | a file copy stalled before the byte count it was told to move | [storage.md](storage.md) |

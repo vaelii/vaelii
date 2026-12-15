@@ -431,7 +431,7 @@
              ['genl '(genl ?x ?y) [(relation) (relation)] #(tax/genl?-global (tx %1) %2 %3)]
              ['genlCx '(genlCx ?x ?y) [(tu/tmp-ctx) (tu/tmp-ctx)] #(tax/genlCx?-global (tx %1) %2 %3)]
              ['arity '(arity ?x ?y) [(tu/tmp-pred "likes") 2]
-              (fn [kb a _] (some? (tax/declared-arity (tx kb) a)))]
+              (fn [kb a _] (some? (v/relation-arity kb a)))]
              ['functional '(functional ?x) [(tu/tmp-pred "likes") (tu/tmp-ind "Ann")]
               (fn [kb a _] (tax/has-prop? (tx kb) :functional a))]
              ['irreflexive '(irreflexive ?x) [(tu/tmp-pred "likes") (tu/tmp-ind "Ann")]

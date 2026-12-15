@@ -1,14 +1,11 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.forward-plan-test
-  "Cost-ordering the forward-chain antecedent join (`plan/order` in
-  `chain/complete-antecedents` / `solve-rule`).  The semi-naive agenda fixes one
-  antecedent as the trigger; the planner orders the *rest* by estimated fan-out under
-  the trigger's bindings.  The contract under test is the same one the backward
-  chainers keep: reordering a conjunction changes only how fast the answer is reached,
-  never the derived set — so the KB `plan/*enabled*` builds must match the one it
-  builds with planning off.  (Terms are generated once and shared across both runs, so
-  the two derived sets are comparable symbol-for-symbol.)"
+  "Cost-ordering the forward-chain antecedent join (`plan/order` through
+  `chain/complete-antecedents` and `chain/solve-rule`): reordering a conjunction changes
+  only how fast the answer is reached, never the derived set.  Terms are generated once
+  and shared across both runs, so the two derived sets are comparable symbol-for-symbol.
+  docs/inference.md, \"Conjunctive query planning\"."
   (:require [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]
             [vaelii.impl.plan :as plan]

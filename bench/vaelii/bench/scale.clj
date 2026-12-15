@@ -46,7 +46,7 @@
 (defn- gen-fact
   "One synthetic fact `[sentence context]`: a Zipf predicate, 2-3 Zipf-individual
   arguments, and — with probability `compound-frac` — a compound last argument
-  `(qtyFn <int> <unit>)`, so the structural trie is exercised."
+  `(qty <int> <unit>)`, so the structural trie is exercised."
   [^java.util.Random rng {:keys [preds inds units ctxs pred-cum ind-cum compound-frac]}]
   (let [pred    (nth preds (zipf-sample pred-cum rng))
         ctx     (nth ctxs (.nextInt rng (count ctxs)))
@@ -55,7 +55,7 @@
         rest-as (repeatedly (dec arity) #(nth inds (zipf-sample ind-cum rng)))
         rest-as (if (< (.nextDouble rng) compound-frac)
                   (concat (butlast rest-as)
-                          [(list 'qtyFn (.nextInt rng 1000)
+                          [(list 'qty (.nextInt rng 1000)
                                  (nth units (.nextInt rng (count units))))])
                   rest-as)]
     [(apply list pred a rest-as) ctx]))

@@ -403,6 +403,17 @@
                                       " it — so whichever membership is defeated, the disjointness"
                                       " table the next pass reads is the one that convicted."))
                           "taxonomy/add-disjoint, read by chain/place-memberships! and checks/disjoint-problems")]
+     ['diachronicallyDisjoint
+      (enforced (assoc (pair :diachronic :type :facets #{:reach :convicts :arbitrable})
+                       :opposing-read
+                       (str "the nogood pairs the two memberships, and the"
+                            " (diachronicallyDisjoint A B) declaration the conviction is read"
+                            " through is not a member of it — so whichever membership is"
+                            " defeated, the table the next pass reads is the one that"
+                            " convicted."))
+                (str "taxonomy/add-diachronic, read by chain/place-memberships! and"
+                     " checks/disjoint-problems where the two memberships' contexts' times meet"
+                     " (nat/times-meet?); disjoint? reads none of it"))]
      ['disjoint_metatype
       (enforced (mark :disjoint-metatype :facets #{:reach :convicts}
                       :notes (str "the members already asserted are recorded by the integrate arm"
@@ -615,13 +626,11 @@
 
      ;; ---- the arity and the generalized functional mark ------------------
      ;;
-     ;; :derived on both, for the prop marks' reason rather than for a rule's: a
-     ;; `decontextualized_predicate` lift makes a CxUniverse copy carrying its own
-     ;; context, and the scoped read wants that context recorded.
+     ;; `arity` keeps no flat cache: its binding index answers a read.
      ['arity (enforced {:shape   {:args [:relation :integer]}
-                        :storage [:pred-position :arity]
+                        :storage [:none]
                         :checked false
-                        :facets  #{:cached :derived :reach :convicts}
+                        :facets  #{:reach :convicts}
                         :family  nil
                         :clash-checks length-clash-checks
                         :notes   (str "binds a relation's length, read as storage beside the"
@@ -689,6 +698,8 @@
                 (str "provers/StoredLengthProver answers it from reads/as-stored-shape-lengths;"
                      " provers/support-answers-reading names it for a length's first or last"
                      " fact, which re-joins and re-checks the rules reading it"))]
+     ;; :derived on the functional mark, for the prop marks' reason rather than a rule's:
+     ;; a `decontextualized_predicate` lift's CxUniverse copy carries its own context.
      ['functionalInArg (enforced
                         {:shape   {:args [:predicate :position]}
                          :storage [:pred-position :functional-in-arg]
@@ -1857,15 +1868,6 @@
      ;; like any fact and read for inference by nothing.  Inert is the decision rather than
      ;; the omission — the grammar documents itself in its own representation, and a
      ;; cross-reference earns a stored sentex whether or not a check ever keys on it.
-     ['diachronicallyDisjoint
-      (inert {:shape {:args [:term :term]} :storage [:none] :checked false
-              :family nil :facets #{}
-              :notes (str "declared in time.txt. (diachronicallyDisjoint ?type1 ?type2): nothing is an instance of both"
-                          " at the same time, though one thing can be each in turn. disjoint is a"
-                          " genl of it. Stated and queryable; memberships are checked without time,"
-                          " so no clash check can read it yet.")}
-             (str "aspirational: enforcing it needs time-indexed membership, which the engine"
-                  " does not have. No inference path beyond the genl from disjoint."))]
      ['typeGenl
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}

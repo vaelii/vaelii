@@ -70,10 +70,6 @@
            ;; a request picks among the KBs the server serves and names no path
            ["a path a request names for the server to read" 403 :path-not-served
             (post-raw handler edn-headers (op-body :kb-diff ["/etc/hosts"]))]
-           ;; the change feed's three, which are refusals about a *subscription* rather
-           ;; than about a sentence — 400 like the rest, because the caller is who can
-           ;; act on each, and a status of their own would break the promise that a
-           ;; client discriminates on `:type` (docs/operations.md)
            ["a feed token naming no subscription" 400 :unknown-subscription
             (post-raw handler edn-headers (op-body :poll [4200 0]))]
            ["a feed cursor that is not one" 400 :bad-cursor
@@ -114,10 +110,6 @@
             (post-raw handler edn-headers
                       (op-body :assert [(list dog Rex) CxWireProbe
                                         {:provenance {:principal 'AgentA}}]))]]
-          ;; the engine's own refusal rides the wire under the engine's `:type`, and a
-          ;; request-refusal is the *caller's* fault, so it is a 400 like the daemon's
-          ;; own — answered 500 it counts as a backend fault at every reverse proxy
-          ;; and 5xx alarm between the caller and the daemon
           engine (post-raw handler edn-headers
                            (op-body :assert [(list dog '?x) CxWireProbe]))]
       (doseq [[label status type reply] expected]

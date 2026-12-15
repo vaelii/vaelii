@@ -45,7 +45,14 @@
              ;; `with-functional-slot` and `with-disjoint-values` bind `kb` and the gensym'd terms
              ;; statusOf, Pr, Draft, Open and CxThe for their bodies, as `deftest-kb` binds `kb`.
              (vaelii.functional-clash-test/with-functional-slot)
-             (vaelii.functional-clash-test/with-disjoint-values)]}
+             (vaelii.functional-clash-test/with-disjoint-values)
+             ;; `defsummary-records` mints a record and its `->` constructor, and its
+             ;; expansion is a function call kondo cannot follow; the four names it defines
+             ;; are excluded here rather than per call site.
+             SummaryRecords
+             ImagingSummaryRecords
+             ->SummaryRecords
+             ->ImagingSummaryRecords]}
 
   ;; Many test namespaces `:refer` deftest but drive the KB through `deftest-kb`
   ;; (which expands to clojure.test/deftest), so the direct `deftest` reads as

@@ -28,6 +28,7 @@
             [vaelii.impl.nat :as nat]
             [vaelii.impl.nat-read :as nat-read]
             [vaelii.impl.resolution :as res]
+            [vaelii.impl.timepoint :as tp]
             [vaelii.test-util :as tu]))
 
 ;; A fresh KB per test, with the upper layer, the CxChange event calculus and CxRealWorld
@@ -283,7 +284,7 @@
   (filter #(some #{term} (tree-seq seqable? seq (:sentence %)))
           (concat (v/contradictions kb) (v/conflicts kb))))
 
-(tu/deftest-kb ^:red diachronic-disjointness-clashes-only-in-the-slice-that-states-it
+(tu/deftest-kb diachronic-disjointness-clashes-only-in-the-slice-that-states-it
   (declare-cxtimefn! kb)
   (tu/with-terms [registered_student licensed_practitioner Orrin Wren]
     (doseq [t [registered_student licensed_practitioner]]
@@ -301,9 +302,113 @@
         (is (true? (v/ask? kb (list registered_student Wren) y2035)))
         (is (true? (v/ask? kb (list licensed_practitioner Wren) y2035)))
         (is (empty? (clashes-naming kb Wren))))
-      (testing (str "before 2030 the same dual membership is a clash; red until memberships are "
-                    "checked with time, since diachronicallyDisjoint is stated, not enforced")
+      (testing "before 2030 the same dual membership is a clash"
         (is (seq (clashes-naming kb Orrin)))))))
+
+(tu/deftest-kb a-diachronic-clash-reads-the-two-memberships-times
+  (declare-cxtimefn! kb)
+  (tu/with-terms [stage_a stage_b Ada Tess CxBoth]
+    (doseq [t [stage_a stage_b]]
+      (v/assert kb (list 'unary_predicate t) U)
+      (v/assert kb (list 'genl t 'person) U)
+      (v/assert kb (list 'time_varying_relation t) U))
+    (let [before2030 (slice '(IntervalBeforeFn (InstantFn 2030 1 1 0 0 0)))
+          y2035      (slice '(DatetimeFn "2035"))
+          jun2035    (slice '(MonthFn 2035 6))]
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) U)
+      (testing "memberships in slices whose times meet clash"
+        (v/assert kb (list stage_a Ada) y2035)
+        (v/assert kb (list stage_b Ada) jun2035)
+        (is (seq (clashes-naming kb Ada))))
+      (testing (str "memberships in slices whose times do not meet do not clash, though a"
+                    " stated genlCx lets one reader see both")
+        (let [h1 (v/assert kb (list stage_a Tess) before2030)
+              h2 (v/assert kb (list stage_b Tess) y2035)]
+          (v/assert kb (list 'genlCx CxBoth (cx-of kb h1)) U)
+          (v/assert kb (list 'genlCx CxBoth (cx-of kb h2)) U)
+          (is (true? (v/ask? kb (list stage_a Tess) CxBoth)))
+          (is (true? (v/ask? kb (list stage_b Tess) CxBoth)))
+          (is (empty? (clashes-naming kb Tess))))))))
+
+(tu/deftest-kb a-diachronic-clash-is-refused-by-try-assert
+  (declare-cxtimefn! kb)
+  (tu/with-terms [stage_a stage_b Ada]
+    (doseq [t [stage_a stage_b]]
+      (v/assert kb (list 'unary_predicate t) U)
+      (v/assert kb (list 'genl t 'person) U)
+      (v/assert kb (list 'time_varying_relation t) U))
+    (let [y2035   (slice '(DatetimeFn "2035"))
+          jun2035 (slice '(MonthFn 2035 6))]
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) U)
+      (v/assert kb (list stage_a Ada) y2035)
+      (let [e (try (v/try-assert kb (list stage_b Ada) jun2035)
+                   (catch clojure.lang.ExceptionInfo e e))]
+        (is (= :definitional-clash (:type (ex-data e))))
+        (is (= :diachronic (:violation (ex-data e)))
+            "the refusal carries the clash kind in `:violation`")))))
+
+(defn- diachronic-scenario
+  "Assert the type declarations and then `order`, a permutation of the two memberships
+  and the `diachronicallyDisjoint` declaration, into `kb` in that order.  Answer the
+  clash reports naming `Orrin` as `[sentence kind]` rows, then retract the permutation."
+  [kb registered_student licensed_practitioner Orrin before2030 order]
+  (declare-cxtimefn! kb)
+  (doseq [t [registered_student licensed_practitioner]]
+    (v/assert kb (list 'unary_predicate t) U)
+    (v/assert kb (list 'genl t 'person) U)
+    (v/assert kb (list 'time_varying_relation t) U))
+  (run! #(v/assert kb % before2030) order)
+  (let [rs (mapv (juxt :sentence :kind) (clashes-naming kb Orrin))]
+    (run! #(v/retract! kb (v/handle-of kb % before2030)) order)
+    rs))
+
+(tu/deftest-kb a-diachronic-clash-is-the-same-in-every-arrival-order
+  (tu/with-terms [registered_student licensed_practitioner Orrin]
+    (let [before2030 (slice '(IntervalBeforeFn (InstantFn 2030 1 1 0 0 0)))
+          decl  (list 'diachronicallyDisjoint registered_student licensed_practitioner)
+          facts [(list registered_student Orrin) (list licensed_practitioner Orrin)]
+          orders (tu/permutations (conj facts decl))
+          outcomes (mapv #(diachronic-scenario kb registered_student licensed_practitioner
+                                               Orrin before2030 %)
+                         orders)]
+      (is (every? #(= 1 (count %)) outcomes) "each arrival order places one clash")
+      (is (apply = outcomes) "and every arrival order places the same clash")
+      (testing "retracting the declaration leaves no clash"
+        (run! #(v/assert kb % before2030) (conj facts decl))
+        (is (seq (clashes-naming kb Orrin)))
+        (v/retract! kb (v/handle-of kb decl before2030))
+        (is (empty? (clashes-naming kb Orrin))))
+      (testing "and so does retracting one membership"
+        (v/assert kb decl before2030)
+        (is (seq (clashes-naming kb Orrin)))
+        (v/retract! kb (v/handle-of kb (first facts) before2030))
+        (is (empty? (clashes-naming kb Orrin)))))))
+
+(tu/deftest-kb ^:slow a-diachronic-clash-is-the-same-in-every-arrival-order-of-its-premises
+  (tu/with-terms [registered_student licensed_practitioner Orrin]
+    (let [before2030 (slice '(IntervalBeforeFn (InstantFn 2030 1 1 0 0 0)))
+          types [(list 'unary_predicate registered_student)
+                 (list 'genl registered_student 'person)
+                 (list 'time_varying_relation registered_student)
+                 (list 'unary_predicate licensed_practitioner)
+                 (list 'genl licensed_practitioner 'person)
+                 (list 'time_varying_relation licensed_practitioner)]
+          core [(list 'diachronicallyDisjoint registered_student licensed_practitioner)
+                (list registered_student Orrin)
+                (list licensed_practitioner Orrin)]
+          place (fn [s] (if (= 'diachronicallyDisjoint (first s)) before2030 U))
+          rng (java.util.Random. 42)
+          sampled (into [] (comp (map (fn [_] (tu/shuffled rng (into types core))))
+                                 (distinct))
+                        (range 24))
+          orders (concat (tu/permutations core) sampled)]
+      (doseq [order orders]
+        (let [hs (mapv (fn [s] (v/assert kb s (place s))) order)
+              rs (clashes-naming kb Orrin)]
+          (is (= 1 (count rs)) (str order))
+          (is (= #{:diachronic} (set (map :kind rs))) (str order))
+          (run! #(v/retract! kb %) hs)))
+      (is (= 30 (count orders)) "the six core orders and the 24 sampled ones"))))
 
 (tu/deftest-kb a-rigid-but-non-eternal-fact-in-one-year-slice-is-unknown-in-an-unrelated-year
   ;; The contrast: person carries (time_invariant_relation person) in organism.txt but no
@@ -1949,7 +2054,7 @@
           f   (list StateFn Thing)]
       (v/assert kb (list 'result StateFn 'fluent) U)
       (doseq [s [(list 'time_point T1) (list 'time_point T2) (list 'instantBefore T1 T2)
-                 (list 'causal_event Start) (list 'happens Start T1)
+                 (list 'event Start) (list 'happens Start T1)
                  (list 'initiates Start f T1)]]
         (v/assert kb s ctx))
       (testing "CxChange inertia runs over the narrative: the started state holds at T2"
@@ -1967,7 +2072,7 @@
           t2  '(InstantFn 2000 9 1 12 0 0)]
       (v/assert kb (list 'result StateFn 'fluent) U)
       (doseq [s [(list 'time_point t1) (list 'time_point t2) (list 'instantBefore t1 t2)
-                 (list 'causal_event Start) (list 'happens Start t1)
+                 (list 'event Start) (list 'happens Start t1)
                  (list 'initiates Start f t1)]]
         (v/assert kb s ctx))
       (testing "CxChange inertia runs over the dated narrative: the started state holds at the later moment"
@@ -1983,7 +2088,7 @@
           f   (list StateFn Thing)]
       (v/assert kb (list 'result StateFn 'fluent) U)
       (doseq [s [(list 'time_point T1) (list 'time_point T2) (list 'instantBefore T1 T2)
-                 (list 'causal_event Start) (list 'happens Start T1)
+                 (list 'event Start) (list 'happens Start T1)
                  (list 'initiates Start f T1)]]
         (v/assert kb s ctx))
       (testing "CxChange inertia runs over the narrative: the started state holds at T2"
@@ -2571,13 +2676,14 @@
              (cx-of kb (v/assert kb (list q) (slice CxStory '(TimeIntersectionFn (YearFn 2000)
                                                                                  (MonthFn 2000 1))))))))))
 
-(tu/deftest-kb ^:red cxtimefns-second-argument-is-typed-a-time
+(tu/deftest-kb cxtimefns-second-argument-is-typed-a-time
   ;; The time-dimension twin of a-slice-of-a-slice-in-cxtimefns-first-argument-is-the-slice-at-the-intersection:
-  ;; CxTimeFn's second argument is untyped today, so a write into a slice keyed by a context or by a
-  ;; number is stored like any other.  A slice is keyed by a time.
+  ;; CxTimeFn's second argument is a time, so a write into a slice keyed by a context or by a
+  ;; number is refused for its argument type; `(context CxStory)` is stated for the check.
   (declare-cxtimefn! kb)
   (tu/with-terms [p q CxStory]
     (monads! kb CxStory)
+    (v/assert kb (list 'context CxStory) U)
     (testing "control: a write into a slice keyed by a time is stored"
       (is (= :answered (refusal-type #(v/assert kb (list p) (slice CxStory '(YearFn 2000)))))))
     (testing "a write into a slice keyed by a context is refused for its argument type"
@@ -2898,7 +3004,7 @@
   "In `ctx`, state that `event` happened at `instant` and `effect` (initiates or
   terminates) `fluent` there."
   [kb ctx event effect fluent instant]
-  (doseq [s [(list 'causal_event event) (list 'happens event instant)
+  (doseq [s [(list 'event event) (list 'happens event instant)
              (list effect event fluent instant)]]
     (v/assert kb s ctx)))
 
@@ -3086,12 +3192,13 @@
 (tu/deftest-kb w-is-derived-after-saturday-from-its-tightest-lower-bound-and-never-as-an-exact-instant
   ;; W read at no earlier than 09:00 on Saturday 17 October 2026.  The tightest known lower
   ;; bound on W is that reading, which falls after the start of Saturday, so W does too.
-  ;; Nothing bounds W from above, so no instant is derived equal to W.  A reading on
-  ;; 1 January 2027 moves the bound, and still no instant is derived equal to W.
+  ;; Nothing bounds W from above, so no instant is derived equal to W; W's six own points
+  ;; equal it, minted `(time_point W)`.  A reading on 1 January 2027 moves the bound.
   (v/add-reasoner kb :point :calendar :tightest-start-bound)
   (let [saturday '(InstantFn 2026 10 17 0 0 0)
         bound    #(v/ask kb (list 'tightestStartBoundOf W '?b) U)
-        exact    #(remove #{W} (map '?t (v/ask kb (list 'instantEqual W '?t) U)))]
+        exact    #(remove (fn [t] (or (= W t) (= W (tp/thing-of t))))
+                          (map '?t (v/ask kb (list 'instantEqual W '?t) U)))]
     (present! kb)
     (reading! kb [2026 10 17 9 0 0])
     (testing "the tightest known lower bound on W is the reading, after the start of Saturday"
@@ -4179,7 +4286,7 @@
                              [(list 'instantBefore T0 T1) (list 'instantBefore T1 T15)
                               (list 'instantBefore T15 T2) (list 'instantBefore T2 T3)
                               (list 'initially draft)
-                              (list 'causal_event Promote) (list 'causal_event Demote)
+                              (list 'event Promote) (list 'event Demote)
                               (list 'happens Promote T1)
                               (list 'initiates Promote ready T1)
                               (list 'terminates Promote draft T1)
@@ -4211,12 +4318,12 @@
          (let [f   (list StateFn Doc)
                ctx (narrative! kb
                                (concat
-                                [(list 'result StateFn 'fluent) (list 'causal_event Stop)
+                                [(list 'result StateFn 'fluent) (list 'event Stop)
                                  (list 'instantBefore T1 T2)]
                                 (for [t [T1 T2 Tx]] (list 'time_point t))
                                 (when vague? [(list 'indeterminate_term Tx)])
                                 (if started?
-                                  [(list 'causal_event Start) (list 'happens Start T1)
+                                  [(list 'event Start) (list 'happens Start T1)
                                    (list 'initiates Start f T1)]
                                   [(list 'initially f)])))
                row (str (if vague?
@@ -4246,7 +4353,7 @@
                              [(list 'instantBefore t0 t1) (list 'instantBefore t1 t15)
                               (list 'instantBefore t15 t2) (list 'instantBefore t2 t3)
                               (list 'initially draft)
-                              (list 'causal_event Promote) (list 'causal_event Demote)
+                              (list 'event Promote) (list 'event Demote)
                               (list 'happens Promote t1)
                               (list 'initiates Promote ready t1)
                               (list 'terminates Promote draft t1)
@@ -4282,7 +4389,7 @@
                              [(list 'instantBefore T0 T1) (list 'instantBefore T1 T15)
                               (list 'instantBefore T15 T2) (list 'instantBefore T2 T3)
                               (list 'initially draft)
-                              (list 'causal_event Promote) (list 'causal_event Demote)
+                              (list 'event Promote) (list 'event Demote)
                               (list 'happens Promote T1)
                               (list 'initiates Promote ready T1)
                               (list 'terminates Promote draft T1)
@@ -4317,7 +4424,7 @@
                   (for [t [T1 T2 T2b T3]] (list 'time_point t))
                   [(list 'instantBefore T1 T2) (list 'instantEqual T2 T2b)
                    (list 'instantBefore T2b T3)
-                   (list 'causal_event Start) (list 'causal_event Stop)
+                   (list 'event Start) (list 'event Stop)
                    (list 'happens Start T1) (list 'initiates Start f T1)
                    (list 'happens Stop T2) (list 'terminates Stop f T2)]))
      f T1 T3]))

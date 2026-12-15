@@ -1815,11 +1815,9 @@
       (finally (doseq [^java.io.File x (reverse (file-seq d))] (.delete x))))))
 
 (deftest the-parked-poll-ceiling-stays-under-the-thread-pool
-  ;; Two numbers that have to stay related, and were not.  A parked long poll holds one
-  ;; HTTP worker for the length of its wait, so with the pool implicit at ring's default
-  ;; 50 and the subscription ceiling at 64, a caller doing exactly what the feature is
-  ;; for could saturate the daemon: 55 parked polls took `/health` from 62 ms to 26 s,
-  ;; and one subscription was enough, since nothing bounded polls per token.
+  ;; Two numbers that have to stay related.  A parked long poll holds one HTTP worker for
+  ;; the length of its wait, so the pool is stated rather than defaulted; the measurement
+  ;; behind that is docs/defenses.md's.
   (testing "the pool is stated rather than defaulted, so the pair can be checked at all"
     (is (pos-int? serve/http-threads)))
   (testing "and the parked ceiling leaves the daemon threads to answer everything else"
@@ -1836,8 +1834,5 @@
         (is (re-find #":max-threads http-threads" c) c)))))
 
 (deftest the-client-mirrors-the-daemons-wait-ceiling
-  ;; `vaelii.host.client` carries its own copy rather than requiring the daemon's, which
-  ;; would pull the whole engine onto the classpath of a client whose point is not
-  ;; needing it.  A mirrored constant drifts unless something says otherwise.
   (is (= sub/max-wait-ms @(resolve 'vaelii.host.client/max-wait-ms))
       "the client extends its read timeout by what the daemon will actually wait"))

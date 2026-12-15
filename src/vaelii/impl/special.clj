@@ -55,6 +55,7 @@
             [vaelii.impl.decide :as decide]
             [vaelii.impl.decide.argument :as argument]
             [vaelii.impl.decide.arity :as arity]
+            [vaelii.impl.decide.membership :as membership]
             [vaelii.impl.decide.tuple :as tuple]
             [vaelii.impl.disk.durability :as dur]
             [vaelii.impl.except :as exc]
@@ -435,20 +436,44 @@
         (recheck-preserving-along kb pred)
         (recheck-arg-inferred kb pred trigger)))))
 
+(defn- extent-support
+  "The handles a symbol thing's extent pair rests on, for the replacing source `sentence`
+  to name.  They are the `(arg StartFn 1 temporal)` and `(arg EndFn 1 temporal)`
+  declarations, and the `(temporal X)` handles of a `(time_point X)` membership's ground
+  subject.  Read at any context: the walk over their dependents over-approximates, and
+  each candidate is re-decided at its firing's placement."
+  [kb sentence]
+  (let [decls (into #{}
+                    (mapcat (fn [f]
+                              (map first (res/matches-visible kb (list 'arg f 1 'temporal) '?ctx))))
+                    '[StartFn EndFn])
+        x     (when (and (sequential? sentence) (= 2 (count sentence))
+                         (= 'time_point (first sentence)))
+                (second sentence))]
+    (if (and (symbol? x) (not (sx/variable? x)))
+      (into decls (map first) (res/matches-visible kb (list 'temporal x) '?ctx))
+      decls)))
+
 (defn- recheck-on-qualitative
   "Queue for `chain/entailment-withdrawn?` every forward rule on a predicate of each
   calculus a sentence on `pred` moves (`qkb/calculi-triggered-by`).  `pred` is a fact's
   underlying body's functor or a `genl` edge's supertype.  The `::entailment` marker, not
   the sentence, is the trigger: a constraint anywhere moves what the network entails
-  everywhere."
-  [kb pred]
+  everywhere.  A datum on a `:replacing-sources` predicate can replace a narrowing's
+  constraint, which may withdraw a standing firing.  So the rule is also queued with
+  `::entailment-support`, carrying the handles that constraint rested on
+  (`extent-support`), and the settle re-decides the firings that name one."
+  [kb pred sentence]
   (when-let [calcs (qkb/calculi-triggered-by kb pred)]
-    (let [idx (:index kb)]
-      (mark-recheck kb
-                    (into #{} (comp (mapcat :predicates)
-                                    (mapcat #(reads/as-stored-rules-by-antecedent-global idx %)))
-                          calcs)
-                    ::entailment))))
+    (let [idx       (:index kb)
+          rules-of  (fn [cs] (into #{} (comp (mapcat :predicates)
+                                             (mapcat #(reads/as-stored-rules-by-antecedent-global idx %)))
+                                   cs))
+          replacing (filterv #(contains? (set (:replacing-sources %)) pred) calcs)]
+      (mark-recheck kb (rules-of calcs) ::entailment)
+      (when (seq replacing)
+        (mark-recheck kb (rules-of replacing)
+                      {::entailment-support (extent-support kb sentence)})))))
 
 (defn- recheck-typed-admission
   "A membership `(t x)` arrived or left, or a `(genl sub t)` edge moved what is a `t`:
@@ -776,7 +801,7 @@
       (recheck-on-predicate kb (nm/functor b) sentence))
     (recheck-declaration kb (or b sentence))
     (repost-negates-denial-rules kb (or b sentence))
-    (recheck-on-qualitative kb (nm/functor (or b sentence)))
+    (recheck-on-qualitative kb (nm/functor (or b sentence)) (or b sentence))
     (recheck-on-computed kb (nm/functor (or b sentence)) (or b sentence))
     (recheck-on-separation kb (or b sentence))
     (recheck-preserving-firings kb (or b sentence))
@@ -964,7 +989,7 @@
         (mark-recheck kb (composed-exception-rules kb [super]) :all))
       (recheck-negated-exceptions kb sub)
       (recheck-preserving-along kb 'genl))
-    (recheck-on-qualitative kb super)
+    (recheck-on-qualitative kb super (list 'genl sub super))
     (recheck-typed-admission kb super)))
 
 (defn arrival-releasable-rule?
@@ -2086,7 +2111,9 @@
                       ;; `was-in?` records whether `h2` is already believed by another support,
                       ;; read before this justification is added.  It is an O(1) fixpoint read
                       ;; (`jtms/in?`), not an index read, and the cascade below reads it.
-                      was-in? (jtms/in? (reasoning/tms kb) h2)]
+                      was-in? (jtms/in? (reasoning/tms kb) h2)
+                      edge-led? (and (not new?) (membership-shaped? sentence)
+                                     (exc/edge-read-only? (reasoning/tms kb) h2))]
                   (when (and memo (or new? (and fresh? (not was-in?))))
                     (vreset! memo {}))
                   (when fresh?
@@ -2101,6 +2128,7 @@
                       ;; (`observe/*fired-sink*`) does not take a mint
                       (binding [observe/*fired-sink* nil]
                         (jtms/add-justification (reasoning/tms kb) just))
+                      (when edge-led? (membership/note-replan kb (second sentence)))
                       (when-not class? (post-mint! (:index kb) sentence context h2))
                       ;; the route this pair named before is replaced; `just` holds the
                       ;; mint up, so the drop sweeps nothing and only the records go
@@ -3115,6 +3143,22 @@
   [kb]
   (let [[old] (swap-vals! (reasoning/mint-queues kb) dissoc :departed)]
     (:departed old)))
+
+(defn note-unit-row-left!
+  "Queue the stored tuple members naming the unit a departing unit-table row `sentex`
+  declares, for the tuple family to place their nogoods again (`tuple/note-members`).
+  A clash the row excluded returns when the row leaves, as `chain/unit-row-members`
+  reads the rows stored when one arrives.  Called from `integrate/sentex-removed!`."
+  [kb sentex]
+  (let [s (sx/sentence-of sentex)]
+    (when (and (seq? s) (symbol? (second s))
+               (contains? provers/unit-table-predicates (first s)))
+      (let [idx (:index kb)
+            c   @(reasoning/nogood-candidates kb)]
+        (tuple/note-members kb (into #{}
+                                     (comp (mapcat #(reads/as-stored-with-term idx %))
+                                           (filter #(tuple/member? kb c %)))
+                                     [(second s)]))))))
 
 (def ^:dynamic *release-withheld?*
   "False under `*bulk-load?*` and in the settles an open, a recover or an upgrade runs,
@@ -7739,6 +7783,16 @@
                :rebuild      (fn [tax {[_ a b] :sentence id :id ctx :context}]
                                (tax/add-disjoint tax a b id ctx))
                :wff          wff/disjoint-problems}
+    'diachronicallyDisjoint
+    {:integrate    (fn [kb sx h]
+                     (let [[_ a b] (:sentence sx)]
+                       (tax/add-diachronic (reasoning/taxonomy kb) a b h (:context sx))))
+     :disintegrate (fn [kb sx]
+                     (let [[_ a b] (:sentence sx)]
+                       (tax/del-diachronic! (reasoning/taxonomy kb) a b (:id sx))))
+     :rebuild      (fn [tax {[_ a b] :sentence id :id ctx :context}]
+                     (tax/add-diachronic tax a b id ctx))
+     :wff          wff/type-pair-problems}
     'disjoint_metatype
     {:integrate    (fn [kb sx h]
                      (let [[_ m] (:sentence sx)]
@@ -7789,23 +7843,8 @@
      :rebuild      (fn [tax {[_ a b] :sentence id :id ctx :context}]
                      (tax/add-sib-exception tax a b id ctx))
      :wff          wff/type-pair-problems}
-    ;; `(arity P n)` is read by the per-assert arity check, so it is cached like the
-    ;; other declarations the engine interprets rather than re-queried per assertion.
-    ;; No `:wff` arm: the arity of `arity` is what would check it.
-    'arity
-    {:integrate    (fn [kb sx h]
-                     (let [[_ pred n] (:sentence sx)]
-                       (when (and (symbol? pred) (integer? n))
-                         (tax/add-arity (reasoning/taxonomy kb) pred n h (:context sx)))))
-     :disintegrate (fn [kb sx]
-                     (let [[_ pred n] (:sentence sx)]
-                       (when (and (symbol? pred) (integer? n))
-                         (tax/del-arity! (reasoning/taxonomy kb) pred n (:id sx)))))
-     :rebuild      (fn [tax {[_ pred n] :sentence id :id ctx :context}]
-                     (when (and (symbol? pred) (integer? n))
-                       (tax/add-arity tax pred n id ctx)))}
-    ;; `(functionalInArg P n)` is cached as `arity` is, because the definitional checks read
-    ;; it on every assert.  It is read up the hierarchy (`tax/functional-in-arg-over`),
+    ;; `(functionalInArg P n)` is cached because the definitional checks read it on every
+    ;; assert.  It is read up the hierarchy (`tax/functional-in-arg-over`),
     ;; where `transitiveInArg` is read for the goal's own predicate, so it does not go
     ;; through `prop-entry`.
     'functionalInArg

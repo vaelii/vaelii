@@ -3,15 +3,7 @@
 (ns vaelii.budget-test
   "Resource-bounded / anytime inference: `budget/collect` as the partial-result
   contract over a lazy stream, and its wiring into `ask-within` / `prove-within` /
-  `resume`.  The invariants under test:
-
-    * a generous budget runs dry (`:complete`) and equals the unbounded answer;
-    * a tight budget returns a *prefix* and a `:resume` continuation, so
-      concatenating results across `resume` reconstructs the whole answer;
-    * bounding never over-realizes (it terminates on an infinite source);
-    * `:max-cost` is qualitative — it drops whole prover tiers before the search;
-    * `:max-depth` prunes the DFS's rule expansion, and `:max-term-growth` raises its
-      other termination guard."
+  `resume`.  See docs/anytime.md."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.budget :as budget]
@@ -564,3 +556,24 @@
          (try (budget/metered (budget/meter {:max-ms 0})
                               #(budget/check-deadline! budget/*deadline*))
               (catch clojure.lang.ExceptionInfo e (budget/exhausted e))))))
+
+(tu/deftest-kb the-first-anytime-step-carries-unmentioned-and-a-resumed-step-omits-it
+  "The key describes the goal, which a resume does not change, so it rides the first
+  step's result only.  `(unknown (typoRel A A))` holds with one answer, so `:max-results
+  1` caps the step and leaves a continuation to resume."
+  (tu/with-terms [Ann CxWell]
+    (let [goal (list 'unknown (list 'typoRel Ann Ann))
+          r1   (v/ask-within kb goal CxWell {:max-results 1})]
+      (is (= [{}] (:results r1)))
+      (is (= :capped (:status r1)))
+      (is (= [{:predicate 'typoRel :stored-in nil}] (:unmentioned r1)))
+      (let [r2 (v/resume r1 nil)]
+        (is (= :complete (:status r2)))
+        (is (not (contains? r2 :unmentioned)) "a resumed step omits it")))))
+
+(tu/deftest-kb a-prove-within-step-carries-unmentioned-on-either-engine
+  (tu/with-terms [Ann CxWell]
+    (let [goal (list 'typoRel Ann Ann)
+          want [{:predicate 'typoRel :stored-in nil}]]
+      (is (= want (:unmentioned (v/prove-within kb goal CxWell {}))))
+      (is (= want (:unmentioned (v/prove-within kb goal CxWell {:max-depth 2})))))))

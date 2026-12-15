@@ -385,7 +385,7 @@
     :budget-exhausted :canonical-mismatch
     :choice-head-not-positive
     :compaction-failed :complement :cover :creator-mismatch :cross-origin :daemon-error :damaged-dictionary
-    :damaged-frame :definitional-clash :derived-only :disallowed-class
+    :damaged-frame :definitional-clash :derived-only :diachronic :disallowed-class
     :disjoint :disjunction-too-wide :disk-locked :duplicate-handle :duplicate-tokens :error
     :exact-present :exception-not-closed :export-busy :forbidden-context :fork-base-overlap :frozen-base :functional
     :handle-ceiling :incompatible-terms
@@ -402,7 +402,8 @@
     :not-a-report :not-found :not-ground :not-in-process :not-pg-snapshot :not-range-restricted :not-sealed :not-stratified
     :not-watchable :not-well-formed :not-writable :over-ceiling :owed-record-ahead :path-not-served :pattern-too-costly
     :quantifier-not-local :quoted-arg-type
-    :reasoner-mismatch :record-edit-unsupported :reserved-term :reset :role-change :shape
+    :reasoner-mismatch :record-edit-unsupported :reserved-term :reset :role-change
+    :rollback-failed :shape
     :shipped-term :short-transfer :shutdown-abort :solver-failed
     :solver-unavailable
     :stacked-batch

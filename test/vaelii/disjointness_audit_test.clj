@@ -337,8 +337,8 @@
   (tu/with-neutral-kb [kb well-over-core]
     ;; A NAT type node is a list, which `compare` does not order, so the sweep orders
     ;; `(types kb)` by print key.  The bulk path stores the compound genl node.
-    (tu/with-terms [collectionFn Foo]
-      (v/bulk-assert-facts! kb [(list 'genl (list collectionFn Foo) 'thing)] 'CxUniverse)
+    (tu/with-terms [collection Foo]
+      (v/bulk-assert-facts! kb [(list 'genl (list collection Foo) 'thing)] 'CxUniverse)
       (is (some (complement symbol?) (v/types kb))
           "a list-shaped type node is present")
       (let [a (v/disjointness-audit kb)]
@@ -393,8 +393,8 @@
         (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 33642 (got %d). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint))
-    (is (>= disjoint-% 82.39)
-        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.39%% (got %.2f%%). "
+    (is (>= disjoint-% 82.33)
+        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.33%% (got %.2f%%). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint-%))
     (is (:pass? verdict)

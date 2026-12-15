@@ -177,6 +177,26 @@
                    (is (nil? (get (sync/held kb) [context form])))
                    (is (= in-sync (sync/plan kb lowered))))))))
 
+(deftest a-rule-held-monotonic-backward-shipped-forward-default-restates-in-one-sync
+  (let [{:keys [context form]} (shipped-form 'CxKinship forward-rule?)
+        rule (second form)
+        held (list 'set/monotonic rule)]
+    (in-orders :strength
+               {"held backward" [#(retract-held! % context form)
+                                 #(v/assert % rule context {:strength :monotonic})]}
+               (fn [kb]
+                 (is (= [{:context context :form held
+                          :handles (:handles (get (sync/held kb) [context held]))}]
+                        (:remove (sync/plan kb @ships)))
+                     "the forward :add cannot lower the held strength, so the record is retracted")
+                 (is (= [{:context context :form form}] (:add (sync/plan kb @ships))))
+                 (is (= {:added 1 :removed 1 :refused []} (sync/sync! kb @ships)))
+                 (let [sx (v/sentex kb (v/handle-of kb rule context))]
+                   (is (= :default (:strength sx)) "the shipped strength replaces the held one")
+                   (is (contains? (:engines sx) :forward) "the rule runs forward"))
+                 (is (= in-sync (sync/plan kb @ships))
+                     "one sync converges; a second has nothing to do")))))
+
 (deftest a-premise-naming-a-term-the-engine-does-not-ship-survives-the-sync
   (let [fact '(unary_predicate shipped_authored_kind)
         rule '(implies (bird ?x) (shipped_flagged ?x))]

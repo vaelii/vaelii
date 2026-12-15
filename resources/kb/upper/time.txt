@@ -212,7 +212,7 @@
 (arg calendarDay 4 time_interval)
 
 (comment diachronicallyDisjoint
-         "(diachronicallyDisjoint ?type1 ?type2) means that nothing is an instance of both types at the same time, though one thing can be an instance of each at different times: caterpillar and butterfly, a child and an adult. disjoint is a genl of it, because never sharing an instance means never sharing one at once. Stated and queryable, not enforced: memberships are checked without time, so the engine cannot yet tell an instance that is both at once from one that is each in turn.")
+         "(diachronicallyDisjoint ?type1 ?type2) means that nothing is an instance of both types at the same time, though one thing can be an instance of each at different times: caterpillar and butterfly, a child and an adult. disjoint is a genl of it, because never sharing an instance means never sharing one at once. The engine places a clash when one term holds both types in contexts whose times meet, and places none when the two memberships hold in slices that share no time. A disjoint pair clashes wherever both memberships hold, whatever their times. See docs/time.md.")
 (set/monotonic (symmetric diachronicallyDisjoint))
 (set/monotonic (type_relation_predicate diachronicallyDisjoint))
 (set/monotonic (time_agnostic_relation diachronicallyDisjoint))
@@ -273,13 +273,24 @@
 (arg earliestStartOf 2 time_point)
 
 (comment EndFn
-         "(EndFn ?thing) means the moment ?thing ends, the second of its two sharp points with StartFn. Instant relations over it order ?thing against other things and against calendar moments, and an Allen relation between two things is read off their StartFn and EndFn points. It falls after (StartFn ?thing). For a calendar term it is the first moment of the next term at the same precision, so (EndFn (YearFn 1999)) and (StartFn (YearFn 2000)) are the same moment. For a moment spelled as a term, an (InstantFn …) term or another point, it is that moment. A symbol ?thing has extent even when it is a time_point, so (EndFn Noon) of a symbol moment Noon is not Noon. See docs/time.md.")
-(implementationNote EndFn "The instant network orders it after (StartFn ?thing).")
+         "(EndFn ?thing) means the moment ?thing ends, the second of its two sharp points with StartFn. Instant relations over it order ?thing against other things and against calendar moments, and an Allen relation between two things is read off their StartFn and EndFn points. It falls after (StartFn ?thing). For a calendar term it is the first moment of the next term at the same precision, so (EndFn (YearFn 1999)) and (StartFn (YearFn 2000)) are the same moment. For a moment spelled as a term, an (InstantFn …) term or another point, it is that moment. A symbol ?thing a believed (time_point ?thing) membership covers is a moment, so (EndFn Noon) of a symbol moment Noon is Noon; any other symbol thing has extent and (EndFn ?thing) falls after (StartFn ?thing). See docs/time.md.")
+(implementationNote EndFn "The instant network orders it after (StartFn ?thing). A believed (time_point ?thing) membership makes it ?thing instead.")
 (unreifiable_function EndFn)
 (unary_function EndFn)
 (functionCorrespondingBinaryPredicate EndFn endOf)
 (arg EndFn 1 temporal)
 (result EndFn time_point)
+
+;; A temporal thing's start precedes its end.  The point network's KB-reading narrowing
+;; adds the extent, or equates a moment's six points with it, and this inert rule records
+;; the extent with the membership as its exception.  See docs/time.md, "The points of a
+;; temporal thing".
+(exceptWhen (time_point ?thing)
+  (set/inertRule (implies (temporal ?thing)
+                          (instantBefore (StartFn ?thing) (EndFn ?thing)))))
+
+(implementationNote temporal "The point network's KB-reading narrowing adds (StartFn ?thing) < (EndFn ?thing) for each symbol thing no believed (time_point ?thing) membership covers. The extent rests on the (arg StartFn 1 temporal) and (arg EndFn 1 temporal) declarations and on the thing's believed (temporal ?thing) membership.")
+(implementationNote time_point "The point network's KB-reading narrowing reads a believed (time_point ?thing) membership and equates ?thing's six points with it, the pair supported by the membership's handle.")
 
 (comment endOf
          "(endOf ?interval ?instant) means that ?instant is the moment ?interval ends. One of the interval's two bounding instants, the other being its startOf. What joins the interval algebra to the point algebra and to the metric constraints stated over instants: one interval before another is exactly its end instant before the other's start. For a calendar term it is the first moment of the next term at the same precision: the end of (YearFn 2000) is (InstantFn 2001 1 1 0 0 0). See docs/time.md.")
@@ -402,6 +413,7 @@
 (set/monotonic (eternal_predicate instantBefore))
 (arg instantBefore 1 time_point)
 (arg instantBefore 2 time_point)
+(implementationNote instantBefore "The point network's KB-reading narrowing adds (StartFn ?thing) < (EndFn ?thing) for each symbol thing no believed (time_point ?thing) membership covers. The extent rests on the (arg StartFn 1 temporal) and (arg EndFn 1 temporal) declarations and on the thing's believed (temporal ?thing) membership. The inert rule beside EndFn states that extent for a reader, and its exceptWhen names the membership that makes a moment.")
 
 (comment instantEqual
          "(instantEqual ?instant1 ?instant2) means that ?instant1 and ?instant2 are the same moment. The identity of the point algebra, and a claim about time rather than about the identity of the two terms, so it is not the equality closure's equals.")
@@ -678,7 +690,7 @@
 (set/inert (negates startedBy starts))
 
 (comment StartFn
-         "(StartFn ?thing) means the moment ?thing begins, the first of its two sharp points with EndFn. Instant relations over it order ?thing against other things and against calendar moments, and an Allen relation between two things is read off their StartFn and EndFn points. It falls before (EndFn ?thing). For a calendar term it is that term's first moment, so (StartFn (YearFn 2000)) is (InstantFn 2000 1 1 0 0 0). For a moment spelled as a term, an (InstantFn …) term or another point, it is that moment. A symbol ?thing has extent even when it is a time_point, so (StartFn Noon) of a symbol moment Noon is not Noon. See docs/time.md.")
+         "(StartFn ?thing) means the moment ?thing begins, the first of its two sharp points with EndFn. Instant relations over it order ?thing against other things and against calendar moments, and an Allen relation between two things is read off their StartFn and EndFn points. It falls before (EndFn ?thing). For a calendar term it is that term's first moment, so (StartFn (YearFn 2000)) is (InstantFn 2000 1 1 0 0 0). For a moment spelled as a term, an (InstantFn …) term or another point, it is that moment. A symbol ?thing a believed (time_point ?thing) membership covers is a moment, so (StartFn Noon) of a symbol moment Noon is Noon; any other symbol thing has extent and (StartFn ?thing) falls before (EndFn ?thing). See docs/time.md.")
 (implementationNote StartFn "The instant network orders it before (EndFn ?thing).")
 (unreifiable_function StartFn)
 (unary_function StartFn)

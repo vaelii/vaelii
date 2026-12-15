@@ -41,15 +41,9 @@
 (defn antecedent-key
   "The antecedent-index key an antecedent `literal` files under: its functor, or
   `[:not f]` for a negation whose body has functor `f`.  A `(stored S)` files under `S`'s key.
-
-  Keyed under the bare `not` every negated antecedent of every rule shares one bucket,
-  and each arriving negation decodes, and tries to match, every one of them;
-  keyed by the body's predicate an arriving `(not (p a))` reaches the rules with a
-  negated antecedent on `p` — and, through `trigger-keys`' genl walk, those on a genl of
-  `p`, which is the direction subsumption runs in under a negation.  A vector, so the key
-  can never collide with a predicate, which is always a symbol.  The same spelling on the
-  index side (`antecedent-keys`, every writer) and the trigger side
-  (`trigger-keys`)."
+  A vector, so the key can never collide with a predicate, which is always a symbol.  The
+  same spelling on the index side (`antecedent-keys`, every writer) and the trigger side
+  (`trigger-keys`); docs/indexing.md, \"The rule index\"."
   [literal]
   (let [literal (sx/read-literal literal)
         f       (nm/functor literal)]
@@ -72,10 +66,8 @@
 
 (defn antecedent-keys
   "`antecedent-key` of each of `antes` — a rule record's `:antecedent`, or the antecedents
-  `antecedent-predicates` splits off a sentence.  Every writer of the antecedent index
-  passes the record's `:antecedent` here, the add (`special/index-rule-sentex`,
-  `reindex`) and the removal (`special/disintegrate-sentex!`) alike, so the two compute
-  their keys from one input."
+  `antecedent-predicates` splits off a sentence.  Every writer of the antecedent index,
+  add and removal alike, computes its keys from this one input."
   [antes]
   (keep antecedent-key antes))
 
@@ -89,10 +81,8 @@
   "The antecedent keys of a rule `sentence` as `consequent-predicate` keys: what a rule
   reading those antecedents depends on, spelled as the thing that could satisfy it is filed.
   An `antecedent-key` names a negation by its body's predicate (`[:not flies]`), while a
-  conclusion `(not (flies ?x))` is filed under `not`.  A dependency lookup among concluders
-  must ask for `not`, or it reads an empty bucket and `checks/check-stratified` accepts a
-  negation cycle.  Coarser than the index key on purpose: every negated antecedent depends on
-  every negated conclusion, the safe direction (`checks/stratification-readers`)."
+  conclusion `(not (flies ?x))` is filed under `not`, so the two are coarser here on
+  purpose; docs/exceptions.md, \"The search\"."
   [sentence]
   (map #(if (vector? %) sx/not-functor %) (antecedent-predicates sentence)))
 
@@ -107,15 +97,11 @@
 
 (defn trigger-keys
   "The antecedent-index keys an arriving fact `sentence` triggers rules through, and the
-  trigger side of `antecedent-key`.
-
-  A positive fact triggers its predicate and its supertypes (`match1`'s subsumption).  A
-  negative fact `(not (p a))` entails `(not (q a))` for every spec `q` of `p`, so it triggers
-  `[:not q]` for each spec of its body's predicate.  Each side is the closure intersected with
-  the keys some stored rule reads (`reads/as-stored-rule-keys`), walking the smaller of a
-  membership test per closure term and one pass over the stored keys.  The spec walk stops at
-  the stored key count (`tax/specs-global-within`), and `(not (thing X))` takes the pass.  The
-  closures are unscoped, a superset that the placement narrows."
+  trigger side of `antecedent-key`: a positive fact its predicate and its supertypes, a
+  negative fact `[:not q]` for each spec `q` of its body's predicate.  Each side is the
+  closure intersected with the keys some stored rule reads (`reads/as-stored-rule-keys`),
+  walked from the smaller side; the closures are unscoped, a superset the placement
+  narrows.  docs/indexing.md, \"The rule index\"."
   [tax sentence index]
   (let [k (antecedent-key sentence)]
     (if (vector? k)
@@ -142,14 +128,9 @@
     (nm/functor c)))
 
 (defn consequent-predicate
-  "The predicate a rule concludes.
-
-  A **generator** concludes a rule, so its key is `implies` — reached by peeling the
-  `set/*Rule` wrapper first, because that wrapper belongs to the rule being generated
-  rather than to the generator (docs/generators.md).  Without the peel one generator
-  files under `set/defaultRule` and the next under `implies`, by nothing more than how
-  its generated rule happened to be written, and the single cell that answers *which rules
-  are generators* would answer for some of them."
+  "The predicate a rule concludes.  A **generator** concludes a rule, so its key is
+  `implies`, reached by peeling the `set/*Rule` wrapper first: that wrapper belongs to the
+  rule being generated rather than to the generator (docs/generators.md)."
   [sentence]
   (consequent-key (consequent sentence)))
 
@@ -230,14 +211,10 @@
   (boolean (seq (naf-antecedents sentex))))
 
 (def different-flip-predicates
-  "The predicates a fact can arrive on that flips a `(different …)` antecedent.  `different`
-  is negation as failure over the equality closure and over the `indeterminate_term` category,
-  whose members are exempt from the unique-name assumption.  A merge ends a difference and
-  identifying an indeterminate term starts one, so a rule reading `different` owes a re-check
-  in both directions.  A subkind of the category needs no entry, since
-  `special/recheck-on-predicate` fans a predicate up its `genls-global` closure.  `genl` is here
-  because the edge makes a kind indeterminate; a skolem is not, since its membership is minted.
-  This is the set `checks/negative-predicates` runs the stratification edge to."
+  "The predicates a fact can arrive on that flips a `(different …)` antecedent: an equality
+  relation, the `indeterminate_term` category and its kinds, and `genl`, whose edge makes a
+  kind indeterminate.  A skolem is not here, since its membership is minted.  This is the set
+  `checks/negative-predicates` runs the stratification edge to; docs/predall.md."
   '#{rewriteOf sameAs equals indeterminate_term genl})
 
 (defn different-antecedents
@@ -268,12 +245,10 @@
 
 (defn watched-literals
   "The literals a re-check watches for query literal `q`, an `unknown` antecedent's query
-  or an `exceptWhen` conjunct: each query-operator frame peeled, recursively, to what it
-  reads (an `unknown`'s conjuncts, a `thereExists`'s body, a `forall`'s desugared NAF, an
-  aggregate's census body, an `and`'s conjuncts), and anything else as itself.  No sentex
-  is stored under a query operator's functor, so no fact arrives on one.  A `not` frame is
-  not peeled, because `special/recheck-on-sentence` keys an arriving `(not S)` under `not`
-  too (docs/naf.md, \"`S` may be a conjunction\")."
+  or an `exceptWhen` conjunct: each query-operator frame peeled recursively to what it
+  reads, and anything else as itself.  A `not` frame is not peeled, because
+  `special/recheck-on-sentence` keys an arriving `(not S)` under `not` too (docs/naf.md,
+  \"`S` may be a conjunction\")."
   [q]
   (cond
     (sx/unknown? q)      (mapcat watched-literals (sx/naf-query-conjuncts q))
@@ -411,11 +386,9 @@
 
 (defn closed-extent-query-predicates
   "The predicates of the `(not (P …))` literals a re-check watches in `queries`
-  (`watched-literals`) on which `tx` declares a closed extent (`closed-extent-declared?`).
-  These are the extra re-check keys and negative edges of a closed-extent negative inside
-  an `unknown` antecedent, an aggregate body or an `exceptWhen` query: the literal is
-  posted under `not`, and
-  a `(P …)` arriving or leaving moves it while posting under `P` alone."
+  (`watched-literals`) on which `tx` declares a closed extent (`closed-extent-declared?`):
+  the extra re-check keys and negative edges of a closed-extent negative nested in an
+  `unknown` antecedent, an aggregate body or an `exceptWhen` query (docs/naf.md)."
   [tx queries]
   (distinct (for [l     (mapcat watched-literals queries)
                   :when (negative-literal? l)
@@ -434,12 +407,10 @@
 
 (defn separation-denial-predicates
   "The types a separation's denial can move a negated literal of `queries` on, as the
-  re-check index's extra keys: for each `(not (T …))` a re-check watches
-  (`watched-literals`) with a unary `T`, every type a declaration separates `T` from
-  (`tax/separating-partners`, read unscoped with no exception, a superset over every
-  reader).  `provers/DisjointnessNegationProver` answers `(not (T x))` from a membership
-  `(S x)` of a type below one of them, and the trigger fans an arriving `(S x)` out to
-  `S`'s supertypes (`special/recheck-on-predicate`), so a rule posted under them is
+  re-check index's extra keys: for each `(not (T …))` a re-check watches with a unary `T`,
+  every type a declaration separates `T` from (`tax/separating-partners`, unscoped, a
+  superset over every reader).  `provers/DisjointnessNegationProver` answers `(not (T x))`
+  from a membership `(S x)` of a type below one of them, so a rule posted under them is
   re-checked when such a membership arrives or leaves.  Empty for a `T` no separation
   reaches."
   [tx queries]
@@ -462,12 +433,10 @@
 (defn negates-denial-predicates
   "The predicates a `negates` declaration's denial can move a negated literal of
   `queries` on, as the re-check index's extra keys: for each `(not (P …))` a re-check
-  watches (`watched-literals`), every predicate declared to negate `P` or a supertype of
-  it (`tax/negates-over`, unscoped, a superset over every reader).
+  watches, every predicate declared to negate `P` or a supertype of it
+  (`tax/negates-over`, unscoped, a superset over every reader).
   `provers/NegatesProver` answers `(not (P …))` from a believed tuple of such a
-  predicate's spec subtree, and the trigger fans the tuple up to the predicate
-  (`special/recheck-on-predicate`).  Empty, off one map read, on a KB declaring no
-  `negates`."
+  predicate's spec subtree.  Empty, off one map read, on a KB declaring no `negates`."
   [tx queries]
   (if-not (tax/negates? tx)
     ()
@@ -494,13 +463,9 @@
 
 (defn exception-arrival-releasable?
   "Can an arriving fact both impose and lift the exception `queries` (a rule's
-  `provers/rule-exceptions`)?  An exception blocks while it holds, so a literal it reads
-  under an even number of `unknown`s is one an arrival makes hold, and one under an odd
-  number is one an arrival makes fail.  With both, a block one arrival imposed is swept
-  rather than refused, and a later arrival can lift it with no refusal to read, so the
-  rule is owed a re-join as `arrival-releasable?` owes one.  An aggregate moves either way
-  on its own.  An exception of one polarity is not: a block an arrival imposes is never
-  lifted by one, and a block a retraction imposed is re-chained by the sweep."
+  `provers/rule-exceptions`)?  True when an aggregate moves either way on its own, or when
+  a literal under an even number of `unknown`s sits beside one under an odd number.
+  docs/exceptions.md, \"Re-chaining what was released, not what was touched\"."
   [queries]
   (let [pols (volatile! #{})]
     (letfn [(walk [q pos?]
@@ -516,22 +481,20 @@
 (defn arrival-releasable?
   "Can an arriving fact *release* one of this rule's re-check conditions rather than
   only impose one?  True for an **aggregate** and for a **nested** NAF.  Read by the
-  settle loop, which owes such a rule a re-join, and by the `genlCx` and equality edge
-  triggers, which skip their firing-side narrowing for it (docs/exceptions.md,
-  \"Re-chaining what was released, not what was touched\")."
+  settle loop and by the `genlCx` and equality edge triggers, which skip their
+  firing-side narrowing for it (docs/exceptions.md, \"Re-chaining what was released, not
+  what was touched\")."
   [sentex]
   (or (has-aggregate? sentex) (has-nested-naf? sentex)))
 
 (defn recheck-predicates
   "The predicates whose change must re-check this rule for its own re-check conditions: the
   predicates its `unknown` antecedents and aggregate bodies mention, plus
-  `different-flip-predicates` where it reads `different`.  `special/rule-recheck-keys` adds a
+  `different-flip-predicates` where it reads `different`.  This is the key set the
+  `[:exception-index …]` index posts a rule under; `special/rule-recheck-keys` adds a
   closed-extent negative antecedent's keys, since those are a taxonomy read.  An exceptWhen
-  exception is registered under its rule by the meta-sentex's own indexing.  This is the key
-  set the `[:exception-index …]` index posts a rule under.  Each kind reads what the KB
-  believes at firing time, so a fact arriving on those predicates brings the firing back for
-  re-decision.  A `different` antecedent holds by the absence of a merge and has no support
-  handle, so the re-check is the only way to withdraw the firing (docs/predall.md)."
+  exception is registered under its rule by the meta-sentex's own indexing
+  (docs/indexing.md, \"4. The exception re-check index\")."
   [sentex]
   (distinct (concat (naf-predicates sentex)
                     (aggregate-predicates sentex)
@@ -540,8 +503,8 @@
 (defn nonempty-recheck-predicates
   "`[nonempty]` for a rule with a positive antecedent on `nonempty`, else nil: the key the
   re-check index posts the rule under.  `NonemptyProver` computes the antecedent from the
-  believed members of its type, so every membership re-checks the rule
-  (`special/recheck-nonempty-readers`) and no predicate of the rule names them."
+  believed members of its type, so every membership re-checks the rule and no predicate of
+  the rule names them."
   [sentex]
   (when (some #(and (sequential? %) (= 'nonempty (first %))) (:antecedent sentex))
     ['nonempty]))
@@ -562,7 +525,7 @@
   aggregate, plus every deferred literal reading a variable an aggregate writes or one
   of these writes in turn, so an `(evaluate ?d (+ ?n 1))` carries a later `(lessThan ?d
   9)` along.  `unknown` is not here: it binds nothing and is evaluated per placement as
-  `:naf`.  Asked on every join, so a rule without an aggregate costs one `some`."
+  `:naf` (docs/aggregate.md, \"Comparing the count\")."
   [antes]
   (if-not (some sx/aggregate? antes)
     []
@@ -599,34 +562,22 @@
 
 (defn inner-rule
   "The bare `(implies …)` inside any virtual rule wrappers (`set/*Rule` and
-  `exceptWhen`, which may nest in any order — a defeasible forward rule with an
-  exception).  The direction / default / assumption wrappers become record fields and
-  the exceptWhen becomes a meta-sentex, so the checks and the stored sentence both work
-  on this.
+  `exceptWhen`, which may nest in any order).  The direction / default / assumption
+  wrappers become record fields and the exceptWhen becomes a meta-sentex, so the checks
+  and the stored sentence both work on this.
 
   A `forall` antecedent is desugared here too (`sentex/desugar-forall-rule`), so every
-  pre-storage check — range restriction, closure, quantifier locality, stratification —
-  reads the nested NAF the constructor will store rather than the sugar it was written
-  with.  A stored rule holds no `forall`, so this is the identity on one."
+  pre-storage check reads the nested NAF the constructor will store rather than the sugar
+  it was written with.  A stored rule holds no `forall`, so this is the identity on one."
   [sentence]
   (let [[_ _ _ _ _ inner] (sx/peel-rule-wrapper sentence)]
     (sx/desugar-forall-rule inner)))
 
 ;; ---- cardinality bounds on choice heads ----------------------------------
-;; `(asp/atMost k ?v pattern)` bounds how many of the ground choice heads matching
-;; `pattern` a solve may set true — counting over the projected variable `?v` and
-;; grouping by the pattern's other variables, the way `agg/count` projects a variable.
-;; It is not an `(implies …)` rule, so it is normalized (below) into an ordinary
-;; hard/soft constraint rule whose consequent MARKER carries the operator and the bound:
-;;   (asp/atMost 6 ?c (empireBuild ?c transport))
-;;     -> (set/hardConstraint (implies (empireBuild ?c transport) (cardAtMost 6 ?c)))
-;; Everything downstream then treats it as the constraint rule it is — the trie key, the
-;; codec, and subsumption all distinguish `atMost 6` from `atMost 3` and from a bare twin
-;; because k and the operator ride the stored consequent, so none of them need a new arm.
-;; Only `solve-context` reads the marker back (`cardinality-of`) and grounds it to ONE
-;; solver cardinality atom rather than the `C(n, k+1)` subset nogoods a hand-written
-;; encoding needs (docs/solving.md).  A weighted bound `(asp/atMostSum k ?w ?v body)`
-;; rides `(sumAtMost k ?w ?v)` the same way, its body a conjunction like a minimize's.
+;; A bound is normalized (below) into an ordinary hard/soft constraint rule whose
+;; consequent MARKER carries the operator and the bound, so everything downstream treats
+;; it as the constraint rule it is; only `solve-context` reads the marker back
+;; (`cardinality-of`).  docs/solving.md.
 
 (def ^:private sum-markers
   "The consequent-marker functors a normalized weighted bound carries."
@@ -653,17 +604,10 @@
   (set/map-invert cardinality-wrappers))
 
 ;; ---- minimize objectives and soft-constraint priorities ------------------
-;; `asp/minimize` and a priority-tagged `set/softConstraint` are the answer-set
-;; *objective* surface — the weak-constraint counterpart to the hard/soft nogoods.  Like
-;; the cardinality bounds they normalize into an internal `set/softConstraint` whose
-;; consequent MARKER carries the extra operands (a priority level, and for a minimize the
-;; per-head weight variable), so nothing downstream needs a new rule arm: `solve-context`
-;; reads the marker back (`soft-cost-of`), and `edge/translate` already keys a minimize's
-;; objective level off the nogood's `:priority` and its per-literal weight off `[[v w]]`.
-;; A soft with no priority stays level-1 (`:priority 1`), unit weight, as every soft was
-;; before.  Distinct priorities become distinct lexicographic minimize levels, so a
-;; lower-priority tiebreak breaks ties among the higher objective's optima without the
-;; solver churning a plateau of equal-cost models (docs/solving.md).
+;; Like the cardinality bounds, these normalize into an internal `set/softConstraint`
+;; whose consequent MARKER carries the extra operands, so nothing downstream needs a new
+;; rule arm; `solve-context` reads the marker back (`soft-cost-of`).  A soft with no
+;; priority stays level-1 and unit weight.  docs/solving.md.
 
 (def minimize-marker
   "The consequent-marker functor a normalized `asp/minimize` carries:
@@ -1100,26 +1044,16 @@
                    " exception blocks what a rule concludes, and a fact concludes nothing")}))
 
 ;; ---- generators: a rule whose consequent is a rule -----------------------
-;; `(implies <antes> (implies <inner-antes> <inner-conseq>))` — a **generator**, whose
-;; firing generates the inner rule with its holes filled.  The scoping rule is
-;; computed, not annotated: the inner rule's variables that its enclosing antecedents
-;; also mention are **holes**, bound by the join and ground at mint; the rest are the
-;; generated rule's own, and belong to it.
-;;
-;; The nesting is not capped.  A generated rule may itself be a generator, and then the
-;; mint generates in turn — each level's firing grounds that level's holes and stores the
-;; level below it.  One reading decides every level, because the scoping rule composes:
-;; a variable belongs to the **outermost** level whose antecedents mention it, which is
-;; the level whose firing makes it ground.  See docs/generators.md.
+;; The inner rule's variables that its enclosing antecedents also mention are **holes**,
+;; bound by the join and ground at mint; the rest are the generated rule's own.  The
+;; nesting is not capped, and a variable belongs to the **outermost** level whose
+;; antecedents mention it.  docs/generators.md.
 
 (defn generated-rule
   "The bare rule form a generator's `consequent` generates — the `(implies …)` inside
   whatever `set/*Rule` wrapper the author put on it — or nil when the consequent
-  concludes a fact, which is every ordinary rule.
-
-  The wrapper is peeled here and *kept* by the caller that mints: it sets the
-  **generated** rule's direction, which is the only place a direction can be written for
-  a rule nobody types out."
+  concludes a fact.  The wrapper is peeled here and *kept* by the caller that mints: it
+  sets the **generated** rule's direction."
   [consequent]
   (let [inner (peek (sx/peel-rule-wrapper consequent))]
     (when (sx/implies? inner) inner)))
@@ -1137,15 +1071,10 @@
 
 (defn holes
   "The variables a generator's generated rule takes from the firing — those its
-  enclosing `antecedents` also mention, as a set.
-
-  Computed rather than declared, which is the whole reason a generator needs no
-  vocabulary of its own: sharing a variable name with the antecedents *is* how an
-  author says \"fill this in\", and the remaining variables are the generated rule's own
-  by the same token.  Two spellings cannot disagree, because there is only one.
-
-  One level's question.  Under nesting each level asks it of the level below, and
-  `nesting` carries the answers down as `:bound`."
+  enclosing `antecedents` also mention, as a set.  Computed rather than declared:
+  sharing a variable name with the antecedents is how an author says \"fill this in\",
+  and the remaining variables are the generated rule's own by the same token.  One
+  level's question; under nesting `nesting` carries the answers down as `:bound`."
   [antecedents generated]
   (let [ante-vars (into #{} (mapcat sx/form-vars antecedents))]
     (into #{} (filter ante-vars) (sx/form-vars generated))))
@@ -1158,12 +1087,10 @@
          :generated   …  ; the bare rule it generates, nil at the innermost level
          :bound       …} ; the variables an *enclosing* level's antecedents bind
 
-  An ordinary rule is one level, a generator two, with no cap.  `:bound` is accumulated on the
-  way down: every enclosing level has fired and substituted its holes before a level's rule is
-  stored, so those variables are ground there, may stand in functor position, and count as
-  bound for the innermost rule's range restriction.  The holes, the variable functors and the
-  range restriction are all read off these levels, so they agree about which level owns a
-  variable."
+  An ordinary rule is one level, a generator two, with no cap.  `:bound` is accumulated on
+  the way down: every enclosing level has fired and substituted its holes before a level's
+  rule is stored, so those variables are ground there, may stand in functor position, and
+  count as bound for the innermost rule's range restriction."
   [sentence]
   (loop [r (inner-rule sentence) bound #{} acc []]
     (let [as    (antecedents r)
@@ -1212,14 +1139,12 @@
 
 (defn range-problems
   "Why `antecedents => consequent` is not range-restricted, as a seq of problem strings, empty
-  when the rule is fine.  The value form, like the wff arms.  A head existential `(exists ?y C)`
-  exempts only its marked variables: the check runs over the inner `C` (docs/skolem.md).
+  when the rule is fine.  A head existential `(exists ?y C)` exempts only its marked variables:
+  the check runs over the inner `C` (docs/skolem.md).
 
-  A generator is checked at its innermost level, with every enclosing level's holes counted as
-  bound; each generator level's own range restriction is vacuous.  The refusal therefore
-  reaches the author where the generator is written.  Each generator level also owes one claim:
-  it must fill a hole no enclosing level has already filled, since otherwise it generates the
-  same rule at every firing."
+  A generator is checked at its innermost level, with every enclosing level's holes counted
+  as bound.  Each generator level also owes one claim: it must fill a hole no enclosing level
+  has already filled, since otherwise it generates the same rule at every firing."
   [antecedents consequent]
   (let [levels (nesting (rule-sentence antecedents consequent))
         inner  (peek levels)]
@@ -1469,16 +1394,9 @@
 (defn check-indexable-functors
   "Throw `:type :not-indexable` when an antecedent literal of the rule `sentence` puts a
   variable in functor position.  A variable functor in the consequent is allowed and indexed
-  (`consequent-index-pred`).
-
-  The rule index is keyed by predicate.  Every consequent variable is antecedent-bound
-  (`check-range-restricted`), so a consequent `(?p ?y ?x)` fires through its concrete
-  antecedent and the `var-consequent-key` catch-all cell serves backward goals.  An antecedent
-  `(?p ?x ?y)` names no predicate to key on, so `chain/fire-rules-for` cannot find the rule from
-  an arriving fact and the rule would give two answers in two arrival orders.  The message
-  names the instantiated rule, or the generator level to move it to (docs/generators.md): a
-  functor a level further out binds is ground before its rule is stored.  An `:inert` rule is
-  exempt at the caller (`checks/check-rule!`)."
+  (`consequent-index-pred`).  The message names the instantiated rule, or the generator level
+  to move it to.  An `:inert` rule is exempt at the caller (`checks/check-rule!`).
+  docs/indexing.md, \"The rule indexes are keyed by predicate\"."
   [sentence]
   (when-let [bad (seq (filter (comp #{:antecedent :generated-antecedent} first)
                               (variable-functor-literals sentence)))]
@@ -1503,12 +1421,10 @@
 
 (defn consequent-index-pred
   "The key the consequent slot of `index-rule` files `rule-sentex` under: its
-  `consequent-predicate`, or `p/var-consequent-key` when that predicate is a variable (a rule
-  with concrete antecedents concluding `(?p …)`, allowed by `check-indexable-functors`).  The
+  `consequent-predicate`, or `p/var-consequent-key` when that predicate is a variable.  The
   shared catch-all bucket is unioned into every concrete-goal answer by
   `resolution/concluding-rule-handles`.  An `:inert` rule concludes nothing, so it keeps the
-  canonical variable, a key nothing reads.  `special/index-rule-sentex`, its unindex twin and
-  `reindex/index-one!` share this spelling."
+  canonical variable, a key nothing reads.  docs/indexing.md."
   [rule-sentex]
   (let [c (consequent-key (:consequent rule-sentex))]
     (if (and (sx/variable? c) (chains? rule-sentex))
@@ -1518,10 +1434,9 @@
 (defn consequent-heads
   "The heads `index-rule` files `rule-sentex` under beside its consequent key `k`
   (`consequent-index-pred`), a set: the `sx/term-head` of each argument of a consequent
-  `(k a1 … an)`.  The set is `#{p/var-consequent-key}`, a key every narrowed read takes
-  (`resolution/concluding-rule-handles`), when an argument is a variable or a list headed
-  by one.  It is the same when the consequent is dotted, is not a literal on `k`, or has no
-  argument with a head.  The answer is nil when `k` is not a plain symbol."
+  `(k a1 … an)`, `#{p/var-consequent-key}` when an argument is a variable or a list headed
+  by one.  The answer is nil when `k` is not a plain symbol.  docs/indexing.md, \"The
+  consequent head trie\"."
   [rule-sentex]
   (let [k (consequent-index-pred rule-sentex)
         c (:consequent rule-sentex)]
@@ -1617,11 +1532,24 @@
 
 (defn direct-concluders
   "Rule handles whose consequent predicate is exactly `pred`, unioned with the
-  variable-consequent catch-all (`p/var-consequent-key`): a rule concluding `(?p …)` could
-  conclude `pred` once `?p` binds, so any reader answering \"which stored rules conclude
-  `pred`\" must include it or it disagrees with the backward chainer.  This is the
-  **stored-graph** read — no spec fan, unlike `resolution/concluding-rule-handles` — shared
-  by the stratification-cycle check and the blocked-firing explanation."
+  variable-consequent catch-all (`p/var-consequent-key`): the **stored-graph** read, with
+  no spec fan, shared by the stratification-cycle check and the blocked-firing
+  explanation.  docs/indexing.md."
   [index pred]
   (into (set (reads/as-stored-rules-by-consequent-global index p/var-consequent-key))
         (reads/as-stored-rules-by-consequent-global index pred)))
+
+(defn commuting-components-of
+  "The components `literal`'s own predicate licences at its arity, or nil: its
+  `commutative*` groups and a `symmetric` binary literal's two argument positions.  Asked
+  of the literal, since a super-predicate's mark says nothing about the sub.  The groups
+  are read unscoped (`tax/commuting-groups` and `tax/props`), so a caller at any context
+  reads the same arrangement; `tax` is the KB's taxonomy."
+  [tax literal]
+  (when (and (sequential? literal) (next literal))
+    (let [f (nm/functor literal)]
+      (when (and (symbol? f) (not (sx/variable? f)))
+        (let [groups (cond-> (vec (tax/commuting-groups tax f))
+                       (sx/symmetric-literal? literal #(contains? (tax/props tax :symmetric) %))
+                       (conj [:args [1 2]]))]
+          (sx/commuting-components groups (dec (count literal))))))))

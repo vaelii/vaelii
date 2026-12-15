@@ -328,6 +328,24 @@
                     ['Forever] ts))]
     (po/with-memo (meet factors))))
 
+(defn times-meet?
+  "Do the times the contexts `a` and `b` cover share a moment, as the reader `context`
+  reads them: some time either covers meets some time the other covers, and `meet-pieces`
+  of the pair is not empty.  A context that covers no time covers `Forever`, which meets
+  every time.  The read binds the time filter off, so the time a `cxTimeOf` fact's own
+  context covers cannot hide it."
+  [kb a b context]
+  (let [times (fn [c] (let [ts (binding [res/*time-filter* false]
+                                 (provers/cx-time-of kb c context))]
+                        (if (seq ts) ts ['Forever])))]
+    (boolean
+     (some (fn [ta]
+             (some (fn [tb]
+                     (binding [res/*time-filter* false]
+                       (seq (meet-pieces kb [ta tb] context))))
+                   (times b)))
+           (times a)))))
+
 (defn- time-variant?
   "Is `type` believed a `time_varying_relation` visible from `context`?  A time-varying
   result type's membership is bounded by the state the type names, not by the value's

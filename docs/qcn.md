@@ -89,7 +89,7 @@ calculus, so it is written once. A **calculus** is what actually differs:
  :denotation {'partOfRegion #{:tpp :ntpp :eq} …}}   ; predicate -> base relations
 ```
 
-`qcn-kb/calculus` bundles those three; the reader, the caches, the four goal shapes and
+`qcn-kb/calculus` bundles those three; the reader, the caches, the five goal shapes and
 the prover follow from them. Each algebra namespace is then its table, its vocabulary,
 and a dozen lines of delegation.
 
@@ -408,7 +408,7 @@ entailed by more networks than any base one. An emptied constraint means the con
 component holding it is unsatisfiable, and then no goal naming a node of that component is
 answered ([below](#unsatisfiability-is-per-component)).
 
-Four goal shapes, on which arguments are bound:
+Five goal shapes, on which arguments are bound:
 
 - **ground / ground** — a check: `[{}]` when entailed, nothing otherwise.
 - **ground / variable** (either side) — enumerate the nodes, binding the variable to each
@@ -417,6 +417,8 @@ Four goal shapes, on which arguments are bound:
   reflexive denotation would otherwise report for every node on its own.
 - **one variable twice** (`(P ?x ?x)`) — the diagonal itself, so a denotation containing
   the identity answers every node and an irreflexive one answers none.
+- **an argument holding a variable below its functor** — unify the argument with each
+  node, so `(instantEqual (StartFn ?x) ?x)` binds `?x` to a moment whose start is itself.
 
 A calculus names the predicates whose `arg` declarations are narrower than its nodes
 (`:typed`), and a positive goal on one is answered only over arguments those declared
@@ -471,14 +473,15 @@ change clock.
 ### A network can have a second reader
 
 Stored facts of the calculus are one source of constraint on a pair, and they need not be
-the only one. A calculus may carry a **narrowing**: a function of the KB and the context
-(`:fn`), or of the network's node set alone (`:over-nodes`), answering the same `{:net …
-:support …}` a read produces, which `build-network` folds in by intersecting each pair's
-constraint and unioning each pair's support. A node-set narrowing is also run over the
-nodes a goal names and no fact does, so what it says about a node reaches a question about
-that node. A calculus whose nodes are not all symbols names its node test (`:node?`). A
-narrowing names the dynamic vars it reads (`:bindings`), and their values are part of the
-resident network's key, so a read under a rebound var reads that binding's network.
+the only one. A calculus may carry a **narrowing**: a function of the KB, the context and
+the network's node set (`:fn` or `:over-nodes`), answering the same `{:net … :support …}` a
+read produces, which `build-network` folds in by intersecting each pair's constraint and
+unioning each pair's support. `:fn` runs over the stated network's nodes and `:over-nodes`
+over the nodes the `:fn` leaves. Both are also run over the nodes a goal names and no fact
+does, so what a narrowing says about a node reaches a question about that node. A calculus
+whose nodes are not all symbols names its node test (`:node?`). A narrowing names the
+dynamic vars it reads (`:bindings`), and their values are part of the resident network's
+key, so a read under a rebound var reads that binding's network.
 A calculus may also read a ground goal's own pair (`:pair`), a function of the KB, the
 context and the goal's two nodes answering a relation set and, when asked, the handles it
 read. `solve-goal` and `possible` intersect the relation set into a pair the network
@@ -494,11 +497,12 @@ and relates its calendar-term nodes by their fields ([time.md](time.md), "A cale
 is a node").
 The metric reading snaps magnitudes to `provers/*quantity-tolerance*`, which is its one
 binding.
-The point algebra reads its own node terms: a thing's start before its end, and calendar
-moments in calendar order ([time.md](time.md), "The points of a temporal thing"). Nothing
-about the pass, the entailment reading or the support changes for either — what all three
-consume is one network value either way. The delta join changes for a node-set narrowing
-alone. A goal naming a node no fact states is answered over the network extended by that
+The point algebra reads its own node terms: a thing's start before its end, a symbol a
+believed `time_point` membership covers equated with its six points, and calendar moments
+in calendar order ([time.md](time.md), "The points of a temporal thing"). Nothing
+about the pass, the entailment reading or the support changes for any of them: all three
+consume one network value. The delta join changes for a narrowing, since it reads the node
+set. A goal naming a node no fact states is answered over the network extended by that
 node, and `join-delta` measures the network without it, so no moved pair holds the node.
 `solve-goal` therefore enumerates such a goal in full on every re-join, and a rule on
 `(instantNotEqual ?x (InstantFn 2000 1 1 0 0 0))` fires for each dated fact in every
@@ -514,8 +518,9 @@ Three things make the fold sound rather than merely convenient:
   component of the network reading it that holds those nodes is unsatisfiable too and
   answers no goal naming one. Answering nothing from the source instead would widen the
   network when a fact arrives, and a firing resting on an entailment the widening lost
-  would stay believed, since `chain/entailment-withdrawn?` withdraws on a blocked node and
-  on a typed argument no longer admitted, not on a widened network. The emptied pairs are
+  would stay believed. `chain/entailment-withdrawn?` withdraws on a blocked node, on a
+  typed argument no longer admitted, and on a calculus antecedent no longer entailed. A
+  plain widening is none of the three. The emptied pairs are
   a **stand-in** for the source's clash, and no fact of the calculus contradicts them, so
   `qualitative-network`'s `:unsatisfiable` and the ledger entry's `:pairs` leave them out.
   The narrowing describes the source instead (`qcn-kb/unsatisfiable-sources`), one
@@ -527,8 +532,10 @@ Three things make the fold sound rather than merely convenient:
   `:metric` source names its `:dimensions` instead of pairs and a cycle.
 - **It carries support.** A pair narrowed by a second reader names the facts *that* reader
   read, so a conclusion drawn through it is withdrawn by retracting one of them, exactly as
-  a conclusion drawn through a stored fact is. A node-set narrowing reads no fact and names
-  none: the terms fix what it adds, and no retraction can move it.
+  a conclusion drawn through a stored fact is. The point calculus's `:fn` narrowing names
+  the `arg` declarations and the `temporal` membership behind a symbol thing's extent and
+  the `time_point` membership's handle behind a moment's six equalities. The order the
+  calendar and a term moment's shape fix names no fact: no retraction moves it.
 - **Its sources are declared.** What moves a network is wider than what the calculus
   answers, and a datum on one of the narrowing's `:sources` re-checks and re-joins the rules
   carrying an antecedent of the calculus — the same job `SupportingProver`'s
@@ -538,7 +545,13 @@ Three things make the fold sound rather than merely convenient:
   predicate can move two networks — an instant fact is answered by the point network and
   read by the Allen one — and a datum on such a predicate re-joins the rules of both. A
   narrowing also names the subset of those that puts a **node** into a network, which is
-  what makes a context worth reading one at (`reader-contexts`).
+  what makes a context worth reading one at (`reader-contexts`). A subset of the sources,
+  `:replacing-sources`, can replace a constraint rather than narrow it: a `time_point`
+  membership turns a symbol thing's assumed extent into its point equalities. A datum on
+  one of those queues the rule with the handles the replaced constraint rested on
+  (`::entailment-support`). The settle re-decides the firings whose justification cites
+  one (`recheck/support-candidates`), so `chain/entailment-withdrawn?` blocks a firing
+  whose antecedent the calculus no longer answers.
 
 Each direction is folded **as given** rather than mirrored through the algebra's converse,
 which is the one way this differs from absorbing a stored fact: a narrowing answers ordered
@@ -565,7 +578,7 @@ disjointness. A pair the network leaves genuinely open satisfies neither, and an
 nothing either way. So a chain of NTPPs answers `(not (spatiallyDisconnected A D))` as
 readily as it answers `(partOfRegion A D)` — the composition determined the pair, and DC is
 not in what is left. The soundness runs one way only: **a refutation is real, and a
-failure to refute is still "not provable", never "provably true".** All four goal shapes
+failure to refute is still "not provable", never "provably true".** All five goal shapes
 behave identically under either polarity.
 
 A negative goal reaches the prover in the form the caller wrote it, `(not (P a b))` —
@@ -679,9 +692,10 @@ per conflicted region of each network it moved (`network-regions/place-moved!`).
 calculus's region is an unsatisfiable connected component of its network. The point
 network's region is a strongly connected part of its order graph that holds a strict
 ordering. The metric network's region is a strongly connected part of one stated component
-that holds a negative cycle, the component's own dates included
-([stp.md](stp.md#an-unsatisfiable-network-is-a-stored-contradiction)). The sign reading's
-region is a set of linked quantities that leaves one quantity no sign
+that holds a negative cycle, the component's own dates included. A pair of constraints
+whose dimension keys differ and which share an instant or a calendar moment is a region
+too ([stp.md](stp.md#an-unsatisfiable-network-is-a-stored-contradiction)). The sign
+reading's region is a set of linked quantities that leaves one quantity no sign
 ([sign.md](sign.md)). The sentence names the region's members in content order: the stored
 facts its pairs rest on, a narrowing source's support included. The settle places it with
 the nogood placement primitive (`chain/place-nogood!`), justified under `nogood` by the
@@ -690,6 +704,30 @@ no `defeat`. A member going OUT takes the sentence OUT, and a member retracted r
 When a region grows, splits or loses a member, the settle places the sentence of the
 region it now reads and removes the one no context reads any more. Two networks whose
 regions rest on the same members store one sentence.
+
+**A weaker member is defeated against the facts it conflicts with.** The region sentence
+is placed with no verdict. The settle then searches, for each member whose class is
+`:default` and that is not forced-monotonic, the region's strictly stronger facts for a
+conflict through it (`point/defeat-cycles`). The point network reads the shortest strict
+cycle through the member. A metric, calculus or sign region places its whole verdict, so
+its unique weakest member is the one defeated. A region whose strictly stronger members
+are unsatisfiable alone places no verdict instead (`stp/stronger-unsat?`,
+`qcn-kb/stronger-unsat?`, `sign/stronger-unsat?`): the weaker member does not decide a
+conflict the stronger facts already have. A region of one member places no verdict,
+since its member conflicts with no other fact. A region whose unsatisfiability comes from
+a metric problem refused for spanning more than one dimension places no verdict either:
+the mixed-dimension pair's own region decides it. A conflict found is placed as its own
+`(contradicts …)` over the facts it reads, with the `defeat` of the member
+(`chain/place-nogood!`), so the verdict over that sentence names one loser. A member whose
+conflicts all need another `:default` member is not defeated: the region is a dilemma and
+stays reported.
+
+**A read answers from the facts outside every region it believes.** A member a `defeat`
+hides is out of the network a query reads, and the facts outside the region answer. The
+region sentence stays stored: the settle reads the network at its label
+(`tax/*network-belief*`), where a placed defeat hides nothing, so a region does not
+dissolve under its own verdict. While a region is believed, a goal whose answer would read
+one of its members is withheld, and a goal over the facts outside it answers.
 
 The facts a settle relabelled name nodes, and each network they move is read at every
 governing context that sees them, over the components that hold those nodes. A calculus
@@ -932,7 +970,9 @@ Three things follow, and each needed its own wiring:
   puts a standing firing in front of it only while some network is unsatisfiable, or when
   the firing is blocked already
   ([exceptions.md](exceptions.md#two-withdrawals-a-firing-carries)), so an arrival over a
-  satisfiable network re-decides none of them.
+  satisfiable network re-decides none of them. A replacing source is the one exception: it
+  names the handles the removed constraint rested on, and the settle re-decides the
+  firings that cite one.
 
 The **diagonal** rests on the `(reflexive P)` statements the reader sees
 (`res/declared-by`). With `(reflexive partOfRegion)` visible, a forward rule over
@@ -941,7 +981,7 @@ declaration the reader sees and on a fact naming the node, one justification per
 (`qcn-kb/node-statements`, `res/declaration-supports`), so it is placed where the node is,
 and retracting every declaration withdraws every one. In the join two distinct variables
 answer the diagonal too,
-unlike a query's four goal shapes ([above](#what-every-algebra-does-with-it)), so the
+unlike a query's five goal shapes ([above](#what-every-algebra-does-with-it)), so the
 antecedent that binds first decides no firing. A term no fact names, a node only a narrowing
 names included, gets no diagonal firing, even where an earlier antecedent binds it. A
 diagonal the algebra alone gives, on a predicate holding the identity with no declaration

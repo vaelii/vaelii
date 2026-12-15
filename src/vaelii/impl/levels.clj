@@ -60,6 +60,7 @@
   hold everywhere is that per-result work — a record fetch, an expensive prover, a
   rule expansion — is paid per result consumed."
   (:require [vaelii.impl.budget :as budget]
+            [vaelii.impl.checks :as checks]
             [vaelii.impl.except :as exc]
             [vaelii.impl.kb :as kb]
             [vaelii.impl.naming :as nm]
@@ -349,7 +350,9 @@
                           (res/prove-seq kb rules-fn [goal] context
                                          (cond-> {:leaf-solver  leaf
                                                   :est-override (provers/registry-est-override
-                                                                 kb context)}
+                                                                 kb context)
+                                                  :conclusion-check (checks/conclusion-check
+                                                                     kb context)}
                                            dl (assoc :deadline dl))))))))
 
 (def ^:private level-fns

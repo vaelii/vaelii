@@ -102,6 +102,17 @@
                 (filter ks))
           (tax/separation-routes tax a b))))
 
+(defn- strict-diachronic-keys
+  "`strict-separating-keys` over `tax/diachronic-separation-routes`, kept to the keys a
+  reader at `v` sees a supporter of."
+  [tax a b v climb-ok?]
+  (into #{}
+        (comp (filter (fn [{[x y] :pair links :links}]
+                        (every? climb-ok? (filter #{[a x] [b y]} links))))
+              (mapcat :keys)
+              (filter #(seq (tax/visible-supporters tax % v))))
+        (tax/diachronic-separation-routes tax a b)))
+
 (defn- ground-keys
   "The flat-cache keys a definitional conviction of the member sentences `sens` reads at
   vantage `v`, found from the members' shape: the separations of two memberships of one
@@ -130,7 +141,8 @@
                    n     (first diff)]
                (cond
                  (and (= 1 (nm/arity s)) (= (args s) (args t)) (not= (nm/functor s) (nm/functor t)))
-                 (strict-separating-keys tax (nm/functor s) (nm/functor t) v climb-ok?)
+                 (into (strict-separating-keys tax (nm/functor s) (nm/functor t) v climb-ok?)
+                       (strict-diachronic-keys tax (nm/functor s) (nm/functor t) v climb-ok?))
 
                  (= 1 (count diff))
                  (concat (when (= 2 n (nm/arity s)) (marks [:functional]))

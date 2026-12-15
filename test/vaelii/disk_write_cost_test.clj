@@ -136,14 +136,15 @@
   "What one plain fact costs the durable stores, family by family.
 
   A fact reaching a `:backend :disk-log` KB writes **two** records — the sentex frame and the
-  provenance frame beside it — and **one** index WAL batch, the batch that carries every
-  index op of that one sentex.  So three log appends and two idx slots, and the
-  positional-write count is their sum: five, with no seek among them."
+  provenance frame beside it — and **two** index WAL batches.  The first carries every index
+  op of that one sentex; the second folds its digest into the base-summary family
+  (`vaelii.impl.summary`).  So four log appends and two idx slots, and the positional-write
+  count is their sum: six, with no seek among them."
   {:record-frame     2
-   :wal-batch        1
-   :log-append       3
+   :wal-batch        2
+   :log-append       4
    :slot-write       2
-   :positional-write 5})
+   :positional-write 6})
 
 (deftest a-durable-fact-costs-a-fixed-number-of-file-operations
   (with-disk-kb

@@ -242,7 +242,7 @@
 
 (defn- named? [re x] (and (symbol? x) (nil? (namespace x)) (boolean (re-matches re (name x)))))
 (def ^:private type-name? (partial named? #"[a-z][a-z0-9_]*"))
-(def ^:private individual-name? #(and (named? #"[A-Z][A-Za-z0-9]*" %) (not (named? #"Cx[A-Z].*" %))))
+(def ^:private individual-name? #(and (named? #"[A-Z][A-Za-z0-9_-]*" %) (not (named? #"Cx[A-Z].*" %))))
 
 (defn- about-an-individual?
   "Whether `sentence` is a literal whose first argument is an individual — corpus content,

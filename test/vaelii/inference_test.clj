@@ -72,10 +72,8 @@
         (is (= #{{}} (answers kb [goal] CxDepth 5)) "a larger bound finds the same")))))
 
 (tu/deftest-kb each-conjunct-carries-its-own-depth
-  ;; The DFS gives a conjunction one budget for all of it, so whichever literal is
-  ;; expanded first can spend the lot.  A node gives each conjunct its own, decremented
-  ;; only for the one actually rewritten — so a cheap conjunct beside an expensive one
-  ;; does not have to pay for it.
+  ;; A node gives each conjunct its own depth budget, decremented only for the one
+  ;; rewritten; the DFS gives the conjunction one (docs/inference.md, "The node engine").
   (tu/with-terms [base CxPerLit]
     (tu/with-terms [PerLitInd]
       (chain-of-rules! kb base PerLitInd "tmp_shallow" 0 CxPerLit)   ; 1 rewrite
@@ -202,19 +200,11 @@
         (is (zero? (:frontier (inf/tree-stats sess))) "the search did not terminate")))))
 
 (tu/deftest-kb a-repeated-conjunct-collapses-and-a-cycle-stops-growing-the-residual
-  ;; The cycle runs through a rule with a multi-literal antecedent, which is what grows
-  ;; a conjunction: a one-antecedent rule rewrites a literal into a literal and never
-  ;; writes a second copy of a sentence the conjunction already holds.
-  ;;
+  ;; A cycle through a multi-literal antecedent, so the conjunction grows:
   ;;   (alpha ?x) ∧ (beta ?x) ⇒ (paired ?x)
   ;;   (paired ?x) ⇒ (alpha ?x)          (paired ?x) ⇒ (beta ?x)
-  ;;
-  ;; so (paired ?x) rewrites to (alpha ?x) ∧ (beta ?x), then to (paired ?x) ∧ (beta ?x),
-  ;; then to (alpha ?x) ∧ (beta ?x) ∧ (beta ?x), whose third conjunct is the repeat.
-  ;; Conjunction is idempotent, so the repeat collapses onto the copy already there and
-  ;; the search returns to a conjunction it holds a key for.  Carrying every repeat
-  ;; instead, this query expands 1,445 nodes at the bound below, and 15,130 at a bound
-  ;; of 7.
+  ;; The repeat collapses onto the copy already there (docs/inference.md, "The node
+  ;; engine").
   (tu/with-terms [alpha beta paired CxIdem]
     (tu/with-terms [IdemBoth IdemHalf]
       (v/assert kb (list alpha IdemBoth) CxIdem)
@@ -243,8 +233,8 @@
 (tu/deftest-kb a-residual-that-asks-its-own-goal-again-builds-no-node
   ;; `meet` is the intersection of `whole` and `side`, so its rule rewrites the goal
   ;; (whole ?x) into (whole ?x) ∧ (side ?x): the parent's question and one more literal.
-  ;; Beside one recursive rule, building those children expands 19,531 nodes at depth 8
-  ;; for either goal below; without them the search expands one node per depth.
+  ;; Beside one recursive rule, building those children costs the search quadratically
+  ;; (docs/inference.md, "The node engine").
   (tu/with-terms [whole side meet trustsOf CxMeet]
     (tu/with-terms [MeetEv MeetSrc MeetA MeetNone]
       (doseq [s [(list 'genl meet whole) (list 'genl meet side) (list side MeetEv)
@@ -426,13 +416,11 @@
     (v/assert kb (list have A) ctx)))
 
 (tu/deftest-kb a-deadline-stops-the-drive-at-the-next-node-not-the-next-answer
-  ;; `search-seq` pulls one element by stepping until a node yields, so a deadline held
-  ;; between its elements is held only after a whole unproductive stretch — here the
-  ;; root's expansion builds the whole frontier, and every child but one expands to
-  ;; nothing.  `search-within` checks the bounds before every expansion, so a deadline
-  ;; that passes inside the stretch stops the drive at the next node; the session it
-  ;; leaves behind is the continuation.  Two milliseconds is well under what the stretch
-  ;; costs and well over one expansion, so the count below is a shape, not a timing.
+  ;; `search-seq` steps until a node yields, so a deadline held between its elements is
+  ;; held only after a whole unproductive stretch; `search-within` checks the bounds
+  ;; before every expansion (docs/inference.md, "The node engine").  Two milliseconds is
+  ;; well under what the stretch costs and well over one expansion, so the count below
+  ;; is a shape, not a timing.
   (tu/with-terms [target have HaveA CxDl]
     (let [width 160]
       (wide-unproductive! kb target have HaveA CxDl width)

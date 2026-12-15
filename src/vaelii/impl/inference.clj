@@ -1,55 +1,12 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.inference
-  "A **backward** chainer whose state is a set of nodes ordered by cost — not
-  `vaelii.impl.chain`'s *forward* agenda, which is a queue of newly believed data
-  waiting to be matched against rules.  This one runs from a query towards the facts,
-  and what its agenda holds is unfinished proofs.
-
-  The other backward chainer is path-structured, walking an explicit goal stack
-  (`res/prove-from`).  Here
-  the unit is a **node** — a whole conjunction plus everything accumulated to reach it —
-  and expanding one is a single rewrite:
-
-      node:   [ L₁ … Lᵢ … Lₙ ]                        σ
-      rule:   A₁…Aₖ ⟹ C,  with  b = unify(Lᵢ, C)
-      child:  [ b(L₁) … b(Aᵢ…) … b(Lₙ) ]              σ ∪ b
-
-  The rule's antecedents under the head unifier are the **residual** — what is left to
-  prove if this rule is the one that fires — spliced in where `Lᵢ` was.  Applied
-  repeatedly, that transformation is the whole search: every node is the query rewritten
-  through some sequence of rules, and a node whose conjunction solves against facts
-  alone is a completed proof.
-
-  Two things follow from the state being a value rather than a call stack.  A stop
-  between two expansions leaves an **agenda**, not a continuation closure, so a bounded
-  run is `budget/collect` over the result stream and nothing else.  And the tree is an
-  artifact that outlives the search, which is where dead ends and \"why did this cost so
-  much\" answers come from.
-
-  A third follows from the frontier being a priority queue: **which** node pops next is a
-  policy rather than a structure, and it lives in `vaelii.impl.tactics` — one additive
-  estimate whose signs the caller picks.  Every tactician returns the same answer set;
-  what differs is when.
-
-  **What it is good at, measured.**  The residual stays *symbolic* — `(anc ?y ?z)` is
-  not re-asked once per binding of `?y`, it is rewritten once — so the node count is a
-  function of the rule graph and the depth bound, not of the data.  Over a kinship DAG
-  the same seven nodes answer 16 leaves and 64 of them, and an open query runs 2-6x
-  faster than the DFS because each node's conjunction is one planned join rather than a
-  tuple-at-a-time walk.  A **bound** query is the other way round (2-4x slower): the
-  rewrite ignores what the caller already knows and computes the relation, then filters.
-  A conjunctive query is 2-3x slower still, because a k-literal conjunction has more
-  ways to be rewritten than a single goal does.
-
-  **What it cannot do.**  Termination here is the depth bound, and nothing else.  The
-  DFS is data-driven — it substitutes as it goes, so a chain of length n terminates
-  after n steps whatever bound it was given — while a symbolic residual grows a conjunct
-  per rewrite and would grow forever.  So `*max-depth*` is a real ceiling: a derivation
-  deeper than it is not found, and the depth a query needs is a property of the *data*.
-  Answer-set parity with `prove` therefore holds up to the bound and not past it, which
-  is why the selector defaults to `:dfs` (`core/*query-engine*`).  Iterative deepening
-  is what would close that, and it is not built.
+  "A **backward** chainer whose state is a set of nodes ordered by cost: a node is a
+  whole conjunction plus everything accumulated to reach it, and expanding one is a
+  single rewrite that splices a rule's antecedents in under the head unifier.  Every
+  node is a canonicalized conjunction, so alpha-variant nodes are one key and a rule is
+  numbered past the node's variables.  Termination is the required per-literal depth
+  bound (`*max-depth*`); which node pops next is `vaelii.impl.tactics`'s policy.
 
   See docs/inference.md."
   (:require [clojure.set :as set]
@@ -66,14 +23,11 @@
             [vaelii.impl.tactics :as tactics]))
 
 (def ^:dynamic *max-depth*
-  "How many rule expansions any one literal may be rewritten through, and **nil by default**.
-  It is the termination condition: a residual grows a conjunct per rewrite and the claimed-key
-  set cannot stop it.  The bound is per literal, each conjunct carrying its own remaining
-  budget decremented only when it is rewritten, so the literal expanded first cannot spend the
-  whole allowance (`res/prove-from` carries one depth per frame).
-
-  There is no default because the depth a query needs is a property of the KB's derivation
-  chains, and a wrong default loses answers.  The caller says, or the search refuses to start."
+  "How many rule expansions any one literal may be rewritten through, and nil by default.
+  The bound is per literal: each conjunct carries its own remaining budget, decremented
+  only when that conjunct is rewritten (`res/prove-from` carries one depth per frame).
+  Nil refuses to start (`required-depth`): the depth a query needs is a property of the
+  data, so there is no default to pick."
   nil)
 
 (defn- required-depth
@@ -86,55 +40,23 @@
                       {:type :no-depth-bound}))))
 
 ;; ---- the node ------------------------------------------------------------
-;; {:literals   [{:sentence S :depth d} …]  the conjunction still to prove, written in
-;;                                          this node's OWN namespace: ?var0 ?var1 …
+;; {:literals   [{:sentence S :depth d} …]  the conjunction still to prove, in this
+;;                                          node's own canonical namespace
 ;;  :from       the leftmost literal this node may rewrite (see `children`)
-;;  :answer-terms {the asker's var -> a term here}  the whole chain of rewrites, folded
+;;  :answer-terms {the asker's var -> a term here}
 ;;  :guards     [{:test <closure over a rule's own names> :rule <carrying rule's handle>
 ;;                :terms {rule-var -> term here}}]
-;;  :derived    [S …]  goals a rewrite above answered, written here — only the ones
-;;                     belief could already have defeated (`res/defeated-index`), so it
-;;                     is empty for every node of a KB with no defeat on those predicates
-;;  :nvars      how many variables this node names, so a rule can be numbered past them
+;;  :derived    [S …]  goals a rewrite answered (`res/defeated-index`)
+;;  :conclusions [S …] rule conclusions it placed (`checks/conclusion-check`)
+;;  :nvars      how many variables this node names, so a rule is numbered past them
 ;;  :supports   the handles of the rules expanded above
 ;;  :tree-depth rewrites taken
 ;;  :id :parent-id}
-;;
-;; **Every node is a canonicalized conjunction** (`sentex/canonical-conjunction`).  Two
-;; conjunctions that differ only in what their variables are called are one question, so
-;; numbering them the same way is what lets the claimed-key set recognize a node the
-;; search already built — identity is structural, rather than a renaming heuristic laid
-;; over an accumulating namespace.  It is also what makes the *rule* problem go away: a
-;; stored rule is spelled `?var0 ?var1 …` and so is a node, so a rule is numbered
-;; **past** the node's variables before it is unified, and the two namespaces are
-;; disjoint by construction rather than by decorating names apart after the fact.
-;;
-;; The price of a namespace per node is that nothing crosses between two of them for
-;; free, and `push-term` is the toll.  Each rewrite pushes every term the node is still
-;; accountable for — what the asker asked about, and what each pending guard was written
-;; over — through the head unifier and into the child's numbering.  Renaming is
-;; `sx/rename-vars`, one pass, because these maps are permutations: canonicalizing a
-;; conjunction that already uses canonical names, crossed over, yields `{?var0 ?var1,
-;; ?var1 ?var0}`, and chasing that does not terminate.
-;;
-;; They are maps to **terms** and not to variables, which is the part that is easy to get
-;; wrong and costs an answer when you do.  A rewrite can *ground* what it renames: the
-;; goal `(flies Robin)` against the head `(flies ?var0)` leaves a child with no variable
-;; in it at all, and a variable-only map would drop `?x = Robin` at exactly the rewrite
-;; that established it.
 
 (defn- push-term
   "A term written in the namespace of the node being rewritten, moved into the child's:
-  substituted through the head unifier, then renamed into the child's canonical
-  numbering.
-
-  This is the one operation the whole bookkeeping is made of, and it is a **term** map
-  rather than a variable map for a reason a variable map cannot survive.  A rewrite does
-  not only rename what a node knows — it can *ground* it.  Unifying `(flies ?var0)`
-  against a rule head `(flies ?var0)` for the goal `(flies Robin)` leaves the rule's
-  variable equal to `Robin`, and a child conjunction with no variable in it at all.  A
-  map that carried only surviving variables would drop what the asker asked about at
-  exactly the rewrite that answered it."
+  substituted through the head unifier, then renamed into the child's canonical numbering.
+  A term map, not a variable map: a rewrite can ground what the asker asked about."
   [t b vm-inv]
   (sx/rename-vars (res/substitute t b) vm-inv))
 
@@ -150,34 +72,28 @@
    (reduce-kv (fn [acc k t] (assoc! acc k (res/substitute t sol))) (transient {}) m)))
 
 (defn node-key
-  "The key a node is claimed under: its literals, the depths they carry, the map back to the
-  asker's variables (`:answer-terms`), the set of pending guard identities, `:derived` and the
-  rewrite start.  The literals are already canonical, so alpha-variant conjunctions are one key.
-
-  `:answer-terms` keeps apart two paths that ask the same question for different answers.  A
-  guard's identity is its rule and its term map, never a count, since two distinct guarded
-  rules rewriting one goal to one residual would otherwise read as one node and drop every
-  answer only the second exception admits.  `:derived` keeps apart paths that answered
-  different goals, one of which may have used a goal belief defeated; it is empty for a KB
-  with no defeat on the predicates in play."
-  [{:keys [literals answer-terms guards derived from] :as _node}]
+  "The key a node is claimed under: its literals, the depths they carry, `:answer-terms`,
+  the set of pending guard identities, `:derived`, `:conclusions` and the rewrite start.
+  The literals are already canonical, so alpha-variant conjunctions are one key.
+  `:answer-terms` keeps apart two paths that ask the same question for different answers; a
+  guard's identity is its rule and its term map, never a count.  Two rewrites with the same
+  residual literals and different conclusions are two nodes, since one conclusion can be
+  held inert and the other not.  See docs/inference.md."
+  [{:keys [literals answer-terms guards derived conclusions from] :as _node}]
   [(mapv :sentence literals)
    (mapv :depth literals)
    answer-terms
    (into #{} (map (fn [g] [(:rule g) (:terms g)])) guards)
    derived
+   conclusions
    from])
 
 ;; ---- the frontier order --------------------------------------------------
 
 (def ^:dynamic *estimate*
   "`(fn [kb strategy node] -> long)`, the number the frontier is ordered by.
-
-  `tactics/estimate` unless a caller substitutes one — the extension point a whole ordering policy
-  reaches through, which is why the frontier is a priority queue rather than a stack.
-  Whatever is bound here must be an **ordering** and not a filter: the search visits the
-  same nodes in every order, so a number that changed the answer set would be a number
-  that dropped one."
+  `tactics/estimate` unless a caller substitutes one.  Whatever is bound here must be an
+  **ordering** and not a filter: the search visits the same nodes in every order."
   tactics/estimate)
 
 (def ^:dynamic *strategy*
@@ -186,18 +102,10 @@
   nil)
 
 ;; ---- the priority queue --------------------------------------------------
-;; Entries are `[estimate content id]` in a sorted set, so the order is total and
-;; deterministic.  The id, not the node — a node is a value in the registry, and the
-;; queue holds only what it needs to choose.
-;;
-;; **A cost tie breaks on content**, which is the whole reason the entry carries a third
-;; thing.  An estimate is a coarse number and ties constantly, and the tie decides which
-;; node a `:node-budget` run expands before it stops — so breaking it on the id would key
-;; a bounded search's answer set on the order the nodes happened to be minted, which is
-;; the order the rules were asserted in.  `frontier-key` is what the node *is* — the
-;; residual conjunction, and the position the next rewrite resumes from — and the id
-;; stays behind it so the comparator is total: two entries that compared equal would be
-;; one entry in a sorted set, and the second node would be dropped rather than searched.
+;; Entries are `[estimate content id]` in a sorted set: estimate first, then
+;; `frontier-key`, then id.  The content tie-break keeps a bounded search's answer set
+;; off the order the nodes were minted in; the id keeps the comparator total, so two
+;; equal entries are two entries.
 
 (defn frontier-key
   "What the frontier orders a cost tie by: the node's residual conjunction and the literal
@@ -251,6 +159,7 @@
                 ;; nothing has been rewritten yet, so no answer of this node is a rule
                 ;; expansion's and belief has nothing to have decided against
                 :derived      []
+                :conclusions  []
                 :supports   #{}
                 :tree-depth 0
                 :context    context
@@ -262,6 +171,7 @@
                 :strategy    strat
                 :leaf-solver (:leaf-solver opts)
                 :head-reader (:head-reader opts)
+                :conclusion-check (:conclusion-check opts)
                 ;; the cost model the leaf is planned by, and only ever supplied with
                 ;; one — the index model is right for a stored-facts leaf (`solve-inline`)
                 :est-override (:est-override opts)
@@ -304,15 +214,10 @@
   "Every substitution that proves the node's conjunction against facts alone; rule expansion
   is for the children.
 
-  Conjuncts run in `plan/order`, the plan the DFS uses, and not in the frontier's order, so the
-  join is strategy-independent.  A deferred literal (`different` / `evaluate` / `unknown`) is
-  computed through the registry, as in the other chainers, and never rewritten in `children`.
-  No substitution map is threaded in: the node's literals already carry every unifier taken.
-
-  `leaf-solver` answers a literal the search will not rewrite: nil is the stored facts, and the
-  registry makes every prover answer a leaf.  `est-override` is the cost model that leaf is
-  planned by (the index would price a `genl` conjunct answered from the cached closure as the
-  cheapest literal); the DFS chainer takes the same pair (`res/prove-from`)."
+  Conjuncts run in `plan/order`, so the join is strategy-independent.  A deferred literal
+  is computed through the registry and never rewritten.  `leaf-solver` answers a literal
+  the search will not rewrite (nil is the stored facts); `est-override` is the cost model
+  that leaf is planned by."
   [kb literals context leaf-solver est-override head-reader]
   (let [planned (plan/order kb literals context
                             {:est-override (if (some res/rule-head-step? literals)
@@ -351,14 +256,12 @@
 
 (defn- collapse-repeats
   "`literals` with each repeated sentence kept once, and the index a repeat folded onto.
-  Conjunction is idempotent, and a residual carrying a repeat has a `node-key` the claimed-key
-  set cannot recognize, so a cyclic rule graph would add a conjunct per turn of the cycle.  A
-  kept literal takes the largest depth of the copies folded onto it, since a deeper copy admits
-  every rewrite a shallower one does.
+  A kept literal takes the largest depth of the copies folded onto it, since a deeper copy
+  admits every rewrite a shallower one does.
 
-  Returns `[kept fold slots]`.  `fold` is the smallest index in `kept` that a later copy folded
-  onto, and `slots` the index in `kept` each of `literals` landed on; both are nil when no
-  sentence repeated."
+  Returns `[kept fold slots]`.  `fold` is the smallest index in `kept` that a later copy
+  folded onto, and `slots` the index in `kept` each of `literals` landed on; both are nil
+  when no sentence repeated."
   [literals]
   (if (< (count literals) 2)
     [literals nil nil]
@@ -376,17 +279,15 @@
        (when (:fold acc) (mapv #(get (:idx acc) (:sentence %)) literals))])))
 
 (defn- restates-goal?
-  "Does the rewrite's residual ask the goal it replaced again, or something stronger, so that
-  the parent reaches every answer of the child through a sibling?  True when a residual
-  literal would answer `g`, the goal under the head unifier, as a rule consequent does
-  (a `res/subsuming-unifiers` unifier binding nothing) and lands at a depth no larger than `goal-depth`, the
-  goal's depth in the parent; the collapse raised no carried literal's depth; and the child's
-  `rewrite-from` reopens nothing left of the parent's `from`.  A carried literal equal to the
-  goal does not count, since two copies of one goal would drop both rewrites.
+  "Does the rewrite's residual ask the goal it replaced again, or something stronger, so
+  that the parent reaches every answer of the child through a sibling?  True when a
+  residual literal would answer `g`, the goal under the head unifier, as a rule consequent
+  does (a `res/subsuming-unifiers` unifier binding nothing) and lands at a depth no larger
+  than `goal-depth`; the collapse raised no carried literal's depth; and the child's
+  `rewrite-from` reopens nothing left of the parent's `from`.
 
-  `spliced` is the conjunction before the collapse, `slots` the collapse's map from each spliced
-  position to its place in `kept` (nil when nothing folded), and positions `i` up to `i + arity`
-  are the residual's."
+  `spliced` is the conjunction before the collapse, `slots` the collapse's map, and
+  positions `i` up to `i + arity` are the residual's."
   [kb context g goal-depth from rewrite-from spliced kept slots i arity]
   (let [i     (long i)
         end   (+ i (long arity))
@@ -408,16 +309,14 @@
   "The nodes reachable from this one by rewriting one literal through one rule.
 
   Rewriting goes left to right and never backwards (`:from`), so the frontier does not carry
-  every interleaving of a conjunction's rewrites: 49 nodes instead of 241 on a two-literal
-  ancestor query.  The rule is numbered past this node's variables
-  (`sx/canonical-conjunction` with a start of `:nvars`) before unifying, since stored rules and
-  nodes are both spelled `?var0 ?var1 …`.  The child is canonicalized in turn, so every term
-  the node is still accountable for is pushed into the new numbering: the asker's answers and
-  each pending guard's numbering (`shift-back`).  The spliced conjunction goes through
-  `collapse-repeats`.  A child whose residual asks the goal it rewrote again is not built
-  (`restates-goal?`)."
-  [kb node context defeated head-reader]
-  (let [{:keys [literals guards supports tree-depth from nvars answer-terms derived]} node]
+  every interleaving of a conjunction's rewrites.  The rule is numbered past this node's
+  variables before unifying, since stored rules and nodes are both spelled `?var0 ?var1 …`.
+  The child is canonicalized in turn, every term the node is accountable for is pushed into
+  the new numbering, the spliced conjunction goes through `collapse-repeats`, and a child
+  whose residual restates its goal is not built (`restates-goal?`)."
+  [kb node context defeated head-reader conclusion-check]
+  (let [{:keys [literals guards supports tree-depth from nvars answer-terms derived
+                conclusions]} node]
     (for [i     (range (long from) (count literals))
           :let  [{:keys [sentence depth]} (nth literals i)]
           :when (and (>= (long depth) 1) (not (sx/deferred-literal? sentence))
@@ -428,7 +327,12 @@
                                        (into [consequent] antecedents) nvars)]
           [b head-step] (res/rule-head-matches kb sentence (first shifted) res/no-bindings
                                                context head-reader)
-          :let  [carry (fn [l] (update l :sentence #(res/substitute % b)))
+          :let  [conclusion (res/substitute (first shifted) b)
+                 f (nm/functor conclusion)
+                 constrained? (and conclusion-check
+                                   (or (sx/variable? f)
+                                       ((:constrained? conclusion-check) f)))
+                 carry (fn [l] (update l :sentence #(res/substitute % b)))
                  resid (mapv (fn [a] {:sentence (res/substitute a b)
                                       :depth    (dec (long depth))})
                              (cond-> (vec (rest shifted)) head-step (conj head-step)))
@@ -452,15 +356,17 @@
        :from         rewrite-from
        :answer-terms (push-terms answer-terms b vm-inv)
        :nvars        (count vm)
-       ;; The goal this rewrite is answering, carried into the child's namespace so the
-       ;; node that completes the argument can ask belief about the answer — the node
-       ;; engine's version of `res/prove`'s defeat marker, arrived at the same way the
-       ;; guards were: this is the last frame that still knows what was rewritten.
-       ;; Recorded only for a goal belief could have defeated, so a KB with no
-       ;; contradiction on that predicate carries an empty vector and no cost.
+       ;; The goal this rewrite answers is carried into the child's namespace, so the
+       ;; completing node can ask belief about the answer.  The conclusion this rewrite
+       ;; places forward is carried beside it, so the same node can ask the argument
+       ;; conviction the forward chainer holds it inert under.  A goal belief could not
+       ;; have defeated and a conclusion no declaration reaches are not recorded, so a
+       ;; KB with neither carries an empty vector and no cost.
        :derived      (cond-> (mapv #(push-term % b vm-inv) derived)
                        (res/defeatable-goal? defeated sentence)
                        (conj (push-term sentence b vm-inv)))
+       :conclusions  (cond-> (mapv #(push-term % b vm-inv) conclusions)
+                       constrained? (conj (push-term (first shifted) b vm-inv)))
        :guards       (cond-> (mapv (fn [g] (update g :terms push-terms b vm-inv)) guards)
                        guard (conj {:test  guard
                                     ;; the carrying rule — the guard's identity in
@@ -512,16 +418,9 @@
        :because [ <the same map, per antecedent> ]}
       {:goal S :via :leaf}                     a literal the search never rewrote
 
-  `:because` reads as `core/why` does, but this reads a search about something merely derived
-  and `why` reads the JTMS about something the KB holds.
-
-  The proof is a replay of `:parent-id`: each node records the one rewrite that produced it
-  (the rule, the literal index it replaced, how many antecedents it spliced in), so the replay
-  starts with the root's conjuncts as leaves and turns one leaf per rewrite into a rule node.
-  A literal stands for every leaf the collapse folded onto it, and the rewrite's `:slots` says
-  where each spliced literal landed.  A leaf is a literal handed to the leaf solver, which
-  reports bindings only, so no prover is recorded.  Sentences carry the node's canonical
-  variables."
+  The proof is a replay of `:parent-id`; `:slots` says where each spliced literal landed, and
+  sentences carry the node's canonical variables.  `:because` reads as `core/why` does, about
+  something merely derived."
   [kb {:keys [nodes]} node]
   (let [ns    @nodes
         chain (node-chain ns node)
@@ -576,12 +475,8 @@
 
 (defn- rewritable?
   "Would any candidate rule's consequent unify with `sentence` in `context` — the unify
-  half of `children`'s rewrite test, without building the residual.  `nvars` is the node's
-  variable count, and the rule's consequent is shifted clear of the node's own `?varN`
-  names by it before unifying, exactly as `children` shifts the whole rule: the two share
-  the `?varN` namespace, so a plain unify would collide them and miss a rewrite a freshened
-  one takes.  A truncation check asks only *whether* a rewrite was available, never carries
-  one out, so the shifted consequent alone is enough."
+  half of `children`'s rewrite test.  The consequent is shifted past the node's `nvars`,
+  as `children` shifts the whole rule, so the two `?varN` namespaces do not collide."
   [kb sentence context nvars head-reader]
   (boolean (some (fn [rule]
                    (let [[shifted _] (sx/canonical-conjunction [(:consequent rule)] nvars)]
@@ -591,11 +486,9 @@
 
 (defn- depth-truncated?
   "Did the depth bound stop a rewrite this node would otherwise have taken?  True when a
-  live literal — one `children` still considers, at index ≥ `:from` — is at depth 0, is
-  not a deferred literal, and has a candidate rule that unifies.  That is the exact case
-  `children`'s `(>= depth 1)` filter drops: a rewrite site the search reached and the
-  bound refused.  Read only under `:track-truncation?`, so the candidate-rule probe never
-  runs on the plain query path."
+  live literal at index ≥ `:from` is at depth 0, is not a deferred literal, and has a
+  candidate rule that unifies — the exact case `children`'s `(>= depth 1)` filter drops.
+  Read only under `:track-truncation?`."
   [kb {:keys [literals from nvars]} context head-reader]
   (boolean
    (some (fn [{:keys [sentence depth]}]
@@ -606,24 +499,30 @@
          (subvec literals (long from)))))
 
 (defn- node-solutions
-  "The solutions `node`'s conjunction has against the leaf, past its guards and belief's
-  defeats and in the asker's variables — realized, and with nothing recorded, so a
-  `step!` stopped inside it leaves the session as it found it."
-  [kb node context leaf-solver est-override defeated head-reader]
+  "The solutions `node`'s conjunction has against the leaf, in the asker's variables.  Each
+  answer passes the node's guards, belief's defeats and the argument convictions the
+  forward chainer holds a conclusion inert under.  The walk records nothing, so a `step!`
+  stopped inside it leaves the session as it found it."
+  [kb node context leaf-solver est-override defeated head-reader conclusion-check]
   (->> (solve-inline kb (mapv :sentence (:literals node)) context leaf-solver est-override head-reader)
        (filter (fn [s] (every? #(ask-guard % s) (:guards node))))
        (map res/resolve-bindings)
-       ;; A rewrite above answered a goal; belief may already have decided
-       ;; against that answer, and the proving levels agree with belief
-       ;; (`res/defeated-answer?`).  Asked here rather than at the rewrite
-       ;; for the guards' reason — this is the moment the argument is
-       ;; complete — and skipped outright for a node with nothing recorded,
-       ;; which is every node of a KB with no defeat in play.
+       ;; A rewrite above answered a goal; belief may already have decided against that
+       ;; answer, and the proving levels agree with belief (`res/defeated-answer?`),
+       ;; asked here where the argument is complete.
        (remove (fn [s]
                  (and (seq (:derived node))
                       (some #(res/defeated-answer?
                                kb defeated (res/substitute % s) context)
                             (:derived node)))))
+       ;; A rule's conclusion is not an answer where the forward chainer holds it inert
+       ;; for an argument conviction, asked at the same moment and skipped when the
+       ;; node recorded none.
+       (remove (fn [s]
+                 (and (seq (:conclusions node))
+                      conclusion-check
+                      (some #((:convicted? conclusion-check) (res/substitute % s))
+                            (:conclusions node)))))
        ;; the node solves in its own namespace; `:answer-terms` says what
        ;; each of the asker's variables now stands for here, so reading the
        ;; answer out is resolving those terms and nothing more.  A rule's own
@@ -635,20 +534,16 @@
 (defn step!
   "Expand the cheapest node: solve its conjunction inline, claim and enqueue its children, and
   return the solutions it completed, a vector, empty when it completed none.  **nil** when the
-  frontier is empty, the only exhaustion signal.
+  frontier is empty.
 
   Solutions are run past the node's guards, projected onto the query's variables and deduped
-  against everything already returned.  A guard is asked here because the argument is
-  complete here.  Whether the node produced anything is what the tactician's child bias reads
-  (`tactics/child-bias`).  Under `:first-result?` a productive node builds no children.
-
-  `dl` is the `System/nanoTime` instant a leaf's walk stops at (`budget/interruptible`; the
-  1-arity has none).  A node the deadline stops inside goes back on the frontier as it was and
-  the answer is `::budget/interrupted`.  A thread interrupted before the step throws
-  `InterruptedException` and expands nothing."
+  against everything already returned.  Under `:first-result?` a productive node builds no
+  children.  `dl` is the `System/nanoTime` instant a leaf's walk stops at; a node the deadline
+  stops inside returns to the frontier and the answer is `::budget/interrupted`.  An
+  interrupted thread throws before expanding anything."
   ([sess] (step! sess nil))
   ([{:keys [kb context queue nodes counter stats seen strategy leaf-solver est-override
-            proof? defeated truncated unenumerated head-reader]
+            proof? defeated truncated unenumerated head-reader conclusion-check]
      :as sess}
     dl]
    ;; An interrupted thread stops here, between two expansions, with the session intact:
@@ -674,7 +569,8 @@
                        (reset! truncated true))
                found (budget/interruptible
                       dl #(binding [provers/*unenumerated* unenumerated]
-                            (node-solutions kb node context leaf-solver est-override defeated head-reader)))]
+                            (node-solutions kb node context leaf-solver est-override defeated
+                                            head-reader conclusion-check)))]
            (if (identical? ::budget/interrupted found)
              (do (reset! queue q0) found)
              (let [;; Dedup keys on the **bindings**, with or without a proof: two
@@ -693,7 +589,7 @@
                    paid (boolean (seq sols))
                    bias (tactics/child-bias strategy paid)]
                (when-not (and (:first-result? strategy) paid)
-                 (doseq [kid (children kb node context defeated head-reader)]
+                 (doseq [kid (children kb node context defeated head-reader conclusion-check)]
                    (if (claim! sess (node-key kid))
                      (let [kid-id (swap! counter inc)
                            kid    (assoc kid :id kid-id :parent-id id)]
@@ -721,17 +617,13 @@
          :else    (recur))))))
 
 (defn search-within
-  "Drive `sess` under `budget` (`:max-ms` and `:max-results`) and return the partial-result
-  contract `budget/collect` returns (`:results` / `:status` / `:count` / `:elapsed-ms` /
-  `:resume`), the shape `core/prove-within` promises.
+  "Drive `sess` under `budget` (`:max-ms` and `:max-results`) and return `budget/collect`'s
+  partial-result contract.
 
   The bounds are checked before every node expansion, so the deadline stops the drive within
-  one expansion; `budget/collect` over `search-seq` would check only after a node yielded.  The
-  session is the continuation: `:resume` drives it further under a fresh budget.  Solutions
-  completed past a `:max-results` cap ride the continuation as `pending`.  The order of checks
-  is `collect`'s: cap, deadline, then work.  The deadline also reaches a leaf's walk (`step!`'s
-  `dl`); a node stopped there returns to the frontier and the continuation expands it with no
-  deadline, so a resume loop under a fixed budget terminates."
+  one expansion.  The session is the continuation: `:resume` drives it further under a fresh
+  budget, and solutions completed past a `:max-results` cap ride it as `pending`.  See
+  docs/anytime.md."
   ([sess budget] (search-within sess budget [] false))
   ([sess budget pending unbounded-first?]
    (budget/check-budget! budget)
@@ -798,12 +690,9 @@
   "Race several tacticians over `goals` and return the union of their answers.
 
   Each racer is a complete search, so the union equals any single racer's answer set and the
-  portfolio buys latency under a bound.  Incomplete strategies are refused, since
-  `:first-result?` would enlarge the union.  A query writes nothing, so each racer touches
-  its own session's atoms, and the shared literal cache is an atom whose worst case is
-  duplicated work; no writing search (abduction) is reachable from here.  Each racer reads
-  the belief the caller reads.  The union is deduped on the bindings, as `step!` is, since
-  two racers that reach one answer differ only in the `:proof`."
+  portfolio buys latency under a bound.  Incomplete strategies are refused.  A query writes
+  nothing, so each racer touches its own session's atoms and reads the belief the caller
+  reads.  The union is deduped on the bindings, as `step!` is."
   ([kb goals context] (portfolio-solutions kb goals context {}))
   ([kb goals context opts]
    (let [base   (tactics/strategy (get opts :strategy *strategy*))
@@ -856,16 +745,10 @@
   "Every solution of `goals` in `context`, as `prove` returns them — a vector of binding
   maps over the query's variables, deduped.
 
-  `opts` carries `:max-depth`, the `:strategy` (`tactics/strategy`), `:portfolio?` to
-  race the default racers instead of running one ordering, and `:auto?` to let
-  `tactics/auto-strategy` pick from the structure of the query.  An explicit `:strategy`
-  answers `:auto?`, so naming one turns the probe off.  `:max-results` caps the answer
-  at that many, and every racer's run too, for an existence question
-  (`core/query?`, `core/provable?`), which reads only whether the vector is empty.
-
-  Neither `:portfolio?` nor an `:auto?` that picks one is an **anytime** mode: a race is
-  driven to completion before it can be unioned, so it has no partial answer to give.
-  `core/prove-within` drives `search-seq` directly and is unaffected."
+  `opts` carries `:max-depth`, `:strategy` (`tactics/strategy`), `:portfolio?` to race
+  the default racers, `:auto?` to let `tactics/auto-strategy` pick, and `:max-results`.
+  An explicit `:strategy` answers `:auto?`.  Neither a portfolio nor an auto pick is an
+  anytime mode; `core/prove-within` drives `search-seq` directly."
   ([kb goals context] (solutions kb goals context {}))
   ([kb goals context opts]
    (let [pick (when (and (:auto? opts) (not (:strategy opts)))
@@ -900,21 +783,15 @@
   "One node-engine search over `goals`, driven to completion and reported:
 
       {:answers                 <vector of binding maps, `solutions`' own>
-       :truncated?              <bool>   the depth bound stopped a rewrite the search would
-                                         otherwise have taken; `false` with an empty
-                                         `:unenumerated` means every answer within the bound
-       :timeout?                <bool>   `opts`' `:max-ms` passed before the frontier emptied
-       :time-to-first-answer-ms <double|nil>   nil when there are no answers
+       :truncated?              <bool>   the depth bound stopped a rewrite
+       :timeout?                <bool>   `opts`' `:max-ms` passed
+       :time-to-first-answer-ms <double|nil>
        :total-time-ms           <double>
        :stats                   <tree-stats>
-       :unenumerated            <vector>  the transitive predicates a goal asked with both
-                                          arguments open (`provers/*unenumerated*`)
-       :unenumerated-in-guards  <vector>  the subset recorded inside an `unknown` or
-                                          `exceptWhen` evaluation (`unenumerated`)}
+       :unenumerated            <vector>
+       :unenumerated-in-guards  <vector>}
 
-  `:truncated?` is conservative: `true` means a branch was stopped at the bound, and a shallower
-  branch may have answered it.  It drives `solutions`' single-strategy run (`:auto?` picks
-  one ordering, never a race) with `:track-truncation?` on."
+  `:truncated?` is conservative: a shallower branch may have answered a cut one."
   [kb goals context opts]
   (let [pick (when (and (:auto? opts) (not (:strategy opts)))
                (tactics/auto-strategy kb goals context (required-depth (:max-depth opts))))
@@ -943,11 +820,8 @@
 
 (def default-node-budget
   "How many node expansions `search-tree` drives before it stops and reports the tree
-  **bounded**.  This bounds the *work*, and it is separate from any cap the caller later
-  puts on the *render*: a depth bound alone does not stop a wide frontier — a converging
-  rule graph builds one well inside its depth — so an enormous KB could otherwise turn one
-  debug read into an unbounded search.  A run that hits this has not lost answers the way
-  a depth bound does; it has only stopped drawing the tree past the budget."
+  **bounded**.  It bounds the work, not the render: a depth bound alone does not stop a
+  wide frontier.  A run that hits it has not lost answers the way a depth bound does."
   2000)
 
 (defn- node-data
@@ -982,19 +856,16 @@
    (unenumerated sess)))
 
 (defn search-tree
-  "Run a bounded backward search for `goals` in `context` and return the tree the run built,
-  every node the frontier reached, as plain data a client can render without holding the
-  session.  The read behind the inference debugger.
+  "Run a bounded backward search for `goals` in `context` and return the tree the run built as
+  plain data.  The read behind the inference debugger.
 
-  The work is bounded by `:max-depth` (required), a node-expansion budget (`:node-budget`,
-  `default-node-budget`) and a wall-clock `:max-ms` that reports `:timeout`.  Pass the same
-  `:leaf-solver` / `:est-override` as `query`.
+  The work is bounded by `:max-depth` (required), `:node-budget` (`default-node-budget`) and
+  an optional `:max-ms` that reports `:timeout`.  Pass the same `:leaf-solver` /
+  `:est-override` as `query`.
 
   Returns `{:goals :context :strategy :status :bounded? :answers :nodes :stats :unenumerated
-  :unenumerated-in-guards}`.  `:status` is `:complete`, `:bounded` (the node budget) or
-  `:timeout`.  `:answers` are `query`'s under `:proof? true`, each tagged with the `:node` it
-  came off.  `:nodes` is every node as `node-data`, in allocation order.  Read-only
-  (`portfolio-solutions`)."
+  :unenumerated-in-guards}`; `:status` is `:complete`, `:bounded` or `:timeout`.  `:nodes` is
+  every node as `node-data`, in allocation order.  Read-only."
   ([kb goals context] (search-tree kb goals context {}))
   ([kb goals context {:keys [node-budget max-ms] :as opts}]
    (let [sess     (session kb (vec goals) context (assoc opts :proof? true))
@@ -1043,15 +914,12 @@
 
 (defn compare-tacticians
   "Run `goals` in `context` under each of several tacticians, each to completion (bounded),
-  and return one row per tactician: its search (`tree-stats`), its wall-clock `:ms`, its
-  `:status` and its `:answers` set.  Every tactician reorders the frontier of a complete search,
-  so the answer sets must be identical, and a differing row is a bug the completeness sweep says
-  cannot happen.  `:first-result?` is a strategy flag and no row carries it.
+  and return one row per tactician: its `tree-stats`, its wall-clock `:ms`, its `:status` and
+  its `:answers` set.  Every tactician reorders a complete search, so the answer sets must be
+  identical.
 
-  Bounded as `search-tree` is: `:node-budget` per run, and an optional `:max-ms`, one
-  deadline for the whole call, so a row it reaches reports `:timeout` and the rows after
-  it run no node.  A tactician named twice runs once.  Pass `query`'s `:leaf-solver` /
-  `:est-override`."
+  Bounded as `search-tree` is: `:node-budget` per run and an optional `:max-ms` for the whole
+  call.  A tactician named twice runs once.  Pass `query`'s `:leaf-solver` / `:est-override`."
   ([kb goals context] (compare-tacticians kb goals context {}))
   ([kb goals context {:keys [tacticians node-budget] :as opts}]
    (let [ts       (distinct (or (seq tacticians) default-compare-tacticians))

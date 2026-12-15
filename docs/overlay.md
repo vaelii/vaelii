@@ -222,13 +222,12 @@ deliberately, because that is what the caller asked for.
   it recorded ranges records the range above its watermark at its next mount, and a base
   opened before that skips nothing for it. Each mount also extends the last range to the
   fork's own next handle, so a mint whose bookkeeping write was lost is covered from then on.
-- **The base summary.** A durable fork's mount records the base's content end, one above
-  the highest handle the base holds, and the sum of each base record's content digest per
-  1,024 handles below it. The pass reads every base record once, at the fork's first mount
-  and at a mount over a base holding a record at or above the recorded end. The end is not
-  the watermark: under reserved ranges a fork's watermark can lie above handles no record
-  holds, which a grown base fills later. The summary is what a reopen over a grown base
-  compares, below.
+- **The base summary.** The base keeps its content summary in its index as it writes: the
+  end, one above the highest handle a record was stored at, and the sum of each record's
+  content digest per 1,024 handles below it (`vaelii.impl.summary`). A durable fork's mount records that
+  summary and compares it at every mount. The end is not the watermark: under reserved
+  ranges a fork's watermark can lie above handles no record holds, which a grown base fills
+  later. The summary is what a reopen over a grown base compares, below.
 - **Tombstones.** Deleting an inherited record cannot touch the base, so it is recorded
   and the read path filters it. They are sticky: an inherited record cannot come back
   through fall-through, only by being written into the overlay again (a revival, at the
@@ -276,13 +275,13 @@ the end its summary records, keeps every handle it minted and takes the base's n
 in. Three steps run at the reopen, in `core/fork` and `open-kb`, before anything reads the
 fork.
 
-1. **Acceptance.** The mount sums the base's content digests per 1,024 handles below the
-   recorded end, in the pass that records the summary. A block whose sum differs owes the
-   remap of the next section: the base lost a record below the end, holds another one
-   there, or was loaded in another order. A new base record at a handle inside a range the
-   fork minted refuses the reopen (`:fork-base-overlap`), naming the handles in
-   `:handles`. A base opened with `:fork-dirs` naming the fork's directory gives no new
-   record such a handle.
+1. **Acceptance.** The mount compares the base's stored summary with the one the fork
+   recorded: a digest per 1,024 handles below the recorded end, kept by the base's own
+   writes. A block whose sum differs owes the remap of the next section: the base lost a
+   record below the end, holds another one there, or was loaded in another order. A new
+   base record at a handle inside a range the fork minted refuses the reopen
+   (`:fork-base-overlap`), naming the handles in `:handles`. A base opened with `:fork-dirs`
+   naming the fork's directory gives no new record such a handle.
 2. **The index catch-up** (`rebase/follow-base!`). The fork's own index half holds its
    writes as differences from the base index it was written over, and the base's index now
    also holds the new records' postings. Several families decide an entry from other keys'
@@ -304,7 +303,8 @@ fork.
    a new `genl` edge re-checks the fork's firings. The bookkeeping holds the owed firings
    until the run ends, and a KB that refuses writes leaves them owed to its next open.
 
-The acceptance pass reads every base record. The catch-up costs the new records times the
+The acceptance pass reads the stored summary and no base record; a record it reads is one
+a named handle or an arrival names. The catch-up costs the new records times the
 index keys each one writes. The firings cost what asserting the new records costs.
 `overlay_test` checks each accepted case against a `reindex` of the same fork.
 
@@ -321,9 +321,9 @@ A durable fork reopened over a base changed below the end its summary records ke
 handle it minted. The base may be loaded in another order, grown in the middle of its load
 order or edited in place, and the fork resolves each base handle it names by content. The
 mount owes a remap when a named handle holds other content in the base, one read per named
-handle. It owes one too when the base's summary differs from the recorded one: the
-acceptance pass reads it over a base that grew, and the same pass runs at every other mount
-of a fork that has written anything. Three steps run before anything reads the fork, each
+handle. It owes one too when the base's stored summary differs from the recorded one: the
+mount compares the two at every mount of a fork that has written anything, and the
+comparison reads no base record. Three steps run before anything reads the fork, each
 recorded in the bookkeeping before it applies, so a reopen after a crash finishes the same
 remap (`rebase/remap!`).
 
@@ -346,24 +346,28 @@ remap (`rebase/remap!`).
    It takes in each record the fork minted, as `reindex` posts them, and the re-check
    postings the fork's index half holds, under the resolution. At each key the fork's index
    half or the scratch layer wrote, the fork's index half takes the difference
-   (`okv/align-ops`), recorded and applied as the catch-up's ops are. Below the end, the
+   (`okv/align-ops`), recorded and applied as the catch-up's ops are. A fork whose index
+   half a `reindex` rebuilt holds a copy of every posting at the handle it had then. Its
+   catch-up posts every merged record over that copy instead, as `reindex` does, and
+   records `:rebuild?` before it runs. Below the end, the
    base records the fork has not seen cannot be told apart from the ones it has. So the
    firings owed are those of every record the fork holds: a chaining run from each believed
    one, then a settle. The run fires a fork rule over the base's records and a base rule
    over the fork's facts.
 
 The remap costs the fork's named handles to resolve, a pass over the fork's own records
-and index half, one pass over the base for its summary, and the chaining run over the
-fork's records. `lein perf`'s `fork-remap-base-size` checks that the reopen costs the same
-per fork record over bases of 1,000 and 16,000 records. `overlay_test` checks four cases in
-two load orders each. The cases are a base grown in the middle of its load order, one
-rebuilt in another order, one edited in place at an unchanged record count, and one that
-lost records the fork named. Each reopened fork is compared with a fork of the changed base
-given the same writes, and its index with a `reindex`.
+and index half, and the chaining run over the fork's records. `lein perf`'s
+`fork-remap-base-size` checks that the reopen costs the same
+per fork record over bases of 1,000 and 16,000 records. `overlay_test` checks five cases,
+each in two load orders. The cases are a base grown in the middle of its load order, one
+rebuilt in another order, one edited in place at an unchanged record count, one that lost
+records the fork named, and a reindexed fork. Each reopened fork is compared with a fork of
+the changed base given the same writes, and its index with a `reindex`.
 
-- **A fork whose index half `reindex` rebuilt** holds every base posting at its handle,
-  so its index half names no base handle, and a remap is refused for it
-  (`:fork-base-overlap`).
+- **A fork whose index half `reindex` rebuilt** holds every base posting at its handle, so
+  its index half names no base handle and its catch-up posts the merged records over that
+  copy. The posting runs over the base and the fork, where the difference replay reads the
+  base's index and the fork's own half alone.
 - **A symmetric literal whose two arguments are handles** keeps the argument order it
   was stored in after its handles are rewritten, since the remap runs before the taxonomy
   that marks a predicate symmetric is built.

@@ -1,20 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.inference-canonical-test
-  "Every node of the node engine is a **canonicalized conjunction**, and what that provides.
-
-  Two things follow from numbering each node's variables `?var0 ?var1 …`, and this
-  namespace is about both.  Identity becomes structural: two conjunctions that differ
-  only in what their variables are called are one value, so the claimed-key set
-  recognizes a node the search already built without any renaming heuristic laid over
-  it.  And the rule-collision problem stops being a problem: a stored rule is spelled
-  `?var0 ?var1 …` and so is a node, so a rule is numbered *past* the node's variables
-  before unification and the namespaces are disjoint by construction.
-
-  The price is that nothing crosses between two namespaces for free — a solution is
-  renamed back through `:to-query`, an inherited guard is lifted through `:to-parent` —
-  and most of what is here is about those maps being right.  A wrong one costs an
-  answer, not time, which is why `inference_parity_test` sits beside this."
+  "Every node of the node engine is a **canonicalized conjunction**, and what that
+  provides: structural identity for the claimed-key set, disjoint rule namespaces, and
+  the maps that carry a solution and a guard back.  See docs/inference.md, \"The node
+  engine\"."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.inference :as inf]
@@ -159,9 +149,9 @@
 ;; ---- collisions the namespaces make impossible ---------------------------
 
 (tu/deftest-kb one-rule-used-twice-on-a-path-does-not-meet-itself
-  ;; The collision that needed renaming apart when one namespace was shared by the whole
-  ;; derivation.  Under a namespace per node there is nothing to rename: the rule is
-  ;; numbered past whatever the node already names, every time.
+  ;; A rule used twice on a path must not unify its second instance with its first.
+  ;; Under a namespace per node there is nothing to rename: the rule is numbered past
+  ;; whatever the node already names, every time.
   (tu/with-terms [edgeOf anc CxTwice]
     (tu/with-terms [TwA TwB TwC TwD]
       (chain-kb! kb edgeOf anc CxTwice [TwA TwB TwC TwD])
@@ -281,8 +271,8 @@
 
 (tu/deftest-kb a-leaf-solver-answers-what-the-search-will-not-rewrite
   ;; The extension point that lets one engine serve two leaf semantics: `core/query` hands
-  ;; the node engine `provers/solve-goal` as its `:leaf-solver`, and a leaf that itself
-  ;; backchained would nest a search per binding (docs/defenses.md).
+  ;; the node engine `provers/solve-goal` as its `:leaf-solver` (docs/defenses.md, "The
+  ;; leaf must never itself backchain").
   (tu/with-terms [edgeOf anc CxLeaf]
     (tu/with-terms [LfA LfB LfC]
       (chain-kb! kb edgeOf anc CxLeaf [LfA LfB LfC])

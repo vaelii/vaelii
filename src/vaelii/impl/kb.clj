@@ -38,6 +38,7 @@
             [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.solve :as solve]
+            [vaelii.impl.summary :as summary]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.kb :as kb-types]
             [vaelii.impl.types.reasoning :as reasoning])
@@ -587,16 +588,18 @@
   "The object `store` writes to, which every open of that store shares.  A RAM store is a
   new instance per open over its space's one state (`vaelii.impl.memory`'s registry), so
   for those this is the state; any other store is shared per store (a `:disk` directory's
-  per canonical path) and is its own key."
+  per canonical path) and is its own key.  A summary wrapper (`vaelii.impl.summary`) is
+  read through to the store it wraps."
   [store]
-  (condp instance? store
-    MemoryRecordStore  (:state store)
-    ColumnarIndexStore (:trie store)
-    KvIndexStore       (let [b (:backend store)]
-                         (if (or (instance? MemoryKvBackend b) (instance? TieredKvBackend b))
-                           (:state b)
-                           b))
-    store))
+  (let [store (summary/unwrap store)]
+    (condp instance? store
+      MemoryRecordStore  (:state store)
+      ColumnarIndexStore (:trie store)
+      KvIndexStore       (let [b (:backend store)]
+                           (if (or (instance? MemoryKvBackend b) (instance? TieredKvBackend b))
+                             (:state b)
+                             b))
+      store)))
 
 (defn- resolve-base
   "The `{:records :index}` pair a fork mounts over, frozen by the mount itself."
@@ -1709,6 +1712,7 @@
         rstore  (if (= :overlay rkind)
                   (mount/mount-records own-rstore
                                        (:records base)
+                                       (:index base)
                                        (mount/meta-kv ovr ov-opts)
                                        own-istore
                                        ;; the opts a base refresh reopens the base from
@@ -1763,7 +1767,7 @@
                                  (when overlay? (base-counts opts)))
         kb (kb-types/map->KB
             (merge
-             {:records rstore
+             {:records (if overlay? rstore (summary/wrap rstore istore rkind))  ; folds each digest into the summary
               :clock   clock
               :index   istore
               ;; The directory `close!` releases, when the records are durable.  A fork's is its own writable
@@ -1869,10 +1873,13 @@
                 damaged  (:damaged (:backend istore))
                 ;; the record count, not the enumeration: on a store whose enumeration is a query it is one row
                 ;; against the whole table (`p/Tallying`).
-                stored   (cap/count-sentexes (:records kb))]
+                stored   (cap/count-sentexes (:records kb))
+                summary-count (long (or (:count (summary/stored istore)) 0))
+                records       (+ stored (cap/count-justifications (:records kb)))]
             (when (or damaged
                       (not= indexed stored)
-                      (and (pos? sealed) (not= sealed stored)))
+                      (and (pos? sealed) (not= sealed stored))
+                      (not= summary-count records))  ; a crash can leave the summary short
               (dfiles/mark-index-rebuilding! root)
               (p/clear-index! istore)
               (let [t0 (System/nanoTime)
@@ -1883,10 +1890,13 @@
                              :msg (format "the durable index at %s described %d of %d records%s — rebuilt from %d records (%d rules) in %.0f ms"
                                           (disk/disk-dir opts)
                                           (if (pos? sealed) sealed indexed) stored
-                                          (case damaged
-                                            :short-log " (and its log is shorter than its clean marker recorded)"
-                                            :damaged-frame " (and a frame inside its log does not decode)"
-                                            "")
+                                          (str (case damaged
+                                                 :short-log " (and its log is shorter than its clean marker recorded)"
+                                                 :damaged-frame " (and a frame inside its log does not decode)"
+                                                 "")
+                                               (when (not= summary-count records)
+                                                 (str " (and its base summary counted "
+                                                      summary-count " of " records ")")))
                                           (long sentexes) (long rules) ms)})))))))
     ;; A durable fork's own index half is held to the same checks as a plain `:disk-log` index (layout
     ;; sentinel; coverage under `recover?`).  Both the instruments and the repair go through the merged
@@ -2101,14 +2111,15 @@
 
 (defn relation?
   "Is `term` a relation of two or more places by its stored content, visible from
-  `context` (nil: every believed declaration): a declared arity of two or more, or a
-  `variable_arity` membership, or, where neither answers, a length of two or more it
-  inherits through `genl` (`arity/relation-length`, read the same at every context).  A
-  `genl` edge between two relations makes each a node of the `genl` hierarchy; such a
-  node is not a type, and a node with an arity of one or none is.  No spelling is read.
-  The believed reading of an arity (docs/taxonomy.md, \"Arity\")."
+  `context` (nil: every believed declaration): a declared arity of two or more
+  (`arity/declared-length`), or a `variable_arity` membership, or, where neither
+  answers, a length of two or more it inherits through `genl`
+  (`arity/relation-length`, read the same at every context).  A `genl` edge between two
+  relations makes each a node of the `genl` hierarchy; such a node is not a type, and a
+  node with an arity of one or none is.  No spelling is read.  The believed reading of
+  an arity (docs/taxonomy.md, \"Arity\")."
   [kb term context]
-  (let [n (tax/declared-arity (reasoning/taxonomy kb) term context)]
+  (let [n (arity/declared-length kb term context)]
     (if (and (integer? n) (pos? n))
       (>= n 2)
       (let [ms (memberships kb term (or context '?ctx))]

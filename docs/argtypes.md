@@ -72,6 +72,10 @@ failed. The boundary of the inner reading:
 - **Context-scoped.** The function's declarations are read from the asking context's
   vantage, like every definitional check: a context below the one they are written in
   inherits them, a sibling is not refused by them.
+- **A context slot's application is typed too.** A ground application in a sentex's
+  context slot is not a sentence, so its arguments are read under the constraint reading
+  whatever `VAELII_ASSERTIVE_ARG_TYPES` says ([context-nat.md](context-nat.md), "The
+  representation").
 
 ### A unary predicate carries no `arg` declaration
 
@@ -267,10 +271,14 @@ Two things still convict, because no membership can be derived of them:
 - a **value**, which carries its type in its syntax — `5` is not a `string`;
 - a **function application**, typed by its function's declared `result`.
 
-The constraint-only reading (`VAELII_ASSERTIVE_ARG_TYPES=0`) derives nothing and convicts a
-symbol holding a type the taxonomy separates from the declared one, as
-[taxonomy.md](taxonomy.md) describes. A symbol whose types neither reach nor are separated
-from the declared type is admitted: its other type is unknown, and an unknown type stands.
+The constraint-only reading (`VAELII_ASSERTIVE_ARG_TYPES=0`) derives nothing. It convicts a
+symbol holding a type the taxonomy separates from the declared one, or one a stored denial
+of the declared type or of a supertype of it refutes, as [taxonomy.md](taxonomy.md)
+describes. Only a stored denial counts: a closed extent's negation as failure is an
+inference about the KB's contents, not a stored sentex, so it refutes no argument
+(`ontology_test/a-member-a-closed-extent-refutes-is-admitted-as-a-theory-revision`). A
+symbol whose types neither reach nor are separated from the declared type is admitted: its
+other type is unknown, and an unknown type stands.
 The separation is read over a route whose climbs from the two types the context sees over
 `:monotonic` edges (`clashes/strict-separating-keys`), as the clash reports read it. A
 climb over a `:default` edge is an edge reading the declared membership undercuts
@@ -313,6 +321,18 @@ the stored sentex
 A write that moves no hold reads none of the held conclusions (`lein perf --only
 assert-beside-held-firings`).
 
+A backward answer is filtered the same way. A rule's conclusion is checked where it
+becomes ground: a marker behind the antecedents in the DFS, and a conclusion recorded on
+the child node and asked in `step!` in the node engine. An answer the conviction holds is
+not produced, as a top-level answer or as an intermediate one a rule above reads. The
+check reads the query's context, as the defeat filter does. A conclusion no visible
+declaration reaches pays one closure read (`checks/argument-constrained?`), and a search
+memoizes the declaration and membership reads its conclusions share
+(`backward_test/a-backward-proof-does-not-answer-a-conclusion-whose-argument-is-of-a-disjoint-type`,
+`backward_test/a-backward-proof-does-not-bind-a-value-where-a-type-is-declared`,
+`backward_test/a-backward-proof-does-not-derive-from-a-conclusion-the-forward-chainer-holds-inert`,
+`backward_test/a-backward-proof-holds-a-conclusion-inert-in-every-arrival-order-and-releases-it`).
+
 The settle decides the hold again for every stored fact a write can move
 (`checks/refresh-argument-holds!`): the tuples under a declaration stored, removed or
 relabelled; under the constraint-only reading, the facts naming a term whose membership
@@ -353,7 +373,9 @@ Three cases stay outside the hold:
   reads the compounds at its position, when its type is separated from some compound kind.
 - A function application nested inside an argument is checked against its function's
   declarations at the write (`checks/check-application-inputs`), which refuses it. A
-  rule's conclusion convicted the same way is dropped and reported in `violations`.
+  rule's conclusion convicted the same way is dropped and reported in `violations`. A
+  conviction a stored denial draws (`:denied?`) is the exception: `assert` and a firing
+  store the sentence, and the premise sweep reports the premise.
 - A bulk load runs no argument check, so a bulk-loaded fact under a declaration already
   stored is held only when a later write moves its verdict.
 
@@ -694,8 +716,9 @@ it again (`special/rederive-descended`), as for a `genl` route.
 
 The starter's `(arg parentOf 1 organism)` lives in CxUniverse (`life.txt`) while the individuals live in
 `CxNaturalWorld`, below it, so a `parentOf` fact there derives `(organism X)` in
-`CxNaturalWorld`. A toggle-on starter load derives a membership per declared position,
-less the ones pruning withholds (the table under [Cost](#cost)). Each argument position
+`CxNaturalWorld`. A starter load derives a membership per declared position; with
+`VAELII_PRUNE_SUBSUMED_MINTS` on, less the ones pruning withholds (the table under
+[Cost](#cost)). Each argument position
 of arity 2 and up in the shipped ontology is declared, except the ones `ontology_test`'s
 `undeclared-positions` names: the two `genl` positions and the example predicates' quoted
 sentence. `core.txt` says why beside `genl`: `thing`
@@ -812,14 +835,15 @@ makes the claim, and being a record is the whole of what this adds.
 
 ### Pruning what the KB says more specifically — `VAELII_PRUNE_SUBSUMED_MINTS`, on
 
-One narrowing is **not** of that kind, and the engine takes it by default: a mint the KB
-already holds more specifically. While `(dog Muffet)` is believed, the minted
-`(animal Muffet)` beside it is the same claim one step vaguer, and it is not stored
-(`VAELII_PRUNE_SUBSUMED_MINTS=0` stores it). What makes this admissible where the
-narrowings above are not is that it reads **current belief**, not arrival: while the
-specific membership is believed there is no record, and when it stops being believed the
-mint is drawn. The membership, the edge that puts its type under the mint's, the fact and
-the declaration in any of their twenty-four orders leave the same KB, which is what
+One narrowing is of a different kind, and the engine applies it by default: a mint the
+KB already holds more specifically. While `(dog Muffet)` is believed, the minted
+`(animal Muffet)` beside it is the same claim one step vaguer, and with
+`VAELII_PRUNE_SUBSUMED_MINTS` on (the default) it is not stored; with the switch off, every
+mint is stored. The read is of **current belief**, not arrival: while the specific
+membership is believed the mint is withheld, and when it stops being believed the mint is
+drawn. A membership nogood that holds the minted type keeps the record as an edge reading,
+so the separation still weighs the mint's claim (below). The membership, the edge that puts its type under the mint's, the fact and the
+declaration in any of their twenty-four orders leave the same KB, which is what
 `every-arrival-order-prunes-the-same-way` asks, and
 `every-arrival-order-prunes-the-same-way-across-contexts` asks of the `genlCx` edge that
 lets the mint's context see the membership. "More specifically" means a **strict** subtype
@@ -832,7 +856,21 @@ the term's unary predicate set (`reads/as-stored-unary-predicates`), which a der
 enters as a stated one does, so a predicate holding the term in a fact of another arity
 costs the check nothing.
 
-Both arrival orders reach that state, and neither remembers how it got there:
+The switch is on by default: pruning is a garbage-collection reading, and it changes the
+stored record count and no answer. The withholding test reads belief and not class, so a
+`:default` `(dog Fred)` under `(genl dog animal)` withholds the monotonic `(animal Fred)`
+that a declaration and a fact mint. A membership nogood holding `(animal Fred)` re-creates
+the record as an edge reading (`chain/sync-edge-readings!`). The settle draws the mint
+rule onto it (`special/withheld-releases`) and queues its term for placement
+(`membership/note-replan`). The next pass places the pair, and a `:default` `(rock Fred)`
+disjoint from `animal` answers OUT. `(rock Fred)` answers OUT in all 120 arrival orders of
+the five sentences under either reading, which
+`every-arrival-order-keeps-the-mint-and-pruning-changes-no-answer` runs. An order that
+withholds the mint and then places a nogood over its type pays for adding the record and
+withdrawing its mint justification. The engine does not sort a client's writes, and a
+client that cares can sort its own.
+
+Both arrival orders reach the same KB, and neither remembers how it got there:
 
 * the specific membership **first** — `special/entail-arg-type` finds it
   (`checks/subsumed-mint`) and writes no record. It asks before the admission checks, and
@@ -958,11 +996,12 @@ settle per fact draws at the departure
 and a close and a reopen keep the queue
 (`reasoning_image_test/the-image-carries-the-owed-releases-and-an-image-without-them-installs`).
 
-The KB **answers** the same either way: `isa?`, matching and the definitional checks all
-read the taxonomy, which reaches `animal` from `dog` with or without a record in between.
-Storage differs — the shipped starter holds 2,568 sentexes against 3,561, `core.txt` 932
-against 1,234 — and so does `why`, which shows the subsumption route rather than a minted
-record.
+The KB **answers** the same way under either reading. `isa?`, matching and the
+definitional checks all read the taxonomy, which reaches `animal` from `dog` with or
+without a record in between, and a membership nogood that holds the minted type re-creates
+the record and places the pair (above). Storage differs — the shipped starter holds 9,437
+sentexes with the switch off against 8,232 with it on, `core.txt` 3,168 against 3,006 —
+and so does `why`, which shows the subsumption route rather than a minted record.
 
 ## The minted type is ordinary content
 
@@ -1131,7 +1170,7 @@ default — and nothing to do, on/off straddles parity, which is as precise
 as this bench gets; the shared `declaration-reader` is what bought that. Where it mints,
 the run stores twice as many sentexes, so the ~1.9× is the minting, not the declaration check.
 
-**With subsumed mints pruned, the default, a membership a settle moves costs one mint-set
+**With subsumed mints pruned, a membership a settle moves costs one mint-set
 lookup**, and nothing on a KB that holds no mint. The records the settle relabelled are
 filtered by shape (only a membership, a `genl` edge or a `genlCx` edge can subsume a mint)
 and by transition (a record that did not move subsumes what it subsumed before), and an
@@ -1174,8 +1213,8 @@ On `memory` at `:default` both readings run 5,102 tests, and a per-namespace cou
 The sampling oracles `arg-root-retrieval-test` and `matches-hierarchical-test` run the
 same count under both readings. `full-kb-test`'s small-KB twin samples derived literals
 per context, where the mints sit, so it forces the entailing reading. Subsumed-mint pruning
-(`VAELII_PRUNE_SUBSUMED_MINTS`) acts only on mints, so the constraint-only run leaves it
-idle; the tests of pruning force the entailment on.
+(`VAELII_PRUNE_SUBSUMED_MINTS`, on by default) acts only on mints, so the constraint-only
+run leaves it idle; the tests of pruning bind it on and force the entailment.
 
 `backend_parity_test` forces the toggle off inside its scripted session. That namespace's
 question is whether eight storage backends answer hand-written expectations alike, and

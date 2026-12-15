@@ -199,6 +199,57 @@
                (try (v/assert kb '(likes Tom Ann) k) ::stored
                     (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))))))
 
+(tu/deftest-kb a-context-applications-arguments-are-typed-in-every-arrival-order
+  (doseq [order [:declaration-first :application-first]]
+    (tu/with-terms [CxStory CxElsewhere holiday NewYear]
+      (let [cxfn (fresh-cxfn "Typed")
+            decl (list 'arg cxfn 2 'time)
+            slot (list cxfn CxStory CxElsewhere)
+            fact (list holiday NewYear)]
+        (v/assert kb (list 'result cxfn 'context) 'CxUniverse)
+        (v/assert kb (list 'context CxStory) 'CxUniverse)
+        (v/assert kb (list 'context CxElsewhere) 'CxUniverse)
+        (let [h (when (= order :application-first)
+                  (v/assert kb fact slot))]
+          (v/assert kb decl 'CxUniverse)
+          (testing (str order)
+            (testing "the write is refused for the argument's type"
+              (is (= :arg-type (tu/refusal-type #(v/assert kb fact slot)))))
+            (testing "check predicts the refusal"
+              (is (= :arg-type (:type (first (v/check kb fact slot))))))
+            (testing "a read naming the application is refused"
+              (is (= :arg-type (tu/refusal-type #(v/ask? kb fact slot)))))
+            (when h
+              (testing "the stored fact answers by its constant"
+                (is (true? (v/ask? kb fact (:context (v/sentex kb h))))))))
+          (testing "retracting the declaration gives the application's reading back"
+            (v/retract! kb (v/handle-of kb decl 'CxUniverse))
+            (is (nil? (first (v/check kb fact slot))))
+            (when h
+              (is (true? (v/ask? kb fact slot)))))
+          (testing "retracting the membership lets the write through"
+            (v/retract! kb (v/handle-of kb (list 'context CxElsewhere) 'CxUniverse))
+            (is (nil? (first (v/check kb fact slot))))
+            (is (some? (v/assert kb fact slot)))))))))
+
+(tu/deftest-kb a-context-applications-arguments-are-typed-through-the-asserting-contexts-ancestors
+  (tu/with-terms [CxStory CxElsewhere holiday NewYear]
+    (let [cxfn (fresh-cxfn "Scoped")
+          slot (list cxfn CxStory CxElsewhere)
+          fact (list holiday NewYear)]
+      (v/assert kb (list 'result cxfn 'context) 'CxUniverse)
+      (v/assert kb (list 'contextArgGenlCx cxfn 1) 'CxUniverse)
+      (v/assert kb (list 'genlCx CxStory 'CxWell) 'CxUniverse)
+      (v/assert kb (list 'context CxStory) 'CxUniverse)
+      (v/assert kb (list 'context CxElsewhere) 'CxUniverse)
+      (v/assert kb (list 'arg cxfn 2 'time) CxStory)
+      (testing "the write is refused by the declaration in the nearer ancestor"
+        (is (= :arg-type (tu/refusal-type #(v/assert kb fact slot) :stored))))
+      (testing "check predicts the refusal"
+        (is (= :arg-type (:type (first (v/check kb fact slot))))))
+      (testing "a read naming the application is refused"
+        (is (= :arg-type (tu/refusal-type #(v/ask? kb fact slot) :answered)))))))
+
 ;; ---- Layer 2: structural genlCx from a declared arg sub-relation ---------
 
 (defn- year-and-month

@@ -2,19 +2,8 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.bound-value-domains-test
   "Every bound refuses a value outside its domain, by name, at every entry point that
-  takes one.
-
-  The key sets were already checked everywhere (`opts/check!`): an option nothing reads is
-  `:unknown-option`.  The **value** domains are the other half — a key that *is* read
-  holding a value it cannot mean.  Unchecked, the value reaches arithmetic or a call and
-  throws a bare `ClassCastException`, which the daemon answers `:internal-error` (500)
-  where every sibling refusal is a typed 400.  `opts/bound-domains` is the one table these
-  entry points share, and `opts/check-values!` reads it; this holds each entry point to it.
-
-  A bound of **0** is not a bad value — no time at all, no rule expansion, realize nothing
-  and hand back a resumable continuation, report at every opportunity — so it is admitted
-  where the entry point's own contract admits it, and only a value that is not a number of
-  the right kind at all is refused."
+  takes one.  `opts/bound-domains` is the one table they share; a bound of 0 is a request,
+  not a bad value.  See docs/api.md, \"Argument-shape contracts\"."
   (:require [clojure.test :refer [deftest is testing]]
             [taoensso.trove :as trove]
             [vaelii.core :as v]
@@ -239,19 +228,19 @@
     kb))
 
 (deftest assert-rule-refuses-an-unrecovered-kb-before-its-range-check
-  ;; `assert-rule` ran `check-range-restricted` before `assert`'s unrecovered-KB check, so
-  ;; on a KB whose belief was never built it answered `:not-range-restricted` where every
-  ;; other write entry point answers `:unrecovered-kb` first.  `checks/check-rule!` makes
-  ;; the same range check inside `assert`, so the early call only decided which refusal won.
+  ;; `checks/check-rule!` makes the range check inside `assert`, after `assert`'s
+  ;; unrecovered-KB check, so `assert-rule` must not run the range check ahead of it:
+  ;; both refusals apply to the rule below, and their order alone decides which is
+  ;; reported.
   (let [kb (unrecovered-kb)]
     (try
       (testing "an unrecovered KB refuses a rule as :unrecovered-kb, not :not-range-restricted"
-        ;; the rule is deliberately not range-restricted (?y is unbound), so the old order
-        ;; would have caught that first
+        ;; the rule is deliberately not range-restricted (?y is unbound), so both
+        ;; refusals apply and only their order decides which is reported
         (is (= :unrecovered-kb
                (:type (tu/refusal-data #(v/assert-rule kb '[(dog ?x)] '(cat ?y) 'CxUniverse))))))
       (finally (tu/clear-kb! kb))))
-  (testing "and on a writable KB the range check still fires — it was not removed"
+  (testing "and on a writable KB the range check fires too"
     (tu/with-neutral-kb [kb tu/fresh]
       (is (= :not-range-restricted
              (:type (tu/refusal-data #(v/assert-rule kb '[(dog ?x)] '(cat ?y) 'CxUniverse))))))))

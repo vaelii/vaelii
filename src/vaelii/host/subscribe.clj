@@ -1,103 +1,48 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.host.subscribe
-  "The change feed with a **cursor** where the in-process one has a callback — the
-  daemon-side state a remote caller holds a feed open against.
-
-  `core/watch` takes a function, and a function does not cross an EDN wire (the same
-  wall `:export`'s `:on-progress` hits).  So the wire's half of the feed is not the
-  callback marshalled somehow; it is the one thing a request/response protocol can
-  carry, which is **state with a cursor**: the daemon registers an ordinary listener of
-  its own, that listener files each event into a bounded ring, and a caller reads the
-  ring forward from where it left off.  Three ops — register, read, drop — every one of
-  them EDN in and EDN out, so the guards, the client and the error taxonomy that already
-  exist carry it unchanged (docs/operations.md).
-
-  **A cursor counts events, not handles.**  It starts at 0 when the subscription is
-  registered and advances by one per delivered event, so a caller compares nothing and
-  stores one integer.  `poll` answers the events past the cursor it was handed and the
-  cursor to send next time.
-
-  **The ring is bounded, and falling off it is said out loud.**  A subscriber that stops
-  reading must not grow the daemon's heap, so the ring keeps `max-events` and drops the
-  oldest past it — and the *count* of what it dropped is reported as `:lagged` on the
-  next poll.  That number is the whole reason this is usable: a feed with a silent gap
-  is strictly worse than polling, because the caller believes it is current and is not.
-  `:lagged` is present on every reply, zero and all, so a client that forgets to read it
-  is a client that cannot have one.
-
-  **A token that names no subscription is refused, never answered empty.**  The same
-  argument: a reaped, dropped or invented token answering `{:events []}` is a feed that
-  has silently stopped.  `:unknown-subscription` says so.
-
-  **What a subscription costs the daemon, and what bounds it.**  One listener on the
-  KB's feed and one ring of at most `max-events` events; `max-subscriptions` of those at
-  once, and one that nobody has polled inside `idle-ms` is reaped at the next call.
-  Nothing here authenticates the caller — that is the bearer token's job, one layer out
-  (`vaelii.host.serve`) — but heap a stranger can allocate wants a ceiling whether or
-  not it is authenticated, and the reap is what keeps an abandoned subscription from
-  holding a slot against a live one.
-
-  **The wait happens here, outside the daemon's monitor.**  A long poll parks on the
-  subscription's own signal object, so a writer serialized behind `serve`'s one monitor
-  runs to completion while a poll is parked — the feature is about liveness, and a
-  parked poll that blocked every writer would be a global stall wearing its name.  The
-  writing thread's only cost is the swap that files the event and a `notifyAll` on a
-  monitor no poller holds for longer than a compare.
-
-  The three entry points are spelled without `!` for `core/watch`'s reason: nothing here
-  destroys stored knowledge (docs/api.md).  See docs/feed.md, \"Across the wire\"."
+  "The change feed with a **cursor** where the in-process one has a callback: the
+  daemon-side state a remote caller holds a feed open against, one bounded ring per
+  subscription read forward from an integer.  The entry points are spelled without `!`
+  for `core/watch`'s reason — nothing here destroys stored knowledge (docs/api.md).
+  See docs/feed.md, \"Across the wire\"."
   (:require [vaelii.core :as core]
             [vaelii.impl.opts :as opts]))
 
 (def max-subscriptions
   "How many live subscriptions one daemon holds at once.  Reached, a further `watch` is
-  refused (`:too-many-subscriptions`) rather than evicting somebody else's: a
-  subscription silently dropped is the silent gap this whole namespace exists to
-  refuse, and the caller that gets the refusal is the one that can still do something
-  about it."
+  refused (`:too-many-subscriptions`) rather than evicting somebody else's."
   64)
 
 (def max-events
   "How many events one subscription's ring retains.  Past it the oldest goes and the
-  drop is counted, so the depth is the slack a reader has between polls rather than a
-  promise it cannot fall behind.  Reported by `watch`, since it is the number a poll
-  interval is chosen against."
+  drop is counted.  Reported by `watch`, since it is the number a poll interval is
+  chosen against."
   256)
 
 (def max-wait-ms
-  "The longest a long poll parks before answering, whatever `:wait-ms` asks for.  A
-  parked poll holds a server thread, so the ceiling is on the daemon's threads rather
-  than on the caller's patience — a caller wanting to wait longer polls again, which
-  costs it one round trip and costs the daemon nothing it was not already paying."
+  "The longest a long poll parks before answering, whatever `:wait-ms` asks for.  The
+  ceiling is on the daemon's threads: a parked poll holds one."
   30000)
 
 (def max-parked
-  "How many long polls may be **parked at once** on one daemon.
-
-  A parked poll holds an HTTP worker thread for the length of its wait (`serve/handle-op`),
-  so parking more polls than the server's thread pool has threads leaves the daemon
-  answering nothing until one times out.  This ceiling is therefore well under
-  `vaelii.host.serve/http-threads`, and `serve_test` asserts that relationship.  Over it,
-  a poll asking to wait is **refused** (`:too-many-waiters`) rather than parked, and the
-  caller polls on a timer instead: the same feed at a worse latency."
+  "How many long polls may be **parked at once** on one daemon, well under
+  `vaelii.host.serve/http-threads` — a parked poll holds one of them, and `serve_test`
+  asserts the relationship.  Over it a poll asking to wait is refused
+  (`:too-many-waiters`) rather than parked."
   16)
 
 (def idle-ms
-  "How long a subscription survives with nobody polling it.  A client that goes away
-  without saying so leaves a listener and a ring behind; without this they hold a slot
-  against a live caller until the daemon restarts.  Reaped lazily, at the next `watch`
-  or `poll`, so nothing here needs a thread of its own."
+  "How long a subscription survives with nobody polling it.  Reaped lazily at the head
+  of `watch` and `poll`, so nothing here needs a thread of its own."
   300000)
 
 (defn registry
-  "The subscription state one daemon holds.  `serve/app` builds one per handler, beside the
-  monitor, because a token names a subscription *on this daemon*.
-
-  `:next` is the token counter, monotone and never reissued, so a token from a dropped
-  subscription is refused rather than landing on somebody else's.  `:parked` is how many
-  long polls are holding a thread now, the thing `max-parked` bounds.  `:stopping` is set
-  by `release-parked`, and a poll answers without parking once it is."
+  "The subscription state one daemon holds; `serve/app` builds one per handler, beside
+  the monitor, because a token names a subscription *on this daemon*.  `:next` is the
+  token counter, monotone and never reissued.  `:parked` is how many long polls hold a
+  thread now.  `:stopping` is set by `release-parked`, and a poll answers without
+  parking once it is."
   []
   (atom {:next 0 :subs {} :parked 0 :stopping false}))
 
@@ -126,11 +71,9 @@
 
 (defn- since
   "What a subscription owes a reader at `cursor`: the events past it, the cursor to send
-  next, and how many were dropped before this one could read them.
-
-  `:delivered` counts every event the subscription has ever been handed, so the oldest
-  the ring still holds sits at `delivered - (count events)`.  A cursor below that is a
-  reader the ring outran, and the difference is exactly what it missed."
+  next, and how many were dropped before this one could read them.  `:delivered` counts
+  every event the subscription has ever been handed, so the oldest the ring still holds
+  sits at `delivered - (count events)`."
   [sub cursor]
   (let [delivered (:delivered sub)
         oldest    (- delivered (count (:events sub)))]
@@ -147,12 +90,9 @@
 (defn- file-event!
   "The listener `watch` registers: put the event in this subscription's ring and wake a
   parked poll.  Runs on the **writing** thread, inside the settle that caused it, so it
-  is a swap and a notify and nothing else — docs/feed.md's warning that a slow listener
-  slows the one writer applies to this one too, and the answer is that the remote
-  listener is not this function, it is the poll that reads what this function left.
-
-  A no-op for a token no longer registered: `unwatch` drops the entry and unregisters
-  the listener, and the two are not one atomic step."
+  is a swap and a notify and nothing else.  A no-op for a token no longer registered:
+  `unwatch` drops the entry and unregisters the listener, and the two are not one
+  atomic step."
   [reg token sig event]
   (swap! reg (fn [r] (cond-> r
                        (get-in r [:subs token]) (update-in [:subs token] push event))))
@@ -183,10 +123,8 @@
 
 (defn- reap
   "Drop the subscriptions nobody has polled inside `idle-ms`, unregistering each
-  listener, and answer how many went.  Called at the head of `watch` and `poll`, which
-  is every path that creates or renews one — so the cost is bounded by the traffic that
-  causes it, and a daemon nobody talks to reaps nothing because there is nothing to
-  reap."
+  listener, and answer how many went.  Called at the head of `watch` and `poll`, so the
+  cost is bounded by the traffic that causes it."
   [reg at]
   (drop-where! reg (fn [sub] (> (- at (:polled-at sub)) idle-ms))))
 
@@ -210,12 +148,9 @@
 
 (defn unwatch-kb
   "Drop every subscription over `kb` — the KB each was registered on, by identity — and
-  answer how many went.  Each listener comes off `kb`, and a poll parked on one is woken
-  and answers `:unknown-subscription`, as `unwatch` does.
-
-  For a registry that serves several KBs when one of them is released: the browser calls
-  this when `/kbs/unload` clears or closes a KB, so a client's feed over that KB is
-  refused at its next poll rather than answering empty until the idle reap."
+  answer how many went.  A poll parked on one is woken and answers
+  `:unknown-subscription`, as `unwatch` does.  For a registry that serves several KBs
+  when one of them is released."
   [reg kb]
   (drop-where! reg (fn [sub] (identical? kb (:watch-kb sub)))))
 
@@ -226,15 +161,10 @@
   (drop-where! reg (constantly true)))
 
 (defn watch
-  "Register a subscription over `kb` and answer `{:token :cursor :max-events}`.
-
-  `goal` and `context` are `core/watch`'s, and nil for the whole feed.  A goal this engine
-  cannot answer from a moved region is refused by the code that refuses it in process
-  (`:not-watchable`).
-
-  **A context with no goal is refused** here, since `core/watch`'s whole-feed arity takes
-  no context at all: `[nil CxDeploy]` would register an unscoped listener while the
-  registry reported `CxDeploy`.
+  "Register a subscription over `kb` and answer `{:token :cursor :max-events}`.  `goal`
+  and `context` are `core/watch`'s, and nil for the whole feed; a goal `core/watch`
+  refuses is refused here by the same code.  **A context with no goal is refused**, since
+  `core/watch`'s whole-feed arity takes no context at all.
 
   The entry lands in the registry **before** the listener is registered, so an event fired
   between the two has somewhere to go; a refused goal takes the entry back out.  The token
@@ -298,9 +228,8 @@
 
 (defn- check-poll-opts!
   "Refuse an option `poll` does not read, and a `:wait-ms` that is not a duration.  The
-  silent-default failure is a long poll that is not one: `{:wait-msec 20000}` read as no
-  key at all answers instantly and forever, and the caller sees a feed that works beside
-  a latency it has no way to explain."
+  failure this prevents is a long poll that is not one: an unread option key answers
+  instantly and forever."
   [opts]
   (opts/check! opts poll-opt-keys "poll")
   (when-let [w (:wait-ms opts)]
@@ -315,15 +244,13 @@
 
 (defn- park
   "Hold the calling thread until this subscription has an event past `cursor`, the
-  subscription goes away, or `deadline` passes.
+  subscription goes away, or `deadline` passes.  The whole loop runs **inside** the
+  monitor, and `file-event!` takes it to notify: reading the registry and then waiting
+  would lose an event filed between the two.  `.wait` releases the monitor while parked.
 
-  The whole loop runs **inside** the monitor, and `file-event!` takes it to notify: reading
-  the registry and then waiting would lose an event filed between the two and answer empty
-  for the full wait.  `.wait` releases the monitor while parked.
-
-  `release-parked` ends the park the way the deadline does.  **So does an interrupt**, and
-  it puts the flag back (`.wait` clears it): letting the exception travel would answer a
-  500, which the caller takes for the feed stopping.  Returning answers the events held."
+  `release-parked` ends the park the way the deadline does, **and so does an interrupt**,
+  which puts the flag back (`.wait` clears it): letting the exception travel would answer
+  a 500 the caller takes for the feed stopping."
   [reg token cursor ^Object sig deadline]
   (locking sig
     (loop []
@@ -345,11 +272,10 @@
     (poll reg 3 17)                  => {:events [{…}] :cursor 19 :lagged 0}
     (poll reg 3 17 {:wait-ms 20000}) => the same, waiting for the first one
 
-  `:wait-ms` is the long poll: park until an event arrives or the wait runs out, capped
-  at `max-wait-ms`.  The reply is unchanged, so a caller that does not want it polls on a
-  timer.  Refused rather than answered empty: a `token` naming no live subscription
-  (`:unknown-subscription`), and a `cursor` that is not a whole number or that runs ahead
-  of what the subscription has delivered (`:bad-cursor`)."
+  `:wait-ms` parks until an event arrives or the wait runs out, capped at `max-wait-ms`;
+  the reply is unchanged.  Refused rather than answered empty: a `token` naming no live
+  subscription (`:unknown-subscription`), and a `cursor` that is not a whole number or
+  that runs ahead of what the subscription has delivered (`:bad-cursor`)."
   ([reg token cursor] (poll reg token cursor nil))
   ([reg token cursor opts]
    (check-poll-opts! opts)
@@ -402,12 +328,8 @@
 
 (defn unwatch
   "Drop the subscription `token` names and unregister its listener; true if there was
-  one.  Idempotent, like `core/unwatch` — a token already dropped removes nothing and
-  says so, and never lands on the next subscription because tokens are not reissued.
-
-  A poll parked on it is woken rather than left to time out: it finds the subscription
-  gone and answers `:unknown-subscription`, which is the true thing to tell a reader
-  whose feed no longer exists."
+  one.  Idempotent, like `core/unwatch`.  A poll parked on it is woken rather than left
+  to time out: it finds the subscription gone and answers `:unknown-subscription`."
   [reg token]
   (let [[old] (swap-vals! reg update :subs dissoc token)]
     (if-let [sub (get-in old [:subs token])]
@@ -420,11 +342,9 @@
   "What this daemon is holding open, in token order: the goal and context each
   subscription watches, how far it has been delivered, and how many events are waiting on
   its ring.  The listener functions are left out, for `core/watchers`' reason.
-
-  `:delivered` is how many events the subscription has been handed and `:pending` how many
-  its ring still holds; neither is the *reader's* position, which lives on the client.  A
-  `:pending` at `max-events` is a subscriber already dropping events.  Reaps first, like
-  the other three."
+  `:delivered` is how many events the subscription has been handed and `:pending` how
+  many its ring still holds; neither is the *reader's* position, which lives on the
+  client.  Reaps first, like the other three."
   [reg]
   (reap reg (now))
   (->> (vals (:subs @reg))

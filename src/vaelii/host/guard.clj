@@ -2,26 +2,12 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.host.guard
   "The HTTP guards both servers hold to — `vaelii.browser.web` (the browser) and
-  `vaelii.host.serve` (the daemon).
-
-  The browser authenticates nobody and the daemon only when a token is set
-  (`api-token`), and both bind loopback for that reason.  Loopback is what makes the
-  checks here necessary rather than sufficient: a browser running on the same machine
-  *is* a local client, so \"only this machine may reach it\" does not mean \"only this
-  machine's owner may drive it\".  Two attacks follow from that, and each guard below
-  closes one.
-
-  **Cross-site request forgery.**  Any page the operator visits can `fetch` a loopback
-  URL.  `same-origin?` rejects the write whenever the browser sends `Origin`.
-  `edn-body?` closes the case where it does not: `application/edn` is not a
-  CORS-*simple* content type, so a browser must preflight it, and a server answering
-  no CORS headers fails that preflight before the request is ever sent.
-
-  **DNS rebinding.**  `same-origin?` compares `Origin` against the request's own
-  `Host`, so an attacker controlling both — a domain that re-resolves to 127.0.0.1
-  once the page is loaded — satisfies it.  `host-allowed?` is the check that does not
-  fold, because the `Host` header must then name the interface the server was actually
-  started on."
+  `vaelii.host.serve` (the daemon).  Loopback is what makes the checks here necessary
+  rather than sufficient: a browser running on the same machine *is* a local client, so
+  \"only this machine may reach it\" does not mean \"only this machine's owner may drive
+  it\".  Two attacks follow from that, and each guard below closes one — cross-site
+  request forgery (`same-origin?`, `edn-body?`) and DNS rebinding (`host-allowed?`).
+  Both are stated with their refusals in docs/operations.md."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -43,12 +29,8 @@
 
 (defn- parse-allowlist
   "The host names a `VAELII_ALLOWED_HOSTS` value names, as the set `host-allowed?`
-  compares a request's `Host` against — or **nil** when it names none.
-
-  Each entry gets the same `strip-port` the request side gets, so the two are compared in
-  one shape: an operator writes the name they reach the server by, and
-  `kb.example.com:8080` left unstripped matches nothing at all — every request refused,
-  while the startup line reports the allowlist as set.
+  compares a request's `Host` against — or **nil** when it names none.  Each entry gets
+  the same `strip-port` the request side gets, so the two are compared in one shape.
 
   Nil rather than the empty set for a value that names nothing, because those are
   different answers: an empty allowlist admits no `Host` on any interface, and a
@@ -63,18 +45,10 @@
          (str/split (str raw) #","))))
 
 (defn allowed-hosts
-  "The allowlist for a server bound to `bound-host`.
-
-  `VAELII_ALLOWED_HOSTS` (comma-separated **host names**) overrides everything; an entry
-  carrying a port is read as the name alone, since that is what a `Host` header is
-  compared as, and a value naming nothing at all is unset.  Otherwise a
-  loopback bind — the default — answers only to loopback names, which is what closes
-  rebinding.  A bind that named an address is already an explicit choice made against
-  a documented warning, and the operator reaches it under a name only they know, so
-  it is left open rather than guessed at — refusing it would trip a daemon fronted by
-  a reverse proxy that legitimately sets its own `Host`, which the operator cannot
-  always enumerate in advance.  Left unset, `serve`'s startup line warns once rather
-  than staying silent about it (`allowlist-open?`)."
+  "The allowlist for a server bound to `bound-host`: `VAELII_ALLOWED_HOSTS` when it
+  names any host, else loopback names for a loopback bind, else `::any`.  Left open on an
+  address bind rather than guessed at, since a reverse proxy sets a `Host` the operator
+  cannot always enumerate in advance (docs/operations.md)."
   [bound-host]
   (or (parse-allowlist (System/getenv "VAELII_ALLOWED_HOSTS"))
       (when (contains? loopback-hosts (str/lower-case (str bound-host)))
@@ -91,12 +65,10 @@
   (= allowed ::any))
 
 (defn host-allowed?
-  "Does this request's `Host` name an interface `allowed` covers?
-
-  A request carrying **no** `Host` is allowed: HTTP/1.1 requires the header and every
-  browser sends it, so its absence marks a non-browser client (curl, a test's request
-  map) — which has no ambient browser context to ride, and is not the request
-  rebinding is about.  Same carve-out `same-origin?` makes, for the same reason."
+  "Does this request's `Host` name an interface `allowed` covers?  A request carrying
+  **no** `Host` is allowed: HTTP/1.1 requires the header and every browser sends it, so
+  its absence marks a non-browser client with no ambient browser context to ride
+  (docs/operations.md).  Same carve-out `same-origin?` makes, for the same reason."
   [allowed req]
   (or (= allowed ::any)
       (if-let [h (get-in req [:headers "host"])]
@@ -115,30 +87,24 @@
       ::opaque))
 
 (defn request-scheme
-  "The scheme the **browser** reached this site by, honoring a TLS-terminating reverse
-  proxy: the first value of `X-Forwarded-Proto` when a proxy set one, else the
-  connector's own `:scheme`.  Reading an untrusted header is safe **here**: it only
+  "The scheme the **browser** reached this site by: the first value of
+  `X-Forwarded-Proto` when a proxy set one, else the connector's own `:scheme`
+  (docs/operations.md).  Reading an untrusted header is safe **here**: it only
   reconstructs the host side of an origin comparison whose security rests on the
-  browser's unforgeable `Origin` — forging the proto cannot forge a matching `Origin`,
-  and a non-browser client that controls both is not the cross-site threat this guards.
-  Without it, a daemon behind the TLS proxy the deployment docs prescribe sees every
-  write as `http` against an `https` `Origin` and refuses all of them."
+  browser's unforgeable `Origin`, so forging the proto cannot forge a matching one."
   [req]
   (or (some-> (get-in req [:headers "x-forwarded-proto"])
               (str/split #",") first str/trim str/lower-case not-empty)
       (name (:scheme req :http))))
 
 (defn same-origin?
-  "Does this request come from the browser's own copy of this site?  A write route
-  with no session to authenticate has to ask **who asked**: a browser sets `Origin`
-  (falling back to `Referer`) on a form or fetch POST and a page on another site
-  cannot forge it, so comparing it to the request's own `Host` rejects a cross-site
-  write while leaving the browser's own pages alone.
-
-  A request carrying **neither** header is same-origin by default: that is a
-  non-browser client, which has no ambient browser context for another site to ride.
-  It is `host-allowed?` that keeps this from being the whole story — on its own this
-  check folds under DNS rebinding, where both headers are the attacker's."
+  "Does this request come from the browser's own copy of this site?  A browser sets
+  `Origin` (falling back to `Referer`) on a form or fetch POST and a page on another
+  site cannot forge it, so comparing it to the request's own `Host` rejects a
+  cross-site write while leaving the browser's own pages alone.  A request carrying
+  **neither** header is same-origin by default: that is a non-browser client.  It is
+  `host-allowed?` that keeps this from being the whole story — on its own this check
+  folds under DNS rebinding, where both headers are the attacker's."
   [req]
   (if-let [claimed (some #(get-in req [:headers %]) ["origin" "referer"])]
     (= (url-origin claimed)
@@ -147,12 +113,11 @@
     true))
 
 (defn edn-body?
-  "Is this request's body declared `application/edn`?
-
-  The daemon requires it, and the requirement is a CSRF guard rather than a parsing
-  one: the three content types a cross-site `fetch` may set without a preflight are
-  `text/plain`, `application/x-www-form-urlencoded` and `multipart/form-data`, so
-  demanding anything else forces a preflight the daemon cannot answer."
+  "Is this request's body declared `application/edn`?  The requirement is a CSRF guard
+  rather than a parsing one: the three content types a cross-site `fetch` may set
+  without a preflight are `text/plain`, `application/x-www-form-urlencoded` and
+  `multipart/form-data`, so demanding anything else forces a preflight the daemon
+  cannot answer (docs/operations.md)."
   [req]
   (-> (get-in req [:headers "content-type"] "")
       str/trim
@@ -173,18 +138,11 @@
 
 (defn api-token
   "The daemon's shared bearer token, `VAELII_API_TOKEN`, or nil when it is unset or
-  blank.
-
-  **Read here rather than at either end of the wire**, for `max-body-bytes`' reason:
-  the daemon that requires the token and the client that presents it are two readers of
-  one variable, and two readings of \"set\" is one of them wrong.  A whitespace-only
-  value is *unset* — an exported-but-empty variable is the shell's way of saying
-  nothing — and anything else is the token byte for byte, untrimmed, because trimming a
-  secret silently changes it.
-
-  An environment variable rather than an option or a file: it is what a process manager
-  injects without the value reaching the repo, and nothing that reads a KB's opts can
-  leak it into a store."
+  blank.  **Read here rather than at either end of the wire**, for `max-body-bytes`'
+  reason: the daemon that requires the token and the client that presents it are two
+  readers of one variable, and two readings of \"set\" is one of them wrong.  A
+  whitespace-only value is *unset*, and anything else is the token byte for byte,
+  untrimmed, because trimming a secret silently changes it (docs/operations.md)."
   []
   (let [v (System/getenv "VAELII_API_TOKEN")]
     (when-not (str/blank? v) v)))
@@ -203,12 +161,11 @@
 
 (defn check-token-table
   "`table` — a map from a bearer token to its grant `{:principal <symbol> :writes #{<context>
-  …} :admin? <boolean>}` — returned as it is, or `:bad-token-table` naming `source`.
-
-  A table naming no token, a token that is not a non-blank string, a grant with a key
+  …} :admin? <boolean>}` — returned as it is, or `:bad-token-table` naming `source`.  A
+  table naming no token, a token that is not a non-blank string, a grant with a key
   outside the three, a `:principal` that is not a symbol, a `:writes` that is not a set
-  and an `:admin?` that is not a boolean are each refused.  `:writes` holds context
-  names; `:admin? true` grants every context, and `:writes` may then be empty."
+  and an `:admin?` that is not a boolean are each refused.  `:admin? true` grants every
+  context, and `:writes` may then be empty (docs/operations.md, \"The token table\")."
   [table source]
   (when-not (and (map? table) (seq table))
     (bad-table! source "is not a map naming at least one token"))
@@ -269,18 +226,8 @@
 (defn require-token!
   "Refuse (`:unauthorized`) a **public** bind with no token, naming the variable that
   lifts the refusal and the bind that does not need one.  Returns nil for a loopback
-  bind and for a public bind that has a token.
-
-  **One rule for both servers**, because both have write routes and neither
-  authenticates by default: the daemon's `POST /op` is the KB's only writer, and the
-  browser's `/edit` writes belief while `/kbs/export` and `/kbs/load` write the host
-  filesystem.  A request names the path on the host only under `VAELII_REQUEST_PATHS`: off,
-  `/kbs/export` and `/kbs/load` write under the catalog's `write-root`, and both servers'
-  `/op :export` and `:kb-diff` refuse a path (`:path-not-served`).  Naming an address also drops the `Host`
-  allowlist (`allowed-hosts`), so without this the exposed configuration would be the
-  one with the fewest checks — which is the whole argument, and it is the same argument
-  on either server.
-
+  bind and for a public bind that has a token.  One rule for both servers, and the
+  argument for it is [defenses.md](docs/defenses.md#what-a-server-binds-decides-what-it-requires).
   `what` names the server in the message, since an operator reading one line on stderr
   has only the message to go on."
   [what host token]
@@ -295,19 +242,13 @@
 ;; ---- the shared bearer token, on the wire --------------------------------
 
 (defn bearer-matches?
-  "Is `presented` the `expected` token?  Compared in **constant time**:
-  `MessageDigest/isEqual` folds the length difference into its accumulator and reads
-  every byte either way, so neither the token's length nor the prefix a guess shares
-  with it shows up in how long the answer takes.  `=` on strings leaks both, and a
-  refusal that returns faster for a wrong first byte is a token oracle a caller can
-  walk.
-
-  No timing test asserts this, deliberately: a wall-clock assertion over a nanosecond
-  difference is flaky by construction on a machine running anything else.  What is
-  testable is that one named fn does the comparison and answers correctly for equal- and
-  unequal-length inputs, which is why the comparison lives here rather than inline in the
-  wrapper below — and why it lives *here* rather than in either server: two spellings of
-  a credential comparison is one of them wrong."
+  "Is `presented` the `expected` token?  Compared in **constant time**
+  (`MessageDigest/isEqual`), since `=` on strings leaks both the token's length and the
+  prefix a guess shares with it, and a refusal that returns faster for a wrong first byte
+  is a token oracle a caller can walk (docs/operations.md).  No timing test asserts this,
+  deliberately: a wall-clock assertion over a nanosecond difference is flaky by
+  construction.  What is testable is that one named fn does the comparison, which is why
+  it lives here rather than inline in the wrapper below."
   [expected presented]
   (java.security.MessageDigest/isEqual
    (.getBytes (str expected) java.nio.charset.StandardCharsets/UTF_8)
@@ -325,13 +266,9 @@
 (defn wrap-bearer
   "Wrap `handler` so every request presents `token` as `Authorization: Bearer <token>`,
   answering `refusal` (a fn of the request) when it does not.  A blank token means no
-  wrapper at all.  `open` is the set of request URIs answered before the check.
-
-  **The refusal does not distinguish.**  A wrong token, a missing header and a header
-  spelled some other way take the *same* branch: one that said which is a token oracle.
-
-  **Outermost**, outside the `Host` allowlist and the origin check: a caller with no
-  token is answered before the server forms any other opinion about the request."
+  wrapper at all.  `open` is the set of request URIs answered before the check.  The
+  refusal does not distinguish a wrong token from a missing header, and the wrapper sits
+  outside the `Host` allowlist and the origin check (docs/operations.md)."
   [handler token open refusal]
   (if (str/blank? token)
     handler
@@ -385,19 +322,11 @@
     (* 16 1024 1024)))
 
 (def max-body-bytes
-  "The cap on a request body, `VAELII_MAX_BODY_BYTES` or 16 MiB.
-
-  The browser authenticates nobody and the daemon need not, so an unbounded body is
-  heap an anonymous caller can spend by streaming one — and the legitimate bodies are
-  tiny either side: the daemon's is a sentence and its context, the browser's is a
-  form.  **One constant and one variable for both**, because two servers with two
-  ceilings is one of them wrong, and an operator who lowers the limit means the machine
-  rather than a route.
-
-  A value that is not a positive integer is **refused at load**, naming itself.  This
-  namespace is read by both servers, so a silent fallback would leave an operator who
-  meant `16m` believing a cap they never set — and a raw `NumberFormatException` out of
-  a `def` reports as a namespace that would not load rather than as the typo it is."
+  "The cap on a request body, `VAELII_MAX_BODY_BYTES` or 16 MiB.  **One constant and one
+  variable for both servers**, since an operator who lowers the limit means the machine
+  rather than a route (docs/operations.md).  A value that is not a positive integer is
+  **refused at load**, naming itself: a silent fallback would leave an operator who meant
+  `16m` believing a cap they never set."
   (body-ceiling (System/getenv "VAELII_MAX_BODY_BYTES")))
 
 (defn- too-large!
@@ -432,21 +361,19 @@
 
 (defn edn-str
   "`x` printed as an EDN body for the other end to read: `pr-str` with `*print-length*`
-  and `*print-level*` released and `*print-meta*` off.  A caller's print bound would
-  otherwise elide a long collection to `...`, which the reader takes as a symbol."
+  and `*print-level*` released and `*print-meta*` off, so a caller's print bound elides no
+  sentence (docs/operations.md)."
   ^String [x]
   (binding [*print-length* nil *print-level* nil *print-meta* false]
     (pr-str x)))
 
 (defn wrap-body-limit
   "Wrap `handler` so a request body past `max-body-bytes` gets `refusal` (a fn of the
-  request) instead — the 413.
-
-  For a server that does **not** read its own bodies.  The browser reads its forms
-  through ring's params middleware, which slurps the body itself and has no ceiling, so
-  the cap has to be applied outside it; the buffered copy this leaves on `:body` is what
-  that middleware then reads.  The daemon reads its own body and calls
-  `read-capped-body` directly."
+  request) instead — the 413.  For a server that does **not** read its own bodies: the
+  browser reads its forms through ring's params middleware, which slurps the body itself
+  and has no ceiling, so the cap has to be applied outside it and the buffered copy this
+  leaves on `:body` is what that middleware then reads.  The daemon reads its own body and
+  calls `read-capped-body` directly."
   [handler refusal]
   (fn [req]
     (let [body (try (read-capped-body-bytes req)

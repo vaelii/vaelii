@@ -530,7 +530,9 @@ VAELII_API_TOKEN=… lein serve 4200 /var/lib/vaelii --listen 0.0.0.0   # off-ma
   `serve/write-bounds` names (all but `:forward-chain` and `:preview`) are held to it as
   a read is held to `VAELII_MAX_QUERY_MS`, and a write the clock ends is refused **400**
   `{:type :interrupted}` and rolled back ([inference.md](inference.md#stopping-a-run)).
-  `:forward-chain`'s `:max-ms` is a clock no ceiling fills in. `:preview` takes no clock. A search that reaches its clock is **400** `{:type
+  `:forward-chain`'s `:max-ms` is a clock no ceiling fills in. `:preview` takes no
+  `:max-ms`; its rollback's settle takes `:rollback-max-ms`, which no ceiling fills in
+  either ([preview.md](preview.md#cost)). A search that reaches its clock is **400** `{:type
   :budget-exhausted}` at `:query`, `:query?`, `:argue`, `:lookup` and the four plain
   backward-search entry points, which answer with a solution set, a verdict or a boolean
   and have no room to say the answer is a prefix; `:query-status` reports `:status
@@ -600,7 +602,9 @@ VAELII_API_TOKEN=… lein serve 4200 /var/lib/vaelii --listen 0.0.0.0   # off-ma
   and every drop is reported as `:lagged` rather than left silent. The registry is per
   handler, so a token means nothing to a daemon that did not issue it.
 - **Nine refusals are the daemon's own**, and each carries a plain `:type` keyword —
-  unqualified, like every other `:type` the tree throws (docs/api.md): `:unauthorized`
+  unqualified, like every other `:type` the tree throws (docs/api.md).  A `::`-qualified
+  keyword names the namespace that happens to serve it, so a client matching on one would
+  be matching on where the daemon's code lives.  `:unauthorized`
   (401, the token), `:not-edn`
   (415 for a missing or wrong content-type — the guard above — and 400 for a body
   that does not read as EDN), `:cross-origin` (403), `:bad-host` (400),
@@ -1006,11 +1010,11 @@ the asking one, and `:abduce-discard` and `:clear-caches` take any token in the 
 - A thin client over JDK `java.net.http` — **no dependency** (JDK 21 ships it).
 - **Every call threads an explicit connection handle first** — `(query conn goal ctx)` —
   the network mirror of `vaelii.core`'s explicit-`kb` API. `client` returns a `conn`
-  holding a reusable `HttpClient`; no socket opens until a call. It reads `:timeout-ms`
-  and `:token` and nothing else — a key outside those two, or a non-map, is refused
-  `:unknown-option` at the same entry point every other options map goes through, because a
-  misspelt `:token` is not an explicit nil: it falls back to `VAELII_API_TOKEN`, so a
-  caller meaning to present a different credential presents the environment's.
+  holding a reusable `HttpClient`; no socket opens until a call. It reads `:timeout-ms`,
+  `:token` and `:digests?` and nothing else — a key outside those three, or a non-map, is
+  refused `:unknown-option` at the same entry point every other options map goes through,
+  because a misspelt `:token` is not an explicit nil: it falls back to `VAELII_API_TOKEN`,
+  so a caller meaning to present a different credential presents the environment's.
 - **The `conn` carries the bearer token**, and every call sets one more header on the
   request it was already building. `(client "localhost" 4200 {:token "…"})` names it;
   omit the key and it is `VAELII_API_TOKEN`, the same variable the daemon reads, so a
@@ -1482,8 +1486,8 @@ the read still found one of them. Set a new floor by rounding the first mention 
 | Switch | Read at | Legal values | Default | What it decides |
 |---|---|---|---|---|
 | `VAELII_API_TOKEN` | `src/vaelii/host/guard.clj:140+` | any string; blank or whitespace-only is unset | unset | The one shared bearer token: with it set every daemon request carries `Authorization: Bearer …` or is answered 401, and a client and an attached browser present it from their own environment. |
-| `VAELII_TOKEN_TABLE` | `src/vaelii/host/guard.clj:240+` | the path of an EDN file mapping each token to `{:principal <symbol> :writes #{<context> …} :admin? <boolean>}`; blank or whitespace-only is unset | unset | The per-principal token table: set, it replaces `VAELII_API_TOKEN`, and a write op lands only in the contexts the presenting token's grant names ([The token table](#the-token-table)). A file that does not check stops the daemon at start. |
-| `VAELII_ALLOWED_HOSTS` | `src/vaelii/host/guard.clj:40+` | comma-separated host **names**; a port on an entry is read as the name alone, and a value naming nothing is unset | unset | The `Host` headers a server answers, overriding the list the bind address implies. Entries are compared in the form a `Host` header is, so `kb.example.com:8080` and `kb.example.com` are one entry. |
+| `VAELII_TOKEN_TABLE` | `src/vaelii/host/guard.clj:200+` | the path of an EDN file mapping each token to `{:principal <symbol> :writes #{<context> …} :admin? <boolean>}`; blank or whitespace-only is unset | unset | The per-principal token table: set, it replaces `VAELII_API_TOKEN`, and a write op lands only in the contexts the presenting token's grant names ([The token table](#the-token-table)). A file that does not check stops the daemon at start. |
+| `VAELII_ALLOWED_HOSTS` | `src/vaelii/host/guard.clj:30+` | comma-separated host **names**; a port on an entry is read as the name alone, and a value naming nothing is unset | unset | The `Host` headers a server answers, overriding the list the bind address implies. Entries are compared in the form a `Host` header is, so `kb.example.com:8080` and `kb.example.com` are one entry. |
 | `VAELII_MAX_BODY_BYTES` | `src/vaelii/host/guard.clj:160+` | a positive whole number of bytes; blank is unset | `16777216` (16 MiB) | The request-body ceiling both servers refuse above, with 413. |
 | `VAELII_MAX_QUERY_MS` | `src/vaelii/impl/config.clj:330+` | a whole number of milliseconds, 0 or more | `30000` | The wall clock a served read may name. A request may name less and is refused (`:over-ceiling`, 400) for naming more; a read naming none is given this, one sent with no option map or a nil one included. `0` lifts the ceiling. |
 | `VAELII_MAX_QUERY_DEPTH` | `src/vaelii/impl/config.clj:340+` | a whole number of rule expansions, 0 or more | `256` | The rule-expansion depth `:query`, `:query?`, `:query-status`, `:argue`, `:prove`, `:provable?` and `:prove-within` may name, refused the same way; the three provers fill an absent one with it. `0` lifts it. |
@@ -1500,6 +1504,7 @@ the read still found one of them. Set a new floor by rounding the first mention 
 | `vaelii.starter.dump` | `src/vaelii/browser/web.clj:9170+` | a directory; blank is unset | unset | The directory `fresh-starter-kb!` restores the starter from and writes its dump to ([web.md](web.md#the-starter-dump)). Set only by the `:browser` profile, to `target/starter-dump`. |
 | `VAELII_HEAP` | `scripts/lib/start.sh:20+` | a JVM heap size (`40g`, `24g`) | half of physical memory, up to `31g` | The `-Xmx` the three `scripts/start-vaelii*.sh` add to `JVM_OPTS`, beside `-XX:+ExitOnOutOfMemoryError`. A value above physical memory is refused, exit 1. |
 | `VAELII_DEV` | `src/vaelii/impl/config.clj:240+` | the boolean vocabulary | `false` | Whether `lein browser` hot-reloads source edits and syncs shipped KB file edits into its loaded KBs and the starter's writes back into the files (`docs/web.md`), and re-reads its stylesheet per request, serving it uncached. Set only by `scripts/start-vaelii-dev.sh`; `-main` never hot-reloads. |
+| `VAELII_FONT` | `src/vaelii/impl/config.clj:360+` | `vaelii` or `system`, case-insensitive | `vaelii` | Which mono font the browser loads. `vaelii` loads Vaelii Mono and draws each badge as one of its private-use glyphs; `system` uses the system monospace stack and the drawn CSS badge. A font that fails to load falls back to the drawn badge on its own. A value outside the two is refused at the open or the page render ([web.md](web.md#rendering-sentences)). |
 | `VAELII_PROFILER` | `src/vaelii/impl/config.clj:240+` | the boolean vocabulary | `false` | Whether the browser starts the sampling profiler's UI. Off unless asked for: it attaches an agent to the JVM and serves on a port of its own with no authentication. The dependency ships in the `:repl` profile, so `lein browser` has it and `lein run -m vaelii.web` does not — with it absent the start logs a line and `/caches` says so rather than linking to nothing. |
 | `VAELII_PROFILER_PORT` | `src/vaelii/impl/config.clj:250+` | a port number | `4000` | Where that UI binds. Read only when the switch above says to start one. |
 | `VAELII_LOG_LEVEL` | `src/vaelii/impl/config.clj:280+` | `error` `warn` `info` `debug` `trace`, case-insensitive | unset | The level the engine's own statements print at, installed as the engine loads. Unset installs no backend at all, which is a setting rather than a default. |

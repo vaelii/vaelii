@@ -98,6 +98,13 @@
       (= k deleted-keys-key)
       (and (vector? k) (= ::removed (first k)))))
 
+(defn- summary-key?
+  "Is `k` a key of the base-summary family (`vaelii.impl.summary`)?  The family is the
+  base's record bookkeeping, not an index over the sentexes, so a fork's projection leaves
+  it out."
+  [k]
+  (and (vector? k) (= :base-summary (first k))))
+
 ;; ---- the merged contents --------------------------------------------------
 
 (defn- cleared? [overlay] (some? (p/kv-get overlay cleared-key)))
@@ -336,10 +343,11 @@
       (let [own (into {} (remove (comp reserved-key? first)) (p/kv-entries overlay))
             own-merged (mapv (fn [[k v]]
                                [k (if (set? v) (merged-members overlay base k) v)])
-                             own)
+                             (remove (comp summary-key? first) own))
             inherited (when-not (cleared? overlay)
                         (into [] (keep (fn [[k v]]
-                                         (when-not (or (contains? own k) (shadowed? overlay k))
+                                         (when-not (or (contains? own k) (shadowed? overlay k)
+                                                       (summary-key? k))
                                            (if (set? v)
                                              (let [ms (merged-members overlay base k)]
                                                (when (seq ms) [k ms]))

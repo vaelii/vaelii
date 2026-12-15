@@ -349,7 +349,8 @@ fact it needs — and they are the two an *arbitrable* mark runs into.
 
 - **Which violation `:type` a conviction files under is not on the entry.**
   `checks/arbitrable-kinds` names the kinds a conviction stores rather than refuses, and it is *nearly*
-  `(second (:storage spec))` — right for `disjoint`, `functional`, `asymmetric` and
+  `(second (:storage spec))` — right for `disjoint`, `diachronicallyDisjoint`, `functional`,
+  `asymmetric` and
   `anti_transitive`, and wrong for `functionalInArg`, which generalizes `functional` off its
   fixed slot and so files under the kind of the mark it generalizes rather than one of its
   own. `predicates_test` reconstructs the set with that exception named as a second

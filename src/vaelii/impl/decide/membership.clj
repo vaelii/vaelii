@@ -96,6 +96,19 @@
             (vswap! built assoc a f)
             f))))))
 
+(defn- diachronic-tests
+  "`(fn [a])` → nil when no `diachronicallyDisjoint` declaration reaches the type `a`,
+  else the set of types it separates `a` from (`tax/diachronic-partners`), built once per
+  type.  The time meet is `chain/route-placements`'."
+  [tax]
+  (let [built (volatile! {})]
+    (fn [a]
+      (if (contains? @built a)
+        (get @built a)
+        (let [ps (when-let [p (seq (tax/diachronic-partners tax a))] (set p))]
+          (vswap! built assoc a ps)
+          ps)))))
+
 (defn- pair-separations
   "`(fn [a b])` → `tax/pair-separated?` of the types `a` and `b`, read through `test` (a
   `separation-tests` fn), each pair's answer held for the life of the fn."
@@ -106,50 +119,64 @@
 
 (defn- pair-of [a b] (if (neg? (compare a b)) [a b] [b a]))
 
+(defn- reach-type?
+  "Does a separation or a `diachronicallyDisjoint` declaration reach `t`: a `{:plain
+  :diachronic}` test pair (`separation-tests`, `diachronic-tests`)?"
+  [{:keys [plain diachronic]} t]
+  (boolean (or (plain t) (diachronic t))))
+
 (defn- untest
-  "`c` with type `t` of term `x` dropped from `::reach`, and the separated pairs of `x`
-  holding `t` dropped."
+  "`c` with type `t` of term `x` dropped from `::reach`, and the separated and
+  diachronically separated pairs of `x` holding `t` dropped."
   [c x t]
-  (let [left  (into #{} (remove #(some #{t} %)) (get-in c [::sep x]))
-        reach (disj (get-in c [::reach x] #{}) t)
-        c     (if (seq reach) (assoc-in c [::reach x] reach) (update c ::reach dissoc x))]
-    (if (seq left) (assoc-in c [::sep x] left) (update c ::sep dissoc x))))
+  (let [without (fn [k] (into #{} (remove #(some #{t} %)) (get-in c [k x])))
+        left    (without ::sep)
+        dleft   (without ::dsep)
+        reach   (disj (get-in c [::reach x] #{}) t)
+        c       (if (seq reach) (assoc-in c [::reach x] reach) (update c ::reach dissoc x))
+        c       (if (seq left) (assoc-in c [::sep x] left) (update c ::sep dissoc x))]
+    (if (seq dleft) (assoc-in c [::dsep x] dleft) (update c ::dsep dissoc x))))
 
 (defn- test-type
-  "`c` with type `t` of term `x` under `::reach` when a separation reaches it.  The pair of
-  `t` and each type of `bs` is tested (`test`, `separation-tests`), and the separated ones
-  go under `::sep`.  `bs` defaults to the types of `x` under `::reach`, since the unscoped
-  test is symmetric and tests no pair a separation does not reach at both ends.  A term
+  "`c` with type `t` of term `x` under `::reach` when a separation or a
+  `diachronicallyDisjoint` declaration reaches it.  The pair of `t` and each type of `bs`
+  is tested (`tests`, a `{:plain :diachronic}` pair of the unscoped tests); the separated
+  ones go under `::sep` and the diachronically separated ones under `::dsep`.  `bs`
+  defaults to the types of `x` under `::reach`, since both tests are symmetric.  A term
   holding one other type is tested against it and its `::reach` read again: the index
   lists a term under its types only from two of them (`listed-under`), so a sync can miss
   the other type's reach."
-  ([test c x t]
+  ([tests c x t]
    (let [others (keys (dissoc (get-in c [::types x]) t))]
      (if (next others)
-       (test-type test c x t (get-in c [::reach x]))
-       (test-type test (reduce #(cond-> %1 (test %2) (update-in [::reach x] (fnil conj #{}) %2))
-                               c others)
+       (test-type tests c x t (get-in c [::reach x]))
+       (test-type tests (reduce #(cond-> %1 (reach-type? tests %2) (update-in [::reach x] (fnil conj #{}) %2))
+                                c others)
                   x t others))))
-  ([test c x t bs]
-   (if-let [f (test t)]
+  ([{:keys [plain diachronic]} c x t bs]
+   (let [c (cond-> c (reach-type? {:plain plain :diachronic diachronic} t)
+                   (update-in [::reach x] (fnil conj #{}) t))
+         ps (diachronic t)]
      (reduce (fn [c b]
-               (if (and (not= b t) (test b) (f b))
-                 (update-in c [::sep x] (fnil conj #{}) (pair-of t b))
-                 c))
-             (update-in c [::reach x] (fnil conj #{}) t) bs)
-     c)))
+               (cond-> c
+                 (and (not= b t) (when-let [f (plain t)] (and (plain b) (f b))))
+                 (update-in [::sep x] (fnil conj #{}) (pair-of t b))
+
+                 (and (not= b t) ps (contains? ps b))
+                 (update-in [::dsep x] (fnil conj #{}) (pair-of t b))))
+             c bs))))
 
 (defn- add-entry
   "`c` with the entry `e` of handle `h` added to term `x`: a membership under `::types`,
   its type tested against the term's others when it is new to the term (`test-type`), or
   a denial under `::denials`."
-  [test c x h [t _ pos :as e]]
+  [tests c x h [t _ pos :as e]]
   (let [c (assoc-in c [::mem x h] e)]
     (if-not pos
       (update-in c [::denials x t] (fnil conj #{}) h)
       (let [fresh? (empty? (get-in c [::types x t]))
             c      (update-in c [::types x t] (fnil conj #{}) h)]
-        (if fresh? (test-type test c x t) c)))))
+        (if fresh? (test-type tests c x t) c)))))
 
 (defn- remove-entry
   "`c` with handle `h`'s entry removed from term `x`: a membership's type leaves the term,
@@ -183,7 +210,7 @@
   "`c` with term `x` and every row naming it dropped."
   [c x]
   (-> c (update ::mem dissoc x) (update ::types dissoc x) (update ::denials dissoc x)
-      (update ::sep dissoc x) (update ::reach dissoc x)))
+      (update ::sep dissoc x) (update ::dsep dissoc x) (update ::reach dissoc x)))
 
 (defn- combinations
   "The cartesian product of the collections `colls`, each product a vector."
@@ -217,10 +244,15 @@
                     :when (not= s q)
                     h (get types s), d ds]
                 {:members #{h d} :kind :supertype})
-        dis   (for [[a b] (get-in c [::sep x])
-                    h1 (get-in c [::types x a])
-                    h2 (get-in c [::types x b])]
-                {:members #{h1 h2} :kind :disjoint})
+        dis   (concat
+               (for [[a b] (get-in c [::sep x])
+                     h1 (get-in c [::types x a])
+                     h2 (get-in c [::types x b])]
+                 {:members #{h1 h2} :kind :disjoint})
+               (for [[a b] (remove (set (get-in c [::sep x])) (get-in c [::dsep x]))
+                     h1 (get-in c [::types x a])
+                     h2 (get-in c [::types x b])]
+                 {:members #{h1 h2} :kind :diachronic}))
         held  (into #{} (map :members) (concat dis sups))]
     (concat
      dis
@@ -256,7 +288,8 @@
   (let [tax (:tax w)
         old (get-in c [::live-mem x])
         was (get-in c [::ngs x])
-        ngs (when (or (seq (get-in c [::sep x])) (denied? c x) (cover-candidate? tax c x))
+        ngs (when (or (seq (get-in c [::sep x])) (seq (get-in c [::dsep x]))
+                      (denied? c x) (cover-candidate? tax c x))
               (not-empty (vec (term-nogoods tax w c x))))
         new (not-empty (into #{} (mapcat :members) ngs))
         moved? (not= (set was) (set ngs))]
@@ -368,7 +401,8 @@
         old    (::sep-inputs c)
         g      (tax/relation-gen tax :genl)
         seen   (::genl-seen c)
-        test   (separation-tests tax)
+        plain  (separation-tests tax)
+        test   {:plain plain :diachronic (diachronic-tests tax)}
         full   (or (nil? old) (nil? seen) (< g seen) (nil? (::reach c)))
         ;; an edge moving can move a nogood's routes with its members unmoved
         edge?  (or (nil? seen) (not= g seen))
@@ -378,11 +412,11 @@
         [c xs] (if full
                  ;; each reached pair once, by its first type in the term's order
                  [(reduce-kv (fn [c x ts]
-                               (let [rs (filterv test (keys ts))]
+                               (let [rs (filterv #(reach-type? test %) (keys ts))]
                                  (loop [c (cond-> c (seq rs) (assoc-in [::reach x] (set rs)))
                                         [t & bs] rs]
                                    (if bs (recur (test-type test c x t bs) bs) c))))
-                             (assoc c ::sep {} ::reach {}) (::types c))
+                             (assoc c ::sep {} ::dsep {} ::reach {}) (::types c))
                   (keys (::mem c))]
                  (let [ends   (cond-> (set lows) decl? (into (tax/separation-moves old st)))
                        hits   (holding c (listed-under kb w ends [:kept]))
@@ -399,14 +433,16 @@
         c      (cond-> (assoc c ::sep-inputs st ::genl-seen g)
                  (= :edge force) (update ::edge-lows (fnil into #{}) lows))
         ;; the cover arm's pair tests share the type tests the pair tests above built
-        w      (assoc w ::separated? (pair-separations test))]
+        w      (assoc w ::separated? (pair-separations plain))]
     (reduce #(place-term w %1 %2 force) c xs)))
 
 (defn- add-held
   "`c` with the kept term `x`'s entries `m` recorded, and no separation read:
   `rebuild-candidates!`' step, which leaves the separations to `sync-memberships`."
   [c x m]
-  (reduce-kv (fn [c h e] (add-entry (constantly nil) c x h e)) c m))
+  (reduce-kv (fn [c h e] (add-entry {:plain (constantly nil) :diachronic (constantly nil)}
+                                    c x h e))
+             c m))
 
 (defn- recovered-terms
   "The terms recover reads the entries of: those the unary predicate set lists two or more
@@ -436,13 +472,15 @@
           e     [t (:context sx) pos]
           cands (reasoning/nogood-candidates kb)
           sync  #(if (membership-synced? (:tax w) %) % (sync-memberships kb w %))
+          tests (delay {:plain (separation-tests (:tax w))
+                        :diachronic (diachronic-tests (:tax w))})
           place (fn [c] (place-term w (if (held? (get-in c [::mem x])) c (drop-term c x)) x false))]
       (cond
         (contains? (::mem @cands) x)
         (swap! cands (fn [c]
                        (let [c (sync c)]
                          (place (if stored?
-                                  (add-entry (separation-tests (:tax w)) c x h e)
+                                  (add-entry @tests c x h e)
                                   (remove-entry c x h))))))
 
         (and stored? (not pos) (contains? (::no-pos @cands) x))
@@ -453,10 +491,9 @@
           (cond
             (held? m)
             (swap! cands (fn [c]
-                           (let [c    (-> (sync c) (update ::no-pos #(some-> % (disj x))))
-                                 test (separation-tests (:tax w))]
+                           (let [c (-> (sync c) (update ::no-pos #(some-> % (disj x))))]
                              (place (reduce-kv (fn [c h e]
-                                                 (if (get-in c [::mem x h]) c (add-entry test c x h e)))
+                                                 (if (get-in c [::mem x h]) c (add-entry @tests c x h e)))
                                                c m)))))
 
             (not-any? #(nth % 2) (vals m))
@@ -502,6 +539,18 @@
   (let [[old _] (swap-vals! (reasoning/nogood-candidates kb) dissoc ::edge-moved ::edge-lows)]
     {:terms (::edge-moved old #{}) :lows (::edge-lows old #{})}))
 
+(defn note-replan
+  "Queue term `x`'s nogoods for the settle to place again (`take-moved!`), with the members
+  they hold now, when it keeps a nogood.  Called when a justification arrives on a
+  membership an edge reading alone concluded: the family places the nogood rather than
+  undercut the reading once a second support stands (`chain/reading-led?`).  Reads the
+  candidate index without syncing it, so a term the index does not hold yet is no work."
+  [kb x]
+  (let [c @(reasoning/nogood-candidates kb)]
+    (when-let [ngs (seq (get-in c [::ngs x]))]
+      (swap! (reasoning/nogood-candidates kb) update-in [::moved x] (fnil into #{})
+             (into #{} (mapcat :members) ngs)))))
+
 (defn terms-of
   "The terms of the memberships and denials among the handles `hs` that the candidate
   index `c` keeps."
@@ -546,6 +595,13 @@
   [c x]
   (get-in c [::ngs x]))
 
+(defn diachronic-terms
+  "The terms with a diachronically separated pair of types under the candidate index `c`,
+  as `{x #{}}`.  `chain/place-memberships!` places each on every pass, so the time meet
+  reads a time fact stored or removed since the last one."
+  [c]
+  (into {} (map (fn [x] [x #{}])) (keys (::dsep c))))
+
 (defn- member-types
   "`[x positive negative]` for the member handles `ms` of one term's nogood: the term, the
   types it is held in and the types it is denied, or nil when some member is not a stored
@@ -561,16 +617,19 @@
   "The kind of the membership nogood over the member handles `ms`, read off their
   sentences and the unscoped `genl` closure in `w` (`decide/unscoped-closures`):
   `:disjoint` for two memberships of one term in distinct types a declaration separates
-  (`tax/pair-separated?`), `:supertype` for one membership of a term beside one denial of
-  a strict supertype of its type, `:cover` for any other membership of a term beside
-  denials of it and for two or more memberships of a term in distinct types (a cover
-  refuted through a separation's denial), else nil."
+  (`tax/pair-separated?`); `:diachronic` for two only a `diachronicallyDisjoint` one
+  separates; `:supertype` for a membership beside a denial of a strict supertype of its
+  type; `:cover` for a membership beside denials of it and for two or more memberships in
+  distinct types (a cover refuted through a separation's denial), else nil."
   [w recs ms]
   (when-let [[_ pos neg] (member-types recs ms)]
     (cond
       (and (empty? neg) (= 2 (count pos) (count ms))
            (tax/pair-separated? (:tax w) (first pos) (second pos)))
       :disjoint
+      (and (empty? neg) (= 2 (count pos) (count ms))
+           (tax/diachronically-pair-separated? (:tax w) (first pos) (second pos)))
+      :diachronic
       (and (= 1 (count pos) (count neg)) (= 2 (count ms))
            (not= (first pos) (first neg))
            ((:genl?-global w) (first pos) (first neg)))
@@ -687,14 +746,14 @@
   "Each way the declarations convict the membership nogood `ng`, over the unscoped closures
   `w` (`decide/unscoped-closures`): `{:keys #{k} :links [[sub super]] :pair [x y]}`, the
   flat-cache keys read, the `genl` subsumptions climbed and the separated pair, as
-  `tax/separation-routes` answers for a `:disjoint` one.  A `:cover` one takes
-  `cover-routes`, and so does a `:disjoint` one's pair of memberships, since `term-nogoods`
-  keeps a cover they refute as the one nogood.  A `:supertype` one takes the subsumption
-  from the held type to the denied type with no key, a `:strict-links` too, since a
-  `:default` edge does not contrapose, and each cover route.  A link that climbs from a
-  held type to the type the nogood reads it in is a `:climbs`, and a `:strict-links`, of
-  its route (docs/inference.md, \"An edge's reading\").  Empty when the members are not one term's.  A route is a superset over
-  every reader, and the placement decides which contexts see it."
+  `tax/separation-routes` answers for a `:disjoint` one.  A `:diachronic` one takes
+  `tax/diachronic-separation-routes` with `:diachronic true`; `chain/route-placements`
+  places it only where the two memberships' contexts' times meet.  A `:cover` one takes
+  `cover-routes`, and so do a `:disjoint` and a `:diachronic` one's pair of memberships,
+  since `term-nogoods` keeps a cover they refute as the one nogood.  A `:supertype` one
+  takes the subsumption from the held type to the denied type with no key, a
+  `:strict-links` too, since a `:default` edge does not contrapose, and each cover route.
+  A link climbing from a held type to the type the nogood reads it in is a `:climbs` and a `:strict-links` of its route (docs/inference.md, \"An edge's reading\")."
   [w recs {:keys [members kind]}]
   (when-let [[_ pos neg] (member-types recs members)]
     (case kind
@@ -704,6 +763,14 @@
           (concat (for [r (tax/separation-routes (:tax w) a b)
                         :let [cl (climbing-links a b r)]]
                     (cond-> r (seq cl) (assoc :climbs cl :strict-links cl)))
+                  (cover-routes w pos neg))))
+      :diachronic
+      (when (= 2 (count pos))
+        (let [[a b] (seq pos)]
+          (concat (for [r (tax/diachronic-separation-routes (:tax w) a b)
+                        :let [cl (climbing-links a b r)]]
+                    (cond-> (assoc r :diachronic true)
+                      (seq cl) (assoc :climbs cl :strict-links cl)))
                   (cover-routes w pos neg))))
       :supertype
       (when (= 1 (count pos) (count neg))
@@ -748,7 +815,8 @@
                 apart? (fn [a b] ((tax/disjointness-test tax a up ex) b))]
             (cond
               (and (empty? neg) (= 2 (count pos) (count members))
-                   (tax/pair-separated? tax (first pos) (second pos)))
+                   (or (tax/pair-separated? tax (first pos) (second pos))
+                       (tax/diachronically-pair-separated? tax (first pos) (second pos))))
               (let [[a b] (seq pos)]
                 (not (or (apart? a b) (apart? b a))))
 
@@ -793,7 +861,8 @@
                :settle-pass :K :recover :R :image-install :R}
   :computed :read :imaged? :state
   :at [[:nogood-candidates :membership] [:nogood-candidates ::mem]
-       [:nogood-candidates ::sep] [:nogood-candidates ::reach] [:nogood-candidates ::sep-inputs]
+       [:nogood-candidates ::sep] [:nogood-candidates ::dsep] [:nogood-candidates ::reach]
+       [:nogood-candidates ::sep-inputs]
        [:nogood-candidates ::live-mem] [:nogood-candidates ::denials]
        [:nogood-candidates ::ngs] [:nogood-candidates ::types]
        [:nogood-candidates ::genl-seen] [:nogood-candidates ::no-pos]
@@ -801,4 +870,4 @@
        [:nogood-candidates ::edge-moved]
        [:nogood-candidates ::edge-lows]]
   :bound "the stored memberships and denials of each term holding two memberships, or a membership and a denial"
-  :note "the unary members, each kept term's memberships and denials by type and its separated type pairs, read off a term's unary predicate set at its first write and at recover, and the kept terms under a type off the index; synced at a read by the separating declarations of `tax/separation-inputs` and the relation moves (J5)"})
+  :note "the unary members, each kept term's memberships and denials by type and its separated and diachronically separated type pairs, read off a term's unary predicate set at its first write and at recover, and the kept terms under a type off the index; synced at a read by the separating declarations of `tax/separation-inputs` and the relation moves (J5)"})

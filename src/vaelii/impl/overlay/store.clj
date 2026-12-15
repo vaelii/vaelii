@@ -48,7 +48,8 @@
             [vaelii.impl.io.fingerprint :as fp]
             [vaelii.impl.observe :as observe]
             [vaelii.impl.protocols :as p]
-            [vaelii.impl.sentex :as sx])
+            [vaelii.impl.sentex :as sx]
+            [vaelii.impl.summary :as summary])
   (:import [java.util.concurrent.locks ReentrantReadWriteLock]))
 
 ;; ---- reserved bookkeeping keys --------------------------------------------
@@ -209,7 +210,7 @@
       (let [lo (long @session-lo)]
         (record-minted! meta-kv minted [(if (>= id lo) [lo (+ id 1 minted-chunk)] [id (inc id)])])))))
 
-(defrecord OverlayRecordStore [overlay base meta-kv counter base-top
+(defrecord OverlayRecordStore [overlay base base-index meta-kv counter base-top
                                hidden? sx-tombstoned jd-tombstoned pv-tombstoned released
                                minted session-lo durable? base-opts rebase-lock follow]
 
@@ -536,36 +537,44 @@
 
 (def ^:private summary-block
   "How many handles one sum of a base summary's `:blocks` covers."
-  1024)
+  summary/block-size)
+
+(defn- blocks-below
+  "`blocks` (`summary/stored`'s) cut or padded to the sums over the handles below `end`."
+  [blocks end]
+  (mapv #(long (or (nth blocks % nil) 0))
+        (range (quot (+ (long end) (dec summary-block)) summary-block))))
+
+(defn- base-arrivals
+  "The handles at or above `old-end` that hold a base record, by the shorter read: the
+  range `[old-end, end)` when it is no wider than the base's `records`, else one pass over
+  the base's record ids."
+  [base old-end end records]
+  (if (<= (- (long end) (long old-end)) (long records))
+    (into [] (filter #(base-holds? base %)) (range (long old-end) (long end)))
+    (->> (concat (p/sentex-ids base) (p/justification-ids base))
+         (filter #(>= (long %) (long old-end)))
+         (filter #(base-holds? base %))
+         (distinct)
+         (sort)
+         (into []))))
 
 (defn- base-summary
-  "One pass over `base`'s records: `:end`, one above the highest handle it holds (0 when it
-  holds none); `:blocks`, the sum of each record's content digest (`base-digest`) per
-  `summary-block` handles, below `:end`; and, given `old-end`, `:old-blocks`, the same sums
-  over the handles below it, and `:arrivals`, the handles at or above it in ascending order."
-  [base old-end]
-  (let [blocks  (java.util.HashMap.)
-        old     (java.util.HashMap.)
-        arrived (java.util.ArrayList.)
-        top     (volatile! -1)
-        add!    (fn [^java.util.HashMap m b d] (.put m b (unchecked-add (long (or (.get m b) 0)) (long d))))
-        fold    (fn [h d]
-                  (let [h (long h) b (quot h summary-block)]
-                    (vswap! top max h)
-                    (add! blocks b d)
-                    (if (and old-end (>= h (long old-end)))
-                      (.add arrived h)
-                      (add! old b d))))
-        vec-of  (fn [^java.util.HashMap m end]
-                  (mapv #(long (or (.get m %) 0)) (range (quot (+ (long end) (dec summary-block)) summary-block))))]
-    (doseq [h (p/sentex-ids base)]
-      (when-let [sx (p/get-sentex base h)] (fold h (fp/record-hash h sx))))
-    (doseq [h (p/justification-ids base)]
-      (when-let [j (p/get-justification base h)] (fold h (fp/justification-hash h j))))
-    (let [end (inc (long @top))]
-      (cond-> {:end end :blocks (vec-of blocks end)}
-        old-end (assoc :old-blocks (vec-of old old-end)
-                       :arrivals   (vec (sort arrived)))))))
+  "The base's summary as the fork `store` records it: `{:end :blocks}`, read from the base
+  index's stored family (`summary/stored`) when the family describes the records, else from
+  a walk of them (`summary/walk`).  Given `old-end`, the answer adds `:old-blocks`, the sums
+  below it, and `:arrivals`, the handles at or above it that hold a record (`base-arrivals`)."
+  [base base-index old-end]
+  (let [stored   (summary/stored base-index)
+        current? (summary/current? stored base)
+        {:keys [end blocks]} (if current? stored (summary/walk base))
+        records  (if current?
+                   (long (:count stored))
+                   (+ (long (cap/count-sentexes base)) (long (cap/count-justifications base))))]
+    (cond-> {:end end :blocks blocks}
+      old-end (assoc :old-blocks (blocks-below blocks old-end)
+                     :arrivals   (when (< (long old-end) (long end))
+                                   (base-arrivals base old-end end records))))))
 
 (defn- record-summary! [meta-kv {:keys [end blocks]}]
   (p/kv-put meta-kv base-blocks-key blocks)
@@ -624,7 +633,8 @@
                          shared nil)))))
 
 (def ^:private follow-key
-  "A catch-up whose index ops are being applied: `{:end :blocks :ops :arrivals}`."
+  "A catch-up whose index step is being applied: `{:end :blocks :arrivals}`, and `:ops` or
+  `:rebuild?` saying which one it is."
   ::follow)
 
 (defn- first-changed-block
@@ -641,13 +651,15 @@
   arrival lies in a range the fork minted.  A block below the end that differs answers
   `{:remap? true}` for a `resolving?` fork (`remap-owed`) and is refused for any other;
   otherwise the answer is `{:arrivals :end :blocks}`, which `begin-follow!` takes.  Over a
-  base that did not grow, a `resolving?` fork holding state compares the base's summary
-  with the recorded one, answering `{:remap? true}` when they differ, and nil otherwise."
-  [overlay base meta-kv base-next index-cleared? resolving?]
+  base whose end did not move, a `resolving?` fork holding state compares the base's blocks
+  with the recorded ones, answering `{:remap? true}` when they differ, and nil otherwise."
+  [overlay base base-index meta-kv index-cleared? resolving?]
   (let [pending (p/kv-get meta-kv follow-key)
-        end     (or (:end pending) (p/kv-get meta-kv base-end-key))]
-    (if (and end (first-grown base end base-next) (holds-state? overlay meta-kv index-cleared?))
-      (let [{:keys [old-blocks arrivals] :as now} (base-summary base end)
+        end     (or (:end pending) (p/kv-get meta-kv base-end-key))
+        now     (when end (base-summary base base-index end))]
+    (if (and end (> (long (:end now)) (long end))
+             (holds-state? overlay meta-kv index-cleared?))
+      (let [{:keys [old-blocks arrivals] :as now} now
             minted (cap/reserve-ranges nil (minted-ranges meta-kv))
             hit    (filterv #(not= (long %) (cap/skip-reserved minted %)) arrivals)
             moved  (first-changed-block (or (:blocks pending) (p/kv-get meta-kv base-blocks-key))
@@ -666,12 +678,12 @@
           :else (select-keys now [:arrivals :end :blocks])))
       (let [blocks (or (:blocks pending) (p/kv-get meta-kv base-blocks-key))]
         (cond
-          (and blocks resolving? (holds-state? overlay meta-kv index-cleared?)
-               (not= blocks (:blocks (base-summary base nil))))
+          (and end blocks resolving? (holds-state? overlay meta-kv index-cleared?)
+               (not= blocks (blocks-below (:blocks now) end)))
           {:remap? true}
           pending nil
-          (or (nil? end) (first-grown base end base-next))
-          (do (record-summary! meta-kv (base-summary base nil)) nil))))))
+          (or (nil? end) (> (long (:end now)) (long end)))
+          (do (record-summary! meta-kv (or now (base-summary base base-index nil))) nil))))))
 
 (defn follow-owed
   "`{:arrivals :end :blocks}` for the base records the fork `store`'s mount accepted and its
@@ -686,11 +698,13 @@
   (p/kv-get (:meta-kv store) follow-key))
 
 (defn begin-follow!
-  "Record in the bookkeeping that the fork `store`'s index takes `ops` (`kv-batch` ops) to
-  describe the base its mount accepted (`follow-owed`), before the ops are applied."
-  [store ops]
+  "Record in the bookkeeping that the fork `store`'s index takes `follow` to describe the
+  base its mount accepted (`follow-owed`), before the catch-up applies it.  `follow` is
+  `{:ops …}`, the `kv-batch` ops, or `{:rebuild? true}`, which posts the merged records over
+  an index half a `reindex` left wholly its own."
+  [store follow]
   (p/kv-put (:meta-kv store) follow-key
-            (assoc (select-keys (follow-owed store) [:end :blocks :arrivals]) :ops ops))
+            (merge (select-keys (follow-owed store) [:end :blocks :arrivals]) follow))
   (reset! (:follow store) nil))
 
 (def ^:private firings-key
@@ -781,7 +795,7 @@
   "Have the fork `store`'s catch-up (`follow-owed`, `begin-follow!`) record the base's
   summary as it stands and owe the firings of `hs`."
   [store hs]
-  (reset! (:follow store) (assoc (select-keys (base-summary (:base store) nil) [:end :blocks])
+  (reset! (:follow store) (assoc (base-summary (:base store) (:base-index store) nil)
                                  :arrivals hs)))
 
 (defn end-remap!
@@ -826,11 +840,11 @@
   `accept-growth`).  `index-cleared?` says the fork's own index half has been rebuilt
   (`reindex`), which is state the record half cannot see.  `base-opts` are the opts the
   base was opened from, or nil when it arrived as open stores; `rebase!` replaces a base
-  that has them."
-  ([overlay base meta-kv] (overlay-record-store overlay base meta-kv false nil false))
+  that has them.  `base-index` is the base's `IndexStore`, which holds the summary family."
+  ([overlay base meta-kv] (overlay-record-store overlay base meta-kv false nil false nil))
   ([overlay base meta-kv index-cleared?]
-   (overlay-record-store overlay base meta-kv index-cleared? nil false))
-  ([overlay base meta-kv index-cleared? base-opts durable?]
+   (overlay-record-store overlay base meta-kv index-cleared? nil false nil))
+  ([overlay base meta-kv index-cleared? base-opts durable? base-index]
    (let [base-next (long (p/next-id base))         ; allocation, not mutation (see `frozen`)
          own-next  (long (p/next-id overlay))
          hidden?   (some? (p/kv-get meta-kv cleared-key))
@@ -851,16 +865,10 @@
                                                                                   (p/kv-get meta-kv base-end-key))))}))
      (p/kv-put meta-kv watermark-key base-next)
      (let [follow (when (and durable? (not hidden?))
-                    (accept-growth overlay base meta-kv base-next index-cleared? resolving?))
+                    (accept-growth overlay base base-index meta-kv index-cleared? resolving?))
            moved  (when resolving? (moved-named base meta-kv))
            follow (if (and resolving? (or (:remap? follow) (p/kv-get meta-kv remap-key) (seq moved)))
-                    (do (when index-cleared?
-                          (refuse-overlap! (str "the base changed below the end this fork recorded,"
-                                                " and the fork's index half is a rebuilt copy"
-                                                " (reindex) that holds the base's postings at"
-                                                " their handles")
-                                           moved watermark))
-                        (when-not (p/kv-get meta-kv remap-key) (p/kv-put meta-kv remap-key {}))
+                    (do (when-not (p/kv-get meta-kv remap-key) (p/kv-put meta-kv remap-key {}))
                         nil)
                     follow)
            stored (minted-ranges meta-kv)
@@ -873,6 +881,7 @@
        (map->OverlayRecordStore
         {:overlay        overlay
          :base           base
+         :base-index     base-index
          :meta-kv        meta-kv
          :counter        (atom (max base-next own-next))
          :base-top       (atom base-next)
@@ -895,7 +904,7 @@
   base's `next-id`, as a mount seeds them.  Every record, tombstone, released mark and
   named base content the fork held is dropped, so nothing written against the old base is read
   against the new one.  The base reads as hidden until `refill!` returns."
-  [{:keys [overlay base meta-kv counter base-top hidden? minted session-lo durable?
+  [{:keys [overlay base base-index meta-kv counter base-top hidden? minted session-lo durable?
            sx-tombstoned jd-tombstoned pv-tombstoned released follow]} refill!]
   (reset! hidden? true)
   (p/clear-records! overlay)
@@ -908,7 +917,7 @@
         own-next  (long (p/next-id overlay))]
     (p/kv-put meta-kv watermark-key base-next)
     (p/kv-put meta-kv names-complete-key true)
-    (when durable? (record-summary! meta-kv (base-summary base nil)))
+    (when durable? (record-summary! meta-kv (base-summary base base-index nil)))
     (reset! base-top base-next)
     (reset! counter (max base-next own-next))
     (reset! session-lo (inc (max base-next own-next)))

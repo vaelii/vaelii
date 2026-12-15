@@ -40,12 +40,13 @@
   (and (symbol? x) (contains? reified-namespaces (namespace x))))
 
 (defn context?
-  "Is `x` a context: a `Cx…` CapitalCamelCase name, or a symbol in the `cx/` namespace?
-  Decided by spelling alone, so a query context answers true."
+  "Is `x` a context: a `Cx…` name — a capital, then letters, digits, underscores or
+  hyphens — or a symbol in the `cx/` namespace?  Decided by spelling alone, so a query
+  context answers true."
   [x]
   (and (symbol? x) (not (lexeme? x))
        (or (= context-namespace (namespace x))
-           (some? (re-matches #"Cx[A-Z][A-Za-z0-9]*" (nm x))))))
+           (some? (re-matches #"Cx[A-Z][A-Za-z0-9_-]*" (nm x))))))
 
 (def query-contexts
   "The **query contexts**: three `Cx…` symbols that name a reading mode rather than a
@@ -60,17 +61,41 @@
   [x]
   (contains? query-contexts x))
 
-(defn individual? [x] (and (symbol? x) (not (lexeme? x))
-                           (some? (re-matches #"[A-Z][A-Za-z0-9]*" (nm x)))
-                           (not (context? x))))
+(def ^:private function-name-re
+  "A function name: an individual spelling ending in `Fn` (`StartFn`, `Quantity_Fn`)."
+  #"[A-Z][A-Za-z0-9_-]*Fn")
+
+(defn- reserved-marker?
+  "Does `x` carry a role marker without matching its pattern: a name starting with `Cx`,
+  or one ending in `Fn` that matches no `function-name-re`?  Only a context may start
+  with `Cx` and only a function name may end in `Fn` (docs/naming.md)."
+  [x]
+  (let [n (nm x)]
+    (or (str/starts-with? n "Cx")
+        (and (str/ends-with? n "Fn") (nil? (re-matches function-name-re n))))))
+
+(defn individual?
+  "Is `x` an individual: a CapitalCamelCase name, underscores and hyphens allowed?  A name
+  carrying the `Cx` prefix or the `Fn` suffix without matching the context or function
+  pattern names no role, so it is no individual either (docs/naming.md)."
+  [x]
+  (and (symbol? x) (not (lexeme? x))
+       (some? (re-matches #"[A-Z][A-Za-z0-9_-]*" (nm x)))
+       (not (context? x))
+       (not (reserved-marker? x))))
 (defn function-spelled?
-  "Is `x` an `individual?` whose name ends in `Fn` (`StartFn`, `QuantityFn`), the
-  spelling of a function?  `individual?` answers true for it as well; a relation slot in
+  "Is `x` an `individual?` whose name matches `function-name-re`?  A relation slot in
   `vaelii.impl.wff` reads this to admit a function (docs/naming.md)."
   [x]
-  (and (individual? x) (some? (re-matches #"[A-Z][A-Za-z0-9]*Fn" (nm x)))))
-(defn predicate?  [x] (and (symbol? x) (not (lexeme? x))
-                           (some? (re-matches #"[a-z][a-zA-Z0-9]*" (nm x)))))
+  (and (individual? x) (some? (re-matches function-name-re (nm x)))))
+(defn predicate?
+  "Is `x` a predicate: a camelCase name, lowercase-initial?  A name ending in `Fn`
+  carries the function marker, and a lowercase name cannot be function-spelled, so it is
+  no predicate (docs/naming.md)."
+  [x]
+  (and (symbol? x) (not (lexeme? x))
+       (some? (re-matches #"[a-z][a-zA-Z0-9]*" (nm x)))
+       (not (str/ends-with? (nm x) "Fn"))))
 (defn value?
   "Is `x` a value: neither a symbol nor a sequential compound?  A string, number, keyword,
   boolean, character, `nil` and a tagged literal (`#inst`, `#uuid`) each denote themselves,
@@ -463,20 +488,20 @@
         {:class c :role role :symbol f :literal literal}))))
 
 (defn- pascal-case
-  "The CapitalCamelCase spelling of an underscored symbol, `South_Pole` ⇒ `SouthPole`."
+  "The CapitalCamelCase spelling of an underscored symbol, `baby_Penguin` ⇒ `BabyPenguin`."
   [s]
   (apply str (map str/capitalize (str/split (nm s) #"_+"))))
 
 (defn- argument-problem
   "The `:argument` violation of one argument `a` of a literal, or nil: a symbol matching
-  no role.  A variable, the dotted rest marker and a non-symbol are not judged, and a
-  compound argument is a term whose insides are not read."
+  no role.  A variable, the dotted rest marker, a reified constant and a non-symbol are
+  not judged, and a compound argument is a term whose insides are not read."
   [[role literal] a]
   (when (and (symbol? a)
              (not (sx/variable? a))
              (not= sx/dot-marker a)
              (not (or (individual? a) (context? a) (predicate? a) (type-symbol? a)
-                      (lexeme? a))))
+                      (lexeme? a) (reified-constant? a))))
     {:class :argument :role role :symbol a :literal literal}))
 
 (defn- ist-context-problems
@@ -498,7 +523,8 @@
   (let [where (str (literal-roles role) " " (pr-str literal))]
     (case class
       :context-name
-      (str "context " symbol " must start with Cx and continue CapitalCamelCase")
+      (str "context " symbol " must start with Cx, then a capital, then letters, digits,"
+           " underscores or hyphens")
 
       :functor
       (if (sequential? symbol)
@@ -532,15 +558,31 @@
            " " (snake-case symbol) ", or give it the arguments a relation takes")
 
       :argument
-      (str "argument " (pr-str symbol) " in " where
-           " matches no naming convention: an individual is CapitalCamelCase (Muffet), a"
-           " type is snake_case (physical_object) or a sense (abrasive-grit), and a"
-           " predicate is camelCase (parentOf) — write it " (pascal-case symbol)
-           " for an individual, or " (str/lower-case (nm symbol)) " for a type")
+      (cond
+        (and (symbol? symbol) (str/starts-with? (nm symbol) "Cx"))
+        (str "argument " (pr-str symbol) " in " where " starts with Cx, which only a"
+             " context may — a context is Cx, then a capital, then letters, digits,"
+             " underscores or hyphens — so write the context you meant, or rename the"
+             " individual")
+
+        (and (symbol? symbol) (str/ends-with? (nm symbol) "Fn"))
+        (str "argument " (pr-str symbol) " in " where " ends in Fn, which only a function"
+             " may — a function name starts with a capital and has at least one character"
+             " before its `Fn` suffix (`AFn`, `QuantityFn`). Write the function you meant,"
+             " or rename the individual")
+
+        :else
+        (str "argument " (pr-str symbol) " in " where
+             " matches no naming convention: an individual is CapitalCamelCase, underscores"
+             " and hyphens allowed (Muffet, South-Pole), a type is snake_case"
+             " (physical_object) or a sense (abrasive-grit), and a predicate is camelCase"
+             " (parentOf) — write it " (pascal-case symbol) " for an individual, or "
+             (str/lower-case (nm symbol)) " for a type"))
 
       :ist-context
       (str "ist directs " (pr-str literal) " into " (pr-str symbol)
-           ", which must start with Cx and continue CapitalCamelCase"))))
+           ", which must start with Cx, then a capital, then letters, digits, underscores"
+           " or hyphens"))))
 
 (defn problems*
   "The naming violations of `sentence` in `context`, as a vector of
@@ -702,7 +744,7 @@
   admits every length and breaks no spelling."
   [sentence]
   (when-let [[q kind v] (sx/arity-binding sentence)]
-    (when-let [b (case kind :exact {:exact v} :min {:min v} nil)]
+    (when-let [b (case kind (:exact :declared) {:exact v} :min {:min v} nil)]
       (when-let [c (length-class q b)]
         {:class c :symbol q :binding b}))))
 

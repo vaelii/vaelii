@@ -1,31 +1,11 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.rejoin-belief-test
-  "A rule the KB does not believe does not fire — on the **re-join** paths too, not only
-  the trigger path `generator_test`'s `a-disbelieved-rule-does-not-fire` asserts.
-
-  A qualitative fact or a moved preserved predicate re-joins its rules in full rather
-  than at a trigger position (`chain/rejoin-qualitative`, `chain/rejoin-in-full`),
-  because the arriving sentence need not unify with the antecedent it enabled.  Those
-  rules come off the antecedent index, which posts on **storage**, so a rule whose
-  support has been defeated is still a candidate there while the settle runs.  Fired
-  anyway, its conclusion labels OUT (the rule handle is one of its justification's
-  antecedents), so a read of *belief* cannot see the difference — but the firing's
-  *unconditional* side effects land, and the sharpest is a `violations/report` entry
-  filed against a rule the KB does not hold.
-
-  **The oracle is the trigger path.**  `res/rule-believed?` is what `fire-rules-for`
-  already asks before the trigger match fires, and in the exact scenario below the
-  trigger path refuses the rule and files nothing (checked by hand while writing this:
-  the same mint reached by a plain antecedent reports zero).  These assert that the two
-  re-join paths refuse it identically, rather than the shortest join deciding whether a
-  report is filed.
-
-  The rule is minted by a generator and then **defeated** (not retracted): a defeated
-  default's mint stays stored and indexed while it is OUT, and the re-join reads it as a
-  candidate for as long as it stays OUT; a *retracted* fill forgets the mint outright and
-  never reaches the belief check.  The observable is a dropped-conclusion report (`v/violations`): the conclusion
-  is given a declared arity it does not have, so a firing files an `:arity` entry."
+  "A rule the KB does not believe does not fire on the **re-join** paths
+  (`chain/rejoin-qualitative`, `chain/rejoin-in-full`), as it does not on the trigger
+  path.  The rule is minted by a generator and then defeated, so its mint stays stored
+  and indexed while OUT; a firing would file an `:arity` dropped-conclusion report,
+  which is the observable.  docs/inference.md, \"Full re-joins on an arriving datum\"."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.rules :as vr]

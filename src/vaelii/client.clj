@@ -1,33 +1,13 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.client
-  "A thin EDN-over-HTTP client for the vaelii daemon (`vaelii.serve`).  Runs no engine:
-  it POSTs `{:op :args}` and reads the result back, over JDK `java.net.http` (no
-  dependency — JDK 21 ships it).
-
-  Every call threads an **explicit connection handle** as its first argument —
-  `(query conn '(dog ?x) 'Ctx)` — the network mirror of `vaelii.core`'s explicit-`kb`
-  API.  A `conn` from `client` holds a reusable `HttpClient`; no socket opens until a
-  call.  A daemon reply of `{:ok false}` becomes an `ex-info` carrying the daemon's
-  `:error`, `:type` and `:status`, so a remote naming or disjointness refusal surfaces
-  like a local one and the HTTP status under it is readable without writing the request
-  by hand.
-
-  A daemon with `VAELII_API_TOKEN` set answers 401 (`:unauthorized`) to a call that
-  presents no bearer token; the `conn` reads the same variable, so a client in the
-  daemon's environment carries it with nothing said.
-
-  Public because a client is a thing applications write against; the implementation is
-  `vaelii.host.client`, which is free to change.  Result shapes are `vaelii.core`'s: a
-  sentex comes back as a plain map (the daemon projects the record), a solution as a
-  binding map.
-
-  **Every op the daemon serves has a wrapper here**, spelled as `vaelii.core` spells the
-  fn — bare or `!`-marked exactly as it does — and at its arities, with `kb` replaced by
-  `conn`.  The ones below are written out; the rest are interned from `vaelii.host.client`,
-  whose wrappers `lein regen-client` generates from the daemon's op table, which is also
-  what makes the claim checkable rather than aspirational (`client_surface_test`).  `call` still reaches any op directly, which is
-  what a caller wants for `serve/feed-ops` and for an op newer than this build."
+  "A thin EDN-over-HTTP client for the vaelii daemon (`vaelii.serve`).  Runs no engine: it
+  POSTs `{:op :args}` and reads the result back, over JDK `java.net.http`.  Every call
+  threads an explicit connection handle first.  Public because a client is a thing
+  applications write against; the implementation is `vaelii.host.client`, which is free to
+  change, and result shapes are `vaelii.core`'s.  Every op the daemon serves has a wrapper
+  here — the ones below are written out, the rest interned from `vaelii.host.client` — and
+  `call` reaches any op directly.  See docs/operations.md, \"Client\"."
   (:refer-clojure :exclude [assert isa?])
   (:require [vaelii.host.client :as c]))
 
@@ -216,35 +196,21 @@
 ;; ---- the change feed -----------------------------------------------------
 
 (defn watch
-  "Open a change-feed subscription and return `{:token t :cursor 0 :max-events n}`.
-
-  In process `vaelii.core/watch` takes a callback; a callback does not cross an EDN
-  wire, so what a remote caller holds is a subscription the daemon keeps and this client
-  reads forward with a cursor.  With no goal it is every belief change; with one it is
-  the same standing query, and a goal that cannot be answered from a moved region is
-  refused with the same `:not-watchable` it is refused with in process.
-
-      (let [{:keys [token cursor]} (watch conn)]
-        (loop [c cursor]
-          (let [{:keys [events cursor lagged]} (poll conn token c {:wait-ms 20000})]
-            (when (pos? lagged) (resync!))
-            (run! render! events)
-            (recur cursor))))"
+  "Open a change-feed subscription and return `{:token t :cursor 0 :max-events n}`.  With
+  no goal it is every belief change; with one it is the same standing query, and a goal
+  that cannot be answered from a moved region is refused with the same `:not-watchable` it
+  is refused with in process (docs/operations.md, \"Client\")."
   ([conn] (c/watch conn))
   ([conn goal context] (c/watch conn goal context)))
 
 (defn poll
   "Read a subscription forward from `cursor` — `{:events [...] :cursor n :lagged k}`.
   Each event is `{:believed-added [...] :believed-removed [...]}` in `preview`'s entry
-  shapes, one per settle, oldest first.
-
-  `opts` is `{:wait-ms n}`: the daemon holds the request open that long waiting for the
-  first event, and this client extends its read timeout to cover it.
-
-  **`:lagged` is on every reply and is the one field a caller must read.**  Non-zero, the
-  daemon's ring dropped that many events before this poll reached them, and the caller is
-  behind rather than current — re-read what it cares about rather than trusting the
-  events it did get to be the whole story."
+  shapes, one per settle, oldest first.  `opts` is `{:wait-ms n}`: the daemon holds the
+  request open that long waiting for the first event, and this client extends its read
+  timeout to cover it.  **`:lagged` is on every reply and is the one field a caller must
+  read**: non-zero, the daemon's ring dropped that many events before this poll reached
+  them, so the caller is behind rather than current (docs/operations.md, \"Client\")."
   ([conn token cursor] (c/poll conn token cursor))
   ([conn token cursor opts] (c/poll conn token cursor opts)))
 

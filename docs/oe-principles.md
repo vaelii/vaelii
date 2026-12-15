@@ -42,6 +42,16 @@ Write as if the KB is consistent. A theory revision is a single atomic, transact
 
 **Audit:** for a PR that revises a theory, check that the KB is consistent at every commit, and that no commit leaves half a revision behind.
 
+## falsify the antecedent
+*Fix a cause by making its condition false, not by retracting a true rule*
+A causal rule `(implies C E)` that was true before a fix stays true after it. A fix that removes the cause makes C stop holding: retract the fact C rests on, or bound that fact's time so C holds only until the fix. The KB then keeps the rule, and the rule records why the fix matters. If C recurs, the rule fires again and concludes E. Retracting the rule instead asserts the false claim that C never led to E.
+
+One exception applies. A fix that changes the mechanism makes C no longer lead to E, even if C recurs. The rule is then true until the fix and false from the fix on. Bound the rule's time to the period that ends at the fix rather than deleting the rule, so the KB keeps the rule's history.
+
+**Audit:** for every rule a fix retracts, ask whether the rule was true until the fix. If the rule was true, the fix makes the antecedent false instead, or bounds the rule's time where the mechanism changed. A retracted rule comes with the reason the rule was never true.
+
+**Example:** a rule states that a service with an expired certificate refuses connections. Renewing the certificate makes the expiry fact stop holding, and the rule stays. When the certificate lapses again, the rule concludes the refusals again. A fix that removes the service's certificate check changes the mechanism, so that fix bounds the rule's time to the period that ends at the fix.
+
 ## check where both sides are visible
 *Check a `…Specified` invariant in the most general contexts that see both assertions*
 An invariant such as `predAllSpecified` is checked in each maximal context that can see both the invariant assertion and the assertion being assessed. A narrower context can miss an assertion that the invariant governs.
@@ -68,6 +78,20 @@ Facts can keep stating `(A P)` plus `(B P)` for the same P, where neither A nor 
 **genlPrinciple:** factor out commonalities
 A query of several literals that gets asked repeatedly is a candidate for reification as a predicate of its own, with a defining rule. Whether the defining rule runs forward or backward is a separate decision.
 
+Repeated antecedent predicates are a review trigger, not a reason to reject a rule. A rule whose antecedent uses one predicate three times, or uses several predicates twice each, often joins a positive concept the KB has not named. Derive that concept with a defining rule of its own, and use the concept once in the rule. One predicate used twice is common, as in a transitivity rule, and is no trigger on its own.
+
+**Audit:** for every new or changed rule, count each predicate's uses in the antecedent, counted as **large rules are a smell** counts literals. For a predicate used three times, or for two or more predicates used twice each, name the positive concept the uses join and derive it, or state why the rule needs each use.
+
+## large rules are a smell
+*A rule with many antecedent literals or many terms is a review trigger*
+A rule whose antecedent has many literals, or whose text has many terms, often states several concepts at once that the KB has not named. The KB joins each unnamed concept again in every rule that needs it, and no query or fact can name the concept. A large rule is a review trigger, not a reason to reject the rule. Some true conditions need many literals, and a rule whose reviewer finds every literal needed stays as written.
+
+A count of a rule's antecedent literals includes the literals inside `and`, `thereExists` and `unknown`. A count of a rule's terms covers the whole rule, consequent included, and includes the terms inside `and`, `thereExists` and `unknown` too. The oe-review lens that holds this principle sets the threshold for each count.
+
+The fix names the concepts the literals join, and derives each concept with a defining rule of its own (see **reify a repeated join**). The large rule then uses each derived concept as one literal.
+
+**Audit:** for every new or changed rule, count its antecedent literals and its terms. For a rule over either threshold, name the concepts its literals join and derive each one, or state why the rule needs every literal.
+
 ## nesting values aren't individuals
 *If values want a hierarchy, they aren't individuals*
 Individuals take no genl. When an enumeration of individuals (`ReadAccess`, `WriteAccess`, …) starts wanting "write implies read", it was the wrong representation: make the distinctions predicates (`hasWriteAccess` genl `hasReadAccess`) or collections.
@@ -81,6 +105,22 @@ A type defined as the union of two kinds, or an argument that accepts either of 
 **Example:** a `claims` whose argument 1 takes an information-or-carrier union overloads two relations. `agentClaims` relates an author to a sentence, and `carries` relates a message to the quoted sentence the message bears.
 
 **Audit:** for every union type, every argument typed by a union and every `or` in a definition, name the split or the common parent that removes the union, or state why neither exists.
+
+## one relation, one kind of fact
+*A relation's comment and its uses state the same kind of fact*
+A relation's comment defines one kind of fact, and every use of the relation states that kind. A relation whose uses need a second kind conflates two relations. A rule or query written for one kind then reads facts of the other kind, and concludes what nobody stated. Split the relation into one relation per kind, each with its own comment and arg constraints, and move each use to the relation whose kind the use states.
+
+**Audit:** for every relation a PR adds or uses, read the relation's comment, then name the kind of fact each use states. A use whose kind differs from the comment's kind is a finding: split the relation, or correct the use.
+
+**Example:** a "subgoal" relation's comment defined a world fact, a condition necessary for a goal to hold. The relation's uses stated a plan fact, a step an agent adopted toward the goal. A necessary condition holds whether or not any agent adopts it, and an adopted step can be unnecessary. The fix splits the relation into a necessary-condition relation and a plan-step relation.
+
+## steps don't prove the goal
+*Don't promote a plan decomposition to a truth condition without warrant*
+A rule `(implies (and A B) G)` that states a justified truth about the world may prove G, and an argument for G that uses the rule still argues G. An agent's adopted steps toward G carry no such warrant. Calling the steps subgoals does not make them jointly sufficient for G, so no rule concludes G from the steps being done. A separate status for G, such as "every subgoal done", kept beside the sentence G can disagree with G, and nothing reconciles the two. Where the implication is wanted, state it as a check that flags every step done while G does not hold. The check reports an incomplete decomposition and asserts nothing about G.
+
+**Audit:** for every rule that concludes a goal sentence, name the world fact that makes the rule's antecedent sufficient for the goal. A rule whose only warrant is that its antecedents are an agent's adopted steps becomes a check. For every status kept beside a sentence, ask whether the status can disagree with the sentence, and read the sentence instead where it can.
+
+**Example:** a plan listed the steps an agent adopted toward a goal, and a proposed rule concluded the goal once every listed step was done. Nobody had shown the steps complete, so the rule could assert a goal that does not hold. A check that flags every step done while the goal does not hold reports the incomplete decomposition, and the goal sentence stays the one record of whether the goal holds.
 
 ## different-type genl
 *Beware predicate genls between differently typed args*
@@ -205,6 +245,7 @@ For a boundary question ("are prosthetics body parts?"), list the facts and rule
 
 ## no teleology
 *No teleology in a type's definition*
+**specPrinciple:** kinds in arg constraints
 A type says what a thing *is*, not what it's for. A type defined by purpose, capacity for a role, or designer intent ("can serve as", "used for", "made to") sweeps in every idle instance. Most pacemakers are nobody's body part; most are old trash.
 
 **Audit:** if a type's comment defines membership by purpose or role, make it a relation (`bodyPartRoleOf ?thing ?body`), put the role's rules on the relation, and type its args by what the fillers are.
@@ -214,6 +255,15 @@ A type says what a thing *is*, not what it's for. A type defined by purpose, cap
 **Example:** a candidate `device` defined as "operates when powered" admits a brick warming in sunlight and a one-piece whistle. A `tool` defined as "used to perform work" admits a rock used as a hammer. `electronic_device`, "contains an electronic circuit", admits a dead phone and excludes the whistle. `machine`, "has parts that move relative to each other, driven by an energy source", admits a stopped clock.
 
 **Examples:** a type `necessarily_part_of_something` is purpose in disguise. A broad `body_part` meaning "anything that can do the work of a body part" takes in every prosthetic; the kind plus a role relation keeps the two apart.
+
+## kinds in arg constraints
+*An arg constraint names a kind; a capacity that comes and goes is a time-varying fact*
+**genlPrinciple:** no teleology
+An arg constraint says what every filler of an argument is, so the type it names is rigid, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. State the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. An arg constraint concludes its type of every filler, so a constraint that names a capacity type concludes the capacity of a filler that has lost it.
+
+**Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant. Where the type is time-varying, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
+
+**Examples:** a person in a coma is still an agent. Agency is the kind, and acting right now is a time-varying fact about the person, so an argument that takes an agent names the agent kind. A per-sense type such as `seer` would be anti-rigid, because someone who goes blind goes on existing. The only differentia `seer` has is "can see", and `(able ?x seeing)` already states that (see **abilities factor out** and **differentia from near-misses**).
 
 ## beware entity
 *Beware "entity" (a discrete, countable object)*
@@ -250,8 +300,8 @@ When the right form (an intersection, a partition, a definitional rule, removing
 
 ## truth, not provability
 *Whether a sentence is true doesn't depend on how the engine proves it*
-**specPrinciple:** no pragmatic literals
-A KB author states true facts in their natural form, without knowing anything about the inference engine. The truth of a sentence doesn't depend on the order its conjuncts are written in, or on the path the engine takes to prove it ([from-prolog.md](from-prolog.md#what-your-habits-will-do-here) covers clause order). Where the natural form costs too much or proves less, the gap is an engine limitation to surface and fix, not a reason to change what the KB says (see **ontology over quirk**). Example: a definition stated as two genl edges instead of an intersection proves that each member of the defined type is a member of both parents, but doesn't prove the converse, that a member of both parents is a member of the defined type. The missing converse is lost entailment, and the fix belongs in the engine. Failure to prove a sentence is not evidence of its negation.
+**specPrinciple:** no pragmatic literals, avoid unknown
+A KB author states true facts in their natural form, without knowing anything about the inference engine. The truth of a sentence doesn't depend on the order its conjuncts are written in, or on the path the engine takes to prove it ([from-prolog.md](from-prolog.md#what-your-habits-will-do-here) covers clause order). Where the natural form costs too much or proves less, the gap is an engine limitation to surface and fix, not a reason to change what the KB says (see **ontology over quirk**). Example: a definition stated as two genl edges instead of an intersection proves that each member of the defined type is a member of both parents, but doesn't prove the converse, that a member of both parents is a member of the defined type. The missing converse is lost entailment, and the fix belongs in the engine. Failure to prove a sentence is not evidence of its negation. Example: a rule that concludes "nothing of kind K holds" from an `(unknown …)` over a registry is sound only where the registry is the complete record of K. Such a rule states where its closed world comes from, for example a `closed_extent_predicate` or `closedExtentForArg` grant on the registry's predicate.
 
 ## no pragmatic literals
 *Never add a literal to a rule only to steer the engine*
@@ -259,6 +309,24 @@ A KB author states true facts in their natural form, without knowing anything ab
 A rule's antecedent states the conditions under which the rule's conclusion is true. A literal added only to suppress a false positive, prune a search or order a proof makes the rule state a condition its author does not believe. vaelii is not Prolog. When a rule fires where the rule should not, find the missing fact, declaration or check, and state that fact, declaration or check instead.
 
 **Audit:** for every literal in a new rule, ask whether the conclusion is false when the literal fails. A literal whose only job is steering the engine comes out, and the fact the literal stood in for goes in.
+
+## avoid unknown
+*State the positive fact where the data is complete, rather than conclude from an `unknown`*
+**genlPrinciple:** truth, not provability
+A conclusion drawn from `(unknown S)` rests on the absence of S. A justification has no out-list ([naf.md](naf.md#nothing-is-stored)), so the conclusion's justification names no handle for that absence. When S arrives, the TMS has no support to withdraw, and the conclusion goes only when a re-check re-decides the firing. Every consequence of the conclusion waits on that re-check too. Where the inference path can reach its conclusion without the `unknown`, re-architect the path.
+
+Prefer the positive fact, stated where the data is complete. The observer that read the complete record asserts the positive fact. The fact has a handle, so when new evidence leads the observer to retract the fact, the TMS takes every conclusion resting on the fact OUT. The fact's warrant is bounded by a watermark: the observation covers the record up to the last point the observer read completely. Past the watermark, a missing entry means "not observed yet", not "observed none". So the positive fact claims only what the observation covered.
+
+**Example:** an `unknown` inside an `unknown` fails in opposite directions on missing data. The rule below concludes that every reviewer of a change approved the change.
+```
+(implies (and (change ?c)
+              (unknown (thereExists ?r (and (reviewerOf ?r ?c)
+                                            (unknown (approved ?r ?c))))))
+         (fullyApproved ?c))
+```
+A reviewer assignment not yet recorded makes the inner `thereExists` fail, so the rule concludes `fullyApproved` too early. An approval not yet recorded makes the inner `unknown` hold, so the rule withholds `fullyApproved` from a change every reviewer approved. A `forall` antecedent desugars to the same nested form ([from-prolog.md](from-prolog.md#negation)). The first fix derives the positive concept the double negation hides, an outstanding review, and negates once: the review record asserts `(reviewPending ?r ?c)` for each requested review not yet approved, and the rule reads `(unknown (thereExists ?r (reviewPending ?r ?c)))`. The better fix states the positive fact where the data is complete. The importer that read the change's complete review record up to its watermark asserts `(fullyApproved ChangeA)`. When the importer reads a reviewer assigned after the watermark, the importer retracts the fact, and the TMS takes every conclusion resting on the fact OUT.
+
+**Audit:** for every rule with an `unknown` antecedent, derive a conclusion from an incomplete registry, then add the missing evidence. The conclusion and every consequence of it must lose support. Where they keep it, restate the inference path with a positive fact. An `unknown` nested inside another `unknown` is a finding unless the PR states why no positive concept replaces the inner one.
 
 ## ignorance-based solutions
 *Relevance comes from the query, not from what the KB happens to reify*
@@ -283,6 +351,16 @@ Any relation of arity 2 or more that takes an event takes it as argument 1.
 **Audit:** for every relation with an argument typed `event` (or a spec of it), the event is argument 1.
 
 **Example:** `(output ?event ?thing)`, not `(productOf ?thing ?event)`. `doneBy ?event ?doer` follows the same convention.
+
+## events for comparisons across time
+*Reify events when a rule compares one time with another*
+A rule whose literals all hold at one time needs no reified event. State its facts in time slices, and the engine intersects the slices: the conclusion holds wherever every literal holds. The common case, such as one fact that holds while another holds, gets its time for free.
+
+A rule that compares one time with another needs reified events. "How long since" and "whether anything happened in between" are comparisons of this kind. A time-dependent predicate takes its time from the context, and a rule is refused `ist` in every position ([contexts.md](contexts.md#ist-find-or-create-in-a-context)). So a rule over context slices has no way to name the earlier slice. Reified events give the times through `happens`, and CxChange fluents carry what holds between them.
+
+**Example:** "the count has run for at least N days" compares the present with the moment the count started. The rule reads `(holdsAt (RunFn ?service ?start) ?now)` and `(happens ?start ?began)`, and measures from `?began` to `?now`. Written over slices alone, the rule would need the slice in which the run began, and no rule can name it.
+
+**Audit:** for every new rule, ask whether its conclusion at a time depends only on facts at that same time. If it does, state the rule without events. If it depends on an earlier time, state it over reified events and CxChange fluents.
 
 ## unbounded arity for same-type lists
 *Unbounded arity suits a list of same-type arguments, not optional arguments*
@@ -326,7 +404,7 @@ A pointer to another term belongs in `seeAlso` (one-way) or `termsRelated` (a sy
 
 ## OE over code over text
 *Prefer representation over code over prose*
-**specPrinciple:** represent the definition, references in seeAlso, state the expected data first
+**specPrinciple:** represent the definition, state the comment, references in seeAlso, state the expected data first
 Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
 
 **Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it.
@@ -340,6 +418,20 @@ An inferentially inert defining rule is still better than text, because it is mo
 - Run `kb-integrity` over the new terms.
 
 **Audit:** apply those three steps to every new term.
+
+## state the comment
+*Each declarative sentence in a comment is a candidate fact*
+**genlPrinciple:** OE over code over text · **specPrinciple:** possessives are relations
+Ask whether vaelii can state each declarative sentence of a comment as a fact or a rule. The comment can be on a term, a context, a rule or a test. If vaelii can, state it, and keep the sentence only as a gloss of the stated fact. A claim made only in a comment is neither checked nor readable by the KB, so the claim can go false without any query noticing. **represent the definition** asks this question of a new term's comment, and state the comment asks it of every comment.
+
+**Audit:** list each declarative sentence a PR's comments add or change, with the fact that states it or the reason none can.
+
+## possessives are relations
+*"X's Y" asserts a relation between X and Y*
+**genlPrinciple:** state the comment
+Name the relation the possessive claims (made by, owned by, part of, about), and query the KB for the fact that states it. If the query comes back empty, state the fact, or rewrite the comment so it claims only what the KB states. A possessive leaves its relation unnamed, so the claim goes unexamined until a reviewer names the relation.
+
+**Example:** a context `CxFeedImport` holds the facts an importer reads from a feed. Its comment says "the feed's cutoff", which claims that the feed produces the cutoff. The importer takes the cutoff as a parameter, and the KB states the cutoff in `CxFeedImport`. The comment says "`CxFeedImport`'s cutoff" instead, a possessive the KB states.
 
 ## bank the decision
 *If you think about something and decide not to do it, bank that decision*

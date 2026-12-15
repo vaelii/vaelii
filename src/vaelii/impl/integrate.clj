@@ -122,6 +122,7 @@
     ;; the departure the settle re-derives withheld mints from
     (special/retire-mint! kb sentex)
     (special/note-departure! kb sentex)
+    (special/note-unit-row-left! kb sentex)
     ;; ...and the supersessions the departure moves: a superseded spelling leaving, or an
     ;; equality, a rewrite rule or a `genlCx` edge whose leaving gives spellings back.
     ;; After the record is deleted, which is what drops a departing spelling's entry

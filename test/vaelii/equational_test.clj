@@ -185,13 +185,13 @@
   ;; difference a constant.  KBO decides it on the constants' precedence, so the
   ;; equation is admitted (not refused, and no throw) and both spellings of a fact
   ;; normalize to the one the precedence elects.
-  (tu/with-terms [unitFn wrap]
+  (tu/with-terms [unit wrap]
     (let [meter (tu/tmp-ind "Meter") metre (tu/tmp-ind "Metre")
-          h (v/assert kb (list 'equals (list unitFn meter '?n) (list unitFn metre '?n))
+          h (v/assert kb (list 'equals (list unit meter '?n) (list unit metre '?n))
                       'CxUniverse)]
       (is (some? h) "a constant-differing schematic equation is admitted")
-      (v/assert kb (list wrap (list unitFn meter 5)) 'CxUniverse)
-      (v/assert kb (list wrap (list unitFn metre 5)) 'CxUniverse)
+      (v/assert kb (list wrap (list unit meter 5)) 'CxUniverse)
+      (v/assert kb (list wrap (list unit metre 5)) 'CxUniverse)
       (is (= 1 (count (distinct (map :sentence
                                      (v/sentexes-matching kb (list wrap '?t) 'CxUniverse)))))
           "both spellings collapse to one normal form"))))

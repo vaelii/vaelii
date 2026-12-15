@@ -124,14 +124,37 @@
       (is (< (count (provers/cost-capped-provers kb goal 'CxFam :lookup))
              (count (provers/registry kb)))))))
 
+(tu/deftest-kb provers-describes-the-registry-in-order
+  (let [ps (v/provers kb)
+        rs (provers/registry kb)]
+    (is (= (count rs) (count ps)))
+    (is (= (mapv #(or (not-empty (.getSimpleName (class %))) (.getName (class %))) rs)
+           (mapv :name ps)))
+    (is (every? :default? ps) "a KB that registered none holds the built-ins alone")
+    (let [t (first (filter #(= "TransitivityProver" (:name %)) ps))]
+      (is (= #{'genl 'genlCx} (:answers t)))
+      (is (= :lookup (:cost t)))
+      (is (= 100 (:completeness t)))))
+  (v/add-evaluatable kb 'evenSum (fn [a b] (even? (+ a b))))
+  (let [added (last (v/provers kb))]
+    (is (= 'evenSum (:pred added)))
+    (is (= #{'evenSum} (:answers added)))
+    (is (= #{2} (:arities added)))
+    (is (nil? (:result added)))
+    (is (= :lookup (:cost added)))
+    (is (= 100 (:completeness added)))
+    (is (not (:default? added))))
+  (v/add-evaluatable kb 'sumOf (fn [a b] (+ a b)) {:result :first})
+  (let [added (last (v/provers kb))]
+    (is (= 'sumOf (:pred added)))
+    (is (= #{2} (:arities added)))
+    (is (= :first (:result added)))))
+
 (tu/deftest-kb rule-planning-costs-antecedents-by-the-registry-and-memoizes-it
-  ;; perf-review #10, and the extension point under it (`provers/registry-est-override`).
-  ;;
   ;; A chainer whose **leaf is the registry** must cost its antecedents by the registry:
   ;; a conjunct a cached closure answers costs the closure, not the handful of stored
-  ;; edges the trie can count.  Level 7 is that chainer, so it is what this drives; a
-  ;; `prove`, whose leaf is the stored facts, correctly consults nothing here because for
-  ;; that leaf the index model is the right one.
+  ;; edges the trie can count.  Level 7 is that chainer, so it is what this drives, and
+  ;; `provers/registry-est-override` is the extension point under it.
   ;;
   ;; It counts registry consultations, which the cost ranking is what makes, so the
   ;; ranking is forced on whatever the run installed rather than the test standing aside
@@ -188,7 +211,7 @@
           "a repeat anywhere in the list breaks pairwise distinctness"))
     (testing "a term is never different from itself"
       (is (not (v/ask? kb (list 'different Tom Tom) 'CxUniverse))))
-    (testing "the prover is the sole complete method — nothing else may be unioned in"
+    (testing "the prover's plan entry claims completeness 100"
       (let [p (first (filter #(= "DifferentProver" (:prover %))
                              (v/query-plan kb (list 'different Tom Bob) 'CxUniverse)))]
         (is (some? p))

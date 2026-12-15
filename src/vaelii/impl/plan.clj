@@ -198,9 +198,8 @@
 
 ;; ---- the join model: summaries, and how two of them compose -------------
 ;;
-;; Rows and distinct counts are doubles throughout.  Truncating a divisor collapses the
-;; small cases the ordering law turns on: `s/(n−1)` reads 2 for a two-row block and 1.5
-;; for a three-row one, and 1 for both in integers.  `est-rows` rounds at the boundary.
+;; Rows and distinct counts are doubles throughout: the ordering law turns on ratios like
+;; `s/(n−1)`, which integer truncation collapses.  `est-rows` rounds at the boundary.
 
 (def ^:private empty-prefix
   "The empty plan prefix: one row over no variables.  Joining a literal onto it yields
@@ -230,9 +229,7 @@
   "The summary of `a ⋈ b`, joined on their shared variables, by the formulas under
   Composing them in docs/inference.md.  Each shared variable divides the product of the
   rows by the larger distinct count either side read, by the smaller `proxy-distinct`
-  where neither side read the variable, and by 1 where neither side read any column.
-  Each variable carries the smaller read count forward, capped at the join's rows.  A
-  variable neither side read stays out of `:distinct`."
+  where neither side read the variable, and by 1 where neither side read any column."
   [a b]
   (let [va (:vars a), vb (:vars b)
         da (:distinct a), db (:distinct b)
@@ -614,11 +611,9 @@
 
 (defn- override-cost
   "`[estimate test?]` from the `:est-override` for `goal` with the variables in `bound`
-  bound, or nil when it gives none.  An override reads the literal as written, so a
-  literal whose every variable the plan has bound is a test, costed at most 1 as
-  `est-matches` costs one: it runs ahead of the literals the model expects to multiply
-  the rows in hand, where the override's estimate for its open variables would hold it
-  behind every generator."
+  bound, or nil when it gives none.  A literal whose every variable the plan has bound is
+  a test, costed at most 1 as `est-matches` costs one, so it runs ahead of the literals
+  the model expects to multiply the rows in hand.  docs/inference.md."
   [est-override goal bound]
   (when-let [e (when est-override (est-override goal bound))]
     (if (settled-when-run? goal bound) [(min e 1) true] [e false])))

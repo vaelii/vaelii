@@ -638,6 +638,12 @@
   (let [[old _] (swap-vals! (reasoning/nogood-candidates kb) dissoc ::moved)]
     (::moved old #{})))
 
+(defn note-members
+  "Queue the tuple members `hs` for the settle to place their nogoods again
+  (`take-moved!`), as `noted` queues the members a determinant move names."
+  [kb hs]
+  (swap! (reasoning/nogood-candidates kb) update ::moved (fnil into #{}) hs))
+
 (defn slot-moves?
   "Has the candidate index queued a slot `take-slot-moves!` hands back?"
   [kb]

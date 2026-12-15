@@ -113,10 +113,7 @@
       (is (guard/host-allowed? allowed (req " localhost "))))))
 
 (deftest a-request-with-no-host-is-allowed-by-design
-  ;; the deliberate carve-out: HTTP/1.1 requires `Host` and every browser sends it,
-  ;; so its absence marks a non-browser client (curl, a test's request map) — which
-  ;; has no ambient browser context to ride, and is not the request rebinding is
-  ;; about.  Asserted so a tightening is a visible choice, not drift.
+  ;; the deliberate carve-out.  Asserted so a tightening is a visible choice, not drift.
   (is (guard/host-allowed? guard/loopback-hosts {}))
   (is (guard/host-allowed? guard/loopback-hosts {:headers {}})))
 
@@ -169,12 +166,8 @@
       (is (not (guard/edn-body? {:headers {}}))))))
 
 ;; ---- what a bind requires ------------------------------------------------
-;;
-;; One rule for both servers: naming an address publishes write routes that authenticate
-;; nobody, and the same flag drops the `Host` allowlist — so the exposed configuration
-;; must not also be the one with the fewest checks.  `vaelii.serve-test` and
-;; `vaelii.web-test` drive each server's own entry point; what belongs here is the
-;; decision itself.
+;; The decision itself.  `vaelii.serve-test` and `vaelii.web-test` drive each server's
+;; own entry point.
 
 (deftest a-public-bind-is-every-interface-that-is-not-this-machine
   (testing "loopback, however it is spelled"
@@ -271,14 +264,9 @@
         "each served request carries its token's grant, and an open route carries none")))
 
 ;; ---- the request-body ceiling --------------------------------------------
-;;
-;; The browser authenticates nobody and the daemon need not, so the caller who can reach
-;; a write route is the caller who can spend the process's heap by streaming a body at
-;; it.  What has to hold is not
-;; only that an oversized body is refused but that it is refused **while being read** —
-;; a ceiling checked after the read is the read it was meant to prevent.  The two
-;; servers' 413s are `vaelii.serve-test` and `vaelii.web-test`; this is the reading
-;; itself.
+;; What has to hold is that an oversized body is refused **while being read** — a ceiling
+;; checked after the read is the read it was meant to prevent.  The two servers' 413s are
+;; `vaelii.serve-test` and `vaelii.web-test`; this is the reading itself.
 
 (defn- bytes-in
   "A request whose body is `n` bytes, on a stream that reports what is left of it."
@@ -343,11 +331,9 @@
       (is (= 2 @ran)))))
 
 (deftest the-ceiling-is-sixteen-mebibytes-unless-the-environment-moves-it
-  ;; A daemon op body is a sentence and its context and a browser body is a form, so
-  ;; 16 MiB is nowhere near a legitimate call and the number is a contract rather than a
-  ;; tuning knob.  `VAELII_MAX_BODY_BYTES` is the operator's override and is read once,
-  ;; at load, so what is answerable in-process is that the value agrees with the
-  ;; environment this JVM was started in — either way round.
+  ;; `VAELII_MAX_BODY_BYTES` is the operator's override and is read once, at load, so what
+  ;; is answerable in-process is that the value agrees with the environment this JVM was
+  ;; started in — either way round.
   (if-let [env (some-> (System/getenv "VAELII_MAX_BODY_BYTES") .trim not-empty)]
     (is (= (Long/parseLong env) guard/max-body-bytes)
         "VAELII_MAX_BODY_BYTES names the ceiling")

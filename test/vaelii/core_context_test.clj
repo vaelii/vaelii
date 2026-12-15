@@ -5,6 +5,7 @@
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.host.core-context :as core-context]
+            [vaelii.impl.checks :as checks]
             [vaelii.impl.decide.argument :as argument]
             [vaelii.test-util :as tu]))
 
@@ -87,23 +88,24 @@
               (str projection " of a binary predicate")))))))
 
 (tu/deftest-kb remaining-argument-metadata-accepts-relations
-  ;; A temporary type rather than `integer`, because the declarations are the subject and
-  ;; the type is incidental.  With subsumed mints pruned, the default, a `quotedArg` written
-  ;; of `integer` gives it a type more specific than `thing`, which withdraws CxUniverse's own
-  ;; minted `(thing integer)`; the re-mint after the teardown allocates a fresh handle, so
-  ;; the baseline would come back saying the same thing under a different one, and
-  ;; `assert-neutral!` refuses to call that restored (docs/argtypes.md).
+  ;; A temporary type rather than `integer`: the declarations are the subject and the type
+  ;; is incidental.  The test binds pruning on, the default it measures.  With pruning on,
+  ;; a `quotedArg` of `integer` gives it a type more specific than `thing`, which withdraws
+  ;; CxUniverse's own minted `(thing integer)`.  The re-mint after the teardown then
+  ;; allocates a fresh handle, so the baseline returns the same sentence under a different
+  ;; one, which `assert-neutral!` refuses (docs/argtypes.md).
   (tu/with-terms [ReviewFn reviewRelation tmpScalar]
-    (v/assert kb (list 'genl tmpScalar 'thing) 'CxUniverse)
-    (v/assert kb (list 'binary_function ReviewFn) 'CxUniverse)
-    (v/assert kb (list 'binary_predicate reviewRelation) 'CxUniverse)
-    (doseq [relation [ReviewFn reviewRelation]
-            declaration [(list 'genlArg relation 1 'thing)
-                         (list 'quotedArg relation 1 tmpScalar)
-                         (list 'interArg relation 1 tmpScalar 2 tmpScalar)]]
-      (is (empty? (v/check kb declaration 'CxUniverse)))
-      (v/assert kb declaration 'CxUniverse)
-      (is (true? (v/ask? kb declaration 'CxUniverse))))))
+    (binding [checks/*prune-subsumed-mints?* true]
+      (v/assert kb (list 'genl tmpScalar 'thing) 'CxUniverse)
+      (v/assert kb (list 'binary_function ReviewFn) 'CxUniverse)
+      (v/assert kb (list 'binary_predicate reviewRelation) 'CxUniverse)
+      (doseq [relation [ReviewFn reviewRelation]
+              declaration [(list 'genlArg relation 1 'thing)
+                           (list 'quotedArg relation 1 tmpScalar)
+                           (list 'interArg relation 1 tmpScalar 2 tmpScalar)]]
+        (is (empty? (v/check kb declaration 'CxUniverse)))
+        (v/assert kb declaration 'CxUniverse)
+        (is (true? (v/ask? kb declaration 'CxUniverse)))))))
 
 (tu/deftest-kb arity-is-declared-functional
   ;; a relation has one arity, and the arity and its relation-wide exact class derive

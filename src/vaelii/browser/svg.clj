@@ -51,8 +51,8 @@
 (def ^:private char-w
   "Advance of one character in a node label.  A node label is a **term**, set in the
   page's monospace face, where every character advances .6em.  The used size is 14.86px:
-  13.5px (`--g-label`) raised by the sheet's `font-size-adjust` of .535 against Hasklig's
-  own .486 x-height.  Six tenths of that is 8.92.
+  13.5px (`--g-label`) raised by the sheet's `font-size-adjust` of .535 against the mono
+  face's own .486 x-height.  Six tenths of that is 8.92.
   Nine leaves the eighth of a pixel per character as slack, on the side that matters —
   text narrower than its box is centred, text wider than it spills.  The sheet's
   `--g-label` and `--x-height` are the other two thirds of this number; all three move
@@ -953,8 +953,10 @@
   "One placed node: a box in the term's role colour, its label one line or several, and
   **linked to the term's page** — the graph is navigation, not decoration.  The colour is
   a class, so it resolves to the same CSS custom property the links beside it use.  A
-  `:mark?` node, a timeline's bar or tick, is the box alone."
-  [{:keys [x y w h lines class href title mark?]}]
+  `:mark?` node, a timeline's bar or tick, is the box alone.  A node that is a term
+  carries a `<metadata data-node>` holding its position in the drawing, so `vaelii.js`
+  can match it with the edges that name the same position."
+  [{:keys [x y w h lines class href title mark?]} id]
   (let [n (count lines)
         g [:g {:class (str "g-node " class)}
            [:rect {:x (rnd (- x (/ w 2.0))) :y (rnd (- y (/ h 2.0)))
@@ -965,7 +967,9 @@
              :else    (into [:text {:x x :y (- (+ y 4) (* (quot line-h 2) (dec n))) :text-anchor "middle"
                                     :class "g-label"}]
                             (map-indexed (fn [i l] [:tspan {:x x :dy (if (zero? i) 0 line-h)} l]) lines)))
-           [:title (str title)]]]
+           [:title (str title)]
+           (when (and id (not mark?))
+             [:metadata {:data-node id}])]]
     (if href [:a {:href href} g] g)))
 
 (defn- edge-el
@@ -974,13 +978,16 @@
   how a `genlCx` edge is told from a `genl` edge (a dash) and a `disjoint` edge from
   another relation (a stroke colour).  `:back?` puts a head at the tail too, for a pair
   related both ways, and `:undirected?` draws no head.  `:tone` picks the arrowhead marker
-  (`arrow-tones`).  A label that is a vector is drawn one line per string."
-  [{:keys [label kind back? undirected? tone] :as e}]
+  (`arrow-tones`).  A label that is a vector is drawn one line per string.  An edge whose
+  ends are both in `ix`, the term-to-position map `scene` builds, carries a
+  `<metadata data-from data-to>`, so `vaelii.js` can redraw it when either end moves."
+  [{:keys [label kind back? undirected? tone from to] :as e} ix]
   (let [head  (str "url(#" (arrow-tones tone "g-arrow") ")")
         pts   (edge-points e)
         attrs (cond-> {} (not undirected?) (assoc :marker-end head) back? (assoc :marker-start head))
         [lx ly anchor] (label-anchor e)
-        ls    (text-lines label)]
+        ls    (text-lines label)
+        a     (ix from), b (ix to)]
     [:g {:class (str "g-edge " (or kind ""))}
      (if (= 2 (count pts))
        (let [[[x1 y1] [x2 y2]] pts] [:line (assoc attrs :x1 x1 :y1 y1 :x2 x2 :y2 y2)])
@@ -989,7 +996,9 @@
        (into [:text {:x lx :y ly :text-anchor anchor :class "g-edge-label"}]
              (if (= 1 (count ls))
                ls
-               (map-indexed (fn [i l] [:tspan {:x lx :dy (if (zero? i) 0 small-line-h)} l]) ls))))]))
+               (map-indexed (fn [i l] [:tspan {:x lx :dy (if (zero? i) 0 small-line-h)} l]) ls))))
+     (when (and a b)
+       [:metadata {:data-from a :data-to b}])]))
 
 (defn- frame-el
   "One frame: the box drawn behind the nodes it encloses, `g-frame` and its own `class`."
@@ -1055,7 +1064,8 @@
   (when (seq nodes)
     (let [[x0 y0 x1 y1] (bbox nodes edges frames)
           w (rnd (+ (- x1 x0) (* 2 margin)))
-          h (rnd (+ (- y1 y0) (* 2 margin)))]
+          h (rnd (+ (- y1 y0) (* 2 margin)))
+          ix (into {} (map-indexed (fn [i n] [(:term n) i]) nodes))]
       [:svg {:class "kb-graph" :role "img" :aria-label (str aria-label)
              :xmlns "http://www.w3.org/2000/svg"
              :viewBox (str/join " " (map rnd [(- x0 margin) (- y0 margin) w h]))
@@ -1064,6 +1074,6 @@
        ;; frames behind everything, so an edge crossing one stays visible
        (map frame-el frames)
        ;; edges first, so a line is never drawn over the label it connects
-       (map edge-el edges)
+       (map #(edge-el % ix) edges)
        (map frame-label-el (filter :label-at frames))
-       (map #(if (contains? % :rows) (card-el %) (node-el %)) nodes)])))
+       (map-indexed (fn [i n] (if (contains? n :rows) (card-el n) (node-el n i))) nodes)])))

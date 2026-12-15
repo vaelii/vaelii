@@ -47,26 +47,21 @@
      [CxWolf :run1-after-cry1     (instantBefore (StartFn Cry1) (StartFn Run1))]
      [CxWolf :laugh1-on-arrival   (instantEqual (EndFn Run1) (StartFn Laugh1))]
      [CxWolf :return1-after-laugh (instantBefore (StartFn Laugh1) (StartFn Return1))]
-     ;; the first trick is those four
      [CxWolf :trick1-start        (instantEqual (StartFn Trick1) (StartFn Cry1))]
      [CxWolf :trick1-end          (instantEqual (EndFn Trick1) (EndFn Return1))]
-     ;; later he did it again
      [CxWolf :later-again         (instantBefore (EndFn Trick1) (StartFn Trick2))]
      [CxWolf :trick2-start        (instantEqual (StartFn Trick2) (StartFn Cry2))]
      [CxWolf :run2-after-cry2     (instantBefore (StartFn Cry2) (StartFn Run2))]
      [CxWolf :laugh2-on-arrival   (instantEqual (EndFn Run2) (StartFn Laugh2))]
      [CxWolf :return2-after-laugh (instantBefore (StartFn Laugh2) (StartFn Return2))]
      [CxWolf :trick2-end          (instantEqual (EndFn Trick2) (EndFn Return2))]
-     ;; they resolved not to believe him again, on the way back down
      [CxWolf :distrust-after-laugh2 (instantBefore (StartFn Laugh2) (StartFn Distrust))]
      [CxWolf :distrust-on-return2   (instantBefore (StartFn Distrust) (EndFn Return2))]
      ;; one evening a wolf really came, and he cried out while it was there
      [CxWolf :wolf-after-trick2   (instantBefore (EndFn Trick2) (StartFn Attack))]
      [CxWolf :cry3-at-wolf        (instantBefore (StartFn Attack) (StartFn Cry3))]
      [CxWolf :cry3-during-attack  (instantBefore (StartFn Cry3) (EndFn Attack))]
-     ;; no one came: they still did not believe him
      [CxWolf :distrust-outlasts-cry3 (instantBefore (EndFn Cry3) (EndFn Distrust))]
-     ;; the wolf scattered the flock, which ended his watching
      [CxWolf :loss-in-attack      (instantBefore (StartFn Attack) (StartFn Loss))]
      [CxWolf :loss-ends-by-attack (instantNotAfter (EndFn Loss) (EndFn Attack))]
      [CxWolf :watch-ends-with-attack (instantEqual (EndFn Watch) (EndFn Attack))]
@@ -330,44 +325,50 @@
 (tu/deftest-kb a-delta-re-join-reaches-a-node-only-the-rule-names
   ;; the rule's second argument is a point no fact states, which the network orders only
   ;; once a goal names it; `instantBefore` is left out, since its `transitive` declaration
-  ;; re-joins in full and would find the firing either way
-  (doseq [row [:calendar :bound] rule-at [0 1 2]]
-    (tu/with-terms [P Q T early_one]
-      (let [[pred target facts]
-            (case row
-              :calendar ['instantNotEqual '(InstantFn 2000 1 1 0 0 0)
-                         [(list 'instantBefore P '(InstantFn 1990 1 1 0 0 0))
-                          (list 'instantBefore Q '(InstantFn 1991 1 1 0 0 0))]]
-              :bound    ['instantNotAfter (list 'LatestEndFn T)
-                         [(list 'instantBefore P (list 'StartFn T))
-                          (list 'instantBefore Q (list 'StartFn T))]])]
-        (is (= #{(list early_one P) (list early_one Q)}
-               (fire-in-order kb [(list pred '?x target)] early_one facts rule-at))
-            (str pred " rule at " rule-at))))))
+  ;; re-joins in full and would find the firing either way.  P and Q have extent here.
+  (tu/without-entailing
+   (doseq [row [:calendar :bound] rule-at [0 1 2]]
+     (tu/with-terms [P Q T early_one]
+       (let [[pred target facts]
+             (case row
+               :calendar ['instantNotEqual '(InstantFn 2000 1 1 0 0 0)
+                          [(list 'instantBefore P '(InstantFn 1990 1 1 0 0 0))
+                           (list 'instantBefore Q '(InstantFn 1991 1 1 0 0 0))]]
+               :bound    ['instantNotAfter (list 'LatestEndFn T)
+                          [(list 'instantBefore P (list 'StartFn T))
+                           (list 'instantBefore Q (list 'StartFn T))]])]
+         (is (= (case row
+                  :calendar #{(list early_one P) (list early_one Q)}
+                  :bound    #{(list early_one P) (list early_one Q)
+                              (list early_one (list 'StartFn T))})
+                (fire-in-order kb [(list pred '?x target)] early_one facts rule-at))
+             (str pred " rule at " rule-at)))))))
 
 (tu/deftest-kb a-declared-reflexive-point-predicate-fires-a-forward-rule-once-per-node
-  (doseq [order [[:decl :rule :ab :bq] [:rule :ab :bq :decl]
-                 [:ab :decl :rule :bq] [:bq :rule :decl :ab]]]
-    (tu/with-terms [A B Q notLater]
-      (let [ctx     (tu/tmp-ctx "Story")
-            facts   {:decl '(reflexive instantNotAfter)
-                     :ab   (list 'instantBefore A B)
-                     :bq   (list 'instantBefore B Q)}
-            derived #(set (map (comp vec rest :sentence)
-                               (v/sentexes-matching kb (list notLater '?x '?y) ctx)))]
-        (v/assert kb (list 'genlCx ctx 'CxUniverse) 'CxUniverse)
-        (doseq [k order]
-          (if (= k :rule)
-            (v/assert-rule kb [(list 'instantNotAfter '?x '?y)] (list notLater '?x '?y) ctx
-                           {:direction :forward})
-            (v/assert kb (facts k) ctx)))
-        (testing (pr-str order)
-          (is (= #{[A A] [B B] [Q Q] [A B] [B Q] [A Q]} (derived)))
-          (let [d (v/handle-of kb (:decl facts) ctx)]
-            (is (contains? (set (keys (:nodes (v/why kb (v/handle-of kb (list notLater A A) ctx)))))
-                           d))
-            (v/retract! kb d))
-          (is (= #{[A B] [B Q] [A Q]} (derived))))))))
+  ;; A, B and Q have extent under the constraint-only reading; the shipped one makes each a moment.
+  (tu/without-entailing
+   (doseq [order [[:decl :rule :ab :bq] [:rule :ab :bq :decl]
+                  [:ab :decl :rule :bq] [:bq :rule :decl :ab]]]
+     (tu/with-terms [A B Q notLater]
+       (let [ctx     (tu/tmp-ctx "Story")
+             facts   {:decl '(reflexive instantNotAfter)
+                      :ab   (list 'instantBefore A B)
+                      :bq   (list 'instantBefore B Q)}
+             derived #(set (map (comp vec rest :sentence)
+                                (v/sentexes-matching kb (list notLater '?x '?y) ctx)))]
+         (v/assert kb (list 'genlCx ctx 'CxUniverse) 'CxUniverse)
+         (doseq [k order]
+           (if (= k :rule)
+             (v/assert-rule kb [(list 'instantNotAfter '?x '?y)] (list notLater '?x '?y) ctx
+                            {:direction :forward})
+             (v/assert kb (facts k) ctx)))
+         (testing (pr-str order)
+           (is (= #{[A A] [B B] [Q Q] [A B] [B Q] [A Q]} (derived)))
+           (let [d (v/handle-of kb (:decl facts) ctx)]
+             (is (contains? (set (keys (:nodes (v/why kb (v/handle-of kb (list notLater A A) ctx)))))
+                            d))
+             (v/retract! kb d))
+           (is (= #{[A B] [B Q] [A Q]} (derived)))))))))
 
 (tu/deftest-kb an-allen-fact-moves-both-networks-and-a-point-firing-rests-on-it
   (doseq [allen-first? [false true] rule-at [0 1 2]]
@@ -402,22 +403,24 @@
 
 (tu/deftest-kb an-unsatisfiable-network-is-reported-once-whatever-the-goal-names
   ;; a goal naming (StartFn Z) extends the network with Z's points, so the queries
-  ;; alternate between two network values over one set of believed facts
-  (tu/with-terms [P Q Z]
-    (let [ctx (tu/tmp-ctx "Story")]
-      (v/assert kb (list 'genlCx ctx 'CxUniverse) 'CxUniverse)
-      (v/assert kb (list 'instantBefore P Q) ctx)
-      (v/assert kb (list 'instantBefore Q P) ctx)
-      (dotimes [_ 3]
-        (v/possible-relations kb :point ctx P Q)
-        (v/possible-relations kb :point ctx P (list 'StartFn Z)))
-      (dotimes [_ 2]
-        (v/ask? kb (list 'instantBefore P Q) ctx)
-        (v/ask? kb (list 'instantBefore P (list 'EndFn Z)) ctx))
-      (let [es (filter #(and (= :qualitative-inconsistency (:violation %)) (= ctx (:context %)))
-                       (v/violations kb))]
-        (is (= 1 (count es)) (pr-str (map (comp :nodes :detail) es)))
-        (is (= #{P Q} (set (:nodes (:detail (first es))))))))))
+  ;; alternate between two network values over one set of believed facts.  P and Q have
+  ;; extent under the constraint-only reading; the shipped one makes each a moment.
+  (tu/without-entailing
+   (tu/with-terms [P Q Z]
+     (let [ctx (tu/tmp-ctx "Story")]
+       (v/assert kb (list 'genlCx ctx 'CxUniverse) 'CxUniverse)
+       (v/assert kb (list 'instantBefore P Q) ctx)
+       (v/assert kb (list 'instantBefore Q P) ctx)
+       (dotimes [_ 3]
+         (v/possible-relations kb :point ctx P Q)
+         (v/possible-relations kb :point ctx P (list 'StartFn Z)))
+       (dotimes [_ 2]
+         (v/ask? kb (list 'instantBefore P Q) ctx)
+         (v/ask? kb (list 'instantBefore P (list 'EndFn Z)) ctx))
+       (let [es (filter #(and (= :qualitative-inconsistency (:violation %)) (= ctx (:context %)))
+                        (v/violations kb))]
+         (is (= 1 (count es)) (pr-str (map (comp :nodes :detail) es)))
+         (is (= #{P Q} (set (:nodes (:detail (first es)))))))))))
 
 (deftest one-thing's-points-are-ordered-with-no-kb-in-sight
   (let [net (:net (tp/constraints-over '#{(EarliestStartFn X) (EndFn X)}))]
@@ -440,15 +443,162 @@
     (testing "a point of an InstantFn term is placed by the calendar"
       (is (= #{:before} (rel (list 'EndFn noon) '(StartFn (YearFn 2001))))))))
 
-(tu/deftest-kb a-moment-named-by-a-symbol-given-points-is-given-extent
-  (tu/with-terms [Noon]
-    (let [a (v/assert kb (list 'time_point Noon) 'CxUniverse)
-          s (v/assert kb (list 'instantEqual (list 'StartFn Noon) Noon) 'CxUniverse)
-          e (v/assert kb (list 'instantEqual (list 'EndFn Noon) Noon) 'CxUniverse)
-          culprits (:support (qkb/inconsistency-culprits pt/instants kb 'CxUniverse))]
-      (is (not (:consistent? (v/qualitative-network kb :point 'CxUniverse))))
-      (is (= #{s e} (set culprits)))
-      (is (not (contains? (set culprits) a))))))
+(tu/deftest-kb a-symbol-moment-given-its-points-is-consistent
+  (doseq [order [:membership-first :membership-last]]
+    (tu/with-terms [Noon]
+      (let [c     (tu/tmp-ctx "Moment")
+            equal [(list 'instantEqual (list 'StartFn Noon) Noon)
+                   (list 'instantEqual (list 'EndFn Noon) Noon)]
+            facts (if (= order :membership-first)
+                    (cons (list 'time_point Noon) equal)
+                    (concat equal [(list 'time_point Noon)]))
+            rel   #(v/possible-relations kb :point c %1 %2)]
+        (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+        (run! #(v/assert kb % c) facts)
+        (testing (pr-str order)
+          (is (:consistent? (v/qualitative-network kb :point c)))
+          (is (= #{:equal} (rel (list 'StartFn Noon) Noon)))
+          (is (= #{:equal} (rel (list 'EndFn Noon) Noon)))
+          (is (= #{:equal} (rel (list 'StartFn Noon) (list 'EndFn Noon)))))))))
+
+(tu/deftest-kb a-conclusion-through-a-symbol-moments-point-equality-withdraws-with-the-membership
+  (doseq [order [:membership-first :rule-first]]
+    (tu/with-terms [Noon derived_one]
+      (let [c      (tu/tmp-ctx "Moment")
+            rule   #(v/assert-rule kb [(list 'instantEqual (list 'StartFn '?x) '?x)]
+                                   (list derived_one '?x) c {:direction :forward})
+            member #(v/assert kb (list 'time_point Noon) c)
+            holds? #(v/ask? kb (list derived_one Noon) c)]
+        (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+        (case order
+          :membership-first (do (member) (rule))
+          :rule-first       (do (rule) (member)))
+        (testing (pr-str order)
+          (is (holds?) "the membership supports the equality the rule joined on")
+          (is (some #(contains? (set (:antecedents %))
+                                (v/handle-of kb (list 'time_point Noon) c))
+                    (v/supporting-justifications
+                     kb (v/handle-of kb (list derived_one Noon) c)))
+              "the firing names the membership's handle")
+          (v/retract! kb (v/handle-of kb (list 'time_point Noon) c))
+          (is (not (holds?)) "the conclusion goes with the membership")))))
+  (testing "a KB built without the membership answers the same"
+    (tu/with-terms [Noon derived_one CxWithout]
+      (v/assert kb (list 'genlCx CxWithout 'CxUniverse) 'CxUniverse)
+      (v/assert-rule kb [(list 'instantEqual (list 'StartFn '?x) '?x)]
+                     (list derived_one '?x) CxWithout {:direction :forward})
+      (is (not (v/ask? kb (list derived_one Noon) CxWithout))))))
+
+(tu/deftest-kb a-conclusion-through-a-symbol-moments-extent-withdraws-with-the-membership
+  ;; X's assumed extent puts its end after its start; the membership makes X a moment, so
+  ;; its end is its start and the conclusion must go with the membership.
+  (doseq [order [:membership-first :membership-last]]
+    (tu/with-terms [A X derived_two]
+      (let [c      (tu/tmp-ctx "Moment")
+            fact   (list 'instantNotAfter (list 'StartFn A) (list 'StartFn X))
+            rule   #(v/assert-rule kb [(list 'instantBefore (list 'StartFn A) (list 'EndFn X))]
+                                   (list derived_two A) c {:direction :forward})
+            member #(v/assert kb (list 'time_point X) c)
+            holds? #(v/ask? kb (list derived_two A) c)]
+        (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+        (v/assert kb fact c)
+        (case order
+          :membership-first (do (member) (rule))
+          :membership-last  (do (rule)
+                                (is (holds?) "the assumed extent supports the firing")
+                                (let [decls #{(v/handle-of kb (list 'arg 'StartFn 1 'temporal) 'CxUniverse)
+                                              (v/handle-of kb (list 'arg 'EndFn 1 'temporal) 'CxUniverse)}]
+                                  (is (some #(set/subset? decls (set (:antecedents %)))
+                                            (v/supporting-justifications
+                                             kb (v/handle-of kb (list derived_two A) c)))
+                                      "the firing names the declarations the extent reads"))
+                                (member)))
+        (testing (pr-str order)
+          (is (not (holds?)) "the conclusion goes with the extent the membership withdrew"))))))
+
+(tu/deftest-kb a-conclusion-through-a-distant-symbols-extent-withdraws-with-the-membership
+  (doseq [order [:membership-first :membership-last]]
+    (tu/with-terms [A B X derived_four]
+      (let [c      (tu/tmp-ctx "Distant")
+            facts  [(list 'instantNotAfter (list 'StartFn A) (list 'StartFn X))
+                    (list 'instantNotAfter (list 'EndFn X) (list 'StartFn B))]
+            rule   #(v/assert-rule kb [(list 'instantBefore (list 'StartFn A) (list 'StartFn B))]
+                                   (list derived_four A) c {:direction :forward})
+            member #(v/assert kb (list 'time_point X) c)
+            holds? #(v/ask? kb (list derived_four A) c)]
+        (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+        (run! #(v/assert kb % c) facts)
+        (case order
+          :membership-first (do (member) (rule))
+          :membership-last  (do (rule)
+                                (is (holds?) "the extent supports the firing through both facts")
+                                (member)))
+        (testing (pr-str order)
+          (is (not (holds?)) "the conclusion goes with the extent the membership withdrew"))))))
+
+(tu/deftest-kb a-conclusion-through-a-symbols-extent-withdraws-with-a-genl-edge-into-time-point
+  (tu/with-terms [A X sub_moment derived_five]
+    (let [c      (tu/tmp-ctx "Edge")
+          fact   (list 'instantNotAfter (list 'StartFn A) (list 'StartFn X))
+          rule   #(v/assert-rule kb [(list 'instantBefore (list 'StartFn A) (list 'EndFn X))]
+                                 (list derived_five A) c {:direction :forward})
+          holds? #(v/ask? kb (list derived_five A) c)]
+      (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+      (v/assert kb (list sub_moment X) c)
+      (v/assert kb fact c)
+      (rule)
+      (is (holds?) "the extent supports the firing before the edge")
+      (v/assert kb (list 'genl sub_moment 'time_point) 'CxUniverse)
+      (is (not (holds?)) "the edge makes X a moment and the conclusion goes with its extent"))))
+
+(tu/deftest-kb a-conclusion-through-a-symbols-extent-rests-on-the-point-declarations
+  (tu/with-terms [A X derived_three]
+    (let [c     (tu/tmp-ctx "Extent")
+          fact  (list 'instantNotAfter (list 'StartFn A) (list 'StartFn X))
+          rule  (list 'instantBefore (list 'StartFn X) (list 'EndFn X))
+          decls #{(v/handle-of kb (list 'arg 'StartFn 1 'temporal) 'CxUniverse)
+                  (v/handle-of kb (list 'arg 'EndFn 1 'temporal) 'CxUniverse)}]
+      (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+      (v/assert kb fact c)
+      (v/assert-rule kb [rule] (list derived_three X) c {:direction :forward})
+      (let [h (v/handle-of kb (list derived_three X) c)]
+        (is (some? h) "the extent alone licenses the firing")
+        (when h
+          (is (some #(set/subset? decls (set (:antecedents %)))
+                    (v/supporting-justifications kb h))
+              (pr-str (mapv :antecedents (v/supporting-justifications kb h)))))))))
+
+(tu/deftest-kb a-time-point-membership-withdraws-an-allen-firing-and-its-retraction-rejoins-it
+  (tu/with-terms [X Y derivedBefore]
+    (let [c      (tu/tmp-ctx "AllenMoment")
+          fact   (list 'instantBefore (list 'EndFn X) (list 'StartFn Y))
+          member (list 'time_point X)
+          rule   #(v/assert-rule kb [(list 'before '?x '?y)]
+                                 (list derivedBefore '?x '?y) c {:direction :forward})
+          holds? #(v/ask? kb (list derivedBefore X Y) c)]
+      (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+      (v/assert kb fact c)
+      (rule)
+      (is (holds?) "the extent and the fact entail before X Y")
+      (v/assert kb member c)
+      (is (not (holds?)) "the membership removes X's extent from the Allen narrowing")
+      (v/retract! kb (v/handle-of kb member c))
+      (is (holds?) "the retraction restores the extent and the firing"))))
+
+(tu/deftest-kb a-pair-holding-a-symbol-moment-has-one-allen-reading
+  (doseq [order [:membership-first :membership-last]]
+    (tu/with-terms [Noon Party]
+      (let [c     (tu/tmp-ctx "Moment")
+            rest  [(list 'instantBefore (list 'StartFn Party) Noon)
+                   (list 'instantBefore Noon (list 'EndFn Party))]
+            facts (if (= order :membership-first)
+                    (cons (list 'time_point Noon) rest)
+                    (concat rest [(list 'time_point Noon)]))]
+        (v/assert kb (list 'genlCx c 'CxUniverse) 'CxUniverse)
+        (run! #(v/assert kb % c) facts)
+        (testing (pr-str order)
+          (is (= #{:contains} (v/possible-relations kb :allen c Party Noon)))
+          (is (= #{:during} (v/possible-relations kb :allen c Noon Party))))))))
 
 ;; ---- a thing against a moment -------------------------------------------
 
@@ -533,16 +683,18 @@
           (is (empty? (derived))))))))
 
 (tu/deftest-kb an-open-inclusion-ranges-over-what-the-network-names
-  (tu/with-terms [Party Noon Dusk]
-    (let [c 'CxUniverse]
-      (v/assert kb (list 'instantBefore (list 'StartFn Party) Noon) c)
-      (v/assert kb (list 'instantBefore Noon (list 'EndFn Party)) c)
-      (v/assert kb (list 'instantBefore (list 'EndFn Party) Dusk) c)
-      (is (= #{{'?x Party} {'?x 'Forever}} (set (v/query kb (list 'includesInstant '?x Noon) c))))
-      (is (= #{Noon (list 'StartFn Party)}
-             (set (map '?t (v/query kb (list 'includesInstant Party '?t) c)))))
-      (is (= #{Dusk (list 'EndFn Party)}
-             (set (map '?t (v/query kb (list 'not (list 'includesInstant Party '?t)) c))))))))
+  ;; Noon and Dusk have extent under the constraint-only reading; the shipped one makes each a moment.
+  (tu/without-entailing
+   (tu/with-terms [Party Noon Dusk]
+     (let [c 'CxUniverse]
+       (v/assert kb (list 'instantBefore (list 'StartFn Party) Noon) c)
+       (v/assert kb (list 'instantBefore Noon (list 'EndFn Party)) c)
+       (v/assert kb (list 'instantBefore (list 'EndFn Party) Dusk) c)
+       (is (= #{{'?x Party} {'?x 'Forever}} (set (v/query kb (list 'includesInstant '?x Noon) c))))
+       (is (= #{Noon (list 'StartFn Party)}
+              (set (map '?t (v/query kb (list 'includesInstant Party '?t) c)))))
+       (is (= #{Dusk (list 'EndFn Party)}
+              (set (map '?t (v/query kb (list 'not (list 'includesInstant Party '?t)) c)))))))))
 
 (defn- tightest-start-bounds
   "The set of `tightestStartBoundOf` answers for `x` read from `c`."

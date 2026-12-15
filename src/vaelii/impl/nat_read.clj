@@ -198,6 +198,33 @@
       (distinct (concat rs (result-arg-types head (visible-result-targets kb 'resultArg f context))))
       rs)))
 
+(defn arg-admits-fn
+  "A predicate `(fn [x position] …)`: does every type the instance-level declarations
+  `arg-constraints-at` answers for `pred`'s `position` (0-based) from `context` admit term
+  `x`?  A type admits a term unless the term holds a believed type `context` sees as
+  disjoint from it.  An untyped term is admitted.  A ground reifiable application is read
+  through its function's visible `result` types.  Each term's types are read once per
+  returned fn, and only at a position some declaration types."
+  [kb pred context]
+  (let [tax   (reasoning/taxonomy kb)
+        types (memoize
+               (fn [n]
+                 (into #{} (comp (filter #(= :instance (:kind %))) (map :type))
+                       (res/arg-constraints-at kb pred context (inc n)))))
+        held  (memoize
+               (fn [x]
+                 (let [ms (into [] (comp (map #(nm/functor (:sentence %))) (distinct))
+                                (res/type-memberships kb x context))]
+                   (if (and (reifiable-ground-nat? kb x)
+                            (any-result-declarations? kb))
+                     (into ms (visible-result-types kb x context))
+                     ms))))]
+    (fn [x position]
+      (let [ts (types position)]
+        (or (empty? ts)
+            (let [hs (held x)]
+              (not-any? (fn [t] (some #(tax/disjoint? tax % t context) hs)) ts)))))))
+
 (defn- reader-of
   "The context a NAT lookup reads from: `context`, or CxUniverse when nil."
   [context]

@@ -321,6 +321,21 @@
       (v/retract! kb (v/handle-of kb factor C))
       (is (clash?) "the factor retracted, the pound compares with no kilogram"))))
 
+(tu/deftest-kb a-unit-row-stated-before-the-facts-re-places-the-pair-when-it-leaves
+  (tu/with-terms [Muffet Pound]
+    (let [kg     (list 'weightOf Muffet '(QuantityFn 1 Kilogram))
+          lb     (list 'weightOf Muffet (list 'QuantityFn 2 Pound))
+          factor (list 'conversionFactor Pound 'Kilogram 0.5)
+          clash? (fn [] (boolean (some #(contains? (:nogood %) (v/handle-of kb lb C))
+                                       (concat (v/contradictions kb) (v/conflicts kb)))))]
+      (v/assert kb factor C)
+      (v/assert kb (list 'dimensionOf Pound 'Mass) C)
+      (v/assert kb kg C)
+      (v/assert kb lb C)
+      (is (not (clash?)) "the row states the two pounds agree")
+      (v/retract! kb (v/handle-of kb factor C))
+      (is (clash?) "the row retracted, the pound compares with no kilogram"))))
+
 (tu/deftest-kb a-conclusion-drawn-through-a-shipped-unit-row-keeps-its-strength
   ;; the firing names the Gram and Kilogram rows among its antecedents
   (tu/with-terms [heavy Boulder]

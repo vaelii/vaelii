@@ -3,19 +3,14 @@
 (ns vaelii.query-status-test
   "`query-status` — `query`'s answers plus a report of the run.
 
-  The report exists for one silent failure `:max-depth` otherwise has: a query truncated
-  at the depth bound returns the same empty (or short) seq as a query whose goal is
-  genuinely unprovable, so a bound one too low reads as \"no\" rather than \"not deep
-  enough.\"  The tests below hold the distinction — a too-shallow bound is `:truncated?`
-  where an unprovable goal at a sufficient bound is not — and check the timings and the
-  context refusal that come with it.
-
-  `:truncated?` is conservative: it fires when the bound stopped any rewrite, which for a
-  cyclic rule set is every bound (the search always has one deeper level to refuse), and
-  which for a fixed-depth rule chain clears exactly when the bound is deep enough.  Both
-  are asserted; the fixed-depth case is the empire-eligibility shape the prompt names."
-  (:require [clojure.test :refer [is testing use-fixtures]]
+  The distinction a bare seq cannot carry: a too-shallow bound is `:truncated?` where an
+  unprovable goal at a sufficient bound is not.  `:truncated?` is conservative, so a
+  cyclic rule set is truncated at every depth.  See docs/inference.md, \"Truncation is
+  observable\"."
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.provers :as provers]
+            [vaelii.impl.quality :as quality]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -59,11 +54,10 @@
           (is (:truncated? r)))))))
 
 (tu/deftest-kb a-cyclic-rule-set-terminates-and-reports-its-truncation
-  ;; The bound is a real safety limit over a cyclic rule graph, and the report is the
-  ;; other half of the prompt's requirement: the cut is reported rather than silently
-  ;; swallowed.  A cyclic set always has one deeper level the bound refuses, so it is
-  ;; truncated at every depth — which is the correct answer for a search a bound, not the
-  ;; data, terminated.
+  ;; The bound is a real safety limit over a cyclic rule graph, and the cut is reported
+  ;; rather than silently swallowed: a cyclic set always has one deeper level the bound
+  ;; refuses, so it is truncated at every depth (docs/inference.md, "Truncation is
+  ;; observable").
   (tu/with-terms [edge reach A B CxC]
     (v/assert kb (list edge A B) CxC)
     (v/assert kb (list edge B A) CxC)
@@ -236,3 +230,77 @@
         (is (= want (unenumerated-keys r))))
       (binding [v/*query-engine* :dfs]
         (is (= want (unenumerated-keys (v/prove-within kb goal CxT {:max-depth 1}))))))))
+
+(tu/deftest-kb a-misspelt-predicate-is-named-and-a-mentioned-one-is-not
+  "`()` is also the answer a true \"no\" gets, so `query-status` names the predicates the
+  goal spells and the KB nowhere mentions, with the contexts that store one the reader
+  does not see.  docs/troubleshooting.md, \"A query answers nothing\"."
+  (tu/with-terms [parentOf Ann Bob CxWell]
+    (v/assert kb (list parentOf Ann Bob) CxWell)
+    (testing "the name the KB has never seen is reported with no stored context"
+      (is (= [{:predicate 'parentof :stored-in nil}]
+             (:unmentioned (v/query-status kb '(parentof Ann Bob) CxWell {:max-depth 0})))))
+    (testing "the key is absent at a depth that expands rules too"
+      (is (= [{:predicate 'parentof :stored-in nil}]
+             (:unmentioned (v/query-status kb '(parentof Ann Bob) CxWell {:max-depth 2})))))
+    (testing "the correctly spelt predicate is mentioned, so the key is absent"
+      (doseq [opts [nil {:max-depth 0} {:max-depth 2}]]
+        (is (not (contains? (v/query-status kb (list parentOf Ann Bob) CxWell opts)
+                            :unmentioned)))))))
+
+(tu/deftest-kb a-rule-consequent-an-arity-declaration-and-an-evaluatable-each-mention
+  (tu/with-terms [baseOf conclOf argOf checksNum Ann Bob CxWell]
+    (v/assert-rule kb [(list baseOf '?x)] (list conclOf '?x) CxWell)
+    (v/assert kb (list 'arity argOf 2) CxWell)
+    (v/add-evaluatable kb checksNum (fn [x] (number? x)))
+    (testing "a predicate only a rule consequent names is mentioned"
+      (is (not (contains? (v/query-status kb (list conclOf Ann) CxWell {:max-depth 0})
+                          :unmentioned))))
+    (testing "a predicate only an arity declaration names is mentioned"
+      (is (not (contains? (v/query-status kb (list argOf Ann Bob) CxWell {:max-depth 0})
+                          :unmentioned))))
+    (testing "a predicate only a registered evaluatable answers is mentioned"
+      (is (not (contains? (v/query-status kb (list checksNum 1) CxWell {:max-depth 0})
+                          :unmentioned))))))
+
+(tu/deftest-kb an-unknown-over-an-unmentioned-predicate-holds-and-carries-unmentioned
+  "The case with the most consequence: the typo inverts the answer inside `unknown`, and
+  the key says why a goal the reader expected to fail holds."
+  (tu/with-terms [Ann CxWell]
+    (let [r (v/query-status kb (list 'unknown (list 'typoPred Ann)) CxWell {:max-depth 0})]
+      (is (= [{}] (:answers r)))
+      (is (= [{:predicate 'typoPred :stored-in nil}] (:unmentioned r))))))
+
+(tu/deftest-kb the-walk-descends-the-connectives-and-omits-the-key-for-cxnothing
+  (tu/with-terms [parentOf Ann Bob CxWell]
+    (v/assert kb (list parentOf Ann Bob) CxWell)
+    (let [want [{:predicate 'parentof :stored-in nil}]]
+      (testing "an `ist` goal names the sentence's predicates, not the context"
+        (is (= want (quality/unmentioned kb (list 'ist CxWell (list 'parentof Ann Bob)) CxWell))))
+      (testing "a `forall` goal names the predicates inside its implication"
+        (is (= [{:predicate 'dog :stored-in nil} {:predicate 'parentof :stored-in nil}]
+               (quality/unmentioned
+                kb (list 'forall '?x (list 'implies (list 'dog '?x)
+                                           (list 'parentof '?x Bob)))
+                CxWell))))
+      (testing "a conjunction vector names each unmentioned predicate once"
+        (is (= want (quality/unmentioned kb [(list 'parentof Ann Bob)
+                                             (list parentOf Ann Bob)]
+                                         CxWell))))
+      (testing "CxNothing sees no stored sentex, so its reader asked for the provers alone"
+        (is (= [] (quality/unmentioned kb (list 'parentof Ann Bob) 'CxNothing))))
+      (testing "a variable context reads the whole store, so only the no-postings case applies"
+        (is (= [] (quality/unmentioned kb (list parentOf Ann Bob) '?ctx)))
+        (is (= [{:predicate 'parentof :stored-in nil}]
+               (quality/unmentioned kb (list 'parentof Ann Bob) '?ctx)))))))
+
+(deftest every-default-prover-declares-the-functors-it-claims-by-name
+  "The registry by-name set is a hand-kept table, so a new built-in prover with no entry
+  fails here rather than reporting its own functor as unmentioned."
+  (let [present  (into #{} (map class) provers/default-provers)
+        declared (into #{} (keys provers/default-prover-functors))]
+    (is (= present declared)
+        "default-prover-functors names every default prover's class, and no other")
+    (is (every? #(and (set? %) (every? symbol? %))
+                (vals provers/default-prover-functors))
+        "every entry is a set of functor symbols")))

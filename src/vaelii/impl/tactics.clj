@@ -11,31 +11,23 @@
             [vaelii.impl.sentex :as sx]))
 
 (def literal-ceiling
-  "The most any one literal may contribute to the base term.
-
-  The index model answers a large finite number for a literal it cannot bound at all,
-  and a conjunction of those must not sum into a cost that swamps the sign terms — the
-  ordering would stop being a policy and become a saturation.  Clamping per literal
-  keeps the base term comparable with the weights below."
+  "The most any one literal may contribute to the base term.  The index model answers a
+  large finite number for a literal it cannot bound; clamping per literal keeps the base
+  term comparable with the sign terms."
   1000000)
 
 ;; ---- the base term -------------------------------------------------------
 
 (defn solved-form
-  "The node's conjunction as it will actually be solved, paired with the rewriting
-  allowance each literal still carries.
-
-  Nothing is applied here: a node's literals already carry every unifier taken to reach
-  it, because a rewrite substitutes into them.  The conjunction *is* the question as it
-  now stands, which is what the estimate has to cost."
+  "The node's conjunction as it will actually be solved, paired with each literal's
+  remaining rewriting allowance.  A node's literals already carry every unifier taken."
   [{:keys [literals]}]
   (into []
         (comp (remove #(res/rule-head-step? (:sentence %)))
               (map (fn [{:keys [sentence depth]}] [sentence (long depth)])))
         literals))
 
-;; `backchain-estimate` is genuinely recursive — a rule's antecedent is costed by the
-;; rules concluding *it* — so it stands ahead of the base term that consults it.
+;; `backchain-estimate` is recursive, so it stands ahead of the base term that consults it.
 
 (defn- goal-cost
   "What the index model expects `goal` to match, clamped."
@@ -43,25 +35,11 @@
   (min literal-ceiling (long (plan/est-matches kb goal #{} {:context context}))))
 
 (defn backchain-estimate
-  "What proving `goal` *through the rules that conclude it* is expected to cost, or
-  **nil** when no rule concludes it and the direct estimate is the whole story.
-
-  A literal whose only route is an expensive backchain is costed by the index at its own
-  fan-out, which for a predicate with no stored facts at all is zero — the most
-  expensive literal in the conjunction ranked as the cheapest.  This asks the rules
-  instead: unify the goal with each candidate consequent and cost that rule's
-  antecedents, recursively.
-
-  `:aggregate` is the choice between two readings of several candidate rules.
-  `:first` takes the **min** — any one rule suffices, so the cheapest route is what the
-  goal costs.  `:all` takes the **sum** — a complete search runs every candidate, so
-  they all get paid for.
-
-  Strictly more expensive to compute than a direct estimate, and recursive, which is why
-  it is opt-in (`:estimate-backchain?`), bounded by `:depth`, and consulted only for a
-  literal that still has rewriting allowance.  `seen` caps it at a repeated goal
-  (`res/goal-key`, so two goals differing only in variable names are one), which is
-  what makes it terminate on a cyclic rule set."
+  "What proving `goal` through the rules that conclude it is expected to cost, or **nil**
+  when no rule concludes it.  The index costs a rule-only predicate at zero, so this costs
+  the candidates instead: `:first` takes the min, `:all` the sum.  Recursive and opt-in
+  (`:estimate-backchain?`), bounded by `:depth` and capped at a repeated goal
+  (`res/goal-key`)."
   ([kb goal context] (backchain-estimate kb goal context {}))
   ([kb goal context {:keys [aggregate depth seen] :or {aggregate :first depth 2 seen #{}}}]
    (let [k (res/goal-key goal)]
@@ -89,15 +67,9 @@
                         (reduce min costs))))))))))
 
 (defn base-estimate
-  "The estimate's **base term**: what this node's conjunction costs to solve.
-
-  `plan/explain` in one call, summed — so each literal is estimated under the variables
-  the literals ahead of it bind, exactly as the join will run, and the number equals what
-  `core/query-plan` prints for the same conjunction.
-
-  With `:estimate-backchain?` set, a literal that still has rewriting allowance is costed
-  through its concluding rules instead, and falls back to the index model when no rule
-  concludes it."
+  "The estimate's **base term**: `plan/explain` summed, so each literal is estimated
+  under the variables the literals ahead of it bind.  With `:estimate-backchain?` set, a
+  literal that still has allowance is costed through its concluding rules instead."
   [kb node context strat]
   (let [pairs (solved-form node)
         bc    (:estimate-backchain? strat)
@@ -120,17 +92,13 @@
 
     :cost                  the cheapest conjunction first, and nothing else
     :budget-first          the node with the most rewriting allowance left
-    :ground-first          the node closest to having spent it, hence nearest to ground —
-                           the default, on the measurement (see `defaults`)
+    :ground-first          the node closest to having spent it — the default
     :breadth-first         level order over the search tree
     :depth-first           the deepest node first — a dive
-    :removal-first         a productive node's children sink: finish what is paying
-    :transformation-first  a productive node's children rise: chase what is paying
+    :removal-first         a productive node's children sink
+    :transformation-first  a productive node's children rise
 
-  The last two act through the child bias rather than the node estimate (`child-bias`),
-  because what they choose between is not two numbers on one node but which of two nodes
-  a *parent's* answers should recommend.  All seven are complete: each reorders the
-  frontier and none of them drops a node."
+  The last two act through `child-bias`.  All seven are complete.  See docs/inference.md."
   {:cost                 {:depth-sign  0 :tree-sign  0 :motivation  0}
    :budget-first         {:depth-sign -1 :tree-sign  0 :motivation  0}
    :ground-first         {:depth-sign  1 :tree-sign  0 :motivation  0}
@@ -140,27 +108,10 @@
    :transformation-first {:depth-sign  0 :tree-sign  0 :motivation -1}})
 
 (def defaults
-  "The strategy a session runs under when a caller names none.
-
-  **`:ground-first`, on the measurement** (`lein bench-tactics`).  It is the only
-  tactician that is best-or-tied on every column measured: 0.47× the default's time to a
-  **first** answer, 0.93× to fifty of them, the fastest node ordering on a needle at
-  every depth tried, and 1.00× on an exhaustive run, where nothing can differ.  Preferring
-  the node closest to spending its rewriting allowance means preferring the node closest
-  to being ground, and a ground conjunction is one facts can answer.
-
-  `:cost` — both signs zero, the base term and the size penalty alone — is the identity
-  policy, and stays available for a caller who wants the ordering to follow the cost model
-  and nothing else.
-
-  The weights are large next to a typical base term on purpose: a sign that only broke
-  ties would not be a strategy.  `:breadth-bias` scales the depth term alone, for tuning
-  the one weight that decides how far the search commits before it reconsiders.
-
-  It carries `:ground-first`'s three signs, so this is itself a **normalized** strategy —
-  the shape every reader of one expects (`child-bias` reads `:motivation`, `node-estimate`
-  reads the other two).  `strategy` merging the tactician's signs over it is a no-op for
-  this tactician and the override for any other."
+  "The strategy a session runs under when a caller names none: `:ground-first`, on the
+  measurement (`lein bench-tactics`).  The weights are large next to a typical base term
+  on purpose: a sign that only broke ties would not be a strategy.  It carries
+  `:ground-first`'s three signs, so it is itself a normalized strategy."
   (merge (:ground-first tacticians)
          {:tactician           :ground-first
           :size-penalty        4
@@ -188,18 +139,10 @@
 
 (defn with-tactician
   "`strat` re-pointed at tactician `t`: `t`'s signs replace whatever signs `strat`
-  carries, and every other weight the caller set is kept.
-
-  `strategy` cannot do this, and must not: an explicit sign in the map it is handed
-  **overrides** the tactician's, which is what lets a caller name a tactician and then
-  bend one term of it.  A strategy that has already been normalized carries all three
-  signs, so re-normalizing it under a different `:tactician` keeps the old ordering
-  under the new name — which is a portfolio racing several copies of one search while
-  reporting three tacticians.  So the swap says which side wins, here, where the answer
-  is the new tactician's.
-
-  The result is a fixed point of `strategy`: its signs are `t`'s, so normalizing it
-  again merges `t`'s signs over the identical values."
+  carries, and every other weight the caller set is kept.  `strategy` cannot do this: an
+  explicit sign overrides the tactician's, so re-normalizing a normalized strategy under
+  a new `:tactician` would keep the old ordering under the new name.  The result is a
+  fixed point of `strategy`."
   [strat t]
   (if-let [signs (get tacticians t)]
     (merge strat signs {:tactician t})
@@ -221,9 +164,7 @@
 (defn estimate
   "What `node` is expected to cost, under `strat`.  Lower pops first.
 
-  Runs once per node, at enqueue.  That is the whole reason `:estimate-backchain?` is
-  off by default: the base term is index reads, and a sub-search per enqueued node would
-  make choosing what to expand cost more than expanding it."
+  Runs once per node, at enqueue: that is why `:estimate-backchain?` is off by default."
   [kb strat node]
   (let [{:keys [size-penalty depth-weight tree-weight breadth-bias depth-sign tree-sign]} strat
         lits (:literals node)
@@ -235,16 +176,10 @@
              (* (long tree-sign) (long tree-weight) (long (:tree-depth node)))))))
 
 (defn estimate-breakdown
-  "The terms `estimate` sums, itemized — so a reader can see *where* a node's cost came
-  from rather than only its total.  The four terms and the total are `estimate`'s own,
-  recomputed the same way; the per-literal costs are `plan/explain`'s, in the order the
-  join will run them, so they are the numbers `core/query-plan` prints for the same
-  conjunction.
-
-  The per-literal `:cost` is the clamped index estimate (`:est-matches`, ≤ `literal-ceiling`).
-  With `:estimate-backchain?` set, `:base` costs an allowance-carrying literal through its
-  concluding rules instead, so the summed per-literal costs and `:base` may then differ —
-  `:base` is the authoritative total either way."
+  "The terms `estimate` sums, itemized: the per-literal `plan/explain` costs, the size,
+  depth and tree terms, and the total.  With `:estimate-backchain?` set, `:base` costs an
+  allowance-carrying literal through its concluding rules, so the summed per-literal costs
+  and `:base` may differ; `:base` is authoritative."
   [kb strat node]
   (let [{:keys [size-penalty depth-weight tree-weight breadth-bias depth-sign tree-sign]} strat
         ctx   (:context node)
@@ -274,16 +209,8 @@
   "The additive bias this node's children carry into the frontier — zero unless the
   tactician has an opinion about a node that already produced answers.
 
-  A **large** additive number rather than a reordering: `+bias` sinks a child behind
-  everything in the frontier without dropping it, `−bias` hoists it above everything.
-  The bias applies to the children of a *productive* node only, which is the one
-  removal-versus-transformation distinction this engine has to offer — a node solves its
-  conjunction inline and rewrites it into children in the same step, so there are no two
-  classes of child to choose between, only two readings of a parent that is paying:
-  finish it, or chase it.
-
-  Complete either way — a biased child is expanded, just later or sooner — so both
-  tacticians that use this are in the completeness sweep."
+  A large additive number rather than a reordering: `+bias` sinks a child behind the
+  frontier, `−bias` hoists it.  Complete either way.  See docs/inference.md."
   [strat productive?]
   (if productive?
     (* (long (:motivation strat)) (long (:motivation-weight strat)))
@@ -294,17 +221,10 @@
 (defn- functor [goal] (when (and (sequential? goal) (seq goal)) (first goal)))
 
 (defn auto-strategy
-  "A tactician (or `:portfolio`) picked from the *shape* of the query, for a caller who
-  has no opinion.  One index read and no search: the point is to cost less than the
-  first node expansion it is choosing for.
-
-  - no rewriting allowance at all — the root is the whole search, and ordering a
-    frontier of one decides nothing;
-  - a conjunction, or a single literal several rules conclude — more than one plausible
-    route, which is what a portfolio is a bet on;
-  - a single literal with one route — nothing to hedge, so dive.
-
-  Opt-in (`:auto?`).  A caller who names a strategy has already answered this."
+  "Picks a tactician (or `:portfolio`) from the goal list and the predicate's
+  concluding-rule count: no allowance → `:cost`; a conjunction or a literal several rules
+  conclude → `:portfolio`; a single literal with one route → `:depth-first`.  Opt-in
+  (`:auto?`)."
   [kb goals context depth]
   (let [goals (vec goals)
         f     (functor (first goals))]

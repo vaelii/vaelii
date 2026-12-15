@@ -12,8 +12,11 @@
   (testing "the role is inferred from the symbol's own shape"
     (is (= :type       (tu/term-role 'dog)))
     (is (= :individual (tu/term-role 'Muffet)))
+    (is (= :individual (tu/term-role 'Baby_Penguin)))
+    (is (= :function   (tu/term-role 'TmpPair17Fn)))
     (is (= :predicate  (tu/term-role 'parentOf)))
-    (is (= :context    (tu/term-role 'CxStory))))
+    (is (= :context    (tu/term-role 'CxStory)))
+    (is (= :context    (tu/term-role 'CxStory_Time))))
   (tu/with-terms [dog Muffet parentOf CxStory]
     (testing "each generated term satisfies the invariant for its role"
       (is (nm/type-symbol? dog))
@@ -42,17 +45,43 @@
       (is (not (nm/predicate? t)))
       (is (empty? (nm/problems (list t 'Rock1) 'CxWell)))
       (is (seq (nm/problems (list t 'Rock1 'Rock2) 'CxWell)))))
+  (testing "an underscored base still mints a valid temp of its role"
+    (is (nm/individual? (tu/fresh-term :individual "Baby_Penguin")))
+    (is (nm/context? (tu/fresh-term :context "CxStory_Time")))
+    (is (nm/function-spelled? (tu/fresh-term :function "PairFn"))))
   (testing "the same name twice still yields distinct terms"
     (is (not= (tu/fresh-term :type "dog") (tu/fresh-term :type "dog")))))
 
 (deftest role-predicates
   (testing "contexts"
     (is (nm/context? 'CxUniverse))
+    (is (nm/context? 'CxStory_Time))
+    (is (nm/context? 'CxStory-Time))
     (is (not (nm/context? 'Universe))))
-  (testing "individuals are CapitalCamelCase but not contexts"
+  (testing "individuals are CapitalCamelCase, underscores and hyphens allowed, but not contexts"
     (is (nm/individual? 'Muffet))
+    (is (nm/individual? 'Baby_Penguin))
+    (is (nm/individual? 'South-Pole))
+    (is (not (nm/individual? 'baby_Penguin)))
     (is (not (nm/individual? 'dog)))
-    (is (not (nm/individual? 'CxUniverse))))
+    (is (not (nm/individual? 'CxUniverse)))
+    (is (not (nm/individual? 'CxStory_Time))))
+  (testing "functions are individuals ending in Fn"
+    (is (nm/function-spelled? 'QuantityFn))
+    (is (nm/function-spelled? 'Start_Of_DayFn))
+    (is (nm/individual? 'Start_Of_DayFn))
+    (is (nm/function-spelled? 'AFn))
+    (is (nm/individual? 'AFn))
+    (is (nm/function-spelled? 'Quantity_Fn))
+    (is (nm/function-spelled? 'Start-Fn))
+    (is (nm/individual? 'Start-Fn))
+    (is (not (nm/individual? 'Fn))))
+  (testing "a marker without its pattern names no role"
+    (is (not (nm/context? 'Cx_foo)))
+    (is (not (nm/individual? 'Cx_foo)))
+    (is (not (nm/individual? 'Cxstory)))
+    (is (not (nm/individual? 'Fn)))
+    (is (not (nm/predicate? 'fooFn))))
   (testing "predicates are camelCase, types are snake_case"
     (is (nm/predicate? 'parentOf))
     (is (nm/type-symbol? 'physical_object))
@@ -207,25 +236,39 @@
     (is (re-find #"Penguin" p))))
 
 (deftest an-argument-names-something-and-is-held-to-the-conventions
-  ;; a model asked for a relation's second argument writes CapitalCamel-with-underscore
-  ;; — a spelling that claims the individual role and the type role and fills neither
+  ;; a model asked for a relation's second argument writes a capital inside snake_case —
+  ;; a spelling that claims the type role and the individual role and fills neither
   (testing "a symbol matching no role is refused wherever it sits"
-    (is (seq (nm/problems '(locatedIn penguin South_Pole) 'CxWell)))
-    (is (seq (nm/problems '(genl Baby_Penguin penguin) 'CxWell)))
-    (is (seq (nm/problems '(implies (penguin ?x) (locatedIn ?x Cold_Tolerant))
+    (is (seq (nm/problems '(locatedIn penguin south_Pole) 'CxWell)))
+    (is (seq (nm/problems '(genl baby_Penguin penguin) 'CxWell)))
+    (is (seq (nm/problems '(implies (penguin ?x) (locatedIn ?x cold_Tolerant))
                           'CxWell))))
+  (testing "a marker without its pattern is refused for the role it claims"
+    (is (seq (nm/problems '(locatedIn penguin Cx_foo) 'CxWell)))
+    (is (seq (nm/problems '(locatedIn penguin Fn) 'CxWell)))
+    (is (seq (nm/problems '(locatedIn penguin fooFn) 'CxWell)))
+    (let [[p] (nm/problems '(locatedIn penguin Cx_foo) 'CxWell)]
+      (is (re-find #"starts with Cx" p)))
+    (let [[p] (nm/problems '(locatedIn penguin Fn) 'CxWell)]
+      (is (re-find #"ends in Fn" p)))
+    (let [[p] (nm/problems '(locatedIn penguin fooFn) 'CxWell)]
+      (is (re-find #"starts with a capital" p))))
   (testing "both repairs are named, since only the author knows which role was meant"
-    (let [[p] (nm/problems '(locatedIn penguin South_Pole) 'CxWell)]
-      (is (re-find #"South_Pole" p))
+    (let [[p] (nm/problems '(locatedIn penguin south_Pole) 'CxWell)]
+      (is (re-find #"south_Pole" p))
       (is (re-find #"SouthPole" p) "the individual spelling")
       (is (re-find #"south_pole" p) "the type spelling")))
   (testing "and the wrapper is named, as a functor rejection names it"
-    (let [[p] (nm/problems '(implies (penguin ?x) (locatedIn ?x Cold_Tolerant))
+    (let [[p] (nm/problems '(implies (penguin ?x) (locatedIn ?x cold_Tolerant))
                            'CxWell)]
       (is (re-find #"rule consequent" p))))
   (testing "every well-formed role passes"
     (is (empty? (nm/problems '(locatedIn penguin south_pole) 'CxWell)))
     (is (empty? (nm/problems '(locatedIn Pingu SouthPole) 'CxWell)))
+    (is (empty? (nm/problems '(locatedIn Pingu South_Pole) 'CxWell))
+        "an underscore joining capitals is an individual")
+    (is (empty? (nm/problems '(locatedIn Pingu South-Pole) 'CxWell))
+        "a hyphen joining words is an individual")
     (is (empty? (nm/problems '(genl penguin bird) 'CxWell)))
     (is (empty? (nm/problems '(inverse parentOf childOf) 'CxWell))))
   (testing "what names nothing is not judged: numbers, strings, variables"
@@ -233,6 +276,10 @@
     (is (empty? (nm/problems '(arg eats 1 animal) 'CxWell)))
     (is (empty? (nm/problems '(comment penguin "A flightless bird.") 'CxWell)))
     (is (empty? (nm/problems '(implies (bird ?x) (flies ?x)) 'CxWell))))
+  (testing "a reified constant is the engine's name, whatever its local part spells"
+    (is (empty? (nm/problems '(natFormula nat/a16nbzkRLLnTIbXiFn (QuantityFn 5 Meter))
+                             'CxWell)))
+    (is (empty? (nm/problems '(natFormula nat/abcFn (QuantityFn 5 Meter)) 'CxWell))))
   (testing "a compound argument is a term, so its head is a function and not a name"
     (is (empty? (nm/problems '(evaluate Sum (+ 1 2)) 'CxWell)))
     (is (empty? (nm/problems '(natFormula Rod1 (QuantityFn 5 Meter)) 'CxWell)))))
@@ -254,12 +301,12 @@
 (deftest a-violation-is-a-class-and-a-symbol-before-it-is-a-sentence
   (testing "every class it can report is one `problem-classes` names"
     (is (every? nm/problem-classes
-                (map :class (nm/problems* '(Flies Baby_Penguin) 'NotAThing)))))
+                (map :class (nm/problems* '(Flies baby_Penguin) 'NotAThing)))))
   (testing "every violation is reported, in the documented order"
     (is (= [:context-name :functor :argument :ist-context]
-           (mapv :class (nm/problems* '(ist Muffet (Flies Baby_Penguin)) 'NotAThing)))))
+           (mapv :class (nm/problems* '(ist Muffet (Flies baby_Penguin)) 'NotAThing)))))
   (testing "and `problems` is exactly those rendered, one message each, in order"
-    (let [s '(Flies Baby_Penguin)]
+    (let [s '(Flies baby_Penguin)]
       (is (= (mapv nm/message (nm/problems* s 'NotAThing))
              (nm/problems s 'NotAThing)))
       (is (= 3 (count (nm/problems s 'NotAThing)))))))
@@ -271,7 +318,7 @@
   [policy]
   (fn [] (tu/empty-kb {:naming policy})))
 
-(def ^:private misnamed '(parentOf Baby_Penguin Tom))
+(def ^:private misnamed '(parentOf baby_Penguin Tom))
 
 (deftest the-naming-policy-belongs-to-the-kb
   (testing ":strict is the default, and refuses with a :naming type"
@@ -288,7 +335,7 @@
         (is (integer? h))
         (is (= 1 (v/sentex-count kb)))
         (is (= misnamed (:sentence (v/sentex kb h))) "stored verbatim, not repaired")
-        (is (= [misnamed] (map :sentence (v/find-sentexes kb 'Baby_Penguin)))))))
+        (is (= [misnamed] (map :sentence (v/find-sentexes kb 'baby_Penguin)))))))
 
   (testing ":warn stores it too — the difference is what it says, not what it keeps"
     (tu/with-cleared-kb [kb (kb-with :warn)]
@@ -305,9 +352,9 @@
     (let [strict (v/open-kb (assoc (tu/scratch-space) :naming :strict :recover? false))]
       (v/assert lenient misnamed 'CxWell)
       (testing "the strict KB reads what the lenient one stored"
-        (is (= [misnamed] (map :sentence (v/find-sentexes strict 'Baby_Penguin)))))
+        (is (= [misnamed] (map :sentence (v/find-sentexes strict 'baby_Penguin)))))
       (testing "but still refuses to be the one that writes it"
-        (is (= :naming (:type (try (v/assert strict '(parentOf Other_Penguin Tom) 'CxWell)
+        (is (= :naming (:type (try (v/assert strict '(parentOf other_Penguin Tom) 'CxWell)
                                    (catch clojure.lang.ExceptionInfo e (ex-data e))))))))))
 
 (deftest a-functor-a-firing-forms-is-held-to-the-naming-policy
@@ -339,9 +386,9 @@
             (is (empty? (naming-of kb)))))))))
 
 (deftest a-policy-moves-what-is-refused-never-how-a-role-is-read
-  (is (nil? (v/term-role 'Baby_Penguin)))
-  (is (= :individual (v/term-role 'BabyPenguin)))
-  (is (not (nm/individual? 'Baby_Penguin)))
+  (is (nil? (v/term-role 'baby_Penguin)))
+  (is (= :individual (v/term-role 'Baby_Penguin)))
+  (is (nm/individual? 'Baby_Penguin))
   (testing "so the messages do not move either — only whether anyone throws them"
     (is (seq (nm/problems misnamed 'CxWell)))
     (is (= (nm/problems misnamed 'CxWell) (nm/blocking-problems :strict misnamed 'CxWell)))
@@ -358,7 +405,7 @@
     (is (= {:argument 1 :functor 1 :context-name 1} (:by-class t)))
     (is (re-find #"2 of 3 records" (nm/tally-line t)))
     (is (re-find #"66\.7%" (nm/tally-line t)))
-    (is (= {:argument 1} (:by-class (nm/tally nm/empty-tally '(parentOf Baby_Penguin Other_Penguin) 'CxWell)))
+    (is (= {:argument 1} (:by-class (nm/tally nm/empty-tally '(parentOf baby_Penguin other_Penguin) 'CxWell)))
         "a class counts a record once, however many of its violations it holds"))
   (testing "and says nothing at all when the corpus and the public entry point agree"
     (is (nil? (nm/tally-line (nm/tally nm/empty-tally '(dog Muffet) 'CxWell))))))
@@ -482,7 +529,7 @@
    :lexeme-functor ['(lex/fools_gold Muffet)       'CxWell    'lex/fools_gold]
    :functor-arity  ['(lives_in Tweety cold_place)  'CxWell    'lives_in]
    :functor-unary  ['(warmBlooded Muffet)          'CxWell    'warmBlooded]
-   :argument       ['(parentOf Baby_Penguin Tom)   'CxWell    'Baby_Penguin]
+   :argument       ['(parentOf baby_Penguin Tom)   'CxWell    'baby_Penguin]
    :ist-context    ['(ist Muffet (flies Tweety))   'CxWell    'Muffet]})
 
 (deftest every-problem-class-renders-a-message

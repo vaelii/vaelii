@@ -1,6 +1,6 @@
 /* vaelii — the KB browser (vaelii.browser.web).
 
-   Two typefaces, one job each.  Hasklig sets everything the KB stores or the terminal
+   Two typefaces, one job each.  Vaelii Mono sets everything the KB stores or the terminal
    draws: sentences, terms, handles, index keys, frame titles, tables, buttons and the
    editor.  Atkinson Hyperlegible Next sets English written for a reader: a paragraph,
    a hint, the text between a string argument's quotes.  `font-weight: 600` on a title or
@@ -17,9 +17,15 @@
    colour-coded badge encoding its kind, direction, origin, and belief.  See docs/web.md. */
 
 @font-face {
-  font-family: "Hasklig";
-  src: url("/font/Hasklig-Regular.woff2") format("woff2");
+  font-family: "Vaelii Mono";
+  src: url("/font/VaeliiMono-Regular.woff2") format("woff2");
   font-weight: 400; font-style: normal; font-display: swap;
+}
+
+@font-face {
+  font-family: "Vaelii Mono";
+  src: url("/font/VaeliiMono-It.woff2") format("woff2");
+  font-weight: 400; font-style: italic; font-display: swap;
 }
 
 @font-face {
@@ -33,12 +39,12 @@
 
   /* --mono is what the KB stores and what the terminal draws; --prose is English
      written for a reader, which Atkinson Hyperlegible Next sets at a wider aperture. */
-  --mono:  "Hasklig", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono:  "Vaelii Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --prose: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
 
-  /* The x-height both faces are drawn to here.  Hasklig's own is .486em and Atkinson's
+  /* The x-height both faces are drawn to here.  The mono face's own is .486em and Atkinson's
      .496em, and at one px size the monospace face still reads a step smaller, because
-     its glyphs are narrower and lighter.  .535 puts Hasklig ~10% up, which is where a
+     its glyphs are narrower and lighter.  .535 puts the mono ~10% up, which is where a
      sentence set in it lines up with the prose around it.  It is `font-size-adjust`
      rather than a second px size because it adjusts the **used** size and leaves the
      computed one alone: a rule that scales its subtree with `em` still scales it, and a
@@ -46,7 +52,7 @@
   --x-height: .535;
 
   /* the node labels in a term page's concept graph.  `vaelii.browser.svg/char-w` is this
-     size times Hasklig's .6em advance and --x-height, so the two must move together. */
+     size times the mono face's .6em advance and --x-height, so the two must move together. */
   --g-label:  13.5px;
   --g-edge:   12px;
 
@@ -178,6 +184,7 @@
     --accent: var(--lt-accent); --accent-2: var(--lt-accent-2);
     --accent-b: var(--lt-accent-b); --rainbow: var(--lt-rainbow);
     --on-accent:#fff; --brand: var(--accent-2);
+    --badge-palette: light;
   }
 }
 :root[data-theme="light"] {
@@ -198,6 +205,7 @@
   --accent: var(--lt-accent); --accent-2: var(--lt-accent-2);
   --accent-b: var(--lt-accent-b); --rainbow: var(--lt-rainbow);
   --on-accent:#fff; --brand: var(--accent-2);
+  --badge-palette: light;
 }
 
 /* ---- what the rainbow palette adds ----------------------------------- */
@@ -493,23 +501,29 @@ header.site {
 .theme-btn { background: linear-gradient(90deg, var(--ink) 50%, var(--bg) 50%); }
 .palette-btn:hover, .theme-btn:hover { border-color: var(--accent); }
 /* ---- sentex handle badge --------------------------------------------- */
-/* One circle before a sentence, standing in for the bare "#id" that used to.  Colour is
-   the whole of what it says, on one scale a reader learns once:
+/* One shape before a sentence, in place of the bare "#id".  The
+   silhouette is the family, the colour the kind, the mark negation or defeasibility, and
+   the fill the origin; a reader learns the four channels once:
 
+     circle   a fact · square a rule · diamond a meta-sentex, one naming a handle
      red      a negation, whatever else the sentex is
-     white    a monotonic fact — known true
+     title ink a monotonic fact — known true
      yellow   a default fact — true unless something says otherwise
      green    a fact the engine derived rather than was told
      blue     a forward rule · purple a backward rule · both halves when it runs both ways
      black    an inert rule — stored, and chaining in neither direction
      teal     a choice rule · pink a constraint rule · sky a rule run by a solve alone
+     bar      a negation · dot a defeasible rule · split a rule running both ways
 
    Filled means asserted; a ring means derived.  Dimmed means stored and not believed.
    `title` carries the handle and a plain reading, so the number is a hover away.
 
-   The box is `border-box`, so a ring is as wide as a filled circle, and circle plus margin
-   is two monospace characters wherever it sits: the gap to the sentence is one width, and
-   a sentence nested in a meta-sentex keeps its counted indent (`web/badge-cols`). */
+   Vaelii Mono draws the shapes as private-use glyphs whose advance is 2ch, so the cell
+   and the counted indent (`web/badge-cols`) are the font's.  The drawn circle below is
+   the fallback — `VAELII_FONT=system`, a failed font load (`vaelii.js` adds
+   `.font-fallback`), or a browser without the font — and its `.68em` box plus margin is
+   two characters in the same cell.  A fallback circle keeps the colour, the fill and the
+   belief; the family and the marks are the glyph's. */
 
 .badge-link { text-decoration: none; }
 .badge-link:hover { text-decoration: none; }
@@ -522,7 +536,9 @@ header.site {
   border: 1px solid color-mix(in srgb, var(--badge-c, var(--muted)) var(--lit, 100%), var(--bg));
   border-radius: 50%;
   background: color-mix(in srgb, var(--badge-c, var(--muted)) var(--lit, 100%), var(--bg));
-  vertical-align: .04em;
+  /* the drawn ball's centre at the paren's ink centre (y=278 in the font): .278em above
+     the baseline, so a .68em box sits .062em below it */
+  vertical-align: -.062em;
   user-select: none;
 }
 .badge-link:hover .badge { filter: brightness(1.25); }
@@ -554,6 +570,45 @@ header.site {
    value and not the outer one's. */
 .badge-out, .sx-out { --lit: 55%; }
 .sx-in              { --lit: 100%; }
+/* With Vaelii Mono loaded the badge is a private-use glyph whose advance is 2ch: the cell
+   is the font's, the sentence starts at the second column, and there is no margin.  The
+   glyph's ink is 1ch, centred, and its vertical centre is the paren's.  The drawn `.badge`
+   above is the fallback; `:root[data-font="system"]` and `.font-fallback` keep it. */
+:root[data-font="system"] { --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+:root[data-font="vaelii"]:not(.font-fallback) .badge {
+  width: auto; height: auto; margin: 0; padding: 0;
+  border: 0; background: none; border-radius: 0;
+  vertical-align: baseline;
+  color: color-mix(in srgb, var(--badge-c, var(--muted)) var(--lit, 100%), var(--bg));
+}
+/* the split glyph's two layers are CPAL colours, one palette per theme */
+:root[data-font="vaelii"]:not(.font-fallback) .badge::before {
+  content: var(--badge-glyph);
+  font-palette: var(--badge-palette, dark);
+}
+/* the inert rule's black shape needs the muted edge the drawn fallback gets from its border */
+:root[data-font="vaelii"]:not(.font-fallback) .badge-inert::before {
+  -webkit-text-stroke: 1px var(--muted);
+}
+/* a two-colour glyph cannot take the colour mix, so an OUT split fades by opacity */
+:root[data-font="vaelii"]:not(.font-fallback) .badge-split::before { opacity: var(--lit, 1); }
+/* the private-use codepoint each glyph class draws */
+.badge-g-e100 { --badge-glyph: "\E100"; }
+.badge-g-e101 { --badge-glyph: "\E101"; }
+.badge-g-e102 { --badge-glyph: "\E102"; }
+.badge-g-e103 { --badge-glyph: "\E103"; }
+.badge-g-e104 { --badge-glyph: "\E104"; }
+.badge-g-e105 { --badge-glyph: "\E105"; }
+.badge-g-e106 { --badge-glyph: "\E106"; }
+.badge-g-e107 { --badge-glyph: "\E107"; }
+.badge-g-e108 { --badge-glyph: "\E108"; }
+.badge-g-e109 { --badge-glyph: "\E109"; }
+.badge-g-e10a { --badge-glyph: "\E10A"; }
+.badge-g-e10b { --badge-glyph: "\E10B"; }
+.badge-g-e10c { --badge-glyph: "\E10C"; }
+.badge-g-e10d { --badge-glyph: "\E10D"; }
+.badge-g-e10e { --badge-glyph: "\E10E"; }
+.badge-g-e10f { --badge-glyph: "\E10F"; }
 /* A quoting function's arguments (`web/quotation`) are a mention, and `--quoted` scales
    `--lit` by the factor `.sx-out` applies.  `--unquote` is the factor an `Unquote` hole
    takes: full colour under `Quasiquote`, the quotation's own under `Quote`. */
@@ -655,7 +710,7 @@ a.t-conn    { --sx-c: var(--t-conn); }                   /* and, implies, not   
 a.t-context { --sx-c: var(--t-context); }                /* CxUniverse           */
 a.t-num     { --sx-c: var(--t-num); }                    /* 1970                 */
 .t-str      { --sx-c: var(--t-num); }                    /* "a string"           */
-.cx-in      { --sx-c: var(--title); }                    /* (dog Fido) in CxWorld */
+.cx-in      { --sx-c: var(--t-context); }                /* (dog Fido) ∈ CxWorld */
 .t-var      { --sx-c: var(--t-var); }                    /* ?x — not a link      */
 .nat-paren  { --sx-c: var(--t-ind); }                    /* a reified NAT's ( )  */
 .struct-paren { --sx-c: var(--title); }                  /* a structural NAT's ( ) */
@@ -1420,30 +1475,11 @@ ul.why summary:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .p-cons-list li { margin: .12rem 0; }
 .p-cons-list .tag { margin-right: .3em; }
 
-/* ---- the qualitative constraint network (/network) -------------------- */
-/* The matrix is the one wide thing on any page, so it scrolls inside its own
-   box rather than making the document scroll sideways. */
+/* ---- wide tables ------------------------------------------------------- */
+/* A wide table scrolls inside its own box rather than making the document
+   scroll sideways. */
 
 .qcn-scroll { overflow-x: auto; max-width: 100%; margin: .4rem 0 .6rem; }
-
-.qcn-matrix { font-size: .82em; }
-.qcn-matrix th, .qcn-matrix td { padding: .1rem .45rem .1rem 0; white-space: nowrap; }
-.qcn-matrix tbody th { text-align: right; padding-right: .6rem; }
-.qcn-matrix thead th { border-bottom: 1px solid var(--edge); }
-.qcn-matrix td b { font-weight: 600; }
-/* keep the row-label column visible while the cells scroll under it */
-.qcn-matrix tbody th, .qcn-matrix thead th:first-child {
-  position: sticky; left: 0; z-index: 1;
-  background: var(--bg); box-shadow: 1px 0 0 var(--edge);
-}
-.qcn-matrix thead th:first-child { z-index: 2; }
-
-.qcn-sizes { list-style: none; padding-left: 0; margin: .3rem 0 .8rem;
-             display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; }
-.qcn-sizes .tag { margin-left: .4em; }
-
-.qcn-scenario { margin: .3rem 0; padding-left: 1.2rem; columns: 2 18rem; }
-.qcn-scenario li { break-inside: avoid; }
 
 /* ---- the concept graph (a term page) ---------------------------------- */
 /* Server-drawn inline SVG, no library.  Node colour is the SAME custom
@@ -1452,18 +1488,55 @@ ul.why summary:focus-visible { outline: 2px solid var(--accent); outline-offset:
    viewBox is cropped to what was drawn, so height is capped here rather than
    in the markup and a wide graph scrolls inside its own box. */
 
-/* The picture is **never scaled**: one user unit is one CSS pixel, so its labels are the
-   size the sheet set and not whatever a fit-to-height left of them.  A picture bigger than
-   its box scrolls inside the box instead, which is what `overflow` and the height cap here
-   do; `max-height` on the <svg> scaled the whole scene down and took the text with it.
-   The box leaves `overscroll-behavior` at its default so a wheel over the picture scrolls
-   the page.  A box that cannot scroll in the wheel's direction, or has reached its edge,
-   hands the scroll to the page; `contain` kept it, and the page stood still under a
-   pointer resting on the graph. */
+/* One user unit is one CSS pixel at 100%: the picture is drawn at the size the sheet set,
+   not fitted to its box, so its labels are the size the sheet set and a picture bigger
+   than its box scrolls inside the box.  `vaelii.js` scales the <svg>'s CSS width and
+   height from those attributes to zoom, and drags the box's own width and height by its
+   corner grip.  The box leaves `overscroll-behavior` at its default so a wheel over the
+   picture scrolls the page; a box that cannot scroll in the wheel's direction, or has
+   reached its edge, hands the scroll to the page, and `contain` kept it, leaving the page
+   still under a pointer resting on the graph. */
 .kb-graph-fig { margin: .2rem 0 1rem; }
 .kb-graph-box { max-height: min(28rem, 70vh); overflow: auto; }
 .kb-graph { display: block; margin-inline: auto; }
 .kb-graph-fig figcaption { font-size: .86em; margin-top: .1rem; }
+
+/* The frame the script puts around the box, so the zoom control and the resize grip sit
+   over the box's corners and stay put while the picture scrolls under them. */
+.kb-graph-frame { position: relative; }
+.kb-graph-zoom {
+  position: absolute; top: .35rem; right: .35rem; z-index: 1;
+  display: flex; align-items: stretch;
+  font-family: var(--mono); font-size: .72rem; line-height: 1;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--edge); border-radius: 3px;
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.kb-graph-zoom button {
+  padding: .28rem .42rem; border: 0; background: none;
+  color: inherit; font: inherit; line-height: inherit; cursor: pointer;
+}
+.kb-graph-zoom button:hover, .kb-graph-zoom button:focus-visible { background: var(--btn-hover); }
+.kb-graph-zoom button + button { border-left: 1px solid var(--edge); }
+.kb-graph-zoom .kb-graph-pct { min-width: 3.4em; font-variant-numeric: tabular-nums; }
+/* the resize grip: two diagonal strokes in the corner, stronger while the box is hovered */
+.kb-graph-grip {
+  position: absolute; right: 0; bottom: 0; width: 16px; height: 16px;
+  cursor: nwse-resize; touch-action: none; opacity: .45;
+  background: linear-gradient(135deg,
+    transparent 0 52%, var(--muted) 52% 60%,
+    transparent 60% 70%, var(--muted) 70% 78%, transparent 78%);
+}
+.kb-graph-frame:hover .kb-graph-grip { opacity: 1; }
+
+/* On paper the controls are absent and the box shows the whole picture at its natural
+   size, whatever the reader zoomed or resized to on screen. */
+@media print {
+  .kb-graph-zoom, .kb-graph-grip { display: none; }
+  .kb-graph-box { max-height: none; height: auto !important; width: auto !important; overflow: visible; }
+  .kb-graph-box svg.kb-graph { width: auto !important; height: auto !important; }
+}
 
 /* The term page's layout.  A portrait or narrow screen stacks heading, picture and prose
    in one column.  A landscape screen of 60rem or wider puts the picture in a right-hand
@@ -1538,6 +1611,10 @@ ul.why > li .tag       { white-space: nowrap; }
 .g-node.g-centre .g-box { fill: var(--sel-bg); stroke-width: 2; }
 /* the <a> wraps the <g>, so the hover comes from outside in */
 a:hover > .g-node .g-box { fill: var(--btn-hover); }
+/* vaelii.js marks a node it can drag; the drag moves the node, so its text is not
+   selectable and the cursor says so */
+.g-draggable { cursor: grab; user-select: none; }
+.g-draggable.g-dragging { cursor: grabbing; }
 
 /* an edge is a <line>, or a <polyline> where it bends around a box */
 .g-edge polyline, .g-edge line { stroke: var(--muted); stroke-width: 1.2; fill: none; }

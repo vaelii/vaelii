@@ -8,6 +8,7 @@
             [vaelii.core :as v]
             [vaelii.impl.calendar :as cal]
             [vaelii.impl.datetime :as dt]
+            [vaelii.impl.plan :as plan]
             [vaelii.impl.point :as point]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.stp :as stp]
@@ -165,8 +166,44 @@
   (testing "and so does an instant ordering"
     (is (empty? (v/ask kb '(instantBefore ?a (InstantFn 2000 1 1 0 0 0)) C)))
     (is (empty? (v/ask kb '(instantBefore ?a ?b) C))))
-  (testing "the interval of an endpoint is the one thing that may not be open"
+  (testing "an endpoint whose term slot is open answers nothing"
     (is (empty? (v/ask kb '(startOf ?i (InstantFn 2000 1 1 0 0 0)) C)))))
+
+(tu/deftest-kb an-open-endpoint-goal-waits-for-the-literal-that-binds-its-term
+  (tu/with-terms [dayOf Meeting Other]
+    (let [day      '(DayFn 2026 3 14)
+          instant  '(InstantFn 2026 3 14 0 0 0)
+          open-q   [(list dayOf Meeting '?day) (list 'startOf '?day '?s)]
+          stored-q [(list dayOf '?e '?day) (list dayOf '?f '?day)]
+          answers  (fn [q] (set (v/prove kb q C)))]
+      (v/assert kb (list dayOf Meeting day) C)
+      (v/assert kb (list dayOf Other day) C)
+      (testing "the join answers the same with the planner on and off"
+        (binding [plan/*enabled* true]
+          (is (= #{{'?day day '?s instant}} (answers open-q))))
+        (binding [plan/*enabled* false]
+          (is (= #{{'?day day '?s instant}} (answers open-q)))))
+      (testing "the planner costs the open goal as deferred, not as zero stored matches"
+        (binding [plan/*enabled* true]
+          (let [row (first (filter #(= (list 'startOf '?day '?s) (:goal %))
+                                   (plan/explain kb open-q C
+                                                 {:est-override (provers/registry-est-override kb C)})))]
+            (is (= provers/deferred-est (:est-matches row)))
+            (is (not= 0 (:est-matches row))))))
+      (testing "the ground form answers in both plans"
+        (binding [plan/*enabled* true]
+          (is (v/ask? kb (list 'startOf day instant) C)))
+        (binding [plan/*enabled* false]
+          (is (v/ask? kb (list 'startOf day instant) C))))
+      (testing "a join on two stored literals answers in both plans"
+        (let [expected #{{'?e Meeting '?f Meeting '?day day}
+                         {'?e Meeting '?f Other '?day day}
+                         {'?e Other '?f Meeting '?day day}
+                         {'?e Other '?f Other '?day day}}]
+          (binding [plan/*enabled* true]
+            (is (= expected (answers stored-q))))
+          (binding [plan/*enabled* false]
+            (is (= expected (answers stored-q)))))))))
 
 (tu/deftest-kb a-term-the-calendar-cannot-place-has-no-endpoints
   (testing "a date the calendar does not have — stricter than the containment reader,

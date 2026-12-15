@@ -2,12 +2,9 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.inference-tactics-test
   "The node engine's ordering **policy** (`vaelii.impl.tactics`): the four-term estimate,
-  the tactician sign table, the child bias, and the two opt-in modes.
-
-  One test here is the contract and the rest are diagnosis:
-  `every-complete-tactician-returns-the-same-answers`.  Ordering is a cost decision and
-  never a semantic one, so a tactician that answers differently is a tactician that
-  dropped a node — and the sweep is what says so before anyone ships it."
+  the tactician sign table, the child bias, and the two opt-in modes.  The contract is
+  `every-complete-tactician-returns-the-same-answers`; the rest is diagnosis.  See
+  docs/inference.md."
   (:require [clojure.set :as set]
             [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
@@ -71,8 +68,8 @@
 ;; ---- the base term -------------------------------------------------------
 
 (tu/deftest-kb the-base-term-is-the-plan-the-query-would-run
-  ;; One cost model, two readers.  A node ordering that disagreed with the join plan it
-  ;; is about to run would be a cost model arguing with itself.
+  ;; One cost model, two readers: a node ordering that disagreed with the join plan it is
+  ;; about to run would be a cost model arguing with itself (docs/inference.md).
   (tu/with-terms [dog parentOf CxBase]
     (tu/with-terms [BsTom BsRex BsMuffet]
       (v/assert kb (list dog BsRex) CxBase)
@@ -142,7 +139,7 @@
 (tu/deftest-kb re-pointing-a-normalized-strategy-takes-the-new-tacticians-signs
   ;; `strategy` lets an explicit sign win over the tactician's, which is what "name a
   ;; tactician and bend one term" needs — and a *normalized* strategy carries all three
-  ;; signs, so `assoc`-ing a new `:tactician` onto one keeps the old ordering under the
+  ;; signs, so `assoc`-ing a new `:tactician` onto one keeps the base ordering under the
   ;; new name.  `with-tactician` is the swap that says which side wins.  The portfolio
   ;; depends on it: without it every racer runs the base tactician's estimate.
   (let [base (tac/strategy nil)]                      ; :ground-first, depth-sign 1

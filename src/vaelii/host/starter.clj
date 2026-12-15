@@ -237,6 +237,21 @@
                      :msg (str "the starter dump was not written: " (ex-message e))}))
       (finally (dfiles/delete-tree! tmp)))))
 
+(def ^:dynamic *dump-root*
+  "The directory a KB with no durable store caches its starter dump under, when
+  `vaelii.starter.dump` names none (`dump-root`).  Nil loads the starter in full.
+  Tests bind it to a temporary directory so a test's load cannot leave a dump another test
+  restores."
+  (io/file (System/getProperty "user.home") ".vaelii" "starter-dump"))
+
+(defn dump-root
+  "The directory a KB with no durable store caches its starter dump under: the
+  `vaelii.starter.dump` system property when non-blank, else `*dump-root*`.  A blank
+  property is unset."
+  []
+  (or (some-> (System/getProperty "vaelii.starter.dump") str/trim not-empty)
+      *dump-root*))
+
 (defn load-through-dump
   "Answer a KB holding what `load!` (default `load-into`) asserts, restored from the export
   dump `dump-name` names under the directory `root`.  `open` answers an empty KB.  With no
@@ -257,6 +272,16 @@
                (dfiles/delete-tree! dir)
                nil)))
          (doto (open) load! (write-dump! dir))))))
+
+(defn load-into-cached
+  "Load the starter into `kb` and return it.  A KB with no durable store restores from the
+  export dump under `root` when `root` is non-nil, and loads in full and writes that dump
+  when the dump is absent (`load-through-dump`).  A KB with a durable store, or a nil
+  `root`, loads in full."
+  [kb root]
+  (if (and root (nil? (:dir kb)))
+    (load-through-dump #(doto kb v/clear!) root)
+    (load-into kb)))
 
 (defn- records-fingerprint
   "`p/belief-fingerprint` of `kb`'s record store, or nil for a store that keeps none."

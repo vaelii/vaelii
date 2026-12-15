@@ -3,60 +3,8 @@
 (ns vaelii.host.serve
   "Headless EDN-over-HTTP daemon: one JVM owns one KB and serves it to remote clients
   (`vaelii.host.client`).  A thin reitit-ring + jetty layer over `vaelii.core`, the
-  network dual of the in-process API.
-
-  **Wire format is EDN.**  A sentence is a symbol s-expression — `(dog Muffet)`, `?x`,
-  `(genl dog animal)` — which EDN round-trips losslessly; JSON would mangle the symbols.
-  The body of every call is `{:op <keyword> :args [...]}`, and the reply is
-  `{:ok true :result …}` or `{:ok false :error \"…\"}`.  EDN is read with
-  `clojure.edn/read-string` (never `clojure.core/read-string`), so an untrusted body
-  cannot evaluate code — EDN has no reader-eval.
-
-  **A refusal's `:type` is a plain keyword** — `:body-too-large`, `:not-edn`,
-  `:cross-origin`, `:bad-host` — and so is the `:type` an engine `ex-info` carries
-  through.  The protocol is what a client written against another build discriminates
-  on, so it cannot be qualified by the namespace that happens to serve it: a
-  `::`-qualified keyword names *this* namespace, and a client matching on it would be
-  matching on where the daemon's code lives.
-
-  **The daemon is the single writer** (docs/storage.md, the single-writer contract): it
-  owns the one process allowed to mutate the store, so it serializes every op through
-  one monitor.  Concurrent client writes therefore apply one at a time and cannot
-  interleave; reads pay the same lock, which is conservative but keeps the contract
-  simple.
-
-  **Only the allowlisted ops are reachable** (`ops`).  Each is a `vaelii.core` fn with
-  the KB supplied by the daemon — the client sends only the op and the remaining args —
-  so no client can reach an arbitrary var.  Sentex records in a result are projected to
-  plain maps before they hit the wire (the `sentex`-map contract), so the client reads
-  them back without the `impl` record class.
-
-  **The change feed is the one thing that is not a `vaelii.core` fn** (`feed-ops`), and
-  it is a table of its own for that reason: `core/watch` takes a callback, so what a
-  remote caller holds open instead is a subscription with a **cursor** — `:watch`,
-  `:poll`, `:unwatch`, `:watchers`, over the per-handler registry `app` builds
-  (`vaelii.host.subscribe`, docs/feed.md).  A `:poll` that waits runs **outside** the
-  monitor; everything else about them is an ordinary EDN op.
-
-  **One shared bearer token authenticates the caller.**  With `VAELII_API_TOKEN` set
-  (`guard/api-token`), every request presents `Authorization: Bearer <token>` or is
-  answered 401 with a `WWW-Authenticate: Bearer` challenge; `GET /health` is the one
-  route that answers without it.  One token for the process, not a session and not an
-  identity — per-caller identity is a reverse proxy's job, and this is the check that
-  has to exist below it.  Binding anything but loopback **requires** a token (`-main`
-  refuses to start otherwise); on the loopback default it is optional, and a daemon
-  without one is drivable by every process on the machine.
-
-  **A per-principal token table replaces the shared token** when `VAELII_TOKEN_TABLE`
-  names one (`guard/token-table`): each token carries a grant naming a principal and the
-  contexts it writes, and a write op lands only there, recorded under that principal
-  (`bound-write`).  Reads stay open to every token in the table.
-
-  `vaelii.host.guard` covers what a token does not, and matters most on the open
-  loopback daemon: `POST /op` requires `Content-Type: application/edn`, refuses a
-  cross-origin `Origin`, and answers only to a `Host` naming the interface it was
-  started on.  Together those stop a page the operator happens to visit from driving
-  the KB over loopback — which binding to loopback alone does not."
+  network dual of the in-process API.  The wire format, the op allowlist, the ceilings,
+  the refusals and the authentication are docs/operations.md, \"Daemon\"."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.walk :as walk]
@@ -88,43 +36,31 @@
 
 ;; ---- the op table: the allowlisted vaelii.core surface -------------------
 ;; op keyword -> (fn [kb args-vector]).  `apply`ing keeps the varying arities
-;; (assert's optional context/opts, why-not's two shapes) working unchanged: the
-;; client sends exactly the args it would pass in-process, minus the KB.
+;; (assert's optional context/opts, why-not's two shapes) working unchanged.
 
 (defn- op [f] (fn [kb args] (apply f kb args)))
 
 (defn- op*
-  "The same, for a `vaelii.core` fn that takes **no KB** — the static key sets and the
-  pure renderers (`levels`, `calculi`, `readable-sentence`, `sentence-of`,
-  `quality-report`).  The
-  daemon still supplies a KB to every row, so this one drops it; `kbless-ops` below is
-  the list a caller generating from this table reads, since a closure cannot be asked
-  which shape it has."
+  "The same, for a `vaelii.core` fn that takes **no KB**: `kbless-ops` names them,
+  since a closure cannot be asked which shape it has."
   [f] (fn [_kb args] (apply f args)))
 
 (def kbless-ops
-  "The ops whose `vaelii.core` fn takes no KB (`op*` above).  Held as data rather than
-  left implicit in the closures, because a generator reading this table has to know
-  whether an op's first `vaelii.core` parameter is the KB the daemon supplies or an
-  argument the caller sends: `vaelii.host.client`'s wrappers (arity for arity) read it
-  here, and so does any caller that builds a call schema from `ops`."
+  "The ops whose `vaelii.core` fn takes no KB (`op*` above).  A caller generating a
+  call schema from `ops` reads this to know whether the first parameter is the KB the
+  daemon supplies or an argument the caller sends (docs/operations.md)."
   #{:levels :calculi :readable-sentence :sentence-of :quality-report})
 
 (defn- wire-handles
-  "`core/handles` as a sorted vector.  The whole-KB handle set is a `java.util.Set` that is
-  deliberately *not* an `IPersistentSet` at scale (`vaelii.impl.handle-set`), and such a
-  value has no EDN print form — it would reach a client as `#object[…]`.  Sorted, so two
-  daemons over the same store answer the same bytes."
+  "`core/handles` as a sorted vector: EDN-clean, and the same bytes from two daemons
+  over one store (docs/operations.md, \"Daemon\")."
   [kb] (vec (sort (v/handles kb))))
 
 (defn- without-resume
   "Wrap an anytime read (`ask-within` / `prove-within`) so its partial result crosses the
-  wire.  The contract's `:resume` is a **function** closing over an unrealized tail or a
-  DFS goal stack, which does not cross an EDN wire (as `:export`'s `:on-progress`), so the
-  key is replaced by the boolean **`:resumable`**: the search had more to give, and asking
-  for the rest is a fresh call under a larger budget, not `core/resume` (docs/anytime.md).
-  A boolean, not an omission, so a `(when (:resume r) …)` loop against a daemon does not
-  read every partial as complete."
+  wire: the contract's `:resume` becomes the boolean **`:resumable`**, and asking for the
+  rest is a fresh call under a larger budget, not `core/resume` (docs/operations.md,
+  \"Daemon\"; docs/anytime.md)."
   [f]
   (fn [& args]
     (let [r (apply f args)]
@@ -133,21 +69,14 @@
 ;; ---- the search ceiling: a bound a request may lower and not raise ------
 
 (def search-bounds
-  "Which of the two ceilings apply to which op, and under which key the op reads it.  A read
-  that expands rules runs on the daemon's **single write monitor**, so every other request
-  queues behind it.  The clock ceiling, `:max-ms` (`config/max-query-ms`), bounds every
-  entry point that takes a clock.  The depth ceiling, `:max-depth`
-  (`config/max-query-depth`), also bounds `:query`, `:query?`, `:query-status`, `:argue`,
-  `:prove`, `:provable?` and `:prove-within`, which read both keys (`depth-fill`).
-
-  **The table holds the search bounds of reads, and no write's bound.**  A read with no dial
-  of its own (`:sentexes-matching`) is not on it, and every read whose `core/<op>-opt-keys`
-  names `:max-ms` is.  **Ten writes name a chaining bound this table does not hold**:
-  `:assert`, `:try-assert`, `:assert-many`, `:assert-rule`, `:replace-facts` and
-  `:forward-chain` read `:max-depth`, `:max-term-depth` and `:max-derivations`
-  (`chain/default-chain-opts`), `:edit`, `:edit-with-consequences` and `:preview` read them
-  off each batch entry's opts, and `:retract` reads `:max-derivations`.  `write-bounds` holds
-  `:max-ms` to the write ceiling for all but `:forward-chain` and `:preview`.  docs/operations.md."
+  "Which of the two ceilings apply to which op, and under which key the op reads it.  The
+  clock ceiling, `:max-ms` (`config/max-query-ms`), bounds every entry point that takes a
+  clock; the depth ceiling, `:max-depth` (`config/max-query-depth`), the seven that expand
+  rules and read both keys.  The table holds the search bounds of reads and no write's: ten
+  writes name a chaining bound it does not hold — `:assert`, `:try-assert`, `:assert-many`,
+  `:assert-rule`, `:replace-facts`, `:forward-chain`, `:edit`, `:edit-with-consequences`,
+  `:preview` and `:retract` — and `write-bounds` holds their `:max-ms`
+  (docs/operations.md, \"Daemon\")."
   {:query              #{:max-depth :max-ms}
    :query?             #{:max-depth :max-ms}
    :query-status       #{:max-depth :max-ms}
@@ -168,11 +97,9 @@
 (def ^:private clock-fill
   "The ops whose ceiling has to reach a caller who sent **no option map at all**, and the
   arguments to fill in between what they sent and the map.  An absent `:max-ms` is **no
-  clock**, and at a prover an absent `:max-depth` is no depth, so a short call is padded to
-  the arity that has a map, with `vaelii.core`'s default for each argument in between, and
-  `under-ceiling` fills the bounds in.  A context is filled with `?ctx` and `escalate`'s
-  floor with nil (`levels/query-floor`).  A budget op's map is mandatory, so it has no
-  `:fill`, and `:map-arities` names the arities that end in it."
+  clock**, so a short call is padded to the arity that has a map, with `vaelii.core`'s
+  default for each argument in between.  A budget op's map is mandatory, so it has no
+  `:fill`, and `:map-arities` names the arities that end in it (docs/operations.md)."
   {:query              {:fill ['?ctx] :option-arity 3}
    :query?             {:fill ['?ctx] :option-arity 3}
    :query-status       {:fill [] :option-arity 3}
@@ -194,8 +121,8 @@
   "The ops where an absent `:max-depth` is **no depth**, mapped to what `under-ceiling`
   merges in beside the ceiling it fills.  At `query`'s entry points an absent depth is the
   no-rule-expansion answer, a smaller question, and is left alone.  A `:prove` or
-  `:provable?` the filled depth cut short is refused (`:refuse-depth-cut?`), since the
-  caller asked for the whole answer set; `:prove-within` reports the cut as `:truncated?`."
+  `:provable?` the filled depth cut short is refused (`:refuse-depth-cut?`);
+  `:prove-within` reports the cut as `:truncated?` (docs/operations.md)."
   {:prove        {:refuse-depth-cut? true}
    :provable?    {:refuse-depth-cut? true}
    :prove-within {}})
@@ -228,11 +155,10 @@
     (when (pos? n) n)))
 
 (defn- under-ceiling
-  "`opts`, an option or budget map an op's caller sent, held under the ceilings `keys` names,
-  or a refusal.  A value **over** the ceiling is refused by name (`:over-ceiling`), since a
-  quietly lowered bound would return a partial result labelled as the one asked for.  A
-  `:max-ms` the caller left **absent** is filled in with the ceiling, since absent means *no
-  clock*, and so is an absent `:max-depth` at a `depth-fill` op, with that op's row."
+  "`opts`, an option or budget map an op's caller sent, held under the ceilings `keys`
+  names, or a `:over-ceiling` refusal.  A bound the caller left **absent** is filled in
+  with the ceiling, since absent means *no clock*.  A refusal rather than a clamp is
+  [defenses.md](docs/defenses.md#a-search-bound-may-be-lowered-by-a-request-and-not-raised)."
   [op ks opts]
   (reduce
    (fn [m k]
@@ -257,10 +183,9 @@
 
 (defn- bounded
   "Wrap an op's `(fn [kb args])` so the trailing option/budget map its caller sent is held
-  under `search-bounds`' ceilings.  Wrapped **in the table**, not at the HTTP route, because
-  the browser's access facade and any in-process caller dispatch through it too.  For a
-  `clock-fill` op the args are padded first, so a caller who sent no option map still gets
-  one to be clamped."
+  under `search-bounds`' ceilings.  Wrapped **in the table**, not at the HTTP route, so
+  every caller dispatching through it is held too (docs/operations.md).  For a `clock-fill`
+  op the args are padded first, so a caller who sent no option map still gets one."
   [op f]
   (if-let [ks (search-bounds op)]
     (let [fill (clock-fill op)]
@@ -276,12 +201,8 @@
 (def write-bounds
   "The chaining writes the daemon holds to `config/max-write-ms`, and where each one's
   option map sits: `:option-arity` is the argument count that ends in the map, and `:fill`
-  the `vaelii.core` defaults between the last argument a caller may send and the map.
-
-  A chaining write runs on the daemon's single write monitor, so an operator may hold it
-  to a clock as the reads `search-bounds` names are: a request may name a smaller
-  `:max-ms` and is refused (`:over-ceiling`) for a larger one, and an absent one is the
-  ceiling.  A write the clock ends is rolled back (docs/inference.md, \"Stopping a run\")."
+  the `vaelii.core` defaults between the last argument a caller may send and the map.  A
+  write the clock ends is rolled back (docs/operations.md, docs/inference.md)."
   {:assert                 {:fill ['CxUniverse] :option-arity 3}
    :try-assert             {:fill ['CxUniverse] :option-arity 3}
    :assert-rule            {:fill ['CxUniverse] :option-arity 4}
@@ -391,9 +312,9 @@
 
 (defn- served-answer-sets
   "`v/answer-sets` with its `:time-limit` held under the clock ceiling, `config/max-query-ms`
-  rounded up to whole seconds.  An absent limit is the ceiling, and a larger one or `0`,
-  which lifts the limit, is refused (`:over-ceiling`).  The ASP limit counts seconds, and
-  `search-bounds` holds `:max-ms` alone, so this op holds its own."
+  rounded up to whole seconds.  An absent limit is the ceiling, and a larger one or `0` is
+  refused (`:over-ceiling`).  The ASP limit counts seconds and `search-bounds` holds
+  `:max-ms` alone, so this op holds its own (docs/operations.md)."
   ([kb context] (served-answer-sets kb context nil))
   ([kb context opts]
    (let [ms      (config/max-query-ms)
@@ -425,26 +346,11 @@
     :retract      (op v/retract!)
     :replace-facts (op v/replace-facts!)
     :edit         (op v/edit!)
-    ;; the same write, reporting what it turned out to mean — the *after* to `:preview`'s
-    ;; *before*, and the one a caller wants when it has just committed rather than when it
-    ;; is deciding whether to
     :edit-with-consequences (op v/edit-with-consequences!)
-    ;; the dry run of the two above: what `assert` / `edit` would refuse, and why,
-    ;; without storing anything.  A remote editor validates before it writes.
     :check        (op v/check)
     :check-edit   (op v/check-edit)
     :check-term-edit (op v/check-term-edit)
     :term-edit-plan  (op v/term-edit-plan)
-    ;; and the other dry run: not whether the batch would be *admitted* but what it would
-    ;; *mean* — the belief it adds and takes away (docs/preview.md).  Served with the
-    ;; writes because it applies the batch and rolls it back, so it holds the daemon's
-    ;; single writer for its duration; it stores nothing, and hands the KB back at the same
-    ;; handles.
-    ;; a write to the **filesystem**, not to the KB.  The directory is resolved on the
-    ;; **daemon's** host, and the export reports no progress, because `:on-progress` is a
-    ;; function and functions do not cross an EDN wire.  Served with the writes so it runs
-    ;; under the monitor: a dump of a KB something is asserting into is a dump of no single
-    ;; state.  The directory is refused unless `VAELII_REQUEST_PATHS` (`served-export!`)
     :export       (op served-export!)
     :preview      (op v/preview)
     :sentexes-matching (op v/sentexes-matching)
@@ -536,6 +442,7 @@
     ;; how a goal would be answered: the provers bearing on it with their estimates, or
     ;; for a conjunction the join order and the counts behind it
     :query-plan   (op v/query-plan)
+    :provers      (op v/provers)
     ;; and the run that plan predicts: the search tree as data, and the same goal under
     ;; several tacticians side by side.  Both bound their own work (a node budget + a
     ;; wall-clock), so a remote reader cannot turn one call into an unbounded search
@@ -591,11 +498,8 @@
     ;; moves no belief, and is the instrument that makes a hit rate mean something
     :caches       (op v/caches)
     :clear-caches (op v/clear-caches)
-    ;; what would have to be true for a goal to follow, and the control that drops it.
-    ;; A **write**: a hypothesis is minted through the whole assert pipeline into a scratch
-    ;; context hung below the asking one, so it holds the daemon's single writer for its
-    ;; run.  Without `{:keep? true}` the scratch is torn down on the way out and the KB is
-    ;; left as it was found (docs/abduction.md)
+    ;; what would have to be true for a goal to follow, and the control that drops it.  A
+    ;; **write**: it holds the daemon's single writer for its run (docs/operations.md)
     :abduce         (op v/abduce)
     :abduce-discard (op v/abduce-discard!)
     ;; the four-valued epistemic read: the case for a sentence, the case against, and
@@ -673,18 +577,12 @@
     :kb-diff      (op (fn [kb b] (v/kb-diff kb (served-side b))))}))
 
 ;; ---- the daemon's own ops: the change feed, held open with a cursor ------
-;; `ops` is an allowlist of `vaelii.core` fns with the KB supplied, and the feed cannot be
-;; one: `core/watch` takes a **function**, which does not cross an EDN wire.  What crosses
-;; is state with a cursor, held by *this daemon*, so these three take the handler's
-;; subscription registry as well as its KB (`vaelii.host.subscribe`, docs/feed.md).  `ops`
-;; is the surface a caller could also reach in process (`vaelii.browser.access` dispatches
-;; through it), while `feed-ops` is the daemon's own, so a caller that generates calls from
-;; `ops` cannot allocate a subscription.
+;; Not `vaelii.core` fns: `core/watch` takes a function, which does not cross an EDN wire.
+;; See docs/feed.md, "Across the wire", and docs/operations.md.
 
 (defn- feed-args!
-  "The args a feed op takes, or a `:bad-args` refusal naming what it wanted.  The
-  engine ops get this from `apply` and an `ArityException`; these take an args vector
-  whole, so the arity check has to be written."
+  "The args a feed op takes, or a `:bad-args` refusal naming what it wanted.  The engine
+  ops get this from `apply` and an `ArityException`; these take an args vector whole."
   [op args shapes]
   (or (some #(when (= (count args) (count %)) args) shapes)
       (throw (ex-info (str "op " (pr-str op) " takes " (str/join " or " (map pr-str shapes))
@@ -724,11 +622,8 @@
   "The change-feed operations, keyed by op keyword: `(fn [ctx args])` over a `ctx` of
   `{:kb :registry :monitor}`, plus an optional `:admit` (`handle-op`'s, which `:watch` calls
   inside the monitor before it registers anything).  Each says its own relationship to the
-  write monitor.  `:watch` and `:unwatch` take it: they are instantaneous, and taking it
-  makes the boundary exact (every settle that finished before a `:watch` returned is outside
-  the feed, every one that starts after is inside).  `:poll` **must not**, since a parked
-  long poll would block every writer.  `:watchers` does not either: it reads the registry and
-  expires what has expired, and should not queue behind a bulk load."
+  write monitor: `:watch` and `:unwatch` take it, `:poll` and `:watchers` do not
+  (docs/feed.md, \"Across the wire\")."
   {:watch
    (fn [{:keys [kb registry monitor] :as ctx} args]
      (let [[goal context] (feed-args! :watch args [[] '[goal context]])]
@@ -754,8 +649,7 @@
 
 (def op-names
   "Every op keyword this daemon answers, sorted — the `vaelii.core` allowlist and the
-  daemon's own together.  What an `:unknown-op` refusal hands back, so a caller
-  discovering the surface sees one list rather than the larger half of two."
+  daemon's own together.  What an `:unknown-op` refusal hands back (docs/operations.md)."
   (vec (sort (concat (keys ops) (keys feed-ops)))))
 
 (defn- with-digest
@@ -788,14 +682,11 @@
                   x)))
 
 (def ^:private client-error-types
-  "The engine's request-refusal vocabulary — every `:type` the entry points throw at input a
-  caller shaped wrong, answered **400** like the daemon's own seven.  A snake_case
-  predicate or a misspelt option is the client's mistake: answered 500, it would
-  count as a backend fault at every reverse proxy and 5xx alarm between the caller
-  and the daemon, and feed the log one warning per typo.  A `:type` outside this set keeps
-  the 500 default, so a genuine internal fault — a broken solver binary, a store
-  error — still reads as one; a *new* refusal type belongs in this set the day it is
-  born, and `wire_contract_test` asserts the pairing."
+  "The engine's request-refusal vocabulary — every `:type` the entry points throw at input
+  a caller shaped wrong, answered **400** like the daemon's own.  A `:type` outside this set
+  keeps the 500 default, so a genuine internal fault still reads as one.  A *new* refusal
+  type belongs in this set the day it is born, and `wire_contract_test` asserts the pairing
+  (docs/operations.md)."
   #{:naming :not-well-formed :not-ground :not-range-restricted :not-indexable
     :disjunction-too-wide
     :shape :not-encodable
@@ -857,11 +748,9 @@
 
 (def write-ops
   "The ops that store, remove or annotate a sentex a request names, and `:export`, which
-  writes the whole KB to the server's host: a token-table grant bounds them
-  (`bound-write`).  The other ops read, store nothing (`:check`, `:check-edit`,
-  `:preview`), or store what the request does not name: `:forward-chain` what the rules
-  derive, `:abduce` its hypotheses in a scratch context (docs/operations.md, \"The token
-  table\")."
+  writes the whole KB to the server's host: a token-table grant bounds them (`bound-write`).
+  The other ops read, store nothing, or store what the request does not name
+  (docs/operations.md, \"The token table\")."
   #{:assert :try-assert :assert-rule :assert-many :retract :edit :edit-with-consequences
     :replace-facts :add-provenance :export})
 
@@ -1507,13 +1396,11 @@
   because `vaelii.browser.web` answers `POST /op` by calling this with its active KB, its
   own subscription registry and its own write monitor (docs/operations.md).
 
-  Two guards run before the body is read: `guard/edn-body?` forces a CORS preflight this
-  daemon cannot answer, and `guard/same-origin?` refuses a browser that sent someone else's
-  origin (`vaelii.host.guard`).  Two tables are looked up in order: the `vaelii.core`
-  allowlist (`ops`, under the monitor), then the change-feed ops (`feed-ops`), which decide
-  about the monitor themselves.  A write op (`write-ops`) is held inside the monitor to the
-  grant the request's token carries (`guard/wrap-token-table`) by `bound-write`; a request
-  with no grant may not name the provenance `:principal`.
+  Two guards run before the body is read (`guard/edn-body?`, `guard/same-origin?`), then two
+  tables are looked up in order: the `vaelii.core` allowlist (`ops`, under the monitor), then
+  the change-feed ops (`feed-ops`), which decide about the monitor themselves.  A write op
+  (`write-ops`) is held inside the monitor to the grant the request's token carries by
+  `bound-write`.
 
   `admit` is nil, or a no-argument fn called **inside** the monitor before an engine op and
   before `:watch` registers: nil lets the op run, `{:status :type :error}` refuses it.
@@ -1540,8 +1427,7 @@
 
          :else
          ;; The body read is its own step so an unreadable one answers **400 `:not-edn`**
-         ;; rather than falling into the catch below as a 500: a malformed request is the
-         ;; client's fault (`docs/operations.md`).  A body that ends before its
+         ;; rather than falling into the catch below as a 500.  A body that ends before its
          ;; `Content-Length` is the same fault, one step earlier.
          (let [body (try (guard/read-capped-body req)
                          (catch java.io.IOException t
@@ -1556,8 +1442,7 @@
                {:keys [op args digests?]} (when (map? form) form)
                ;; `:args` is spliced with `(vec args)` below, so a non-sequential one
                ;; (`{:op :assert :args 5}`) would throw a bare IllegalArgumentException into
-               ;; the Throwable arm and answer 500 with no usable `:type`.  It is the
-               ;; caller's mistake, so it is a 400 `:bad-args` like the arity mismatch beside it.
+               ;; the Throwable arm and answer 500 with no usable `:type`.
                _ (when-not (or (nil? args) (sequential? args))
                    (throw (ex-info (str "op :args must be a sequence, got " (pr-str args))
                                    {:type :bad-args :op op})))
@@ -1645,10 +1530,8 @@
 ;; ---- authentication: one shared bearer token, or the token table ---------
 
 (def ^:private open-routes
-  "The routes that answer before the token is checked, and `GET /health` is the whole
-  set.  A daemon only its token-holder can probe is one no container orchestrator, load
-  balancer or shell script can watch, and `{:ok true}` tells a caller nothing it did not
-  already know by connecting.  Stated here because an unauthenticated route inside an
+  "The routes that answer before the token is checked, and `GET /health` is the whole set
+  (docs/operations.md).  Stated here because an unauthenticated route inside an
   authenticated daemon looks like an oversight to delete: this one is a decision."
   #{"/health"})
 
@@ -1663,33 +1546,25 @@
                   :error "this daemon requires Authorization: Bearer <token>"})})
 
 (defn- wrap-bearer-auth
-  "`handler` behind the token table when `table` is set (`guard/wrap-token-table`, each
-  request carrying its token's grant to `handle-op`), else behind the shared `token`
-  (`guard/wrap-bearer`).  A table set leaves the shared token unread.  The comparison and
-  the header read are the browser's too, and live in `vaelii.host.guard` for that reason."
+  "`handler` behind the token table when `table` is set, else behind the shared `token`.  A
+  table set leaves the shared token unread.  The comparison and the header read are the
+  browser's too, and live in `vaelii.host.guard` for that reason."
   [handler token table]
   (if table
     (guard/wrap-token-table handler table open-routes unauthorized)
     (guard/wrap-bearer handler token open-routes unauthorized)))
 
 (def http-threads
-  "How many worker threads the daemon's HTTP server runs.
-
-  Stated rather than defaulted, because it is one half of a pair: a parked long poll
-  holds one of these for the length of its wait, so `subscribe/max-parked` has to stay
-  well under it or the feature that exists for liveness becomes the thing that stalls
-  the daemon.  Left implicit the two numbers were 50 and 64, the wrong way round, and
-  nothing said so — 55 parked polls took `/health` from 62 ms to 26 s.  `serve_test`
-  asserts the relationship."
+  "How many worker threads the daemon's HTTP server runs.  Stated rather than defaulted,
+  because it is one half of a pair: a parked long poll holds one of these for the length of
+  its wait, so `subscribe/max-parked` has to stay well under it (docs/feed.md).
+  `serve_test` asserts the relationship."
   50)
 
 (def ^:private loopback
-  "The network interface the daemon binds unless told otherwise.  `POST /op` is the **write**
-  route of the single writer, so it answers only the machine it runs on; exposing it is an
-  explicit choice (`--listen`).  Loopback bounds *which machine* may reach the daemon: a
-  browser on that machine is a local client too (`vaelii.host.guard`), and every other
-  process on it is a client with a socket (the bearer token).  A loopback daemon may run
-  open; one that binds an address may not (`auth-posture`)."
+  "The network interface the daemon binds unless `--listen` says otherwise.  A loopback
+  daemon may run open; one that binds an address may not (`auth-posture`,
+  docs/operations.md)."
   "127.0.0.1")
 
 (defn- daemon-state
@@ -1698,17 +1573,15 @@
   []
   {:monitor (Object.)
    ;; per handler, beside the monitor and for the same reason: a feed token names a
-   ;; subscription *on this daemon*, so it is state the handler owns, not the KB: two
-   ;; handlers over one KB are two daemons, and a token from one means nothing to the other
+   ;; subscription *on this daemon*, not the KB (docs/feed.md)
    :registry (sub/registry)
    :open? (atom true)})
 
 (defn- stop-ops
   "Refuse every op of `state`'s handler not yet in the monitor (503 `:stopping`), answer
-  every parked long poll with its events (`sub/release-parked`), wait for the op in the
-  monitor, then take every feed listener off the KB (`sub/release-listeners`).  `start`
-  calls this as its server begins to stop, before Jetty interrupts a worker or closes a
-  connector, so the op in progress answers its caller."
+  every parked long poll with its events, wait for the op in the monitor, then take every
+  feed listener off the KB.  `start` calls this as its server begins to stop, before Jetty
+  interrupts a worker or closes a connector (docs/operations.md)."
   [{:keys [monitor registry open?]}]
   (reset! open? false)
   (sub/release-parked registry)
@@ -1749,9 +1622,8 @@
        (ring/create-default-handler
         {:not-found (fn [req]
                       {:status 404 :headers {"content-type" "application/edn"}
-                       ;; typed like every other {:ok false} — the migration
-                       ;; line "every reply carries a non-nil :type" holds on
-                       ;; this route too, not only on POST /op
+                       ;; typed like every other {:ok false}: "every reply carries a
+                       ;; non-nil :type" holds on this route too (docs/operations.md)
                        :body (pr-str {:ok false
                                       :error (str "no route for "
                                                   (str/upper-case (name (:request-method req :get)))
@@ -1767,17 +1639,12 @@
 
 (defn app
   "The ring handler for a KB: pure `request -> response`, so it is tested without a socket.
-  One monitor per handler serializes the ops (the single-writer contract).
-
-  `:host` names the interface this handler is served on, which fixes the `Host` values it
-  answers to (`guard/allowed-hosts`).  `:token` is the shared bearer token every request
-  must present; omitted, it is `VAELII_API_TOKEN` (`guard/api-token`), and nil serves
-  **open** on loopback and is refused at an address (`guard/require-token!`).
-  `:token-table` is the per-principal token table, a map or the path of an EDN file
-  (`guard/check-token-table`); omitted with `:token` omitted too, it is
-  `VAELII_TOKEN_TABLE`'s (`guard/token-table`); omitted beside a `:token`, or nil, it is
-  none.  Set, it replaces `:token`: a write op lands only in the contexts its grant names
-  (`bound-write`).  A table that does not check is refused (`:bad-token-table`)."
+  One monitor per handler serializes the ops (the single-writer contract).  `:host` names
+  the interface this handler is served on; `:token` is the shared bearer token, omitted it
+  is `VAELII_API_TOKEN`; `:token-table` is the per-principal table, a map or the path of an
+  EDN file, omitted it is `VAELII_TOKEN_TABLE`'s and set it replaces `:token`.  A table that
+  does not check is refused (`:bad-token-table`), and an address with neither is refused
+  (`guard/require-token!`) (docs/operations.md)."
   ([kb] (app kb {}))
   ([kb opts] (handler kb opts (daemon-state))))
 
@@ -1786,10 +1653,7 @@
   caller controls its lifetime).  `:port 0` binds an ephemeral port; read it with `port`.
   `:host` defaults to loopback; pass an address (`\"0.0.0.0\"`) to bind publicly (see
   `loopback`).  `:token` and `:token-table` are `app`'s, each forwarded only when the key is
-  there.  An address with neither a token nor a table is refused (`guard/require-token!`),
-  and so is a table that does not check (`:bad-token-table`), both before anything binds.
-  `.stop` runs `stop-ops`: an op not yet in the monitor answers 503 `:stopping`, and the
-  stop returns once the op in it finishes and the daemon's feed listeners are off `kb`."
+  there, and both refusals run before anything binds.  `.stop` runs `stop-ops`."
   ^Server [kb {:keys [port host] :or {port 4200 host loopback} :as opts}]
   (let [state  (daemon-state)
         h      (handler kb (assoc (select-keys opts [:token]) :host host
@@ -1940,27 +1804,12 @@
   (or (v/store-backend dir) :disk-log))
 
 (defn -main
-  "Run the daemon in the foreground.  Args: `[port [dir]] [--listen ADDR] [--starter]`, in any
-  order.  `dir` opens the store there under the backend its files were written by, or a new
-  durable `:disk-log` store when it holds none (`dir-backend`), recovered on open; with no
-  `dir` the KB is in-memory.  `--starter` loads the shipped starter schema
-  (`vaelii.host.starter/load-sources`) before the port is bound.
-
-    lein run -m vaelii.host.serve 4200 /var/lib/vaelii
-    lein run -m vaelii.host.serve 4200 --starter                          ; in memory, with the schema
-    lein run -m vaelii.host.serve 4200 /var/lib/vaelii --listen 0.0.0.0   ; opt-in
-
-  It binds **loopback** unless `--listen` says otherwise (`loopback`); what it binds and what
-  it requires are one decision (`auth-posture`):
-
-  - `--listen` names a **non-loopback** address ⇒ `VAELII_API_TOKEN` is **required**;
-    without one it is a stderr line and exit **2**, a code of its own.
-  - **Loopback**, the default, ⇒ the token is used when set, and its absence is a startup
-    warning.
-
-  Naming an address also drops the `Host` allowlist (`guard/allowed-hosts`); set
-  `VAELII_ALLOWED_HOSTS` to keep the check (`host-posture` warns at startup).  A `--listen`
-  with no address, an unknown flag, or a stray argument is one line and exit 1."
+  "Run the daemon in the foreground.  Args: `[port [dir]] [--listen ADDR] [--starter]`, in
+  any order.  `dir` opens the store there under the backend its files were written by, or a
+  new durable `:disk-log` store when it holds none (`dir-backend`), recovered on open; with
+  no `dir` the KB is in-memory.  `--starter` loads the shipped starter schema before the port
+  is bound.  What it binds and what it requires are one decision (`auth-posture`): exit **2**
+  for a missing credential, exit **1** for a bad line (docs/operations.md, \"Daemon\")."
   [& args]
   (let [[port-s dir] (try (positional-args args)
                           (catch clojure.lang.ExceptionInfo e
@@ -1980,9 +1829,7 @@
                        (System/exit 1)))
                 4200)
         token (guard/api-token)
-        ;; before the KB is opened, which takes the directory's single-writer lock: a
-        ;; daemon that is going to refuse to serve must not first take a lock off the
-        ;; process that could have
+        ;; before the KB is opened, which takes the directory's single-writer lock
         [table posture] (try (let [table (guard/token-table)]
                                [table (auth-posture host token table)])
                              (catch clojure.lang.ExceptionInfo e
@@ -1999,11 +1846,9 @@
                  :data {:port port :host host :dir (or dir :memory)
                         :starter starter? :auth posture :hosts hosts}})
     (announce-auth! host posture hosts)
-    ;; shrink the derived caches when the heap the daemon runs in fills, and grow them back
-    ;; as it frees — the daemon owns one KB, so the guard's KB list is that one
+    ;; the daemon owns one KB, so the guard's KB list is that one
     (caches/install-memory-guard! {:kbs (fn [] [kb])})
-    ;; `:max-threads` here as in `start`: `http-threads` is one half of the pair
-    ;; `subscribe/max-parked` is checked against, and a daemon run from the command line
-    ;; has to hold the same relationship as one a test starts
+    ;; `:max-threads` here as in `start`, so a daemon run from the command line holds the
+    ;; same relationship a test's does
     (jetty/run-jetty (app kb {:host host :token token :token-table table})
                      {:port port :host host :join? true :max-threads http-threads})))

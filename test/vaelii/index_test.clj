@@ -95,6 +95,20 @@
       (v/retract! kb (v/handle-of kb (list p a a) c2))
       (is (= 0 (v/count-in-context kb c2))))))
 
+(tu/deftest-kb sentex-count-is-not-the-sum-of-the-context-counts
+  ;; `sentex-count` is the trie's own root count, so it includes content in a context no
+  ;; `genlCx` edge names; `count-in-context` reads that context's root, and `contexts`
+  ;; lists the taxonomy's nodes only (docs/api.md, `sentex-count`).
+  (let [p (tu/tmp-pred) a (tu/tmp-ind) b (tu/tmp-ind) cx (tu/tmp-ctx)
+        sum    #(reduce + 0 (map (fn [c] (v/count-in-context kb c)) (v/contexts kb)))
+        before (v/sentex-count kb)
+        sum-before (sum)]
+    (v/assert kb (list p a b) cx)
+    (is (= (inc before) (v/sentex-count kb)))
+    (is (not (contains? (set (v/contexts kb)) cx)))
+    (is (= 1 (v/count-in-context kb cx)))
+    (is (= sum-before (sum)))))
+
 (tu/deftest-kb the-predicate-extent-spans-arity-and-polarity
   (let [dog (tu/tmp-type) muffet (tu/tmp-ind) rex (tu/tmp-ind)
         rel (tu/tmp-pred)]
@@ -135,15 +149,16 @@
           m  (v/assert kb (list 'arityMin barOf 2) CxA M)
           va (v/assert kb (list 'variable_arity barOf) CxA M)]
       (v/assert kb (list 'not (list 'arity barOf 3)) CxA M)
-      (is (= #{[:exact 2]} (kinds fooOf)) "two spellings of one length are one kind")
+      (is (= #{[:declared 2] [:exact 2]} (kinds fooOf))
+          "the two spellings of one length are two kinds")
       (is (= #{[:min 2] [:var nil]} (kinds barOf)) "a negation binds nothing")
       (is (= #{fooOf barOf} (bound)))
-      (is (= #{[b1 :exact 2 CxA] [b2 :exact 2 CxB]}
+      (is (= #{[b1 :exact 2 CxA] [b2 :declared 2 CxB]}
              (set (reads/as-stored-arity-bindings-global idx fooOf))))
-      (is (= [[b2 :exact 2 CxB]] (reads/as-stored-arity-bindings idx fooOf #{CxB}))
+      (is (= [[b2 :declared 2 CxB]] (reads/as-stored-arity-bindings idx fooOf #{CxB}))
           "a read keeps the contexts it is given")
       (v/retract! kb b1)
-      (is (= #{[:exact 2]} (kinds fooOf)) "the kind stays while a fact states it")
+      (is (= #{[:declared 2]} (kinds fooOf)) "the declaration's kind stays while its fact does")
       (v/retract! kb b2)
       (is (= #{} (kinds fooOf)))
       (is (= #{barOf} (bound)) "the predicate leaves with its last kind")

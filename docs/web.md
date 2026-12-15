@@ -1,7 +1,7 @@
 # Web browser
 
 - **Covers:** what each browser route shows — terms, sentexes, justifications, proof
-  trees, the constraint network — how the editor and the assert form write through
+  trees, the prover registry — how the editor and the assert form write through
   `edit!`, and the registry a library adds routes and panels through.
 - **Not here:** which KB sources exist and how one loads or switches →
   [catalog.md](catalog.md).
@@ -45,10 +45,13 @@ and set the heap from `VAELII_HEAP` (default half of physical memory, up to `31g
 
 ### The starter dump
 
-`lein browser` restores the starter from an export dump instead of asserting it. The
-`:browser` profile sets the `vaelii.starter.dump` system property to `target/starter-dump`,
-and `fresh-starter-kb!` hands the directory to `starter/load-through-dump`. With the
-property unset, as under `lein run -m vaelii.web` and `/kbs`, the starter loads in full.
+A starter KB with no durable store restores from an export dump instead of asserting it:
+`fresh-starter-kb!` and the catalog's `:starter` source hand the directory to
+`starter/load-through-dump`, so `lein run -m vaelii.web`, `/kbs` and `lein browser`
+restore on a later start. `starter/dump-root` answers the directory: the
+`vaelii.starter.dump` system property when set, else `~/.vaelii/starter-dump`; the
+`:browser` profile sets the property to `target/starter-dump`. A KB with a durable store
+loads in full.
 `lein cli run` restores a run file's base through the same fn ([operations.md](operations.md#run-files)).
 
 The dump's directory name joins everything that decides what a load stores: the source
@@ -206,12 +209,12 @@ request log either, which [operations.md](operations.md) states as the trade it 
 | `/vantage?ctx=<context>&q=<pattern or term>` | **one sentence across contexts**: the stored matches of a pattern and of its negation, or the stored sentexes holding a term, as `ctx`, the contexts it sees that store one, and the contexts that see it each read them, drawn as one card per context and listed under the drawing (below) |
 | `/find?q=<pattern>` | **term search** over the KB's vocabulary: every term whose name matches (a query with no regex metacharacter is a case-insensitive substring match, so `DOG` finds `dog`; a query carrying one is a regular expression under `re-find`, so `^parent` anchors), each linked to its term page — the header search box points here. A pattern resolving to a single term (the only match, or an exact-name match) **jumps straight to that term's page** (`HX-Push-Url`) |
 | `/term?q=<term>` | a **term**: a drawn picture of where it sits (below), its [definitional block](#a-term-page-lists-its-definitional-block), then every sentex containing it grouped by the **index root** that reaches it — functor `[:predicate-extent]`, argument-position `[:argument-slot pos]` (the slot predicate set the predicate-agnostic read unions the scoped roots over), context `[:context-root]`, and the term-index `[:term-index]` remainder (rules, deeper nestings) — each group carrying its cheap count (O(1) for the roots; one O(1) read per predicate at the slot for the argument groups) |
-| `/sentex/:id` | a **sentex** (atomic or rule): an action bar — Copy, Edit, Remove (below) — then **what its circle says** (the kind its colour draws and how that kind runs, the origin its fill draws, and the belief its brightness draws), then for an inert rule **why it is inert** (the declarations whose mints the engine computes in code, the generator that concluded it, or that it was written inert, followed by each `implementationNote` on the term it concludes and on the generator's antecedents), then its **belief state** (IN, or the `why-not` reason — superseded / defeated / withdrawn / forced conclusion / inert / unsupported — with the restatement, contradictors, the hidden sentexes and the defeats hiding them, the void firings, the declarations a placed defeat convicts through, the grounds of the length an inert tuple breaks, or missing antecedents that explain it), its supporting justifications (justifications concluding it), its dependents (justifications using it as an argument), the meta-sentexes naming it by `(sentexHandle id)` (`sentexes-naming`, the first 60), its provenance map, and its terms |
+| `/sentex/:id` | a **sentex** (atomic or rule): an action bar — Copy, Edit, Remove (below) — then **what its badge says**: the shape its silhouette draws, the mark it carries, the kind its colour draws and how that kind runs. The block also gives the origin its fill draws and the belief its brightness draws. Then for an inert rule **why it is inert** (the declarations whose mints the engine computes in code, the generator that concluded it, or that it was written inert, followed by each `implementationNote` on the term it concludes and on the generator's antecedents), then its **belief state** (IN, or the `why-not` reason — superseded / defeated / withdrawn / forced conclusion / inert / unsupported — with the restatement, contradictors, the hidden sentexes and the defeats hiding them, the void firings, the declarations a placed defeat convicts through, the grounds of the length an inert tuple breaks, or missing antecedents that explain it), its supporting justifications (justifications concluding it), its dependents (justifications using it as an argument), the meta-sentexes naming it by `(sentexHandle id)` (`sentexes-naming`, the first 60), its provenance map, and its terms |
 | `/why/:id` | the **proof tree**: `vaelii.core/why` rendered whole — every justification down to the premises it rests on, collapsible, each derived node expanded once, with rule sentences in the author's variable names |
 | `/justification/:id` | a **justification**: its supports/arguments (antecedent sentexes) and its dependent sentex (the conclusion) |
 | `/levels?q=<goal>&ctx=<context>` | the **lookup-to-query stack**: what each of the eight levels answers for a goal, which level first does, and — above them — the **query plan**: the provers bearing on the goal with their estimates and which one runs. A **vector** goal is a conjunctive query and gets the join plan instead (below). Links across to `/inference` for the same goal |
 | `/inference?q=<goal>&ctx=<context>&d=<depth>` | the **inference debugger**: the run that plan predicted, one step past `/levels`. The **search tree** the node engine builds for a goal — every node the frontier reached (not only the path that answered), each with the itemized estimate that ordered it, the rewrite that produced it, and the answers that came off it — plus the same goal under several **tacticians side by side**, tabled by the work each did and the answers each found. The identity property (every complete tactician returns the same answer set) is **verified** on the page, not asserted: a differing row is marked. Reads through `search-tree` / `compare-tacticians`, both of which bound their own work (a node budget and a wall-clock), so the page holds no session and works under `--attach`. Needs a depth — the node engine's only termination |
-| `/network?ctx=<context>&calc=<calculus>` | the **constraint network** a qualitative calculus computes over a context: the network drawn as a graph and, for the interval and point calculi, as a [timeline](#the-timeline), the tightened matrix (a cell is what still holds of row-to-column), whether the believed facts are satisfiable at all, and one scenario out of it. With no context, the six calculi, their vocabularies and each one's stored fact count, and a line saying so when the KB states none |
+| `/provers?q=<goal>&ctx=<context>` | every **prover registered on this KB**, in registry order: the predicate names each claims (linked to their term pages), the `support-sources` it reads, its cost tier and completeness claim, and whether it is a built-in or was registered on this KB. An **evaluatable** also shows its arities and result slot. A goal in `q`, with `ctx`, is planned above the registry: the same `query-plan` table `/levels` shows, naming which prover runs and what shadows or guards the rest. With no goal, the registry and its cost/completeness census. The registry is `default-provers` plus what `add-prover` and `add-evaluatable` appended ([inference.md](inference.md#the-pluggable-prover-engine-vaeliiimplprovers-ask)) |
 | `/signs?ctx=<context>` | the **sign network** the sign reading computes over a context ([sign.md](sign.md)): the network [drawn](#the-sign-drawing), whether the believed facts are consistent, and a table of each quantity's possible signs and trends. The context is a name or a ground context application such as a time slice, `(CxTimeFn CxWell Morning1)`. With no context, the seven predicates of the sign vocabulary and each one's stored fact count |
 | `/demo` (GET/POST) | the **non-monotonicity walkthrough**: three stepped writes to the reader's sandbox in which `(able Pingu flying)` is believed, stops being believed, and comes back — at the same handle. GET renders where the sandbox stands, POST runs one step. Every step writes, so every step is origin-checked (below) |
 | `/reasoning` (GET/POST) | the **worked examples**: every kind of inference the shipped ontology performs, each a question with a live answer, the level that answered it, and links to the stored sentexes it reasoned from. GET renders every card at once and asks nothing; POST establishes one example's premises in the reader's sandbox (below) |
@@ -443,12 +446,25 @@ the client is two JavaScript files and a graph library would be the largest thin
 Node colour is `term-class`'s class resolving to the same `--t-type` … `--t-context` custom
 properties the links beside it use, so the picture is theme-aware for free and cannot drift
 from the text. Every node is an `<a href="/term?q=…">` — the graph is navigation, not
-decoration — and clicking one is the whole interaction model: no pan, no zoom, no drag, no
-physics. The picture is drawn unscaled, and a picture larger than its box scrolls inside
-the box. The box leaves `overscroll-behavior` at its default, so a wheel turn the box
-cannot use, past its edge or along an axis with no overflow, scrolls the page. `contain`
-would keep that turn in the box and leave the page still under a pointer resting on the
-graph.
+decoration — and there is no pan and no physics. The picture is drawn at one user unit per
+CSS pixel, and a picture larger than its box scrolls inside the box. `vaelii.js` puts a
+zoom control and a resize grip over the box. The − and + buttons and Ctrl/Cmd + wheel
+scale the `<svg>`'s width and height between 25% and 400%, about the box's centre or the
+pointer. The percent button restores 100%. The corner grip drags the box's width and
+height, and the size holds while the page stays open.
+
+A node group and each edge carry a `<metadata>` naming the node's position in the drawing,
+not the term, so no handle or minted name reaches the page. The script uses those
+positions to drag a node and redraw the edges meeting it. A straight edge is
+re-trimmed at both boxes, a bent edge keeps its middle points, and a frame that held the
+node grows to hold it again. A drag suppresses the click that would otherwise open the
+term's page, and a touch pointer scrolls the box instead. Positions last while the page
+stays open. The no-overlap and no-crossing properties below describe the server's layout,
+not a dragged picture.
+
+The box leaves `overscroll-behavior` at its default, so a wheel turn the box cannot use,
+past its edge or along an axis with no overflow, scrolls the page. `contain` would keep
+that turn in the box and leave the page still under a pointer resting on the graph.
 
 **No box or label overlaps another, and no edge crosses a box it does not end at.**
 `svg/layered` takes each node's row as given and orders each row in three sweeps by where
@@ -820,10 +836,10 @@ value and saying what would have been legal. The rule holds for every parameter 
 reads, one reading per parameter: **absent keeps its default, and a value that does not
 read is the 400**.
 
-- A **goal** (`q` on `/levels` and `/inference`) or a **term** (`q` on `/term`, `/assert`
-  and `/edit`) that does not read as EDN. A goal that reads and is not a sentence — a bare
-  symbol — still gets the page's own guidance, since the value was read.
-- A **context** (`ctx` on `/levels`, `/inference` and `/network`) that does not read, or
+- A **goal** (`q` on `/levels`, `/inference` and `/provers`) or a **term** (`q` on
+  `/term`, `/assert` and `/edit`) that does not read as EDN. A goal that reads and is not
+  a sentence — a bare symbol — still gets the page's own guidance, since the value was read.
+- A **context** (`ctx` on `/levels`, `/inference` and `/provers`) that does not read, or
   reads as something other than a symbol: `42` names no context, and read as absent it
   would ask every context at once.
 - A **handle list** (`handles` on `/edit`, `/edit/preview` and `/retract`) with any element
@@ -1432,7 +1448,7 @@ round-trip under `--attach`.
   cheaper, and one of them at `isa` took 851 ms.
 - **A node label is a term, so it is set in the page's monospace face**, at `--g-label`
   (13.5px) raised by the sheet's `font-size-adjust`. `vaelii.browser.svg/char-w` is that
-  used size times Hasklig's .6em advance, so a node's width is a width rather than the
+  used size times the mono face's .6em advance, so a node's width is a width rather than the
   estimate an unknown proportional face forced; the CSS size, the x-height adjust and
   `char-w` move together or the boxes stop fitting their labels. A node is a **box** (a
   3px corner, `.g-box`) rather than a pill: a fully-rounded end eats the width a long term
@@ -1768,68 +1784,45 @@ and a `(sentexHandle N)` inside a sentence is written as the sentence N holds. O
 links, `/sentex/<h>` and `/justification/<jid>`, name a handle (`web_test`,
 `the-proof-drawing-is-the-same-bytes-whatever-the-assertion-order`).
 
-## The network drawing
+## The Provers page
 
-**Above the matrix, `/network` draws the network as a graph.** Each term of the network is
-a node in its role colour, as on the concept graph, linked to its term page. Each pair
-whose set is not the calculus's universal set is one edge, so a pair with no edge can
-stand in any base relation. A pair and its converse are one edge. The edge runs from the
-term that prints first to the other, as a matrix row runs to its column. Its label is the
-set's base relations in the calculus's spelling (`before meets`, `n ne nw`), in print
-order, wrapped at 24 characters a line. An edge whose set is its own converse (`equal`,
-`dc`, `co`) has no head. The empty set is `∅`.
+**`/provers` lists the registry `ask` reads: every prover registered on the KB, in vector
+order.** Each row gives the prover's record class, the predicate names it claims, the
+predicates it reads to answer them, its cost tier, its completeness claim, and whether it
+is a built-in or was registered on this KB. The claimed names come from `support-functors`
+for a supporting prover, from the `:pred` of an evaluatable, and otherwise from
+`default-prover-functors` for a built-in. Each claimed name and source is a link to its
+term page.
 
-An inconsistent network is drawn from the `:constraints` `v/qualitative-network` returns
-for it. A pair whose set is empty (`∅`), or which `:unsatisfiable` names, is dashed in the
-disjoint colour (`g-unsat`), and so is the box of a term `:unsatisfiable` pairs with
-itself. The empty set marks a pair that a narrowing emptied for an unsatisfiable point or
-metric source, which `:unsatisfiable` does not name. A dashed frame in the same colour
-encloses the drawing (`svg/framed`). The frame's label is text inside the SVG: it says that
-the network is inconsistent and, when a pair is dashed, what a dashed pair is. The SVG cut
-from the page therefore carries both. When no pair is dashed, the caption says so.
+**A goal in `q`, with `ctx`, is planned above the registry.** The page renders the same
+`query-plan` table `/levels` shows: the provers applicable to the goal, each one's
+estimate, which prover runs alone, and what shadows or guards the rest. A goal that does
+not read is the 400 of `bad-parameter`; a value that reads and is not a sentence shows
+guidance in place of the plan.
 
-Each connected part of the network is laid out on an ellipse of its own
-(`svg/ring-graph`). The ellipse takes the part's terms along a path that goes next to the
-term whose edge carries the widest label, so a long label runs along a side, which no other
-edge crosses. Each edge is straight, and its label goes beside it. The label stays clear of
-every box and every other label, nearer its own edge than any other, and 20 px from any
-point where its edge crosses another. When a label finds no such place the ellipse grows,
-while it stays within 720 px across and 720 px down. A drawing 720 px wide prints 5.5
-inches wide at 73% of its size. The parts are packed into rows 720 px wide (`svg/pack`).
+**An evaluatable's row gives its arities and result slot.** `:arities` and `:result` come
+from the `EvaluatableFn`; a check predicate shows its arities alone, and a result-binding
+function adds `binds first`, `binds last` or the slot's index.
 
-A network of more than 40 terms or 40 related pairs gets a line saying so in place of the
-drawing, and so does one with a part whose labels find no place within 720 px. The point
-network over the endpoints of `(YearFn 2009)`, `Office1` and `Prize1`, seven instants, is
-one. A throw costs the figure and not the page. Every node, part and edge is taken in print
-order, so the SVG is the same bytes for the same KB content (`web_network_test`,
-`the-network-drawing-is-the-same-bytes-whatever-the-assertion-order`).
+**A prover that claims no name reads a stored declaration, a taxonomy property or the
+goal's shape.** `default-prover-functors` maps that prover's class to `#{}` because its
+`applicable?` decides from content rather than from a functor name, and the page says so
+in place of a name list. A prover built through `vaelii.core/prover` names none this map
+knows, so its row says that its `applicable?` decides.
 
-### The timeline
+**A reading that is a fn is shown as `per goal`.** `:cost` and `:completeness` are
+constants for every built-in, for an `EvaluatableFn` and for a `fn-prover` given a
+constant; a `fn-prover` whose reading is a fn takes the goal, so the page shows no value.
+The registry order breaks the stable-sort tie in the union path and decides nothing else.
 
-**Under the network drawing, the interval and point calculi draw a timeline.** It has a
-band for each part of the network whose every pair the tightened network narrows to one
-base relation. A band has a lane per term, named by the term's node, and an axis of its
-own. An interval is a bar from its start to its end, and an instant is a tick. Two
-endpoints the network makes equal share a position, and each position is 48 px along the
-axis from the one before it, so a position gives the order of the endpoints and not a
-duration. The interval calculus orders the endpoints by the `:endpoints` of its `v/calculi`
-map, the order each base relation forces on the four endpoint comparisons. The point
-calculus draws `(StartFn x)` and `(EndFn x)` as one bar `x` when the part holds both.
+**The reads column is the `support-sources` a `SupportingProver` reports.** A `—` means
+the prover implements no `SupportingProver`, not that it reads nothing: a prover whose
+`applicable?` reads a stored declaration reports no source. A census line counts the
+registry by cost tier and by completeness, so the unoccupied `:search` tier is visible.
 
-**A part the network leaves open is not drawn.** Drawing one order out of several the
-network allows is choosing a scenario, and the timeline does not choose one. The caption
-names the terms of each part it leaves out, and the graph above draws them. With two bands
-or more, the caption also says that the bands are not ordered against each other. An
-inconsistent network has no timeline. A network whose every part leaves an order open
-gets a line saying so.
-
-**A metric distance is a line under the axis.** For each two neighbouring positions, the
-timeline names each endpoint through `v/ask` on `(startOf x ?i)` and `(endOf x ?i)`, and
-asks `(temporalDistance a b ?d)` between a name at each position. A line with a head at
-each end joins the two positions, labelled with the first answer in print order: `15
-Minute` as stated, or `900 Second` when the `:metric-time` reasoner is registered. The
-position is widened to hold the label. `v/qualitative-network` returns no metric bound, so
-these reads are the timeline's only source of one.
+The page reads `(vaelii.core/provers kb)` through the daemon op `:provers`, so it works
+under `--attach`. `add-prover` and `add-evaluatable` append to the registry, and the page
+marks each addition `this KB`.
 
 ## The sign drawing
 
@@ -1865,7 +1858,7 @@ The parts are packed into rows 720 px wide. The figure's `aria-label` begins `si
 over`, and the caption names each kind of node and edge the drawing holds and says when
 the reading is inconsistent. Above the drawing, an inconsistent reading names the
 quantities it emptied. An inconsistent reading is drawn inside a dashed amber frame
-(`svg/framed`), as an inconsistent network is. The frame's label is text in the SVG: it
+(`svg/framed`). The frame's label is text in the SVG: it
 says that no sign goal is answered in the context and, when a quantity is dashed, what a
 dashed box is.
 
@@ -2289,17 +2282,20 @@ posting set, which grows with the root and not with the page.
 
 A sentence is rendered structurally, not as one opaque string:
 
-- a **handle badge** stands before the sentence in place of the bare `#id` — one small
-  circle that links to the sentex page. Colour is the whole of what it says, on a scale a
-  reader learns once: **red** a negation, the page's title ink a monotonic fact (white on
-  the dark theme, near-black on the light one), **yellow** a default
-  fact, **green** one the engine derived rather than was told, **blue** a forward rule,
-  **purple** a backward rule, both halves for a rule running both ways, **black** an
-  inert rule — stored, and chaining in neither direction; its muted border is what
-  separates it from a monotonic badge on the light theme — **teal** a choice rule, **pink**
-  a constraint rule and **sky** a rule a solve alone runs. A **filled** circle is asserted
-  and a **ring** is derived, which is what keeps a derived negation distinguishable from
-  an asserted one; a **dimmed** one is stored and not believed. The sentence behind the
+- a **handle badge** stands before the sentence in place of the bare `#id` — one glyph
+  that links to the sentex page. Its **shape** says what the sentex is: a **circle** a
+  fact, a **square** a rule, a **diamond** a meta-sentex, one naming a handle. A
+  **filled** shape is asserted and a **ring** is derived, which is what keeps a derived
+  negation distinguishable from an asserted one. A **bar** through the shape marks a
+  negation, and a **dot** marks a defeasible rule; a rule running both ways splits its
+  glyph down the middle, each half in its own colour. **Colour** says the kind, on a
+  scale a reader learns once: **red** a negation, the page's title ink a monotonic fact
+  (white on the dark theme, near-black on the light one), **yellow** a default fact,
+  **green** one the engine derived rather than was told, **blue** a forward rule,
+  **purple** a backward rule, **black** an inert rule — stored, and chaining in neither
+  direction; its muted border is what separates it from a monotonic badge on the light
+  theme — **teal** a choice rule, **pink** a constraint rule and **sky** a rule a solve
+  alone runs. A **dimmed** badge is stored and not believed. The sentence behind the
   badge dims with it (`.sx-out`), and each part keeps its role colour mixed toward the
   ground. A sentence nested in a meta-sentex dims by its own belief, so an IN sentence
   inside an OUT one reads at full colour. The arguments of a `Quote` or a `Quasiquote` are
@@ -2307,7 +2303,10 @@ A sentence is rendered structurally, not as one opaque string:
   `Unquote` hole inside a `Quasiquote` returns to the sentence's colour. Negation outranks every other case, because a
   reader who misses a `not` has the sentex backwards and no other confusion costs that. Its `title` carries
   the same reading in words and the handle, so the number and the scale are one hover
-  away and lists stay scannable;
+  away and lists stay scannable. The glyph is Vaelii Mono's. With `VAELII_FONT=system`,
+  or when the font fails to load (`vaelii.js` adds `.font-fallback`), the stylesheet
+  draws the badge as a circle, keeping the colour, the fill, the belief and the two-way
+  split. The silhouette, the bar and the dot are the glyph's alone;
 - **each subterm is its own link** to `/term?q=<subterm>` — click the predicate,
   an individual, or the context independently (nested compound subterms are also
   listed individually under a sentex's *Subterms*);
@@ -2315,8 +2314,9 @@ A sentence is rendered structurally, not as one opaque string:
   (yellow-orange; red-orange for one whose `relation-arity` is three or more), logical
   connective (green: a stored `logical_connective` member, as `and`, `or`, `not` and
   `implies` are), context (blue), literal (white: a number or a string), variable
-  (grey). The word `in` between a sentence and its context is white too, and a no-break
-  space joins it to the context, so a line never ends between the two. A node of the
+  (grey). The membership symbol `∈` between a sentence and its context takes the context
+  colour, and a no-break space joins it to the context, so a line never ends between the
+  two. A node of the
   genl taxonomy colors by stored content. It colors as a predicate when `relation?` reads
   it as a relation of two or more places, as for `orthogonal` under its `genl` edge. It
   colors as a predicate too when a positive fact of two or more arguments is stored under
@@ -2387,8 +2387,8 @@ symbol's namespace.
 
 The page is a **terminal**: a dark ground, square frames, one monospace face, and no
 rounded corner on any HTML element (`* { border-radius: 0 }`, one reset rather than a zero
-per rule). Two shapes are round on purpose: the handle badge is a circle, and a graph
-node is an SVG rect with a 3px corner. Light mode swaps the ground and ink colours, the
+per rule). Two shapes are round on purpose: the drawn handle badge is a circle, and a
+graph node is an SVG rect with a 3px corner. Light mode swaps the ground and ink colours, the
 accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1` …
 `--rb9`).
 
@@ -2425,7 +2425,7 @@ accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1`
   (carrying the active KB's name) and the two round colour controls at the lower right,
   and a **menubar** to the top-level tools (Ontology
   `/`, Reasoning `/reasoning`, Query `/levels`, Assert `/assert`, which writes into the
-  reader's sandbox, Removed `/removed`, Network `/network`, Stats `/stats`, Jobs `/jobs` carrying the
+  reader's sandbox, Removed `/removed`, Provers `/provers`, Stats `/stats`, Jobs `/jobs` carrying the
   running-job count; vaelii.js marks the one matching the current path active, the KB
   link included). The menubar starts beside the logo and runs left to right. From 63rem it
   runs along the top row, over the KB link and the dots. Between 57rem and 63rem it spans both rows between the corners, in a column
@@ -2463,9 +2463,12 @@ accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1`
   and takes no layout space, so nothing shifts when it appears, and it holds still under
   `prefers-reduced-motion`.
 - **Two typefaces, one weight each, one job each.**
-  [Hasklig](https://github.com/i-tu/Hasklig) (monospace, `--mono`) sets everything the KB
-  stores or the terminal draws — sentences, terms, handles, index keys, frame titles,
-  tables, buttons, the editor — so a KB is set in the same typeface as the code it resembles.
+  Vaelii Mono (monospace, `--mono`) sets everything the KB stores or the terminal draws:
+  sentences, terms, handles, index keys, frame titles, tables, buttons, the editor. A KB
+  is set in the same typeface as the code it resembles. It is a Hasklig derivative and
+  carries the badge glyphs in a private-use block. The stack falls back to the system's
+  monospace faces; `VAELII_FONT=system` selects them alone and draws the badge as a
+  circle.
   [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) (proportional,
   `--prose`) sets English written for a reader: a paragraph, a hint, and the text of a
   string argument between its quotes (`.str-text`). The quotes, and any term or formula
@@ -2474,15 +2477,16 @@ accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1`
   sheet names what keeps `--mono` inside it — `.sx`, `.nat`, `code`, `pre`, a badge, a
   tag, a form control — so a quoted sentence inside a paragraph is still set as a
   sentence. **Mono is set one step larger**, by `font-size-adjust: .535` against
-  Hasklig's own .486 x-height — about 10% up
+  the mono face's own .486 x-height — about 10% up
   — because at one px size a monospace face reads smaller than a proportional one beside
   it. It is `font-size-adjust` rather than a second px size because it adjusts the *used*
   size and leaves the computed one alone: a rule that scales its subtree with `em` still
-  scales it, and a mono span inside a mono span does not compound. Both are vendored
-  under `resources/public/font/` and served self-hosted, and each ships its **regular
-  only** — two files, 102K, the whole webfont budget. The heavier levels the sheet asks
-  for (`font-weight: 600` on a frame title, the wordmark, a table head) are
-  **synthesized**. Declaring each family at 400 alone is
+  scales it, and a mono span inside a mono span does not compound. Vaelii Mono and
+  Atkinson are vendored under `resources/public/font/` and served self-hosted. Vaelii
+  Mono ships Regular and Italic; Atkinson ships Regular. The three files are 179K, the
+  whole webfont budget. The heavier levels the sheet asks for (`font-weight: 600` on a
+  frame title, the wordmark, a table head) are **synthesized**; the italic is not, so the
+  muted `.est` estimate is set in the real Italic. Declaring each family at 400 alone is
   what keeps synthesis available — a `400 700` range would claim the face covers bold
   and flatten emphasis instead.
 - **htmx** ([vendored](https://htmx.org), `resources/public/htmx.min.js`, 2.0.9) drives
@@ -2519,7 +2523,8 @@ accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1`
 - **One hand-written script**, `resources/public/vaelii.js` (vanilla, no build step, no
   dependency), for what htmx cannot express: the palette and theme dots below, marking
   the menubar link for the current path active, **folding a framed region** by its
-  number, and the `/kbs` sliders. An extension's own script is its own
+  number, the `/kbs` sliders, and **the graph box's zoom, resize and node drag**. An
+  extension's own script is its own
   ([Extensions](#extensions)). The header sits
   outside the swapped region, so the active menubar link is re-marked after every htmx
   swap; nothing else has state to re-sync.

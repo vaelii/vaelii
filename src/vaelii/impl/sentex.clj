@@ -405,101 +405,6 @@
       (throw (ex-info (:message problem) (dissoc problem :message))))
     [s o]))
 
-(defn- strength-wrapped
-  "`[wrapped]` when `form` is a `(set/monotonic X)`, `::malformed` when it is one written
-  with the wrong number of arguments, which is refused here rather than at the naming
-  checks, nil when it is not one at all.  A vector, so a falsy wrapped form is a hit."
-  [form]
-  (when (and (sequential? form) (seq form) (= strength-wrapper (first form)))
-    (if (= 2 (count form)) [(second form)] ::malformed)))
-
-(defn- misplaced-wrapper-problem
-  "The `:shape` problem a `(set/monotonic …)` or `(set/inert …)` is refused with where
-  `assert` does not read it, or nil when `form` is neither."
-  [form]
-  (when (and (sequential? form) (seq form))
-    (condp = (first form)
-      strength-wrapper
-      {:type :shape :sentence form
-       :message (str "(" strength-wrapper " …) states an assertion's strength, read around"
-                     " a whole sentence or an exceptWhen query and nowhere else: "
-                     (pr-str form))}
-      inert-wrapper
-      {:type :shape :sentence form
-       :message (str "(" inert-wrapper " …) stores a sentence inert, which is assert-inert's"
-                     " entry point; only the text KB loader reads the wrapper: "
-                     (pr-str form))}
-      nil)))
-
-(defn- nested-wrapper-problem
-  "`misplaced-wrapper-problem` of the first form at any depth of `form`, `form` included,
-  that is a `(set/monotonic …)` or a `(set/inert …)`, or nil.  An `(ist Ctx S)` answers
-  nil: every entry point reads S as a whole sentence of its own, and walks it then."
-  [form]
-  ;; 'ist is `ist-functor`, defined with the connectives below
-  (when-not (and (sequential? form) (= 'ist (first form)))
-    (some-> (some-form misplaced-wrapper-problem form) misplaced-wrapper-problem)))
-
-(defn- walk-exception-strength
-  "`[form monotonic? problem]` — `form` with a `(set/monotonic …)` taken off every
-  `exceptWhen` query on its wrapper chain, whether one was there, and the `:shape`
-  problem the chain is refused with: a malformed query wrapper, or a
-  `nested-wrapper-problem` anywhere else on the chain or inside the sentence it ends at.
-  Two `exceptWhen`s written together conjoin into one meta-sentex, so a wrapper on either
-  query says the whole exception is known-true."
-  [form]
-  (if (and (sequential? form) (seq form))
-    (let [h (first form)]
-      (cond
-        (and (= h except-wrapper) (= 3 (count form)))
-        (let [q     (second form)
-              w     (strength-wrapped q)
-              bad?  (= ::malformed w)
-              mono? (vector? w)
-              q'    (if mono? (first w) q)
-              [inner inner-mono? inner-problem] (walk-exception-strength (nth form 2))]
-          [(list except-wrapper q' inner)
-           (or mono? inner-mono?)
-           (or (when bad?
-                 {:type :shape :sentence form
-                  :message (str "(" strength-wrapper " …) on an exceptWhen query wraps"
-                                " exactly one query, got " (dec (count q)) ": "
-                                (pr-str q))})
-               (nested-wrapper-problem q')
-               inner-problem)])
-
-        (or (= h default-rule-wrapper)
-            (= h assumption-rule-wrapper)
-            (contains? modifier-wrappers h)
-            (contains? constraint-rule-wrappers h)
-            (contains? rule-direction-wrappers h))
-        (let [[inner mono? problem] (walk-exception-strength (second form))]
-          [(list h inner) mono? problem])
-
-        :else [form false (nested-wrapper-problem form)]))
-    [form false nil]))
-
-(defn exception-strength-problem
-  "The `:shape` problem a malformed strength wrapper on an `exceptWhen` query, or a
-  `(set/monotonic …)` / `(set/inert …)` elsewhere on the wrapper chain or inside the
-  sentence, is refused with, or nil.  A value for `check`, and the `ex-info`
-  `peel-exception-strength` throws — so the two entry points refuse the same input in the same words, differing only in the
-  delivery."
-  [form]
-  (nth (walk-exception-strength form) 2))
-
-(defn peel-exception-strength
-  "`[sentence monotonic?]`: `sentence` with the strength wrapper taken off its `exceptWhen`
-  query, and the class that wrapper stated for the exception alone.  `assert` passes one
-  `opts` to both halves of an `(exceptWhen Q R)`, which cannot state a known-true exception on
-  a default rule.  Nothing below the assert entry point sees the wrapper.  A sentence with no
-  wrapper is returned as the same object."
-  [sentence]
-  (let [[peeled mono? problem] (walk-exception-strength sentence)]
-    (when problem
-      (throw (ex-info (:message problem) (dissoc problem :message))))
-    (if mono? [peeled true] [sentence false])))
-
 (defn- wrapper-stack
   "The `set/*` wrapper heads around one rule, outermost first, read through any
   `exceptWhen` and past a constraint wrapper's leading priority.  Stops at the first form
@@ -776,8 +681,8 @@
 
 (defn arity-binding
   "`[P kind value]` for the sentence `s` of a stored fact that binds a relation's length,
-  else nil: `(arity P n)` and an exact-arity class membership bind `:exact n`, a
-  variable-arity class membership (`variable-arity-classes`) `:var nil`, and
+  else nil: `(arity P n)` binds `:declared n`, an exact-arity class membership `:exact n`,
+  a variable-arity class membership (`variable-arity-classes`) `:var nil`, and
   `(arityMin P m)` `:min m`.  The index posts each under its binding family
   (`vaelii.impl.kv`), which `arity/relation-length` reads."
   [s]
@@ -786,7 +691,7 @@
           n       (count s)]
       (when (and (symbol? f) (symbol? p) (not (variable? p)))
         (cond
-          (and (= 3 n) (= 'arity f) (integer? v) (pos? v))    [p :exact v]
+          (and (= 3 n) (= 'arity f) (integer? v) (pos? v))    [p :declared v]
           (and (= 3 n) (= 'arityMin f) (integer? v) (pos? v)) [p :min v]
           (and (= 2 n) (exact-arity-classes f))               [p :exact (exact-arity-classes f)]
           (and (= 2 n) (variable-arity-classes f))            [p :var nil])))))
@@ -1087,6 +992,157 @@
                                (aggregate-value-var form)
                                (when (variable? (second form)) (second form)))
     :else                (into #{} (mapcat free-vars) form)))
+
+;; ---- wrapper shape at the entry point -----------------------------------
+
+(defn- strength-wrapped
+  "`[wrapped]` when `form` is a `(set/monotonic X)`, `::malformed` when it is one written
+  with the wrong number of arguments, which is refused here rather than at the naming
+  checks, nil when it is not one at all.  A vector, so a falsy wrapped form is a hit."
+  [form]
+  (when (and (sequential? form) (seq form) (= strength-wrapper (first form)))
+    (if (= 2 (count form)) [(second form)] ::malformed)))
+
+(defn- misplaced-wrapper-problem
+  "The `:shape` problem a `(set/monotonic …)` or `(set/inert …)` is refused with where
+  `assert` does not read it, or nil when `form` is neither."
+  [form]
+  (when (and (sequential? form) (seq form))
+    (condp = (first form)
+      strength-wrapper
+      {:type :shape :sentence form
+       :message (str "(" strength-wrapper " …) states an assertion's strength, read around"
+                     " a whole sentence or an exceptWhen query and nowhere else: "
+                     (pr-str form))}
+      inert-wrapper
+      {:type :shape :sentence form
+       :message (str "(" inert-wrapper " …) stores a sentence inert, which is assert-inert's"
+                     " entry point; only the text KB loader reads the wrapper: "
+                     (pr-str form))}
+      nil)))
+
+(defn- rule-wrapper-functor?
+  "Is `h` one of the virtual wrappers around a single rule form: a direction, a head or a
+  modifier wrapper?"
+  [h]
+  (or (contains? rule-direction-wrappers h)
+      (= default-rule-wrapper h)
+      (= assumption-rule-wrapper h)
+      (contains? constraint-rule-wrappers h)
+      (contains? modifier-wrappers h)))
+
+(defn- formula-children
+  "The formula positions of `form`, as a vector: the parts a sentence reads as sentences
+  rather than the argument terms of a literal.  Nil when `form` is a literal, and empty
+  for a `do/` imperative and a `(sentexHandle N)` term, which hold no formula.  The set
+  matches `naming/applied-literals`, which owns the sentence grammar; naming requires
+  sentex, so this namespace cannot call it."
+  [form]
+  (when (and (sequential? form) (seq form))
+    (let [h (first form)
+          n (count form)]
+      (cond
+        (do-form? form)                    []
+        (= sentex-handle-functor h)        []
+        (rule-wrapper-functor? h)          [(second form)]
+        (and (= except-wrapper h) (= 3 n)) [(second form) (nth form 2)]
+        (and (= not-functor h) (= 2 n))    [(second form)]
+        (= and-functor h)                  (vec (rest form))
+        (and (= rule-functor h) (= 3 n))
+        (into (vec (rule-antecedents form)) [(rule-consequent form)])
+        (and (= ist-functor h) (= 3 n))    [(nth form 2)]
+        (unknown? form)                    [(second form)]
+        (stored-sentence? form)            [(second form)]
+        (monotonic-read? form)             [(second form)]
+        (there-exists? form)               [(nth form 2)]
+        (head-exists? form)                [(head-exists-body form)]
+        (and (forall? form) (implies? (nth form 2)))
+        (let [body (nth form 2)]
+          (into (vec (rule-antecedents body)) [(rule-consequent body)]))
+        (aggregate? form)                  [(aggregate-body form)]
+        (and (contains? '#{bravely cautiously} h) (= 2 n)) [(second form)]
+        :else nil))))
+
+(defn- formula-wrapper-problem
+  "The `:shape` problem of the first `(set/monotonic …)` or `(set/inert …)` at a formula
+  position of `form`, or nil.  A literal's arguments are terms, so a wrapper inside one —
+  a `(Quote …)` mention included — states no assertion's strength.  A vector holds the
+  conjuncts of an `exceptWhen` query."
+  [form]
+  (cond
+    (vector? form) (some formula-wrapper-problem form)
+    (and (sequential? form) (seq form))
+    (or (misplaced-wrapper-problem form)
+        (some formula-wrapper-problem (formula-children form)))))
+
+(defn- nested-wrapper-problem
+  "`misplaced-wrapper-problem` of the first form at a formula position of `form`, `form`
+  included, that is a `(set/monotonic …)` or a `(set/inert …)`, or nil.  A top-level
+  `(ist Ctx S)` answers nil: every entry point reads S as a whole sentence of its own,
+  and walks it then."
+  [form]
+  (when-not (and (sequential? form) (= ist-functor (first form)))
+    (formula-wrapper-problem form)))
+
+(defn- walk-exception-strength
+  "`[form monotonic? problem]` — `form` with a `(set/monotonic …)` taken off every
+  `exceptWhen` query on its wrapper chain, whether one was there, and the `:shape`
+  problem the chain is refused with: a malformed query wrapper, or a
+  `nested-wrapper-problem` anywhere else on the chain or inside the sentence it ends at.
+  Two `exceptWhen`s written together conjoin into one meta-sentex, so a wrapper on either
+  query says the whole exception is known-true."
+  [form]
+  (if (and (sequential? form) (seq form))
+    (let [h (first form)]
+      (cond
+        (and (= h except-wrapper) (= 3 (count form)))
+        (let [q     (second form)
+              w     (strength-wrapped q)
+              bad?  (= ::malformed w)
+              mono? (vector? w)
+              q'    (if mono? (first w) q)
+              [inner inner-mono? inner-problem] (walk-exception-strength (nth form 2))]
+          [(list except-wrapper q' inner)
+           (or mono? inner-mono?)
+           (or (when bad?
+                 {:type :shape :sentence form
+                  :message (str "(" strength-wrapper " …) on an exceptWhen query wraps"
+                                " exactly one query, got " (dec (count q)) ": "
+                                (pr-str q))})
+               (nested-wrapper-problem q')
+               inner-problem)])
+
+        (or (= h default-rule-wrapper)
+            (= h assumption-rule-wrapper)
+            (contains? modifier-wrappers h)
+            (contains? constraint-rule-wrappers h)
+            (contains? rule-direction-wrappers h))
+        (let [[inner mono? problem] (walk-exception-strength (second form))]
+          [(list h inner) mono? problem])
+
+        :else [form false (nested-wrapper-problem form)]))
+    [form false nil]))
+
+(defn exception-strength-problem
+  "The `:shape` problem a malformed strength wrapper on an `exceptWhen` query, or a
+  `(set/monotonic …)` / `(set/inert …)` elsewhere on the wrapper chain or inside the
+  sentence, is refused with, or nil.  A value for `check`, and the `ex-info`
+  `peel-exception-strength` throws — so the two entry points refuse the same input in the same words, differing only in the
+  delivery."
+  [form]
+  (nth (walk-exception-strength form) 2))
+
+(defn peel-exception-strength
+  "`[sentence monotonic?]`: `sentence` with the strength wrapper taken off its `exceptWhen`
+  query, and the class that wrapper stated for the exception alone.  `assert` passes one
+  `opts` to both halves of an `(exceptWhen Q R)`, which cannot state a known-true exception on
+  a default rule.  Nothing below the assert entry point sees the wrapper.  A sentence with no
+  wrapper is returned as the same object."
+  [sentence]
+  (let [[peeled mono? problem] (walk-exception-strength sentence)]
+    (when problem
+      (throw (ex-info (:message problem) (dissoc problem :message))))
+    (if mono? [peeled true] [sentence false])))
 
 ;; ---- what a deferred literal reads, and what it writes -------------------
 ;; The input/output split the closure check, `rules/post-join-literals` and the join's

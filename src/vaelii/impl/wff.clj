@@ -114,9 +114,9 @@
   (shaped-problems (= 2 (count s)) "sibling_disjoint takes one argument" "sibling_disjoint marks a collection" [c]))
 
 (defn type-pair-problems
-  "`(orthogonal a b)` and `(siblingDisjointException a b)`: two arguments, neither an
-  individual.  One type named twice is a clash `decide.related` reports, not a refusal
-  (docs/taxonomy.md, \"Disjointness\")."
+  "`(orthogonal a b)`, `(siblingDisjointException a b)` and `(diachronicallyDisjoint a b)`:
+  two arguments, neither an individual.  One type named twice is a clash `decide.related`
+  reports, not a refusal (docs/taxonomy.md, \"Disjointness\")."
   [_ [f a b :as s] _context]
   (shaped-problems (= 3 (count s)) (str f " takes two arguments") (str f " relates types") [a b]))
 
@@ -311,7 +311,7 @@
   "The role of a `rewriteOf` argument for the same-role check (docs/equality.md,
   \"Merging predicates and types\"):
 
-    :individual   CapitalCamelCase (Muffet, Tom)
+    :individual   CapitalCamelCase, underscores allowed (Muffet, Tom)
     :predicate    camelCase, not a valid type (bornIn, parentOf)
     :type         snake_case, not a valid predicate (physical_object)
     :either       a bare lowercase word (dog, canine), compatible with any non-individual

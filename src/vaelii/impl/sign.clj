@@ -12,6 +12,7 @@
             [vaelii.impl.observe :as observe]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
+            [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.prover :as prover-types]
             [vaelii.impl.types.reasoning :as reasoning]))
 
@@ -175,50 +176,58 @@
 
 ;; ---- reading the KB into a state and a constraint list -------------------
 
-(defn- believed
-  "Every `[handle arg…]` for which `(pred arg…)` is believed at `context`,
-  every argument a ground term.  `vars` names one variable per argument."
-  [kb context pred & vars]
-  (for [[h b] (res/matches-visible kb (apply list pred vars) context)
-        :let  [args (mapv #(get b %) vars)]
-        :when (every? sx/plain-symbol? args)]
-    (into [h] args)))
+(def ^:private source-arities
+  "The arity each sign source is stated at."
+  '{signOf 2, trendOf 2, derivativeOf 2, greaterInMagnitudeThan 2
+    qualitativeSum 3, qualitativeDifference 3, qualitativeProduct 3})
 
-(defn- stated-values
-  "Every `(signOf Q S)` and `(trendOf Q S)` believed at `context`, as the starting state.  Two
+(defn- believed-facts
+  "Every `[handle body]` of a believed sign source visible from `context`, every argument
+  a ground term."
+  [kb context]
+  (into []
+        (mapcat (fn [pred]
+                  (let [vars (take (source-arities pred) '[?a ?b ?q])]
+                    (for [[h b] (res/matches-visible kb (apply list pred vars) context)
+                          :let  [args (mapv #(get b %) vars)]
+                          :when (every? sx/plain-symbol? args)]
+                      [h (list* pred args)]))))
+        (nm/by-print-key sign-sources)))
+
+(defn- stated-values-of
+  "The starting state from the `(signOf Q S)` and `(trendOf Q S)` facts of `facts`.  Two
   stated values that disagree narrow the key to the empty set."
-  [kb context]
-  (reduce (fn [st [pred h q s]]
-            (if-let [v (sign-of-value s)]
-              (let [k [(attribute-of pred) q], [cur sup] (get st k [all-signs #{}])]
-                (assoc st k [(set/intersection cur #{v}) (conj sup h)]))
-              st))
+  [facts]
+  (reduce (fn [st [h body]]
+            (let [[pred q s] body]
+              (if-let [v (sign-of-value s)]
+                (let [k [(attribute-of pred) q], [cur sup] (get st k [all-signs #{}])]
+                  (assoc st k [(set/intersection cur #{v}) (conj sup h)]))
+                st)))
           {}
-          (for [pred (nm/by-print-key sign-predicates)
-                t    (believed kb context pred '?q '?s)]
-            (cons pred t))))
+          (filter #(contains? '#{signOf trendOf} (first (second %))) facts)))
 
-(defn- dominance
-  "`(fn [a b] → {:side :left|:right :support #{handle}} | nil)`: which of two addends a
-  stored `greaterInMagnitudeThan` names the larger, and its handles.  A pair stated both
-  ways round answers `:left`."
-  [kb context]
-  (let [by-pair (reduce (fn [m [h a b]] (update m [a b] (fnil conj #{}) h))
-                        {} (believed kb context 'greaterInMagnitudeThan '?a '?b))]
+(defn- dominance-of
+  "`(fn [a b] → {:side :left|:right :support #{handle}} | nil)` over the
+  `greaterInMagnitudeThan` facts of `facts`: which of two addends a stored comparison names
+  the larger, and its handles.  A pair stated both ways round answers `:left`."
+  [facts]
+  (let [by-pair (reduce (fn [m [h [_ a b]]] (update m [a b] (fnil conj #{}) h))
+                        {} (filter #(= 'greaterInMagnitudeThan (first (second %))) facts))]
     (fn [a b]
       (cond
         (seq (get by-pair [a b])) {:side :left  :support (get by-pair [a b])}
         (seq (get by-pair [b a])) {:side :right :support (get by-pair [b a])}
         :else                     nil))))
 
-(defn- arithmetic-constraints
-  "One constraint per believed arithmetic relation, its comparison read once here.  The
+(defn- arithmetic-constraints-of
+  "One constraint per arithmetic fact of `facts`, its comparison read once here.  The
   comparison's handles are support only for inputs whose result it decides: never a
   product's, and a sum's only when its addends' signs can be opposite."
-  [kb context dominant]
-  (for [pred      (nm/by-print-key arithmetic-predicates)
-        [h x y q] (believed kb context pred '?a '?b '?q)
-        :let      [dom (dominant x y)]]
+  [facts dominant]
+  (for [[h [pred x y q]] facts
+        :when (contains? arithmetic-predicates pred)
+        :let  [dom (dominant x y)]]
     {:key        [pred x y q]
      :in         [[:sign x] [:sign y]]
      :out        [:sign q]
@@ -230,10 +239,12 @@
                      (when (not= (combined pred sx sy (:side dom)) (combined pred sx sy nil))
                        (:support dom))))}))
 
-(defn- derivative-constraints
-  "Two constraints per believed `(derivativeOf R Q)`: R's sign to Q's trend, and back."
-  [kb context]
-  (for [[h r q] (believed kb context 'derivativeOf '?a '?b)
+(defn- derivative-constraints-of
+  "Two constraints per `(derivativeOf R Q)` fact of `facts`: R's sign to Q's trend, and
+  back."
+  [facts]
+  (for [[h [pred r q]] facts
+        :when (= 'derivativeOf pred)
         [from to tag] [[[:sign r] [:trend q] :down] [[:trend q] [:sign r] :up]]]
     {:key     ['derivativeOf r q tag]
      :in      [from]
@@ -247,24 +258,32 @@
   [cs]
   (nm/sort-by-content-key (comp nm/print-key :key) compare cs))
 
+(defn- reading-of-facts
+  "The sign reading of `facts`, each `[handle body]`: the stated values, the arithmetic and
+  derivative constraints, and the magnitude comparisons, resolved."
+  [facts]
+  (let [dominant (dominance-of facts)
+        cs       (constraint-order (concat (arithmetic-constraints-of facts dominant)
+                                           (derivative-constraints-of facts)))
+        stated   (stated-values-of facts)]
+    {:state (resolve-state* stated cs) :stated stated :cs cs}))
+
 ;; ---- the reading, resident on the KB -------------------------------------
 
 (defn- build-reading
   "The believed sign facts of `context` resolved, as `{:state … :inconsistent? …}`, with
   the stated values `:stated` and the constraints `:cs` it resolved from."
   [kb context]
-  (let [dominant (dominance kb context)
-        cs       (constraint-order (concat (arithmetic-constraints kb context dominant)
-                                           (derivative-constraints kb context)))
-        stated   (stated-values kb context)
-        state    (resolve-state* stated cs)]
+  (let [{:keys [state stated cs]} (reading-of-facts (believed-facts kb context))]
     {:state state :inconsistent? (inconsistent-state? state) :stated stated :cs cs}))
 
 (defn- held-reading
   "`build-reading` of `context`, cached on the KB's `:qcn` atom and keyed by
-  `observe/change-clock`, as `qcn-kb/read-network` is."
+  `observe/change-clock` and the reading (`tax/*network-belief*`), as
+  `qcn-kb/read-network` is."
   [kb context]
-  (observe/cached (:clock kb) (reasoning/qcn kb) [::reading context] (fn [_stale] (build-reading kb context))))
+  (observe/cached (:clock kb) (reasoning/qcn kb) [::reading context tax/*network-belief*]
+                  (fn [_stale] (build-reading kb context))))
 
 (defn reading
   "The resolved sign state visible from `context`, or `:inconsistent` when the facts
@@ -286,6 +305,22 @@
              (into {} (for [[[a q] [signs]] state :when (= a attribute)]
                         [q (into #{} (map value-of-sign) signs)])))]
     {:consistent? (not inconsistent?) :signs (by :sign) :trends (by :trend)}))
+
+(defn stronger-unsat?
+  "Is the sign region `region` unsatisfiable from its strictly stronger members alone?
+  A member is strictly stronger when its class is `:monotonic` or it is forced-monotonic
+  (`class-of`, `forced?`).  The region's facts are its members' stored sentences
+  (`sentence-of`), resolved as one reading."
+  [region class-of forced? sentence-of]
+  (let [strong? (fn [h] (or (= :monotonic (class-of h)) (forced? h)))
+        facts   (into []
+                      (keep (fn [h]
+                              (when (strong? h)
+                                (let [s (sentence-of h)]
+                                  (when (seq? s) [h s])))))
+                      (:members region))]
+    (and (seq facts)
+         (inconsistent-state? (:state (reading-of-facts facts))))))
 
 (defn unsatisfiable-regions
   "The conflicted regions of the sign facts visible from `context`: each connected

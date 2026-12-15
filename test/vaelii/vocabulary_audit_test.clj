@@ -156,13 +156,6 @@
     (is (not (v/ask? kb (list 'not (list p t)) 'CxUniverse))
         (str t " is a member of " p ", so its extent does not refute it"))))
 
-;; A test asserting the special-predicate table and the classification agree stood here and is gone.  It walked
-;; `special/entries` asserting no functor with an arm was classified inert — which is
-;; `audit`'s `:contradicted` restated, and the test above already asserts that empty.  The
-;; half of it that was about two hand-written lists agreeing went with the hand-kept list: the
-;; prose now sits on the term's own declaration and the class is read off that entry's
-;; facets, so there is no second list for the table to disagree with.
-
 (tu/deftest-kb the-two-new-constraints-are-on-the-enforced-side
   ;; Ties the implementations in `constraint-vocabulary-test` to the classification, so removing
   ;; one and leaving the claim is a failing test rather than a stale sentence.

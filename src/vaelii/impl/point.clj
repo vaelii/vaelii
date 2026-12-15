@@ -8,12 +8,14 @@
   docs/time.md and docs/qcn.md."
   (:require [clojure.set :as set]
             [vaelii.impl.graph :as graph]
+            [vaelii.impl.naming :as nm]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.qcn :as qcn]
             [vaelii.impl.qcn-kb :as qkb]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.stp :as stp]
+            [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.timepoint :as tp]
             [vaelii.impl.types.prover :as prover-types]))
 
@@ -101,15 +103,34 @@
              [hs a b den]))]
     (when (seq (:net r)) r)))
 
+(defn- point-narrowing
+  "What the point network reads from the KB, merged.  One reader is the Allen facts'
+  endpoint constraints (`allen-fact-constraints`).  Another is the point equalities a
+  believed `time_point` membership states (`tp/moment-constraints`).  The third is the
+  extent of each symbol thing among `nodes` or the endpoints those two name that no
+  membership covers (`tp/extent-constraints`)."
+  [kb context nodes]
+  (let [covered (tp/moment-memberships kb context)
+        allen   (allen-fact-constraints kb context)
+        moments (tp/moment-constraints covered)
+        nodes   (into (set nodes) (concat (qkb/nodes (:net allen)) (qkb/nodes (:net moments))))]
+    (stp/merge-narrowings [allen moments
+                           (tp/extent-constraints kb context nodes covered)])))
+
 (def instants
   "The point algebra as a `vaelii.impl.qcn-kb` calculus, with `timepoint/constraints-over`
-  as its node-set narrowing and `allen-fact-constraints` as its stated-fact one."
+  as its node-set narrowing and `point-narrowing` as its KB-reading one.  A `time_point`
+  membership moves the network, so its predicate is a source, a reader context and a
+  replacing source: its arrival turns a symbol thing's assumed extent into its point
+  equalities.  A `temporal` membership moves the support of a symbol thing's extent, so it
+  is a source."
   (qkb/calculus :point point-algebra instant-denotation
-                {:fn         allen-fact-constraints
-                 :over-nodes tp/constraints-over
-                 :node?      tp/node-term?
-                 :sources    (set (keys stp/interval-denotation))
-                 :contexts   (set (keys stp/interval-denotation))}))
+                {:fn                point-narrowing
+                 :over-nodes        tp/constraints-over
+                 :node?             tp/node-term?
+                 :sources           (into #{'time_point 'temporal} (keys stp/interval-denotation))
+                 :contexts          (into #{'time_point} (keys stp/interval-denotation))
+                 :replacing-sources #{'time_point}}))
 
 (defn unsatisfiable-regions
   "The conflicted regions of the point network visible from `context`.  The graph has an
@@ -137,6 +158,209 @@
                          :pairs   (qcn/unsatisfiable-pairs sub point-algebra)
                          :members (into #{} (mapcat #(get support %)) (keys sub))})))))
           @found)))
+
+;; ---- the defeat verdict ---------------------------------------------------
+
+(defn- fact-constraints
+  "The constraints the stored fact `sentence` puts on the point network, as `[[a b]
+  relations]` pairs: an instant predicate's denotation on its two arguments, or an
+  interval fact's four endpoint comparisons (`stp/endpoint-signature`, as
+  `allen-fact-constraints` reads them).  Empty for a fact the point network reads another
+  way, a calendar moment or a fact of no calculus."
+  [sentence]
+  (let [body (sx/underlying-body sentence)]
+    (when (and (sequential? body) (= 3 (count body)) (symbol? (first body)))
+      (let [[f a b] body
+            neg?    (sx/negative? sentence)]
+        (cond
+          (contains? instant-denotation f)
+          (let [den (instant-denotation f)]
+            [[[a b] (if neg? (set/difference all-relations den) den)]])
+
+          (and (contains? stp/interval-denotation f) (not neg?))
+          (let [den  (stp/interval-denotation f)
+                ends #(vector (tp/point :start %) (tp/point :end %))]
+            (for [[k [p q]] (stp/endpoint-gaps (ends a) (ends b))
+                  :let [rels (into #{} (map #(get-in stp/endpoint-signature [% k])) den)]]
+              [[p q] rels])))))))
+
+(defn- region-narrowing
+  "The narrowing's constraints on the region's `nodes` beyond the stored facts: the Allen
+  facts' endpoint constraints (`allen`), the six equalities of each covered symbol a
+  membership in `handles` names, and `extents` (`timepoint/moment-constraints`,
+  `timepoint/extent-constraints`).  `covered` and `allen` are read at the network label.
+  A pair is kept when one of its support handles is in `handles`."
+  [nodes covered allen extents handles]
+  (let [in-region? (fn [[a b]] (and (contains? nodes a) (contains? nodes b)))
+        moments     (tp/moment-constraints
+                     (into {}
+                           (keep (fn [[x hs]]
+                                   (let [ks (set/intersection hs handles)]
+                                     (when (seq ks) [x ks]))))
+                           covered))
+        merged      (stp/merge-narrowings [allen moments extents])
+        kept?       (fn [[a b :as pair]]
+                      (and (in-region? [a b])
+                           (seq (set/intersection (get (:support merged) pair #{}) handles))))]
+    (some-> merged
+            (update :net #(select-keys (or % {}) (filter kept? (keys %))))
+            (update :support #(select-keys (or % {}) (filter kept? (keys %)))))))
+
+(defn- pair-constraints
+  "`{[a b] {:rels #{relation} :handles #{handle}}}` over the facts `handles` and the
+  narrowing `narrowed`: each fact's constraint intersected into its pair and its converse
+  into the reverse pair, each of the narrowing's pairs intersected in beside them, and the
+  support of both unioned.  A narrowing support handle counts only when `handles` names
+  it."
+  [handles sentence-of narrowed]
+  (let [base (reduce
+              (fn [m h]
+                (reduce
+                 (fn [m [[a b] rels]]
+                   (let [conv (converse-set rels)]
+                     (-> m
+                         (update [a b] (fn [c] {:rels    (set/intersection (:rels c all-relations) rels)
+                                                :handles (conj (:handles c #{}) h)}))
+                         (update [b a] (fn [c] {:rels    (set/intersection (:rels c all-relations) conv)
+                                                :handles (conj (:handles c #{}) h)})))))
+                 m (fact-constraints (sentence-of h))))
+              {} handles)]
+    (reduce-kv
+     (fn [m pair rels]
+       (update m pair
+               (fn [c] {:rels    (set/intersection (:rels c all-relations) rels)
+                        :handles (into (:handles c #{})
+                                       (set/intersection (get (:support narrowed) pair #{})
+                                                         handles))})))
+     base
+     (:net (or narrowed {})))))
+
+(defn- order-edges
+  "The directed order edges the constraint on the pair `pair` makes: `a → b` when the pair
+  rules out `:after`, `b → a` when it rules out `:before`.  An edge is strict when the
+  pair rules out `:equal` too."
+  [[a b :as pair] {:keys [rels handles]}]
+  (cond-> []
+    (not (contains? rels :after))
+    (conj {:from a, :to b, :pair pair, :strict? (not (contains? rels :equal)), :handles handles})
+    (not (contains? rels :before))
+    (conj {:from b, :to a, :pair pair, :strict? (not (contains? rels :equal)), :handles handles})))
+
+(defn- edge-key
+  "The content key of the edge `e`, a string, which orders the edges of one node
+  deterministically."
+  [sentence-of e]
+  (nm/print-key (nm/sort-by-content-key identity (map sentence-of (:handles e)))))
+
+(defn- shortest-strict-cycle
+  "The fewest-edge cycle through the edge `e` in `adj`, holding at least one strict edge,
+  as `{:handles :pairs :edges :walk}`, `:walk` the cycle's `[from to pair]` edges in
+  order, or nil.  Breadth-first over `[node strict?]`, the edges of a node in content
+  order, so the cycle a tie between equal lengths answers is the one whose sentences sort
+  first."
+  [adj e]
+  (let [start (:to e)
+        goal  (:from e)]
+    (loop [queue (conj clojure.lang.PersistentQueue/EMPTY
+                       [start (boolean (:strict? e)) (:handles e) #{(:pair e)} 0
+                        [[(:from e) (:to e) (:pair e)]]])
+           seen  #{[start (boolean (:strict? e))]}]
+      (when-let [[node strict? handles pairs depth walk] (peek queue)]
+        (if (and (= node goal) strict?)
+          {:handles handles :pairs pairs :edges (inc depth) :walk walk}
+          (let [nexts (for [x (get adj node [])
+                            :let [s (boolean (or strict? (:strict? x)))]
+                            :when (not (contains? seen [(:to x) s]))]
+                        [(:to x) s (into handles (:handles x)) (conj pairs (:pair x)) (inc depth)
+                         (conj walk [(:from x) (:to x) (:pair x)])])]
+            (recur (into (pop queue) nexts) (into seen (map (fn [[n s _ _ _ _]] [n s]) nexts)))))))))
+
+(defn- strict-without?
+  "Does the cycle `c`'s walk remain a strict cycle over `adj`, the stronger facts' edges?
+  Every edge of the walk must exist there and one must be strict.  When it does, the
+  stronger facts alone are already unsatisfiable and the member the cycle was searched for
+  does not decide the conflict."
+  [adj c]
+  (let [edges (map (fn [[from to pair]]
+                     (some #(when (and (= (:to %) to) (= (:pair %) pair)) %)
+                           (get adj from [])))
+                   (:walk c))]
+    (and (every? some? edges) (boolean (some :strict? edges)))))
+
+(defn- member-cycles
+  "The shortest conflict through the member `m` over the stronger members `stronger`: a
+  pair the facts make unsatisfiable as written, else the shortest strict cycle through an
+  edge `m` supports.  `narrowing-of` answers the point network's narrowing constraints
+  over a handle set.  A conflict is skipped when the stronger facts give it without `m`,
+  since `m` then does not decide it: an empty pair that is empty without `m`, or a cycle
+  whose walk stays strict over the stronger facts alone."
+  [m stronger sentence-of narrowing-of]
+  (let [subset  (conj stronger m)
+        pairs   (pair-constraints subset sentence-of (narrowing-of subset))
+        without (pair-constraints stronger sentence-of (narrowing-of stronger))
+        rels-of (fn [m pair] (if-let [c (get m pair)] (:rels c) all-relations))
+        m?      #(contains? (:handles %) m)
+        narrows? (fn [pair] (not= (rels-of pairs pair) (rels-of without pair)))
+        empty-pairs (for [[pair c] pairs
+                          :when (and (empty? (:rels c)) (m? c) (narrows? pair)
+                                     (seq (rels-of without pair)))]
+                      {:handles (:handles c) :pairs #{pair} :edges 1})
+        edges   (->> (mapcat (fn [[pair c]] (order-edges pair c)) pairs)
+                     (sort-by (juxt (comp nm/print-key :from) (comp nm/print-key :to)
+                                    (comp boolean :strict?) #(edge-key sentence-of %))))
+        adj     (reduce (fn [m e] (update m (:from e) (fnil conj []) e)) {} edges)
+        without-adj (reduce (fn [m e] (update m (:from e) (fnil conj []) e)) {}
+                            (mapcat (fn [[pair c]] (order-edges pair c)) without))
+        cycles  (when (empty? empty-pairs)
+                  (for [e edges
+                        :when (m? e)
+                        :let [c (shortest-strict-cycle adj e)]
+                        :when c
+                        :when (not (strict-without? without-adj c))]
+                    c))
+        all     (concat empty-pairs cycles)]
+    (when (seq all)
+      (first (sort-by (fn [{:keys [handles edges]}]
+                        [edges
+                         (nm/print-key (nm/sort-by-content-key identity (map sentence-of handles)))])
+                      all)))))
+
+(defn defeat-cycles
+  "The defeat verdict of a point region over its members `members` and grounds `grounds`:
+  for each `:default` member not forced-monotonic, the shortest conflict through it over
+  the region's strictly stronger facts (`member-cycles`), as `[{:loser handle :members
+  #{handle}}]`.  `region` is the region `unsatisfiable-regions` read, its `:nodes` cutting
+  the constraints searched.  The search reads the stored facts and the point network's
+  narrowing at the network label.  `class-of` reads a handle's defeat-class, `forced?`
+  whether it is forced-monotonic, and `sentence-of` its stored sentence.  A member whose
+  conflicts all need another `:default` member stays believed."
+  [kb context region members grounds class-of forced? sentence-of]
+  (let [all     (into (set members) grounds)
+        strong  (into #{} (filter (fn [h] (or (= :monotonic (class-of h)) (forced? h)))) all)
+        weak    (into [] (comp (remove strong)
+                               (remove forced?)
+                               (filter #(= :default (class-of %))))
+                      members)
+        nodes   (or (:nodes region) #{})
+        covered (binding [tax/*network-belief* true] (tp/moment-memberships kb context))
+        allen   (binding [tax/*network-belief* true] (allen-fact-constraints kb context))
+        extents (binding [tax/*network-belief* true]
+                  (tp/extent-constraints kb context nodes covered))
+        narrowing-of (memoize (fn [hs] (region-narrowing nodes covered allen extents hs)))
+        strong-net (into {}
+                         (map (fn [[pair c]] [pair (:rels c)]))
+                         (pair-constraints strong sentence-of (narrowing-of strong)))
+        strong-alone? (and (seq strong-net)
+                           (= :inconsistent
+                              (qcn/path-consistent strong-net (qkb/nodes strong-net) point-algebra)))]
+    (if strong-alone?
+      []
+      (into []
+            (keep (fn [m]
+                    (when-let [c (member-cycles m (disj strong m) sentence-of narrowing-of)]
+                      {:loser    m
+                       :members  (set/intersection (set members) (:handles c))})))
+            (nm/sort-by-content-key sentence-of weak)))))
 
 (defn possible-point-relations
   "The base relations still possible between instants `i1` and `i2` given everything

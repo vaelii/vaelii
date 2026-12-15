@@ -226,9 +226,9 @@ rejection messages: [`docs/naming.md`](docs/naming.md).
 | Role | Convention | Example |
 |------|-----------|---------|
 | predicate | camelCase, lowercase-initial | `parentOf`, `genl`, `arg` |
-| individual | CapitalCamelCase | `Muffet`, `Tom` |
+| individual | CapitalCamelCase, underscores and hyphens allowed | `Muffet`, `South-Pole` |
 | type | snake_case, a **unary** predicate | `dog`, `physical_object` |
-| context | `Cx` followed by CapitalCamelCase | `CxWell`, `CxUniverse` |
+| context | `Cx` followed by CapitalCamelCase, underscores and hyphens allowed | `CxWell`, `CxUniverse` |
 
 What follows from it:
 
@@ -238,6 +238,9 @@ What follows from it:
   one-place predicate, so `(lives_in ?x cold_place)` is refused — write `livesIn`. A
   bare lowercase word (`dog`, `likes`) is both a predicate and a type name; arity
   decides and nothing is refused.
+- **`Cx` and `Fn` are markers.** A name starting with `Cx` must be a context and a name
+  ending in `Fn` must be function-spelled; a name carrying either marker without its
+  pattern names no role, and `assert` refuses it.
 - **Every literal is checked**, not just the outermost one: a rule's consequent and an
   `exceptWhen` query are held to the same invariants as a fact.
 - **A non-ground fact is refused.** `(mortal ?x)` asserts nothing — write a universal

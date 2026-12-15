@@ -184,7 +184,9 @@ an answer a rule expansion produces whose sentence names a stored sentex the JTM
 defeated, visible from the query's context, is dropped: level 7 climbs *reach* over level
 6 without ever climbing past belief ([inference.md](inference.md), "Answers belief has
 already decided against"). Retract the defeater and the datum revives, and level 7
-answers it again with nothing else having changed.
+answers it again with nothing else having changed. The same holds for a conclusion the
+argument declarations hold inert, which level 7 drops as `prove` does
+([argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)).
 
 ## Operators
 

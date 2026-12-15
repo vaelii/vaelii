@@ -18,6 +18,7 @@
             [vaelii.core :as v]
             [vaelii.host.guard :as guard]
             [vaelii.host.serve :as serve]
+            [vaelii.impl.config :as config]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.taxonomy :as tax]
@@ -152,7 +153,7 @@
       (is (re-find #"<a[^>]*href=\"/term\?q=thing\"" body)))
     (testing "a node with subtypes is a disclosure that fetches its own children"
       ;; `acausal` is a direct subtype of `thing`, so it is on the first level, and it has
-      ;; `acausal_event` under it, so it is a node with children rather than a leaf.  It
+      ;; `time` under it, so it is a node with children rather than a leaf.  It
       ;; also sorts early: the first level is paged at 50, and a node late in the
       ;; alphabet falls off that page whenever the vocabulary grows a direct subtype —
       ;; which `VAELII_ASSERTIVE_ARG_TYPES=1` does by minting one per declared type
@@ -1002,6 +1003,12 @@
           b (rows 0)]
       (is (= a b) "the same request twice is the same rows in the same order"))))
 
+(deftest a-comment-marks-up-an-underscored-name-as-a-term
+  (is (#'web/term-shaped? "Baby_Penguin"))
+  (is (#'web/term-shaped? "CxStory_Time"))
+  (is (#'web/term-shaped? "South-Pole"))
+  (is (not (#'web/term-shaped? "Penguin")) "no interior capital, no underscore and no hyphen"))
+
 ;; ---- the concept graph at the top of a term page ------------------------
 ;;
 ;; It renders **live** — no route, no click, no state — so the claims to hold are that it
@@ -1297,7 +1304,7 @@
   checked and only the rendered document has them."
   [body]
   ;; `(?s)` because the content is the newlines being checked, and `.` does not cross one
-  (some-> (re-find #"(?s)<span class=\"sx-rule\">(.*?)<span class=\"cx-in\"> in </span><a class=\"sx t-context\"" body)
+  (some-> (re-find #"(?s)<span class=\"sx-rule\">(.*?)<span class=\"cx-in\"> ∈ </span><a class=\"sx t-context\"" body)
           second
           (str/replace #"<[^>]+>" "")
           (str/replace #"&quot;" "\"")
@@ -1354,16 +1361,16 @@
       (is (nil? (#'web/comment-formula known? "(the default)")))
       (is (= '(dog ?x) (#'web/comment-formula known? "(dog ?x)"))))))
 
-(deftest a-row-is-a-circle-and-a-sentence
-  ;; Every case the badge distinguishes is one colour, so a word beside it says the
-  ;; colour twice: `backward rule` next to the purple circle adds nothing to a reader who
-  ;; has the scale and is two words of noise to one reading the sentence.  The reading
+(deftest a-row-is-a-badge-and-a-sentence
+  ;; Every case the badge distinguishes is one shape and one colour, so a word beside it
+  ;; says them twice.  `backward rule` next to the purple square adds nothing to a reader
+  ;; who has the scale and is two words of noise to one reading the sentence.  The reading
   ;; stays in the `title`, where it costs the row nothing.
   (let [body (:body (GET "/term" "q=dog"))]
-    (is (not (re-find #"badge-kind|badge-h" body)) "no words beside the circle")
+    (is (not (re-find #"badge-kind|badge-h" body)) "no words beside the badge")
     (is (re-find #"title=\"default premise · #\d+\"" body) "the reading is the title's")
     (is (re-find #"title=\"derived · #\d+\"" (:body (GET "/term" "q=Tweety")))))
-  (testing "a rule's direction is the title's too, and the circle's colour"
+  (testing "a rule's direction is the title's too, and the badge's colour"
     (let [body (:body (GET "/term" "q=heavierThan"))]
       (is (re-find #"title=\"backward rule · #\d+\"" body))
       (is (re-find #"badge badge-backward" body))))
@@ -1617,9 +1624,6 @@
   (mapv #(str "kid_" %) "abcdefghijkl"))
 
 (deftest a-capped-row-draws-the-same-terms-whatever-order-they-were-asserted-in
-  ;; Two KBs holding the same twelve `genl` edges, asserted forwards and backwards.  The
-  ;; row draws eight of the twelve, and which eight is a property of the knowledge, not of
-  ;; the order the index hands the children back in.
   (let [hub   'cap_hub
         drawn (fn [kids]
                 (tu/with-cleared-kb [kb tu/isolated-fresh]
@@ -2072,17 +2076,17 @@
         (is (str/includes? (first labels) (str concludedRel)))))))
 
 (tu/deftest-kb a-sentex-circle-is-coloured-by-what-the-sentex-is
-  ;; colour is the whole of the badge now — no glyph to read — so the class that carries
-  ;; the colour is the assertion.  Negation outranks strength: a reader who misses a `not`
-  ;; has the sentex backwards
+  ;; the class that carries the colour is the assertion; the glyph class beside it is
+  ;; `the-badge-class-names-the-family-the-fill-and-the-mark`'s.  Negation outranks
+  ;; strength: a reader who misses a `not` has the sentex backwards
   (tu/with-terms [likes TmpL TmpM CxCircle]
     (v/assert kb (list likes TmpL TmpM) CxCircle {:strength :monotonic})
     (v/assert kb (list likes TmpM TmpL) CxCircle)
     (v/assert kb (list 'not (list likes TmpL TmpL)) CxCircle {:strength :monotonic})
     (let [body (:body (GET "/term" (str "q=" TmpL)))]
-      (is (re-find #"class=\"badge badge-monotonic\"" body) "known true is white")
-      (is (re-find #"class=\"badge badge-default\"" body) "a default is yellow")
-      (is (re-find #"class=\"badge badge-neg\"" body)
+      (is (re-find #"class=\"badge badge-monotonic\b" body) "known true is white")
+      (is (re-find #"class=\"badge badge-default\b" body) "a default is yellow")
+      (is (re-find #"class=\"badge badge-neg\b" body)
           "and a negation is red whatever its strength")
       (is (not (re-find #"badge-fact|badge-rule" body))
           "the kind/origin classes the glyph needed are gone"))))
@@ -2092,10 +2096,10 @@
     (v/assert-rule kb [(list aR '?x)] (list cR '?x) CxRing {:direction :forward})
     (v/assert kb (list aR TmpR) CxRing)
     (let [body (:body (GET "/term" (str "q=" TmpR)))]
-      (is (re-find #"class=\"badge badge-derived badge-open\"" body)
+      (is (re-find #"class=\"badge badge-derived [^\"]*badge-open\"" body)
           "what the engine worked out is green, and a ring rather than a fill"))
     (let [h (v/assert-rule kb [(list cR '?x)] (list aR '?x) CxRing {:direction :inert})]
-      (is (re-find #"class=\"badge badge-inert\"" (:body (GET (str "/sentex/" h))))
+      (is (re-find #"class=\"badge badge-inert\b" (:body (GET (str "/sentex/" h))))
           "a rule that chains in neither direction carries the one circle with no hue"))))
 
 (tu/deftest-kb a-rule-circle-is-coloured-by-the-direction-it-runs
@@ -2104,9 +2108,9 @@
                              {:direction :forward-only})
           bwd (v/assert-rule kb [(list cQ '?x)] (list aQ '?x) CxDir
                              {:direction :backward})]
-      (is (re-find #"class=\"badge badge-forward\"" (:body (GET (str "/sentex/" fwd))))
+      (is (re-find #"class=\"badge badge-forward\b" (:body (GET (str "/sentex/" fwd))))
           "forward is blue")
-      (is (re-find #"class=\"badge badge-backward\"" (:body (GET (str "/sentex/" bwd))))
+      (is (re-find #"class=\"badge badge-backward\b" (:body (GET (str "/sentex/" bwd))))
           "backward is purple"))))
 
 (deftest a-picture-that-cannot-be-drawn-costs-only-the-picture
@@ -2479,14 +2483,14 @@
            (count (re-seq #"<li class=\"sx-item sx-clip\" data-h=\"\d+\" title=\"" body))
            (count (re-seq #"class=\"badge-link\"" body))))))
 
-(deftest the-legend-orders-the-terms-and-names-every-circle
+(deftest the-legend-orders-the-terms-and-names-every-badge
   (let [body  (:body (GET "/"))
         terms (re-find #"(?s)<p class=\"legend\">Terms:.*?</p>" body)]
     (is (= ["unary predicate" "binary predicate" "ternary+ predicate" "connective" "context"
             "individual" "literal" "?variable"]
            (mapv second (re-seq #"<(?:a|span) class=\"[^\"]+\">([^<]+)<" terms))))
     (doseq [hue ["forward" "backward" "both" "inert" "choice" "constraint" "solve"]]
-      (is (re-find (re-pattern (str "class=\"badge badge-" hue "\"")) body) hue))))
+      (is (re-find (re-pattern (str "class=\"badge badge-" hue "\\b")) body) hue))))
 
 (tu/deftest-kb a-justification-draws-its-rule-and-conclusion-with-their-circles
   (tu/with-terms [flies airborne Tweety]
@@ -2501,6 +2505,36 @@
           "a rule's own page names itself in words on each dependent")
       (is (re-find (link h) (:body (GET (str "/justification/" j)))) "its conclusion")
       (is (re-find (link r) (:body (GET (str "/why/" h)))) "the why tree's via"))))
+
+(tu/deftest-kb the-badge-class-names-the-family-the-fill-and-the-mark
+  (tu/with-terms [flies airborne Tweety Polly Robin CxNest]
+    (let [badge (fn [h]
+                  (some->> (GET (str "/sentex/" h))
+                           :body
+                           (re-find #"<a class=\"badge-link\"[^>]*><span class=\"([^\"]*)\"")
+                           second))
+          fact    (v/assert kb (list flies Tweety) CxNest {:strength :default})
+          rule    (v/assert-rule kb [(list flies '?x)] (list airborne '?x) 'CxUniverse
+                                 {:direction :both})
+          meta    (v/assert kb (list 'except (list 'sentexHandle fact)) CxNest)
+          neg     (v/assert kb (list 'not (list flies Polly)) CxNest {:strength :monotonic})
+          _       (v/assert kb (list flies Robin) CxNest {:strength :monotonic})
+          derived (v/handle-of kb (list airborne Robin) CxNest)]
+      (is (str/includes? (badge fact) "badge-g-e100") "a fact is a solid circle")
+      (is (str/includes? (badge derived) "badge-g-e101") "a derived fact is a ring circle")
+      (is (str/includes? (badge neg) "badge-g-e106") "a negation is a barred circle")
+      (is (str/includes? (badge rule) "badge-g-e10c") "a both-ways rule is a split square")
+      (is (str/includes? (badge rule) "badge-split"))
+      (is (str/includes? (badge meta) "badge-g-e104") "a meta-sentex is a solid diamond")
+      (is (= "badge-g-e10f"
+             (:class (#'web/badge-glyph {:antecedent 'a :engines #{:forward :backward}
+                                         :effect :derive :defeasible true :strength nil})))
+          "a derived defeasible both-ways rule is the ring split + dot"))))
+
+(deftest the-document-carries-the-font-switch
+  (is (re-find #"<html[^>]*data-font=\"vaelii\"" (:body (GET "/"))))
+  (with-redefs [config/web-font (constantly :system)]
+    (is (re-find #"<html[^>]*data-font=\"system\"" (:body (GET "/"))))))
 
 (tu/deftest-kb the-history-keeps-only-what-the-active-kb-holds
   (tu/with-terms [likes Ann Bob]
@@ -4775,13 +4809,17 @@
     [(subs body 0 i) (subs body i)]))
 
 (tu/deftest-kb the-index-section-shows-each-assertion-about-its-term-exactly-once
+  ;; Forced to the entailing reading: `(arg relP 1 kindT)` entails `(relation relP)` through
+  ;; the shipped `(arg arg 1 relation)`, so `about-term` finds 14 sentences here and 13 under
+  ;; `VAELII_ASSERTIVE_ARG_TYPES=0`, which would run two fewer assertions.
   (tu/with-terms [relP relQ kindT]
-    (exactly-once-world! kb relP relQ kindT)
-    (let [[_ index] (page-sections (:body (GET "/term" (str "q=" (name relP)))))]
-      (doseq [s (about-term kb relP)
-              :let [h (v/handle-of kb s 'CxUniverse)]]
-        (is (some? h) (pr-str s))
-        (is (= 1 (badges index h)) (str (pr-str s) " is shown once by index"))))))
+    (tu/with-entailing
+      (exactly-once-world! kb relP relQ kindT)
+      (let [[_ index] (page-sections (:body (GET "/term" (str "q=" (name relP)))))]
+        (doseq [s (about-term kb relP)
+                :let [h (v/handle-of kb s 'CxUniverse)]]
+          (is (some? h) (pr-str s))
+          (is (= 1 (badges index h)) (str (pr-str s) " is shown once by index")))))))
 
 (tu/deftest-kb the-definition-block-restates-sentences-the-index-shows
   (tu/with-terms [relP relQ kindT]

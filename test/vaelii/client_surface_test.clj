@@ -91,9 +91,6 @@
           (str op " resolves to both " (name op) " and " (name op) "!")))))
 
 (deftest the-deprecated-spellings-are-aliases-and-say-so
-  ;; Kept because a caller outside this repo may hold them, and dropping a public name is
-  ;; Breaking whatever the spelling was worth.  `!` means *irreversible* here, and an
-  ;; assertion is not.
   #_{:clj-kondo/ignore [:deprecated-var]}
   (doseq [[o n] [[#'client/assert! #'client/assert]
                  [#'client/assert-rule! #'client/assert-rule]]]
@@ -184,10 +181,8 @@
              (dissoc (vc/client "localhost" 4200) :http))))))
 
 (deftest the-client-requires-no-engine
-  ;; The reason the wrappers are generated at build time rather than macroexpanded from
-  ;; `serve/ops`: a `require` of the table would put the engine, jetty and reitit on the
-  ;; classpath of a namespace whose whole point is not needing them.  A caller extracting
-  ;; this one file gets a client, and that is a property with one way to lose it.
+  ;; A caller extracting this one file gets a client, and that is a property with one way
+  ;; to lose it.
   (let [required (->> (ns-refers 'vaelii.host.client)
                       vals
                       (into #{} (map #(ns-name (:ns (meta %))))))
@@ -195,19 +190,12 @@
     (is (empty? (filter #{'vaelii.core 'vaelii.host.serve} (into required aliased)))
         "the client reaches the engine only over HTTP")
     (testing "and what it does require is a leaf, so the independence is transitive"
-      ;; `guard` and `opts` are `clojure.string` and nothing else; a require of either
-      ;; that stopped being a leaf would be an entry point the engine could walk through later,
-      ;; without this file changing a line.
       (doseq [ns-sym '[vaelii.host.guard vaelii.impl.opts]]
         (is (every? #(re-find #"^clojure\." (str %))
                     (map (comp ns-name val) (ns-aliases ns-sym)))
             (str ns-sym " requires something beyond clojure.*"))))))
 
 (deftest a-conn-option-the-client-does-not-read-is-refused
-  ;; The silent default here is a **credential**: `:tokenn` is not an explicit nil, so
-  ;; the conn falls back to `VAELII_API_TOKEN` and a caller meaning to present something
-  ;; else — or nothing — presents the environment's token instead.  `:timeout-ms`
-  ;; misspelt is the quieter half: 30 s where a long poll was told to wait longer.
   ;; No socket opens; `client` builds a value.
   (doseq [bad [{:timeoutms 500} {:tokenn "x"} {:timeout-ms 500 :retries 3}]]
     (let [e (is (thrown? clojure.lang.ExceptionInfo (client/client "localhost" 4200 bad))
@@ -223,12 +211,7 @@
       (is (= "t" (:token c))))))
 
 (deftest a-token-no-http-header-can-carry-is-refused-without-quoting-it
-  ;; `guard/api-token` reads VAELII_API_TOKEN **untrimmed** — trimming a secret silently
-  ;; changes it — so a value carrying a trailing newline reaches the JDK, which quotes a
-  ;; rejected header value *verbatim* in the `IllegalArgumentException` it raises.  That
-  ;; message is the credential, in whatever log or reply the exception reaches, which is
-  ;; why the throw is replaced rather than left to travel.  No socket opens:
-  ;; `with-token` sets a header on a builder.
+  ;; No socket opens: `with-token` sets a header on a builder.
   (let [with-token #'client/with-token
         secret     "s3cret-token"
         builder    #(HttpRequest/newBuilder (URI/create "http://127.0.0.1:4200/op"))]
@@ -253,11 +236,7 @@
 ;; ---- what comes back off the wire ---------------------------------------
 
 (deftest a-reply-that-is-not-the-daemons-is-refused-with-a-type
-  ;; The refusal is for a body that came from something other than the daemon — a
-  ;; proxy's HTML error page, a truncated response, an EDN value that is not a reply
-  ;; map.  Read bare it surfaces as the reader's own exception, which carries no `:type`
-  ;; for a caller to catch on and no body to look at.  No socket opens: the parse is
-  ;; handed the string a response would have carried.
+  ;; No socket opens: the parse is handed the string a response would have carried.
   (let [read-reply #'client/read-reply]
     (testing "a body that does not read as EDN at all"
       (let [e (is (thrown? clojure.lang.ExceptionInfo (read-reply "{:ok true" 200)))]
@@ -278,10 +257,7 @@
       (is (= {:ok true :result 3} (read-reply (pr-str {:ok true :result 3}) 200))))))
 
 (deftest a-daemon-refusal-with-no-type-still-leaves-the-caller-one-to-catch
-  ;; The client's floor under the promise that every failure carries a `:type`
-  ;; (`docs/operations.md`): a reply from an older daemon, or from something standing in
-  ;; front of one, may carry none — and an `ex-info` with none is the one refusal a
-  ;; caller cannot discriminate on at all.  `send-edn` is redefined, so no socket opens.
+  ;; `send-edn` is redefined, so no socket opens.
   (let [conn     (client/client "localhost" 4200 {:token nil})
         data-of  (fn [reply]
                    (with-redefs [client/send-edn (fn [& _] [400 reply])]

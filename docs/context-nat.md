@@ -1,10 +1,10 @@
 # Reified-NAT contexts and structural genlCx
 
 - **Covers:** how a ground application in a sentex's context slot reifies to a
-  **context** — a `cx/` constant a sentex can be stored in and a `genlCx` node — when a read
-  names that context through the application, how a declared argument
-  ordering makes one such context a computed **spec** of another with nobody asserting the
-  edge, and when the orphan sweep collects one.
+  **context** — a `cx/` constant a sentex can be stored in and a `genlCx` node — the
+  argument declarations that type it, when a read names that context through the
+  application, how a declared argument ordering makes one such context a computed **spec**
+  of another with nobody asserting the edge, and when the orphan sweep collects one.
 - **Not here:** object-denoting NATs, which reify to a `nat/` constant that is a *term* and
   never a context → [nat.md](nat.md); the `genlCx` closure the produced edges feed →
   [contexts.md](contexts.md); the lexical conventions the roles rest on →
@@ -68,10 +68,32 @@ stored expression**, exactly as `(QuantityFn 5 Meter)` does in an object NAT
 time term's shape to decide containment: reifying it away would collapse `"2000"` into an
 opaque atom and lose the very structure the ordering needs.
 
-A consequence is that a NAT's arguments are not type-checked. `(arg CxTimeFn 2 time)`
-declares a slice's time, but `(CxTimeFn CxStory CxStory)` is stored, because the mint
-leaves the arguments alone and `assert` reads the argument types of the sentence's own
-predicate, not those of a function in a context slot.
+**The application's arguments are type-checked before it reifies.** `assert`, `assert-inert`
+and `check` read the context function's `arg` declarations, and the `genlArg`, `quotedArg`,
+`interArg` and covering forms beside them, at each argument position
+(`checks/context-application-problem`). The declarations and the argument memberships are
+read through the `genlCx` ancestors of the context the application reifies into: the
+context itself once written, each context a believed `(contextArgGenlCx F pos)` places it
+under, and CxUniverse. A declaration stated in a monad the slice is a subcontext of
+therefore binds the slice's arguments, as a sentence's declarations bind it in the context
+it is asserted in. The check runs over the spelling the slot reifies in
+(`nat/context-form`). `(arg CxTimeFn 2 time)` therefore
+refuses `(CxTimeFn CxStory CxStory)` and `(CxTimeFn CxStory 2000)` with `:arg-type`, while
+`(CxTimeFn CxStory (YearFn 2000))` stores.
+
+The check runs under the **constraint reading** whatever `VAELII_ASSERTIVE_ARG_TYPES`
+says: a context application is not stored as a sentence, so no membership is derived from
+an argument and no settle weighs one. A symbol argument is convicted by a believed type the
+taxonomy separates from the declared one, and a value by its kind
+([argtypes.md](argtypes.md#relation-wide-declarations-and-the-runtime-boundary)).
+
+**A read naming an ill-typed application is refused too.** The declarations are re-read on
+every read (`read-context`), so a fact stored in `(CxTimeFn CxStory CxStory)` before the
+declaration arrived answers by its `cx/` constant and is refused `:arg-type` by the
+application's name. Retracting the declaration gives the application's reading back. The
+answer is the same whichever order the fact and the declaration arrive in; the stored set
+is not, since `assert` refuses a write the declarations convict ([nmtms.md](nmtms.md),
+"Order independence").
 
 Reifying the outer function is what keeps **"a context slot is a bare symbol"** true
 everywhere — the trie index, `sentexes-in-context`, `matches-visible`, the `genlCx` graph

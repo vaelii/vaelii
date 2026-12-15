@@ -88,13 +88,9 @@
       (is (= 1 (count (v/lookup kb 2 (list siblingOf '?x Carol) CxStory))))
       (is (= 1 (count (v/lookup kb 2 (list siblingOf Carol '?x) CxStory)))))))
 
-;; ---- query is the level-2 matcher ---------------------------------------
-;; `core/sentexes-matching` *is* level 2 (`res/raw-match`): one literal context, unification,
-;; the symmetric mirror, belief-filtered — so it shares `match-one`'s argument-root
-;; divert (a goal binding an argument after a variable is answered from the arg root,
-;; not a leading-variable fan-out).  It adds exactly two things level 2 does not do:
-;; the `except` filter, the retired-spelling filter, and the equality
-;; goal-rewrite.  These assert that identity so `query` and the stack cannot drift apart.
+;; ---- sentexes-matching is level 2 ---------------------------------------
+;; The identity, and what `query` adds over level 2: docs/levels.md, "`sentexes-matching`
+;; is level 2".  These assert it so the matcher and the stack cannot drift apart.
 
 (tu/deftest-kb query-core-is-exactly-level-2
   (tu/with-terms [parentOf siblingOf flies Tom Bob Ann Carol Opus CxStory]
@@ -119,10 +115,8 @@
                  "\n  level2: " (pr-str (l2 goal)) "\n  query:  " (pr-str (qq goal))))))))
 
 (tu/deftest-kb query-drops-an-excepted-fact-that-level-2-keeps
-  ;; the first thing query adds over level 2, and the one place a result climbing the
-  ;; stack *disappears* rather than losing its handle: the filter lives in
-  ;; `res/matches-visible`, so it enters at level 4 — see
-  ;; `an-excepted-fact-is-the-one-answer-that-falls-out-of-the-stack` below.
+  ;; the `except` filter enters at level 4, the one place a result climbing the stack
+  ;; *disappears* rather than losing its handle (docs/levels.md).
   ;; A believed `except` hides its target
   (tu/with-terms [likes Bob Ann CxStory]
     (let [h (v/assert kb (list likes Bob Ann) CxStory {:strength :monotonic})]
@@ -138,9 +132,8 @@
           (is (= 1 (count (v/sentexes-matching kb (list likes Bob Ann) CxStory)))))))))
 
 (tu/deftest-kb query-rewrites-a-retired-spelling-that-level-2-does-not
-  ;; the second thing query adds over level 2: a goal naming an equality-retired term
-  ;; is rewritten to the class representative, so the old spelling stays a usable
-  ;; *question* even though it is no longer a usable *answer* (docs/equality.md)
+  ;; a goal naming an equality-retired term is rewritten to the class representative
+  ;; (docs/equality.md).
   (tu/with-terms [likes Bob Ann Annie CxStory]
     (v/assert kb (list likes Bob Annie) CxStory {:strength :monotonic})
     (v/assert kb (list 'rewriteOf Ann Annie) CxStory {:strength :monotonic}) ; Annie deprecated -> Ann
@@ -218,6 +211,30 @@
       (let [rs (v/lookup kb 7 (list grandparentOf Tom '?who) CxStory)]
         (is (= #{Ann} (set (map #(get (:bindings %) '?who) rs))))
         (is (= 7 (:level (first rs))))))))
+
+(tu/deftest-kb level-7-drops-a-conclusion-the-argument-declarations-hold-inert
+  (testing (str "a rule conclusion the forward chainer holds inert is not answered at"
+                " level 7, nor by a climb over the levels")
+    (tu/with-terms [parentOfX motherOfX female_x male_x animal_x M K CxProbe]
+      (tu/without-entailing
+       (doseq [s [(list 'genl animal_x 'thing)
+                  (list 'genl female_x animal_x)
+                  (list 'genl male_x animal_x)
+                  (list 'disjoint female_x male_x)
+                  (list 'binary_predicate parentOfX)
+                  (list 'binary_predicate motherOfX)
+                  (list 'arg motherOfX 1 female_x)
+                  (list 'implies (list parentOfX '?parent '?kid)
+                        (list motherOfX '?parent '?kid))]]
+         (v/assert kb s CxProbe))
+       (v/assert kb (list male_x M) CxProbe)
+       (v/assert kb (list parentOfX M K) CxProbe)
+       (is (empty? (v/prove kb (list motherOfX M K) CxProbe))
+           "the engine holds the conclusion inert")
+       (is (empty? (v/lookup kb 7 (list motherOfX M K) CxProbe))
+           "level 7 drops the same answer")
+       (is (nil? (:level (v/escalate kb (list motherOfX M K) CxProbe)))
+           "no level answers the goal")))))
 
 (tu/deftest-kb level-6-still-answers-from-stored-facts
   (tu/with-terms [parentOf Tom Bob CxStory]
@@ -368,12 +385,8 @@
              (select-keys (v/escalate kb (list behindOf '?x '?y) CxT) [:level :unenumerated]))))))
 
 ;; ---- monotonicity: what survives the climb, and what does not -----------
-;;
-;; The stack's whole claim is that a result appearing at level n and not at n-1 is
-;; attributable to that level's one mechanism.  That only means something if climbing
-;; never *loses* an answer — otherwise a level's contribution is a net of two effects
-;; and reads as neither.  These assert the property where it holds, and assert the two
-;; joints where it does not so that neither is a surprise.
+;; The property where it holds, and the two joints where it does not: docs/levels.md,
+;; "Monotonicity, and the two joints where it is not free".
 
 (tu/deftest-kb the-answer-count-never-falls-as-the-stack-is-climbed
   ;; a KB exercising every mechanism the ladder names — an inherited context, a genl
@@ -403,12 +416,9 @@
             (str "levels 2-7 for " (pr-str goal) " in " ctx " counted " counts))))))
 
 (tu/deftest-kb an-excepted-fact-is-the-one-answer-that-falls-out-of-the-stack
-  ;; The `except` filter lives in `res/matches-visible`, which is level 4,
-  ;; and `res/raw-match` — levels 2 and 3 — does not read it.  So a sentex a believed
-  ;; `except` hides is matched below the filter and gone above it.  Level 4 is right
-  ;; and `ask` agrees; what it costs is `escalate`, which names level 2 as the
-  ;; machinery sufficient for a goal the engine refuses.  No floor rules that out —
-  ;; whether a level over-reports is a property of the KB — so it is asserted instead.
+  ;; `res/raw-match` — levels 2 and 3 — does not read the `except` filter, so a hidden
+  ;; sentex is matched below level 4 and gone above it; `escalate` names level 2 for a
+  ;; goal the engine refuses (docs/levels.md).
   (tu/with-terms [likes Bob Ann CxStory]
     (let [h (v/assert kb (list likes Bob Ann) CxStory {:strength :monotonic})]
       (v/assert kb (list 'except (sx/sentex-handle h)) CxStory {:strength :monotonic})
@@ -423,12 +433,8 @@
           (is (= 2 (:level (v/escalate kb goal CxStory)))))))))
 
 (tu/deftest-kb level-3-reports-one-fact-once-however-many-names-it-has
-  ;; Reading up the ancestor set is what *creates* a retired spelling.  A fact stated above an
-  ;; equality merge is believed where it lives — its own context was told nothing —
-  ;; while a context below the merge sees both it and the twin migration placed there.
-  ;; So the fan-out this level introduces is also what would hand one fact back twice,
-  ;; under two names the reader knows denote one thing, and the reader-scoped filter
-  ;; belongs to it rather than to the level above (docs/equality.md).
+  ;; The level-3 fan-out is what creates a retired spelling, so its reader-scoped filter
+  ;; belongs to level 3 (docs/equality.md, docs/levels.md).
   (tu/with-terms [dog Muffet Rex CxStory CxSub]
     (v/assert kb (list 'genlCx CxSub CxStory) CxStory)
     (v/assert kb (list dog Rex) CxStory {:strength :monotonic})
@@ -445,11 +451,9 @@
         (is (= 1 (count (v/lookup kb 4 goal CxSub))))))))
 
 (tu/deftest-kb level-5-folds-a-derived-answer-into-the-stored-one-it-repeats
-  ;; A closure is built from the very edges level 4 reads, so it re-derives most of
-  ;; what it read.  The stored match carries the context it was stored **in** and the
-  ;; derived one the context it was **asked** in, so for any fact inherited from a
-  ;; general context — which is every taxonomy fact a story context reads — the two
-  ;; agree on no field a dedup could naively key on, and one answer comes back twice.
+  ;; A closure re-derives most of what level 4 read, and the stored and derived answers
+  ;; agree on no field a dedup could key on: one answer comes back twice (docs/levels.md,
+  ;; "Uniform results").
   (tu/with-terms [ancestorOf Ann Bob Carol CxStory CxSub]
     (v/assert kb (list 'genlCx CxSub CxStory) CxStory)
     (v/assert kb (list 'transitive ancestorOf) CxStory)
@@ -550,11 +554,8 @@
                      " records, all results fetched " all))))))))
 
 (tu/deftest-kb level-5-does-not-run-the-closure-for-a-result-the-store-answers
-  ;; the closure has no partial answer — computing one link computes the fixpoint — so
-  ;; the one thing level 5 can do about its cost is not pay it until the stored half
-  ;; runs out.  The fold over the derived half must not force it either: the set of
-  ;; answers already carried is built from a seq `lazy-cat` has by then already yielded,
-  ;; so it adds no work a consumer taking one result would not have paid anyway.
+  ;; Level 5 pays the closure only after the stored half runs out, and the fold forces
+  ;; no more than the consumer took (docs/levels.md, "Laziness").
   (tu/with-terms [ancestorOf CxStory CxSub]
     (v/assert kb (list 'genlCx CxSub CxStory) CxStory)
     (v/assert kb (list 'transitive ancestorOf) CxStory)
@@ -574,14 +575,10 @@
           (is (pos? (calls #(dorun (v/lookup kb 5 goal CxSub))))))))))
 
 (tu/deftest-kb level-7-streams-its-search-rather-than-running-it-to-completion
-  ;; Level 7 is the one level whose machinery is a whole backward search, and an
-  ;; unbounded one — it terminates on the data rather than on a depth.  Unbounded must
-  ;; not mean eager: `escalate` climbs until something answers and reads *one* result to
-  ;; decide, and the browser pages a level 25 rows at a time, so a level 7 that realized
-  ;; its answer set before returning would make merely asking cost the whole search.
+  ;; Level 7 is an unbounded backward search, but `escalate` reads one result to decide
+  ;; and the browser pages rows, so it must stay lazy (docs/levels.md, "Laziness").
   ;;
-  ;; Counted in leaf solves, which is the chainer's unit of work — one per goal it hands
-  ;; to the registry.
+  ;; Counted in leaf solves, one per goal the chainer hands to the registry.
   (tu/with-terms [parentOf anc CxStory]
     (let [n (fn [i] (symbol (str "TmpLzChain" i)))]
       (doseq [i (range 30)]
@@ -635,9 +632,8 @@
         (is (true? @invoked))))))
 
 (tu/deftest-kb an-out-of-range-floor-is-refused-not-answered-empty
-  ;; `lookup` refuses a level outside 0-7; `escalate` gave a floor above the top an
-  ;; empty `tried` and answered {:level nil} — "nothing answered", the plausible
-  ;; reading of what is an off-by-one in the caller's arithmetic.
+  ;; `lookup` refuses a level outside 0-7, and `escalate` refuses a floor outside it
+  ;; rather than answering {:level nil}, which would read as "nothing answered".
   (tu/with-terms [pp Aa CxLv]
     (v/assert kb (list pp Aa) CxLv)
     (doseq [floor [8 99 -1 :two]]

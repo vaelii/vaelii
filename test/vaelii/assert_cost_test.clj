@@ -527,15 +527,14 @@
 ;; is the +2 a KB's first settle reads and `taxonomy-edge` reads per assert.
 ;;
 ;; **Two `:trie-counts` reads per taxonomy supporter posted** are the `except` and `defeat`
-;; naming counts of its handle, which file the facts naming it in the `:tax-named` family
-;; (`tax/post!`).  The four workloads that post a supporter per assert, `taxonomy-edge`,
-;; `arity-declaration` and the preserved-edge pair, read them.
+;; naming counts of its handle (`tax/post!`), read by the three workloads that post a
+;; supporter per assert: `taxonomy-edge` and the preserved-edge pair.
 ;;
 ;; **`:slots` counts the slot predicate sets' ops and the length set's together.**  A positive
 ;; fact writes one shape op, its length into its functor's lengths (`kv/shape-adds`); a
 ;; retraction writes one when it empties its shape's node (`kv/shape-retires`), and none
 ;; otherwise.  A binding or an edge that queues the inert-tuple refresh reads a
-;; functor's lengths once, as one `:predicate-extent` read.
+;; functor's lengths once, and each stored length's tuples, as a `:predicate-extent` read.
 ;;
 ;; **`:roots` counts the root postings and the count-trie node ops together.**  A binary
 ;; fact writes its context root, its predicate-extent leaf, one argument leaf per argument
@@ -572,7 +571,7 @@
     :build   plain
     :sentexes 100
     :reads   {:arity-binding 3 :argument-slot 100 :exception-index 100 :opposed 100
-              :predicate-extent 1104 :rule-index 100 :term-index 2 :trie-counts 1002 :trie-lookup 100
+              :predicate-extent 1105 :rule-index 100 :term-index 2 :trie-counts 1002 :trie-lookup 100
               :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 202 :slots 300}}
 
@@ -689,7 +688,7 @@
     :build   compound
     :sentexes 100
     :reads   {:arity-binding 3 :argument-slot 100 :exception-index 100 :opposed 100
-              :predicate-extent 1404 :rule-index 100 :term-index 2 :trie-counts 1002 :trie-lookup 100
+              :predicate-extent 1405 :rule-index 100 :term-index 2 :trie-counts 1002 :trie-lookup 100
               :mint 100}
     :writes  {:levels 800 :terms 600 :roots 1900 :term-names 104 :slots 500}}
 
@@ -748,12 +747,13 @@
    ;;
    ;; `(arity P n)` also enters the arity-binding trie, its leaf, child edge and count, and
    ;; posts `[:exact n]` under P's kinds and P in `[:arity-bound]`: three `:roots` and two
-   ;; `:slots` writes per declaration.
+   ;; `:slots` writes per declaration.  It installs no taxonomy supporter, so it reads no
+   ;; naming count (`tax/post!`).
    {:name    :arity-declaration
     :build   arity-declaration
     :sentexes 100
     :reads   {:arity-binding 400 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
-              :predicate-extent 1200 :rule-index 100 :term-index 200 :trie-counts 1300 :trie-lookup 100
+              :predicate-extent 1200 :rule-index 100 :term-index 200 :trie-counts 1100 :trie-lookup 100
               :mint 200}
     :writes  {:levels 500 :terms 300 :roots 1300 :term-names 1 :slots 400}}
 

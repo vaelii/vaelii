@@ -33,6 +33,7 @@
             [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.settle :as settle]
+            [vaelii.impl.summary :as summary]
             [vaelii.impl.tokens :as tok]
             [vaelii.impl.types.snapshot :as snapshot-types]
             [vaelii.test-util :as tu])
@@ -223,9 +224,11 @@
               "close! released the trie's mapped sections")
           (is (not (snapshot-types/snapshot-mapped? roots))
               "close! released the roots' mapped sections")
-          (is (= 1 (count @arenas)) "the trie and the roots map one arena")
-          (is (thrown? IllegalStateException (.close ^java.lang.AutoCloseable (first @arenas)))
-              "close! closed the arena itself, so a second close throws"))))))
+          (tu/with-requirement (snap/arena-supported?)
+            "a JVM without the final FFM API keeps the MappedByteBuffer path, whose release is the collector's"
+            (is (= 1 (count @arenas)) "the trie and the roots map one arena")
+            (is (thrown? IllegalStateException (.close ^java.lang.AutoCloseable (first @arenas)))
+                "close! closed the arena itself, so a second close throws")))))))
 
 (deftest an-image-release-closes-its-arena-once-and-logs-a-failed-close
   (let [closes (atom 0)
@@ -341,7 +344,7 @@
           (build! (v/open-kb {:records :disk :index :snapshot :dir dir :recover? false}))
           (backend/close-dir! dir)
           (let [[kb2 _] (opening dir)
-                slot-fp #(drs/slot-fingerprint (:records kb2))]
+                slot-fp #(drs/slot-fingerprint (summary/unwrap (:records kb2)))]
             (is (= {:index :skipped :reason :unchanged}
                    (select-keys (snap/save! dir (:index kb2) slot-fp) [:index :reason]))
                 "the image already *is* this index — writing it would thaw the roots to read them")
@@ -360,7 +363,7 @@
         (build! (v/open-kb {:records :disk :index :snapshot :dir dir :recover? false}))
         (backend/close-dir! dir)
         (let [[kb2 _] (opening dir)
-              slot-fp #(drs/slot-fingerprint (:records kb2))
+              slot-fp #(drs/slot-fingerprint (summary/unwrap (:records kb2)))
               ^String root (snap/snapshot-root dir)
               temps   (fn [] (->> (.listFiles (File. root))
                                   (filter #(.endsWith (.getName ^File %) ".tmp"))
@@ -402,7 +405,7 @@
           (is (snapshot-types/snapshot-mapped? (:trie idx)) "the trie opened mapped")
           (rules/index-rule idx 987654 '[snapAnte] 'snapConsq '#{SnapHead} 'CxSnapRule)
           (is (snapshot-types/snapshot-mapped? (:trie idx)) "and the rule index left it so — only the roots thawed")
-          (is (= :saved (:index (snap/save! dir idx #(drs/slot-fingerprint (:records kb2))))))
+          (is (= :saved (:index (snap/save! dir idx #(drs/slot-fingerprint (summary/unwrap (:records kb2)))))))
           (let [want (answers kb2)]
             (backend/close-dir! dir)
             (let [[kb3 rebuilds] (opening dir)]

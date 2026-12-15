@@ -9,8 +9,8 @@
   does not provide → [overlay.md](overlay.md).
 - **Assumes:** sentex, belief, `genl`, taxonomy → [glossary.md](glossary.md).
 
-Every sentex is in exactly one **context** (a `Cx`-prefixed CapitalCamelCase symbol). Contexts
-partition and scope belief.
+Every sentex is in exactly one **context** (a `Cx`-prefixed CapitalCamelCase symbol,
+underscores and hyphens allowed). Contexts partition and scope belief.
 
 ## genlCx: the context hierarchy
 

@@ -500,8 +500,7 @@
   ;; The other entry point's policy, applied to the structural one.  A name `assert` would
   ;; refuse is stored and counted; a *sentence* this build will not construct cannot be
   ;; stored at all, so it is skipped and counted — and the load finishes either way.
-  ;; One refusal taking down a finished pass over millions of good frames is the
-  ;; behaviour this replaces.
+  ;; A refusal must not take down a finished pass over millions of good frames.
   (let [dump (tu/temp-dir "vaelii-rt-" "refused-frame" "-")]
     (tu/rm-rf! dump)
     (try

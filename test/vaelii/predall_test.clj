@@ -415,9 +415,9 @@
           "a stored filler is typed by the slot contract itself — no second type system"))))
 
 (tu/deftest-kb a-ternary-pred-all-specified-is-read-out
-  ;; the old three-place spellings are gone, not tolerated: both functors are
-  ;; binary_predicates, so a ternary form is stored as an inert tuple and every reader
-  ;; that sees the binding takes it OUT instead of quietly believing a second type system.
+  ;; both functors are binary_predicates, so a three-place form is stored as an inert
+  ;; tuple and every reader that sees the binding takes it OUT instead of quietly
+  ;; believing a second type system.
   (tu/with-terms [hasPet person pet managedBy manager report]
     (v/assert kb (list 'binary_predicate hasPet) 'CxUniverse)
     (v/assert kb (list 'unary_predicate person) 'CxUniverse)

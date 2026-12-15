@@ -184,7 +184,7 @@
 
 (def ^:private pages
   [["/" nil] ["/stats" nil] ["/levels" "q=%28genl+dog+%3Fx%29"] ["/assert" nil]
-   ["/demo" nil] ["/network" nil] ["/kbs" nil] ["/reasoning" nil]
+   ["/demo" nil] ["/provers" nil] ["/kbs" nil] ["/reasoning" nil]
    ["/term" "q=dog"] ["/find" "q=dog"]])
 
 (deftest no-request-inherits-an-attribute-meant-for-something-else

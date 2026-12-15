@@ -614,9 +614,9 @@
   argument declarations, as `{:context c :form f :problems [problem …]}` in premise order.
   Each premise is read as a KB file writes it (`text/premise-entries`), with every reified
   constant expanded to the application it denotes.  The `natFormula` rows are skipped.
-  That reading convicts an argument only for a type the taxonomy separates from the
-  declared one: a premise is reported when it contradicts its constraints.  Stores nothing
-  and draws no entailment."
+  That reading convicts an argument for a type the taxonomy separates from the declared
+  one, or for a stored `(not (T x))`: a premise is reported when it contradicts its
+  constraints.  Stores nothing and draws no entailment."
   [kb]
   (let [recs (:records kb)]
     (binding [argument/*assertive-arg-types?* false]
@@ -1132,7 +1132,7 @@
 ;; type       lowercase, snake_case only when the base is  -> tmpdog3 / tmp_t3
 ;; context    CapitalCamelCase, Cx prefix    -> CxTmp4
 
-(defn- alnum "Letters and digits only — individuals and predicates admit no underscore."
+(defn- alnum "Letters and digits only — a generated joint carries no punctuation."
   [s] (str/replace (str s) #"[^A-Za-z0-9]" ""))
 
 (defn- snake "Lowercase, non-alphanumerics folded to _ — the form a type must have."
@@ -1206,11 +1206,14 @@
   [sym]
   (let [n (name sym)]
     (cond
-      (re-matches #"Cx[A-Z][A-Za-z0-9]*" n)      :context
-      (re-matches #"[A-Z][A-Za-z0-9]*Fn" n)      :function
-      (re-matches #"[A-Z][A-Za-z0-9]*" n)        :individual
+      (re-matches #"Cx[A-Z][A-Za-z0-9_-]*" n)        :context
+      (re-matches #"[A-Z][A-Za-z0-9_-]*Fn" n)        :function
+      (and (re-matches #"[A-Z][A-Za-z0-9_-]*" n)
+           (not (str/starts-with? n "Cx"))
+           (not (str/ends-with? n "Fn")))           :individual
       (re-matches #"[a-z][a-z0-9_]*" n)          :type        ; all-lowercase => a type
-      (re-matches #"[a-z][a-zA-Z0-9]*" n)        :predicate   ; camelCase => a predicate
+      (and (re-matches #"[a-z][a-zA-Z0-9]*" n)
+           (not (str/ends-with? n "Fn")))        :predicate   ; camelCase => a predicate
       :else (throw (ex-info (str "no naming role for " sym) {:symbol sym})))))
 
 (defmacro with-terms

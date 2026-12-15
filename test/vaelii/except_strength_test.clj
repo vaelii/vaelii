@@ -154,6 +154,19 @@
                       (:context (v/sentex kb h))]))
               (v/retract! kb h))))))))
 
+(deftest a-strength-wrapper-inside-an-argument-term-is-a-term
+  (tu/with-cleared-kb [kb tu/fresh]
+    (tu/with-terms [mentionsFormula Doc Rex dog]
+      (let [wrapped (list 'set/monotonic (list dog Rex))]
+        (doseq [[arg label] [[(list 'Quote wrapped) "a quoted formula"]
+                             [wrapped "a compound argument"]
+                             [(pr-str wrapped) "a string"]]]
+          (testing label
+            (let [form (list mentionsFormula Doc arg)]
+              (is (empty? (v/check kb form 'CxUniverse)))
+              (let [h (v/assert kb form 'CxUniverse)]
+                (is (= form (:sentence (v/sentex kb h))))))))))))
+
 ;;; ── the round trip ────────────────────────────────────────────────────
 
 (deftest all-four-strength-pairings-round-trip-through-text

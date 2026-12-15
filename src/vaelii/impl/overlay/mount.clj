@@ -130,14 +130,15 @@
 
 (defn mount-records
   "An `OverlayRecordStore`: `overlay` (writable) over `base` (frozen), with `meta` holding
-  the record-level bookkeeping.  `own-index` is the fork's own index half, read for
+  the record-level bookkeeping.  `base-index` is the base's `IndexStore`, which holds the
+  summary family a mount compares.  `own-index` is the fork's own index half, read for
   whether the fork has rebuilt its index (`okv/index-cleared?`), or nil when the fork's
   index is not an overlay.  `base-opts` are the opts `base` was opened from, or nil.
   `durable?` says `meta` outlives the process."
-  [overlay base meta own-index base-opts durable?]
+  [overlay base base-index meta own-index base-opts durable?]
   (ostore/overlay-record-store overlay (frozen/frozen-records base) meta
                                (boolean (some-> own-index kv-backend-of okv/index-cleared?))
-                               base-opts durable?))
+                               base-opts durable? base-index))
 
 (defn mount-index
   "A `KvIndexStore` over an `OverlayKv`: `overlay`'s backend (writable) over `base`'s

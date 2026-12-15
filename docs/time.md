@@ -219,13 +219,14 @@ when a fact or a goal mentions it, and a thing any of whose points is a node bri
 start and end in with it.
 
 **The terms fix an order nobody states.** `timepoint/constraints-over` is the point
-network's second reader, a function of the node set alone:
+network's node-set reader, a function of the node set alone:
 
-- one thing's points: `ES ≤ S ≤ LS`, `EE ≤ E ≤ LE`, `S < E`, `ES ≤ EE`, `LS ≤ LE`, over the
-  ones present. `S < E` gives every thing extent.
-- a moment's points: an `(InstantFn …)` term and a point term name a moment, and each of a
-  moment's six points is the moment, so `(StartFn (InstantFn 2000 1 1 0 0 0))` is that
-  instant and `(EndFn (StartFn X))` is `(StartFn X)`.
+- one thing's points: `ES ≤ S ≤ LS`, `EE ≤ E ≤ LE`, `ES ≤ EE`, `LS ≤ LE`, over the ones
+  present. `S < E` is the KB-reading narrowing's pair (`timepoint/extent-constraints`),
+  because the pair carries the declarations that support it.
+- a term moment's points: an `(InstantFn …)` term and a point term name a moment by their
+  shape, and each of a moment's six points is the moment, so `(StartFn (InstantFn 2000 1 1
+  0 0 0))` is that instant and `(EndFn (StartFn X))` is `(StartFn X)`.
 - calendar moments: an `(InstantFn …)` term, or a point of a calendar term, is placed by
   its fields. The ones present are sorted and each is ordered against the next, so
   `(EndFn (YearFn 2008))` falls before `(InstantFn 2009 1 20 12 0 0)` and `(EndFn (YearFn
@@ -236,17 +237,27 @@ network's second reader, a function of the node set alone:
   before (a start) or at or after (an end) every other point, and strictly so against a
   calendar moment.
 
-**The reader tells a moment from a thing by the spelling of the argument.** A symbol
-argument is a thing and has extent, even when a `time_point` membership says the symbol is
-a moment. So a moment named by a symbol has no points: stating that `(StartFn Noon)` and
-`(EndFn Noon)` are `Noon` is the network's ordinary inconsistency, and
-`inconsistency-culprits` names those two facts. A fact about a symbol moment relates the
-moment itself ([defenses.md](defenses.md#a-symbol-moment-keeps-its-extent)).
+**A symbol is a moment when a believed `time_point` membership covers it.** The point
+network's KB-reading narrowing reads the believed memberships and the symbol things among
+its nodes. `timepoint/moment-constraints` equates each covered symbol's six points with it,
+and the membership's handle supports the pair. `timepoint/extent-constraints` orders an
+uncovered thing's start before its end, and the handles of the `(arg StartFn 1 temporal)`
+and `(arg EndFn 1 temporal)` declarations visible from the reader context and of the
+thing's believed `(temporal X)` membership support that pair.
+So stating that `(StartFn Noon)` and `(EndFn Noon)` are `Noon` is consistent for a believed
+`(time_point Noon)`, and retracting the membership withdraws a conclusion drawn through the
+equality. `time.txt` records the extent as an inert rule whose stated exception is the
+membership. The interval network's point narrowing skips a moment: its start equals its
+end, and a degenerate interval at another interval's boundary fits no Allen signature.
 
-`qcn-kb` also runs the reader over the nodes a **goal** names and no fact does, so a
-question about a calendar moment nobody stated is ordered against the ones they did. The
-constraints it adds carry no support, since the terms fix them and no retraction moves
-them; an entailment through one rests on the stated facts it also used.
+`qcn-kb` also runs the narrowings over the nodes a **goal** names and no fact does. A
+question about a calendar moment nobody stated is ordered against the ones they did, and a
+goal naming a symbol thing's point reads its extent. The order the calendar and a term
+moment's shape fix carries no support, since the terms fix it and no retraction moves it. A
+symbol thing's extent carries the handles of the `(arg StartFn 1 temporal)` and
+`(arg EndFn 1 temporal)` declarations that read its points and of its `temporal`
+membership, and the moment equalities carry the membership's handle. An entailment through
+a term-fixed constraint rests on the stated facts it also used.
 
 So a story's own order, dated clues and a period's uncertain boundaries are one network.
 "While president in 2009, he received the Nobel Peace Prize" puts the prize inside both the
@@ -303,6 +314,26 @@ the component's point pairs and those culprits. A cycle of instants that bounds 
 leaves the Allen network satisfiable
 ([qcn.md](qcn.md#unsatisfiability-is-per-component)).
 
+**A default-strength cycle is arbitrated; an equal-strength one is a dilemma.** A point
+region with a `:default` member that conflicts with strictly stronger facts alone defeats
+that member: the settle places a `(defeat (sentexHandle L))` over the shortest strict cycle
+through it, and the member leaves belief. The search reads the region's stored facts and
+the point network's narrowing, so a membership's six equalities and a symbol thing's extent
+are among the constraints the search weighs. A region whose strictly stronger facts are
+unsatisfiable alone places no verdict. A read answers from the facts outside every
+region it believes, so the facts outside the cycle answer and a goal whose answer reads a
+region member is withheld. A cycle of equal-strength defaults defeats no member: every
+member stays believed and the region is reported
+([qcn.md](qcn.md#support-what-an-entailed-relation-rests-on)).
+
+**A mixed-dimension pair is a region of two.** Two `temporalDistance` facts that share an
+instant or a calendar moment and disagree on dimension cannot both hold. The settle places
+one `(contradicts …)` over the pair and defeats the weaker fact by strength; an
+equal-strength pair is a dilemma, and both facts stay believed. The metric network is
+built from the facts left believed, so the weaker fact leaving belief restores the
+surviving dimension's answers and the interval relations the surviving facts entail
+([stp.md](stp.md#constraints-are-measures)).
+
 **A ground query reads its own pair.** A ground Allen goal the interval network leaves
 undecided reads its two things once more (`interval/order-relations`). Each thing's start
 and end, and each stated `startOf` or `endOf` naming any moment, a calendar one included,
@@ -331,6 +362,11 @@ and one entry filed ([qcn.md](qcn.md#support-what-an-entailed-relation-rests-on)
 
 What it does not do:
 
+- **A moment has no Allen reading of its own.** The interval network's point narrowing
+  skips a symbol a `time_point` membership covers and a term moment. A degenerate interval
+  at another interval's boundary fits no Allen signature. A ground Allen goal naming a
+  moment still answers through the pair reader (`order-relations`), read off the point
+  network.
 - **A composed Allen relation does not reach the points.** The reader takes stored Allen
   facts and not the interval network, which reads the point network, so building one never
   builds the other. The point network composes the stated facts' endpoint comparisons
@@ -706,6 +742,28 @@ hits the literal cache pays the filter nothing. A cache miss after a write pays 
 0.09 ms for a one-fact read against 0.05 ms with the filter off, and a whole `ask?` about
 0.12 ms against 0.09 ms. The read of `R`'s time costs about 0.03 ms per query.
 
+### A diachronically disjoint pair
+
+`(diachronicallyDisjoint A B)` separates two types only where one term holds both at
+once. The membership family places the pair's nogood at a context `q` that sees both
+memberships and the declaration, and only where the two memberships' contexts cover times
+that meet (`nat/times-meet?`). Some time one covers meets some time the other covers
+under `meet-pieces`. A context that states no time covers `Forever`, which meets
+every time. A membership in a slice whose time the other does not meet is no clash, and
+a stated `genlCx` that lets one reader see both slices places none either.
+`checks/disjoint-problems` asks the same of a write: `assert` stores a membership whose
+opposing membership holds in a slice that shares no time with it. `(genl disjoint
+diachronicallyDisjoint)` makes every `disjoint` pair diachronically disjoint, and a
+`disjoint` pair reads no time: it clashes wherever both memberships hold.
+
+The placement reads the time meet at every pass for the terms holding a diachronically
+separated pair (`membership/diachronic-terms`), so a time fact stored or removed since
+the last pass is read. The read binds the time filter off, as `context-times` does, so
+the time a `cxTimeOf` fact's own context covers does not hide it.
+`temporal_capability_test/a-diachronic-clash-reads-the-two-memberships-times` holds the
+witness; `a-diachronic-clash-is-the-same-in-every-arrival-order` walks every arrival
+order of the two memberships and the declaration.
+
 ### The real world's present
 
 The present of the real world is the slice `(CxTimeFn CxRealWorld (IntervalAfterFn W))`:
@@ -1038,12 +1096,14 @@ on a clock answer, and its firing names those handles.
 integers per term, with no closure and no network. A pair of terms reads no index, and a
 named interval adds one visible-match read per stated bound. `est-bindings` is 1: a
 check has the one empty solution or none, and an endpoint is a function of its interval.
-An instant ordering or interval relation with a variable beside a term of its kind, or an
-interval relation with one beside a named interval, is applicable at
+An instant ordering or interval relation with a variable beside a term of its kind, an
+interval relation with one beside a named interval, or an endpoint goal whose term slot is
+a variable and whose answer slot is a variable or an instant, is applicable at
 `provers/deferred-est` and answers nothing, so a conjunction or a forward rule binds the
 variable first: `[(holiday ?m) (during ?m (YearFn 2000))]` runs `holiday` first, and a
 rule arriving after its facts joins the same way
-(`calendar_test/a-rule-over-stated-bounds-fires-after-its-binder-in-any-order`).
+(`calendar_test/a-rule-over-stated-bounds-fires-after-its-binder-in-any-order`,
+`calendar_test/an-open-endpoint-goal-waits-for-the-literal-that-binds-its-term`).
 `completeness` is **50**. A KB may state `startOf` facts about a calendar term or interval
 relations between two of them, and the calculus provers entail more from those than the
 fields say, so the registry unions this prover in cheapest-first:

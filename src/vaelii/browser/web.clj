@@ -336,7 +336,8 @@
     [:a {:href "/assert"} "Assert"]
     [:a {:href "/removed" :title "the last sentexes removed from this KB, to put back"}
      "Removed"]
-    [:a {:href "/network"} "Network"]
+    [:a {:href "/provers" :title "every prover registered on this KB, and what each answers"}
+     "Provers"]
     [:a {:href "/stats" :title "counts, reasoning health and the whole-KB lists: defeats, contradictions, types without a genl, held facts and rules"}
      "Stats"]
     ;; long work runs on its own thread, so the way to it has to be in the chrome rather
@@ -392,13 +393,15 @@
 (defn- page
   "A whole HTML5 document.  `{:mode :html}` is what makes void elements render as
   `<meta …>` rather than self-closed, and the doctype is prepended around the
-  `<html>` element hiccup renders."
+  `<html>` element hiccup renders.  `data-font` is the server's answer to
+  `VAELII_FONT`, so the stylesheet picks the mono and badge modes without a
+  per-request sheet."
   [title & body]
   (str
    (:html5 hpage/doctype)
    (h/html
     {:mode :html}
-    [:html {:lang "en"}
+    [:html {:lang "en" :data-font (name (v/switch-value "VAELII_FONT"))}
      [:head
       [:title (str "vaelii · " title)]
       [:meta {:charset "utf-8"}]
@@ -979,9 +982,9 @@
             (term-text env t seen)])))
 
 (def ^:private in-cx
-  "The word between a sentence and the context it holds in.  The space after it is a
-  no-break space, so a line never ends between `in` and the context."
-  [:span.cx-in " in "])
+  "The membership symbol between a sentence and the context it holds in.  The space after
+  it is a no-break space, so a line never ends between `∈` and the context."
+  [:span.cx-in " ∈ "])
 
 (def ^:private rb-depths
   "How many steps the paren colours count along the spectrum before repeating —
@@ -1027,8 +1030,9 @@
   '#{and or})
 
 (def ^:private badge-cols
-  "The characters a badge occupies inside a sentence: `.sx .badge` (vaelii.css) sizes it
-  to `2ch`, so a sentence expanded from a `(sentexHandle N)` starts two columns in."
+  "The characters a badge occupies inside a sentence: a Vaelii Mono badge glyph advances
+  `2ch`, and the stylesheet's drawn fallback is `.68em` plus a `calc(2ch - .68em)` margin,
+  so a sentence expanded from a `(sentexHandle N)` starts two columns in either way."
   2)
 
 (def ^:private docs-base
@@ -1042,11 +1046,13 @@
 
 (defn- term-shaped?
   "Whether word `w` is spelled as a term rather than as an English word: a camelCase
-  predicate, a snake_case type, or a context or name with a second capital (`CxChange`,
-  `QuantityFn`)."
+  predicate, a snake_case type, or an underscored or hyphenated name with a capital
+  initial (`Baby_Penguin`, `South-Pole`).  A name with a second capital (`CxChange`,
+  `QuantityFn`) is a term too."
   [w]
   (boolean (or (re-matches #"[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*" w)
                (re-matches #"[a-z][a-z0-9]*(?:_[a-z0-9]+)+" w)
+               (re-matches #"[A-Z][A-Za-z0-9_-]*[_-][A-Za-z0-9]+" w)
                (re-matches #"[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*" w))))
 
 (defn- matching-paren
@@ -1235,21 +1241,69 @@
                       strength (str (name strength) " premise")
                       :else    "derived"))}))
 
+(def ^:private badge-glyphs
+  "The private-use codepoint a badge draws, keyed by family, fill and mark.  A ring is a
+  derived sentex (no strength); a bar a negation; a dot a defeasible rule; a split a rule
+  running both ways, and a split-dot both.  The ring split-dot fills the dot inside the
+  ring's hole, as every ring dot is filled."
+  {:fact {[:solid :none] 0xE100 [:solid :bar] 0xE106
+          [:ring  :none] 0xE101 [:ring  :bar] 0xE107}
+   :rule {[:solid :none] 0xE102 [:solid :dot] 0xE10A [:solid :split] 0xE10C
+          [:solid :split-dot] 0xE10E
+          [:ring  :none] 0xE103 [:ring  :dot] 0xE10B [:ring  :split] 0xE10D
+          [:ring  :split-dot] 0xE10F}
+   :meta {[:solid :none] 0xE104 [:solid :bar] 0xE108
+          [:ring  :none] 0xE105 [:ring  :bar] 0xE109}})
+
+(defn- meta-sentex?
+  "Does `s` name another sentex by handle — a `(sentexHandle N)` subterm?  A meta-sentex
+  is a literal; a rule mentioning a handle in its antecedent is a rule, not a meta."
+  [s]
+  (and (nil? (:antecedent s))
+       (boolean (some sentex-reference (tree-seq sequential? seq (:sentence s))))))
+
+(defn- badge-glyph
+  "What the badge of record `s` draws: `:family` (a rule, a meta-sentex, or a fact),
+  `:mark` (negation, defeasibility, both ways), the `:class` carrying the private-use
+  codepoint to the stylesheet, and whether it is `:split` for the two-colour glyph."
+  [s]
+  (let [family (cond (some? (:antecedent s)) :rule
+                     (meta-sentex? s)          :meta
+                     :else                     :fact)
+        fill   (if (nil? (:strength s)) :ring :solid)
+        run    (when (= :rule family) (rule-run s))
+        mark   (case family
+                 :rule (cond (and (= :both run) (:defeasible s)) :split-dot
+                             (= :both run)                        :split
+                             (:defeasible s)                      :dot
+                             :else                                :none)
+                 (if (v/negative? s) :bar :none))
+        cp     (get-in badge-glyphs [family [fill mark]])]
+    {:family family
+     :mark   mark
+     :split  (boolean (#{:split :split-dot} mark))
+     :class  (str "badge-g-" (format "%04x" cp))}))
+
 (defn- badge
-  "The circle that stands in for a sentex's bare handle before its sentence.  Its colour
-  says the kind (`badge-kind`, docs/web.md has the scale), a ring means derived, and a
-  dimmed circle is stored and not believed (OUT).  The `title` carries the reading, and the
-  link and the `title` carry the handle.  It links to the sentex page, which says the
-  same in sentences (`badge-reading`), and keys only on the record `s` the caller already
-  fetched, plus belief (`state-tag`), so a remote-attached browser badges identically."
+  "The badge draws one glyph in place of the bare handle before the sentence.  Its family
+  is the silhouette: circle fact, square rule, diamond meta-sentex.  Its colour is the
+  kind (`badge-kind`, docs/web.md has the scale).  A ring means derived, a bar negation, a
+  dot a defeasible rule, and a split a rule running both ways.  Vaelii Mono draws the
+  glyph; the stylesheet's drawn circle is the fallback.  The `title` carries the reading
+  and the handle, as the link does.  It links to the sentex page, which says the same in
+  sentences (`badge-reading`), and keys only on the record `s` plus belief (`state-tag`)."
   [env s]
   (let [h             (:id s)
         in?           (believed? env h)
         {:keys [hue word]} (badge-kind s)
-        classes       (cond-> ["badge" hue]
+        {:keys [class split family]} (badge-glyph s)
+        classes       (cond-> ["badge" hue class]
+                        split                (conj "badge-split")
                         (nil? (:strength s)) (conj "badge-open")
                         (not in?)            (conj "badge-out"))]
-    [:a.badge-link {:href (str "/sentex/" h) :title (str word " · #" h (when-not in? " · out"))}
+    [:a.badge-link {:href (str "/sentex/" h)
+                    :title (str (when (= :meta family) "meta ") word
+                                " · #" h (when-not in? " · out"))}
      [:span {:class (str/join " " classes)}]]))
 
 (defn- belief-span
@@ -1500,19 +1554,19 @@
    [:span.t-var "?variable"] "."])
 
 (def ^:private badge-legend
-  [:p.legend "The circle before a sentence: "
-   [:span.badge.badge-monotonic] "monotonic · "
-   [:span.badge.badge-default] "default · "
-   [:span.badge.badge-neg] "negation · "
-   [:span.badge.badge-derived.badge-open] "derived · "
-   [:span.badge.badge-forward] "forward rule · "
-   [:span.badge.badge-backward] "backward rule · "
-   [:span.badge.badge-both] "rule, both ways · "
-   [:span.badge.badge-inert] "inert rule · "
-   [:span.badge.badge-choice] "choice rule · "
-   [:span.badge.badge-constraint] "constraint rule · "
-   [:span.badge.badge-solve] "solve rule · "
-   [:span.badge.badge-default.badge-out] "not believed."])
+  [:p.legend "The badge before a sentence: "
+   [:span.badge.badge-monotonic.badge-g-e100] "monotonic · "
+   [:span.badge.badge-default.badge-g-e100] "default · "
+   [:span.badge.badge-neg.badge-g-e106] "negation · "
+   [:span.badge.badge-derived.badge-open.badge-g-e101] "derived · "
+   [:span.badge.badge-forward.badge-g-e102] "forward rule · "
+   [:span.badge.badge-backward.badge-g-e102] "backward rule · "
+   [:span.badge.badge-both.badge-split.badge-g-e10c] "rule, both ways · "
+   [:span.badge.badge-inert.badge-g-e102] "inert rule · "
+   [:span.badge.badge-choice.badge-g-e102] "choice rule · "
+   [:span.badge.badge-constraint.badge-g-e102] "constraint rule · "
+   [:span.badge.badge-solve.badge-g-e102] "solve rule · "
+   [:span.badge.badge-default.badge-out.badge-g-e100] "not believed."])
 
 ;; ---- belief state (the sentex page) -------------------------------------
 
@@ -3163,9 +3217,10 @@
   An edge one of whose relations is `disjoint` takes the `g-rel-disjoint` stroke as a
   second cue beside its label."
   [centre n {:keys [preds out? in?]}]
-  (let [disjoint? (boolean (some #{'disjoint} preds))]
+  (let [disjoint? (boolean (some #{'disjoint} preds))
+        [a b]     (if out? [(:term centre) (:term n)] [(:term n) (:term centre)])]
     (some-> (if out? (svg/trim centre n) (svg/trim n centre))
-            (assoc :label (edge-label preds) :back? (and out? in?)
+            (assoc :from a :to b :label (edge-label preds) :back? (and out? in?)
                    :kind (if disjoint? "g-rel g-rel-disjoint" "g-rel")
                    :tone (when disjoint? :disjoint)))))
 
@@ -3199,10 +3254,13 @@
      :also  (filter #(drawn (:term %)) neighbours)}))
 
 (defn- flank-edge
-  "The edge of a placed flank item (`svg/flank`), pointing as `rel-edge`'s does."
-  [{:keys [points label label-at] {:keys [preds out? in?]} :edge}]
-  (let [disjoint? (boolean (some #{'disjoint} preds))]
-    {:points (if out? (vec (rseq points)) points) :label label :label-at label-at
+  "The edge of a placed flank item (`svg/flank`), pointing as `rel-edge`'s does.  `:from`
+  and `:to` name the tail and head terms, in the order `:points` runs."
+  [centre {:keys [points label label-at node] {:keys [preds out? in?]} :edge}]
+  (let [disjoint? (boolean (some #{'disjoint} preds))
+        [a b]     (if out? [centre (:term node)] [(:term node) centre])]
+    {:from a :to b
+     :points (if out? (vec (rseq points)) points) :label label :label-at label-at
      :back? (and out? in?) :kind (if disjoint? "g-rel g-rel-disjoint" "g-rel")
      :tone (when disjoint? :disjoint)}))
 
@@ -3331,7 +3389,7 @@
         flank    (svg/flank centre items {:gap graph-flank-gap :reach graph-flank-reach
                                           :lane-pad graph-lane-pad})]
     {:nodes  (concat (:nodes laid) (map :node flank))
-     :edges  (concat (:edges laid) (map flank-edge flank))
+     :edges  (concat (:edges laid) (map #(flank-edge term %) flank))
      :frames (:frames laid)
      :up up :down down
      :group-notes (concat (:notes groups)
@@ -4022,13 +4080,27 @@
     [:p.muted "none"]))
 
 (defn- badge-reading
-  "The badge of record `s` in sentences, one row per thing it draws: the kind its colour
-  says, the origin its fill says and the belief its brightness says."
+  "The badge of record `s` in sentences, one row per thing it draws: the family its
+  silhouette says, the kind its colour says, the mark, the origin its fill says and the
+  belief its brightness says."
   [env s]
   (let [{:keys [run word]} (badge-kind s)
+        {:keys [family mark]} (badge-glyph s)
         strength (:strength s)
         also     (set (:engines s))]
     [:dl.provenance
+     [:dt "Shape"]
+     [:dd (case family
+            :fact "Circle: a fact."
+            :rule "Square: a rule."
+            :meta "Diamond: a meta-sentex, one naming another sentex by handle.")]
+     [:dt "Mark"]
+     [:dd (case mark
+            :none "None."
+            :bar "Bar: a negation."
+            :dot "Dot: a defeasible rule."
+            :split "Split: a rule running both ways."
+            :split-dot "Split and dot: a defeasible rule running both ways.")]
      [:dt "Colour"]
      [:dd [:b (str/capitalize word)] ". "
       (when (v/negative? s) "It states that the sentence inside its `not` is false. ")
@@ -4091,7 +4163,7 @@
                             (when (:antecedent s) [:span.tag "rule"])
                             (when-let [st (:strength s)] [:span.tag (str "assumed " (name st))])
                             (when-let [dc (v/defeat-class kb h)] [:span.tag (str "class " (name dc))]))]
-              [:h3 "What its circle says"]
+              [:h3 "What its badge says"]
               (badge-reading env s)
               (when (= :inert (:run (badge-kind s))) (inert-rule-why env s))
               (when-not (believed? env h) (belief-detail env h))
@@ -4620,85 +4692,23 @@
                  [:h3 "The search could not run"]
                  [:p.muted (.getMessage e)]])))))
 
-;; ---- the constraint network ---------------------------------------------
-;; The one subsystem whose object is not a sentex.  A qualitative calculus computes a
-;; *network* over a whole context — every pair of terms its predicates relate, at once —
-;; so a page that showed one pair at a time would hide precisely what the algebra does.
-;; This renders the matrix, the consistency verdict, and one arrangement out of it.
-
-(def ^:private matrix-node-limit
-  "Nodes past which the matrix is a wall rather than a picture.  The network is computed
-  either way; this bounds only the render, and the determined pairs are listed instead."
-  16)
-
-(defn- relation-cell
-  "One constraint: the base relations still possible between two nodes.  A singleton is
-  a determined arrangement and is shown as the one name; the whole universe is ignorance and
-  is shown as a dot, because a matrix saying `unknown` in every cell is noise."
-  [rels base]
-  (let [n (count rels)]
-    (cond
-      (nil? rels)      [:span.muted {:title "unknown"} "·"]
-      (zero? n)        [:span.tag.tag-defeated {:title "no relation possible"} "∅"]
-      (= n (count base)) [:span.muted {:title "unknown"} "·"]
-      (= n 1)          [:b {:title "determined"} (name (first rels))]
-      :else            [:span.muted {:title (str n " still possible")}
-                        (str/join " " (map name (sort rels)))])))
-
-(defn- network-matrix
-  "The tightened network as a table — row *r*, column *c* is what still holds of
-  `(r c)`.  Not symmetric: the cell below the diagonal is the converse of the one
-  above, which is what makes a directional relation legible."
-  [env {:keys [nodes constraints]} base]
-  [:div.qcn-scroll
-   [:table.stats-table.qcn-matrix
-    [:thead [:tr [:th] (for [c nodes] [:th (term-link env c)])]]
-    [:tbody
-     (for [r nodes]
-       [:tr [:th (term-link env r)]
-        (for [c nodes]
-          [:td (if (= r c)
-                 [:span.muted {:title "the diagonal is the identity"} "—"]
-                 (relation-cell (get constraints [r c]) base))])])]]])
-
-(defn- determined-pairs
-  "The pairs path consistency narrowed to a single relation — the matrix's content when
-  the matrix itself would be too wide to read."
-  [env {:keys [constraints]}]
-  (let [determined (sort-by (comp print-key key)
-                            (filter (fn [[_ rels]] (= 1 (count rels))) constraints))]
-    (if (seq determined)
-      [:ul (for [[[a b] rels] determined]
-             [:li (term-link env a) " " [:b (name (first rels))] " " (term-link env b)])]
-      [:p.muted "No pair is narrowed to a single relation."])))
+;; ---- drawing helpers shared with the sign network ------------------------
+;; The sign drawing packs its parts and frames an inconsistent reading the way a network
+;; drawing does, so these stay beside the pages rather than inside the sign section.
 
 (def ^:private network-draw-cap
-  "The most terms, and the most related pairs, the network drawing holds.  A larger network
-  is left to the matrix or the determined pairs below it."
+  "This caps the terms and related pairs a drawing holds.  A larger network is left to the
+  table below it."
   40)
 
 (def ^:private network-width
-  "How wide a row of the network drawing runs before the next part of the network starts a
-  row under it.  At 720 px the drawing prints 5.5 inches wide at 73% of its size."
+  "A row of a drawing runs this wide before the next part starts a row under it.  At 720 px
+  the drawing prints 5.5 inches wide at 73% of its size."
   720)
 
-(def ^:private network-label-cap
-  "How many characters one line of a network edge's label holds."
-  24)
-
-(defn- network-pairs
-  "Each unordered pair of distinct nodes of `net` (`v/qualitative-network`) whose constraint
-  is not `base`, the calculus's universe, as `[a b rels]`: `a` prints before `b`, and
-  `rels` is what holds of `(a b)`, the matrix's cell in row `a`.  In print order."
-  [{:keys [constraints]} base]
-  (sort-by-once (fn [[a b]] [(print-key a) (print-key b)])
-                (for [[[a b] rels] constraints
-                      :when (and (neg? (compare (print-key a) (print-key b))) (not= rels base))]
-                  [a b rels])))
-
 (defn- network-parts
-  "The connected parts of `nodes` under `pairs` (`network-pairs`), each a vector in print
-  order, the parts ordered by their first node."
+  "The connected parts of `nodes` under `pairs`, each a vector in print order, the parts
+  ordered by their first node."
   [nodes pairs]
   (let [adj (reduce (fn [m [a b]] (-> m (update a (fnil conj #{}) b) (update b (fnil conj #{}) a)))
                     {} pairs)
@@ -4715,358 +4725,119 @@
                     {:seen #{} :parts []}
                     (by-print-key nodes)))))
 
-(defn- relation-label
-  "A constraint as an edge label: its base relations by name in print order, wrapped at
-  `network-label-cap` characters a line.  The empty set is `∅`."
-  [rels]
-  (if (empty? rels)
-    "∅"
-    (svg/wrap-text (str/join " " (sort (map name rels))) network-label-cap (count rels))))
-
 (defn- dashed?
   "Whether `scene` draws a pair `g-unsat`: an edge, or the box of a term paired with itself."
   [{:keys [nodes edges]}]
   (boolean (or (some #(= "g-unsat" (:kind %)) edges)
                (some #(str/includes? (str (:class %)) "g-unsat") nodes))))
 
-(defn- inconsistent-lines
-  "The label of the frame round an inconsistent network's drawing, and what a dashed pair
-  is when `dash?`."
-  [dash?]
-  (cond-> ["inconsistent: no arrangement satisfies every believed fact"]
-    dash? (conj "dashed: a pair left no relation, or named unsatisfiable")))
+;; ---- the provers page ----------------------------------------------------
 
-(defn- network-scene
-  "The network `net` (`v/qualitative-network`) as a scene for `graph-figure`, or nil when a
-  part's labels find no room.  A node per term in its role colour, and an edge per
-  `network-pairs` pair from its first term to its second, labelled with `relation-label`.
-  An edge whose set equals its converse's has no head.  A pair whose set is empty, or
-  which `:unsatisfiable` names, is `g-unsat`, and so is a node it pairs with itself.  Each
-  connected part is laid out on a ring (`svg/ring-graph`), the parts are packed into rows
-  `network-width` wide, and an inconsistent network is framed (`svg/framed`)."
-  [env {:keys [calculus context nodes constraints unsatisfiable consistent?] :as net} base]
-  (let [env   (with-lengths env nodes)
-        pairs (network-pairs net base)
-        bad   (into (into #{} (mapcat (fn [[a b]] [[a b] [b a]])) unsatisfiable)
-                    (keep (fn [[ab rels]] (when (empty? rels) ab)))
-                    constraints)
-        edge  (fn [[a b rels]]
-                (cond-> {:from a :to b :label (relation-label rels)
-                         :undirected? (= rels (get constraints [b a]))}
-                  (bad [a b]) (assoc :kind "g-unsat" :tone :disjoint)))
-        parts (for [part (network-parts nodes pairs)
-                    :let [in? (set part)]]
-                (svg/ring-graph (mapv #(graph-node env % (when (bad [% %])
-                                                           {:class (str (term-class env %) " g-unsat")}))
-                                      part)
-                                (into [] (comp (filter (comp in? first)) (map edge)) pairs)
-                                network-width))]
-    (when (every? some? parts)
-      (let [scene (svg/pack parts network-width 32)]
-        (cond-> (assoc scene :aria-label (str (name calculus) " network over " context
-                                              "; the matrix below lists the same pairs"))
-          (not consistent?)
-          (svg/framed (inconsistent-lines (dashed? scene)) "g-unsat"))))))
+(defn- functor-cell
+  "`functor-cell` renders the predicate names in `functors` as comma-joined term links.
+  It renders `nil-node` when the prover names none this page knows, and `empty-text` when
+  the prover claims none by name."
+  [env functors nil-node empty-text]
+  (cond
+    (seq functors)  (interpose ", " (for [f (v/sort-by-content identity functors)]
+                                      (term-link env f)))
+    (nil? functors) nil-node
+    :else           [:span.muted empty-text]))
 
-(defn- network-figure
-  "The network drawn above the matrix (`network-scene`), its legend and its caption.  A
-  network past `network-draw-cap` terms or pairs, or one whose labels find no room, gets
-  a line saying so.  Wrapped as `term-graph` is: a throw costs the figure and not the page."
-  [env {:keys [nodes consistent?] :as net} base]
-  (try
-    (let [n     (count (network-pairs net base))
-          scene (when (and (<= (count nodes) network-draw-cap) (<= n network-draw-cap))
-                  (network-scene env net base))]
-      (if-not scene
-        [:p.muted "The network relates " (commas n) " pairs of " (commas (count nodes)) " terms, "
-         (if (and (<= (count nodes) network-draw-cap) (<= n network-draw-cap))
-           (str "and their labels find no place clear of the edges within " network-width " px")
-           (str "more than the " network-draw-cap " the drawing holds"))
-         "; the matrix below lists them."]
-        (let [dash? (dashed? scene)]
-          (graph-figure
-           nil scene
-           [(when (and (not consistent?) (not dash?))
-              "no pair is dashed: the network leaves every pair a relation and names none unsatisfiable")]
-           (str/join " · "
-                     (remove nil?
-                             [(str "an edge joins two terms the network relates, labelled with the relations "
-                                   (if consistent? "still possible" "it holds") " from the term its arrow leaves")
-                              (when (some :undirected? (:edges scene))
-                                "an edge with no head has a set that is its own converse")
-                              (when dash?
-                                "a dashed amber edge or box is a pair left no relation (∅), or one the network names unsatisfiable")
-                              (if consistent?
-                                "a pair with no edge can stand in any relation"
-                                "a pair with no edge is one the network does not constrain")
-                              (when-not consistent?
-                                "the amber frame marks the network inconsistent")]))))))
-    (catch Throwable t
-      (trove/log! {:level :warn :id ::network-failed :data {:calculus (:calculus net) :error (ex-message t)}})
-      nil)))
-
-(def ^:private timeline-unit
-  "How many px a timeline gives one step of order, before a span label widens it."
-  48)
-
-(defn- determined?
-  "Whether `net` narrows every pair of the terms `part` to one base relation."
-  [{:keys [constraints]} part]
-  (every? (fn [[a b]] (= 1 (count (get constraints [a b]))))
-          (for [[i a] (map-indexed vector part), b (drop (inc i) part)] [a b])))
-
-(defn- dense-ranks
-  "Each of `points` mapped to its place in the order `before?` puts them in: how many
-  distinct places hold a point before it, so equal points share a place."
-  [points before?]
-  (let [below (into {} (for [p points] [p (count (filter #(before? % p) points))]))
-        steps (vec (sort (distinct (vals below))))]
-    (into {} (for [[p n] below] [p (.indexOf ^java.util.List steps n)]))))
-
-(defn- endpoint-of
-  "The interval `x` when `t` is `(StartFn x)` or `(EndFn x)` and `which` is `:start` or
-  `:end` respectively, else nil."
-  [t which]
-  (when (and (seq? t) (= 2 (count t))
-             (= (first t) ({:start 'StartFn :end 'EndFn} which)))
-    (second t)))
-
-(defn- timeline-lanes
-  "One determined part of `net` as lanes `{:term :from :to}` in ranks, ordered by where they
-  start, then end, then print order, with `:at`, the endpoints each rank holds.  An Allen
-  part orders each interval's two endpoints by `endpoints`, the base relations' endpoint
-  orders `v/calculi` gives.  A point part puts `(StartFn x)` and `(EndFn x)` on one lane `x`
-  when it holds both, and every other instant on a lane of its own."
-  [{:keys [calculus constraints]} part endpoints]
-  (let [rel     (fn [a b] (first (get constraints [a b])))
-        [pts before? lane-of]
-        (if (= calculus :allen)
-          [(for [x part, w [:start :end]] [x w])
-           (fn [[x ex] [y ey]]
-             (if (= x y)
-               (and (= ex :start) (= ey :end))
-               (= :before (get-in endpoints [(rel x y) [ex ey]]))))
-           (fn [[x w]] [x w])]
-          (let [part-set (set part)
-                bar      (fn [t] (some (fn [w] (when-let [x (endpoint-of t w)]
-                                                 (when (part-set (list (if (= w :start) 'EndFn 'StartFn) x))
-                                                   [x w])))
-                                       [:start :end]))]
-            [part #(= :before (rel %1 %2)) (fn [t] (or (bar t) [t :start]))]))
-        rank    (dense-ranks pts before?)
-        lanes   (vals (reduce (fn [m p]
-                                (let [[x w] (lane-of p)]
-                                  (update m x (fn [l] (cond-> (or l {:term x :from (rank p) :to (rank p)})
-                                                        (= w :start) (assoc :from (rank p))
-                                                        (= w :end)   (assoc :to (rank p)))))))
-                              {} pts))]
-    {:lanes (sort-by-once (juxt :from :to (comp print-key :term)) lanes)
-     :at    (group-by rank pts)}))
-
-(defn- instants-at
-  "The named instants `v/ask` finds for the endpoints `pts` (`[x :start]`, `[x :end]` or an
-  instant), through `startOf` and `endOf` for an interval's, in print order."
-  [kb ctx pts]
-  (by-print-key
-   (distinct
-    (for [p pts
-          t (if (vector? p)
-              (let [[x w] p] (map '?i (v/ask kb (list (if (= w :start) 'startOf 'endOf) x '?i) ctx)))
-              (if-let [[x w] (some #(when-let [x (endpoint-of p %)] [x %]) [:start :end])]
-                (map '?i (v/ask kb (list (if (= w :start) 'startOf 'endOf) x '?i) ctx))
-                [p]))]
-      t))))
-
-(defn- quantity-label
-  "A `temporalDistance` answer as a span label: `(QuantityFn n unit)` as `n unit`."
-  [q]
-  (if (and (seq? q) (= 'QuantityFn (first q)) (= 3 (count q)))
-    (str (second q) " " (nth q 2))
-    (pr-str q)))
-
-(defn- timeline-spans
-  "The metric distance between each two neighbouring ranks of a lane set's `at`, where
-  `v/ask` answers `temporalDistance` between an instant named at the first and one named
-  at the second: `{:from r :to r+1 :label}`, the first answer in print order."
-  [kb ctx at]
-  (let [named (into {} (for [[r pts] at] [r (instants-at kb ctx pts)]))]
-    (keep (fn [r]
-            (first (for [a (named r), b (named (inc r))
-                         :let [ds (by-print-key (distinct (map '?d (v/ask kb (list 'temporalDistance a b '?d) ctx))))]
-                         :when (seq ds)]
-                     {:from r :to (inc r) :label (quantity-label (first ds))})))
-          (range (dec (count at))))))
-
-(defn- timeline-figure
-  "The timeline drawn under the network for the interval and point calculi (`svg/timeline`).
-  It has a band per part of `net` whose every pair is one base relation and a lane per term,
-  an interval as a bar and an instant as a tick.  The caption names the terms of every part
-  left out because an order in it is open.  Nil for another calculus and for an
-  inconsistent network.  A throw costs the figure and not the page."
-  [{:keys [kb] :as env} {:keys [calculus context nodes consistent?] :as net} base endpoints]
-  (when (and consistent? (#{:allen :point} calculus))
-    (try
-      (let [parts (filter #(< 1 (count %)) (network-parts nodes (network-pairs net base)))
-            fixed (filter #(determined? net %) parts)
-            open  (remove #(determined? net %) parts)
-            env   (with-lengths env nodes)
-            bands (for [part fixed
-                        :let [{:keys [lanes at]} (timeline-lanes net part endpoints)]]
-                    {:lanes (for [{:keys [term from to]} lanes
-                                  :let [nd (graph-node env term)]]
-                              {:node nd :from from :to to
-                               :mark (-> (select-keys nd [:term :href :title])
-                                         (assoc :class (str (:class nd) " g-mark")))})
-                     :spans (timeline-spans kb context at)})
-            scene (when (seq bands)
-                    (assoc (svg/timeline bands {:unit timeline-unit :name-gap 16 :band-gap 28 :lane-gap 6})
-                           :aria-label (str (name calculus) " timeline over " context
-                                            "; the matrix below lists the same order")))
-            left  (when (seq open)
-                    (str "not drawn, the network leaving an order open among them: "
-                         (str/join "; " (for [p open] (str/join ", " (map #(term-text env %) p))))
-                         "; the graph above draws them"))]
-        (cond
-          scene      (graph-figure
-                      nil scene [left]
-                      (str/join " · "
-                                (remove nil?
-                                        [(str "a band per part of the network that fixes one base relation for every pair"
-                                              (when (< 1 (count bands)) ", on an axis of its own; two bands are not ordered against each other"))
-                                         "a bar is an interval and a tick an instant; a position gives the order of the endpoints, not a duration"
-                                         (when (some (comp seq :spans) bands)
-                                           "a line under the axis is the temporalDistance between the endpoints at its two ends")])))
-          (seq open) [:p.muted "No timeline: the network leaves an order open in every part it relates; the graph above draws them."]))
-      (catch Throwable t
-        (trove/log! {:level :warn :id ::timeline-failed :data {:calculus calculus :error (ex-message t)}})
-        nil))))
-
-(defn network-page
-  "The constraint network a calculus computes over one context: which terms it relates,
-  what still holds of every pair, whether the believed facts are satisfiable at all, and
-  one concrete arrangement consistent with them.
-
-  Every calculus is offered whether or not its prover is registered — a network is a
-  property of the stored facts, and `add-prover` only decides whether `ask` consults it."
-  [{:keys [kb] :as env} ctx calc]
-  (let [table    (v/calculi)
-        stated   #(reduce + (map (partial v/count-with-functor kb) (:predicates %)))
-        sized    (when ctx
-                   (for [{nm :calculus :as c} table]
-                     (assoc c :net (v/qualitative-network kb nm ctx))))
-        by-name  (into {} (map (juxt :calculus identity)) (or sized []))
-        chosen   (or (get by-name calc)
-                     (->> sized (filter #(seq (:nodes (:net %)))) first))
-        net      (:net chosen)
-        base     (:base chosen)]
-    (render env (if ctx (str "network " (pr-str ctx)) "network")
-            [:h2 "Qualitative constraint network"]
-            [:p.muted "A relation algebra reads every fact of its own vocabulary in a "
-             "context into one network and tightens it by composition, so a relation "
-             "nobody stated is entailed by the ones that were. Name a context to read "
-             "its network."]
-            [:form.q {:method "get" :action "/network"}
-             [:input {:type "text" :name "ctx" :size 24 :placeholder "a context"
-                      :value (when ctx (pr-str ctx))}]
-             [:select {:name "calc"}
-              (for [{nm :calculus} table]
-                [:option (cond-> {:value (name nm)}
-                           (= nm (:calculus chosen)) (assoc :selected "selected"))
-                 (name nm)])]
-             [:button {:type "submit"} "read"]]
-            (if-not ctx
-              [:div
-               [:h3 "The calculi"]
-               [:p.muted "Each is a set of jointly exhaustive, pairwise disjoint base "
-                "relations — exactly one holds of any two terms — plus the derived "
-                "predicates naming disjunctions of them."]
-               (when (zero? (reduce + (map stated table)))
-                 [:p "This KB states no fact in any calculus's vocabulary, so every network "
-                  "in it is empty."])
-               [:div.table-scroll
-                [:table.stats-table
-                 [:thead [:tr [:th "calculus"] [:th.num "base"] [:th.num "predicates"]
-                          [:th.num "stored facts"] [:th "vocabulary"]]]
-                 [:tbody
-                  (for [{nm :calculus b :base preds :predicates :as c} table]
-                    [:tr [:th (name nm)]
-                     [:td.num (count b)] [:td.num (count preds)] [:td.num (commas (stated c))]
-                     [:td.muted (str/join ", " (map str (take 6 preds)))
-                      (when (> (count preds) 6) " …")]])]]]]
-              [:div
-               [:h3 "Contexts and calculi"]
-               [:p.legend "How many terms each calculus relates in " (term-link env ctx)
-                ". A calculus with none has no facts of its vocabulary visible here."]
-               [:ul.qcn-sizes
-                (for [{nm :calculus n :net} sized
-                      :let [cnt (count (:nodes n))]]
-                  [:li (if (= nm (:calculus chosen)) [:b (name nm)] (name nm))
-                   " " [:span.muted cnt " node" (when (not= 1 cnt) "s")]
-                   (when-not (:consistent? n)
-                     [:span.tag.tag-defeated {:title "unsatisfiable"} "inconsistent"])])]
-               (cond
-                 (nil? net)
-                 [:p.muted "No calculus relates anything in this context."]
-
-                 (empty? (:nodes net))
-                 [:p.muted "This calculus relates nothing in " (term-link env ctx) "."]
-
-                 :else
-                 [:div
-                  [:h3 (name (:calculus chosen)) " in " (term-link env ctx)]
-                  (if (:consistent? net)
-                    [:p [:span.tag.tag-in "satisfiable"] " "
-                     [:span.muted (count (:nodes net)) " nodes"]]
-                    [:div
-                     [:p [:span.tag.tag-defeated "unsatisfiable"]
-                      " — no arrangement satisfies every believed fact, so this "
-                      "calculus answers no goal in this context."]
-                     (if-let [bad (seq (:unsatisfiable net))]
-                       [:p.legend "Unsatisfiable as written: "
-                        (interpose ", " (for [[a b] bad]
-                                          [:span (term-link env a) "/" (term-link env b)]))]
-                       (when-not (seq (:unsatisfiable-sources net))
-                         [:p.legend "No single pair is to blame — composition is what "
-                          "emptied a constraint, so the clash is a property of the set."]))
-                     (for [{:keys [source pairs cycle dimensions support]}
-                           (:unsatisfiable-sources net)]
-                       [:p.legend "The " (name source) " network this calculus reads is "
-                        "unsatisfiable"
-                        (when (seq dimensions)
-                          (list ": its constraints span the dimensions "
-                                (interpose ", " (for [d dimensions] (term-link env d)))))
-                        (when (seq cycle)
-                          (list ": the instants on a negative cycle are "
-                                (interpose ", " (for [i cycle] (term-link env i)))))
-                        (when (seq pairs)
-                          (list (if (seq cycle) "; unsatisfiable as written: " ": unsatisfiable as written: ")
-                                (interpose ", " (for [[a b] pairs]
-                                                  [:span (term-link env a) "/" (term-link env b)]))))
-                        " (" (count support) " fact" (when (not= 1 (count support)) "s") ")."])])
-                  (network-figure env net base)
-                  (timeline-figure env net base (:endpoints chosen))
-                  (if (<= (count (:nodes net)) matrix-node-limit)
-                    (network-matrix env net base)
-                    [:div [:p.legend "Too many nodes to draw the matrix; the determined "
-                           "pairs are:"]
-                     (determined-pairs env net)])
-                  [:p.legend "A cell is what still holds of (row, column): "
-                   [:b "one name"] " is determined, several are still open, "
-                   [:span.muted "·"] " is unknown."]
-                  (when (:consistent? net)
-                    (let [scen (v/qualitative-scenario kb (:calculus chosen) ctx)]
-                      [:div
-                       [:h3 "One scenario"]
-                       [:p.muted "Path consistency leaves a set per pair; a scenario "
-                        "picks one member of every set at once — the difference between "
-                        "\"nothing rules this out\" and \"here is a world\"."]
-                       (if (seq scen)
-                         [:ul.qcn-scenario
-                          (for [[[a b] rel] (sort-by (comp print-key key) scen)
-                                :when (neg? (compare (print-key a) (print-key b)))]
-                            [:li (term-link env a) " " [:b (name rel)] " "
-                             (term-link env b)])]
-                         [:p.muted "Nothing to arrange."])]))])]))))
+(defn provers-page
+  "`provers-page` lists every prover registered on this KB, in registry order, with what
+  each claims to answer, what it reads, its cost tier and completeness, and whether it is
+  a built-in or was registered here.  A goal in `goal` is planned through `query-plan`
+  above the registry.  See docs/inference.md, \"The pluggable prover engine\"."
+  [{:keys [kb] :as env} goal ctx]
+  (let [ps       (v/provers kb)
+        builtin  (count (filter :default? ps))
+        added    (- (count ps) builtin)
+        costs    (frequencies (keep :cost ps))
+        no-cost  (count (remove :cost ps))
+        complete (count (filter #(= 100 (:completeness %)) ps))
+        partial  (count (filter #(and (number? (:completeness %))
+                                      (< (:completeness %) 100))
+                                ps))
+        per-goal (count (filter #(nil? (:completeness %)) ps))]
+    (render env (if goal (str "provers " (pr-str goal)) "provers")
+            [:h2 "Provers"]
+            [:p.muted "A goal is answered by the provers whose " [:code "applicable?"]
+             " accepts it. The engine runs one alone when its completeness claim and the "
+             "sources it reads allow it. Otherwise it unions the applicable provers "
+             "cheapest first. The registry is per KB: " (commas (count ps)) " registered "
+             "here, " (commas builtin) " built in"
+             (when (pos? added) (str " and " (commas added) " added to this KB")) "."]
+            [:form.q {:method "get" :action "/provers"}
+             (code-area {:name "q" :rows 1 :submit? true :placeholder "(genl dog ?x)"
+                         :value (when goal (pr-str goal))})
+             [:input {:type "text" :name "ctx" :size 18 :placeholder "?ctx"
+                      :value (when (and ctx (not= '?ctx ctx)) (pr-str ctx))}]
+             [:button {:type "submit"} "plan"]]
+            (when goal
+              (if (or (not (sequential? goal))
+                      (and (vector? goal) (not-every? seq? goal)))
+                [:div [:h3 "Not a goal"]
+                 [:p.muted "A goal is a sentence like " [:code "(animal ?x)"]
+                  ", or a vector of sentences like "
+                  [:code "[(bird ?x) (able ?x flying)]"] "."]]
+                (try
+                  (plan-section env goal ctx)
+                  (catch clojure.lang.ExceptionInfo e
+                    (if (= :shape (:type (ex-data e)))
+                      [:div [:h3 "Not a goal"] [:p.muted (ex-message e)]]
+                      (throw e))))))
+            [:p.legend "Answers are the predicate names a prover claims. A prover that "
+             "claims none by name reads a stored declaration, a taxonomy property or the "
+             "goal's shape. A prover added through " [:code "prover"] " reports only what "
+             "its " [:code "applicable?"] " decides. Completeness is the prover's own "
+             "claim from 0 to 100 that its answers subsume every prover reading the same "
+             "sources. Cost names the work a prover does — lookup, compute or search — "
+             "and not a duration. The reads column is the " [:code "support-sources"]
+             " a " [:code "SupportingProver"] " reports; " [:span.muted "—"]
+             " means the prover implements no " [:code "SupportingProver"] ", not that it "
+             "reads nothing. See "
+             [:a {:href (str docs-base "docs/inference.md#the-pluggable-prover-engine-vaeliiimplprovers-ask")}
+              "docs/inference.md"] "."]
+            [:p.legend "By cost: " (commas (get costs :lookup 0)) " lookup, "
+             (commas (get costs :compute 0)) " compute, "
+             (commas (get costs :search 0)) " search"
+             (when (pos? no-cost) (str ", " (commas no-cost) " per goal"))
+             ". By completeness: " (commas complete) " complete, " (commas partial)
+             " partial"
+             (when (pos? per-goal) (str ", " (commas per-goal) " per goal"))
+             "."]
+            [:div.table-scroll
+             [:table.stats-table.provers-table
+              [:thead
+               [:tr [:th.num "#"] [:th "prover"] [:th "answers"] [:th "support reads"]
+                [:th "cost"] [:th.num "complete"] [:th "origin"]]]
+              [:tbody
+               (for [[i p] (map-indexed vector ps)]
+                 [:tr
+                  [:td.num (inc i)]
+                  [:td (if-let [pred (:pred p)]
+                         (list [:code (str pred)] [:span.muted " · evaluatable"]
+                               (when (seq (:arities p))
+                                 [:span.muted " · arity "
+                                  (str/join ", " (sort (:arities p)))])
+                               (when-let [r (:result p)]
+                                 [:span.muted " · binds "
+                                  (if (keyword? r) (name r) (str r))]))
+                         [:code (:name p)])]
+                  [:td (functor-cell env (:answers p)
+                                     [:span.muted "as its " [:code "applicable?"] " decides"]
+                                     "a stored declaration, a taxonomy property or the goal's shape")]
+                  [:td (functor-cell env (:sources p) [:span.muted "—"] "—")]
+                  [:td (if-let [c (:cost p)]
+                         [:code (str c)]
+                         [:span.muted "per goal"])]
+                  [:td.num (if-let [c (:completeness p)]
+                             (str c)
+                             [:span.muted "per goal"])]
+                  [:td (if (:default? p)
+                         [:span.muted "built-in"]
+                         "this KB")]])]]])))
 
 (defn justification-page [{:keys [kb] :as env} jid]
   (if-let [d (v/justification kb jid)]
@@ -6548,7 +6319,7 @@
             [:p [:a.action {:href "/demo"} "Watch belief change"]
              [:span.muted " — the one below at length, in three clicks."] " · "
              [:a {:href "/levels"} "Trace a goal through the eight levels"] " · "
-             [:a {:href "/network"} "Qualitative constraint networks"] " · "
+             [:a {:href "/provers"} "Every prover registered on this KB"] " · "
              [:a {:href "/signs"} "Sign networks"]]
             (when (some (comp seq :premises first) rows)
               [:p.legend "The examples that need individuals write them into "
@@ -8694,7 +8465,7 @@
   "a context name, e.g. CxWell — or leave it out to ask every context at once (?ctx)")
 
 (def ^:private goal-legal
-  "What a legal `q` looks like on the two pages that take a goal."
+  "What a legal `q` looks like on the pages that take a goal."
   (str "a sentence, e.g. (animal ?x), or a vector of them — or leave it out for the empty "
        "form"))
 
@@ -10020,33 +9791,17 @@
                                     (= unreadable ctx)     (bad-parameter env "ctx" rc context-legal)
                                     (v/query-contexts ctx) (unsupported-context env ctx)
                                     :else                  (levels-page env q ctx))))}]
-         ["/network"    {:get (fn [req]
-                                (let [rc    (get-in req [:query-params "ctx"])
-                                      ctx   (param-context rc)
-                                      calc  (get-in req [:query-params "calc"])
-                                      known (into #{} (map :calculus) (v/calculi))]
+         ["/provers"    {:get (fn [req]
+                                (let [rq  (get-in req [:query-params "q"])
+                                      rc  (get-in req [:query-params "ctx"])
+                                      q   (param-form rq)
+                                      ctx (or (param-context rc) '?ctx)
+                                      env (env-of target req)]
                                   (cond
-                                    (= unreadable ctx)
-                                    (bad-parameter (env-of target req) "ctx" rc
-                                                   (str "a context name, e.g. CxWell — or "
-                                                        "leave it out for the calculi and "
-                                                        "their vocabularies"))
-
-                                    ;; `qualitative-network` resolves no query context, as
-                                    ;; the levels do not (`unsupported-context`)
-                                    (v/query-contexts ctx)
-                                    (unsupported-context (env-of target req) ctx)
-
-                                    (and (seq calc) (not (known (keyword calc))))
-                                    ;; checked, not fallen back from: the fallback draws a different calculus with nothing on
-                                    ;; the page to say so
-                                    (bad-parameter (env-of target req) "calc" calc
-                                                   (str "one of "
-                                                        (str/join ", " (sort (map name known)))))
-
-                                    :else
-                                    (network-page (env-of target req) ctx
-                                                  (when (seq calc) (keyword calc))))))}]
+                                    (= unreadable q)       (bad-parameter env "q" rq goal-legal)
+                                    (= unreadable ctx)     (bad-parameter env "ctx" rc context-legal)
+                                    (v/query-contexts ctx) (unsupported-context env ctx)
+                                    :else                  (provers-page env q ctx))))}]
          ["/signs"      {:get (fn [req]
                                 (let [rc  (get-in req [:query-params "ctx"])
                                       ctx (param-form rc)
@@ -10624,17 +10379,16 @@
   "A KB freshly loaded with the starter ontology.  Flushes the record + index
   stores first, so a repeated run (or one over data from an earlier code version)
   starts from a clean, deterministic state rather than re-asserting over stale
-  handles.  The `vaelii.starter.dump` system property names a directory to restore the
-  starter from (`starter/load-through-dump`); a blank value is unset.  For a persistent
-  KB, construct one and call `core/recover` instead."
+  handles.  A KB with no durable store restores the starter from an export dump
+  (`starter/load-into-cached`): the directory `vaelii.starter.dump` names, else
+  `starter/*dump-root*`; a blank property is unset.  For a persistent KB, construct one
+  and call `core/recover` instead."
   ([] (fresh-starter-kb! {}))
   ([opts]
    ;; :recover? false — `open` clears the stores, so the unrecovered-store warning would
    ;; fire about data this fn exists to discard
-   (let [open #(doto (v/open-kb (merge {:recover? false} opts)) v/clear!)]
-     (if-let [root (some-> (System/getProperty "vaelii.starter.dump") str/trim not-empty)]
-       (starter/load-through-dump open root)
-       (doto (open) starter/load-into)))))
+   (let [kb (doto (v/open-kb (merge {:recover? false} opts)) v/clear!)]
+     (starter/load-into-cached kb (starter/dump-root)))))
 
 (defn- opening-kb
   "The KB the browser opens on, **registered with the catalog** and made active: the
@@ -10871,7 +10625,8 @@
                                 ;; `--listen localhost` counts as the loopback bind it is
                                 :exposed? (guard/public-bind? host)
                                 :kb-search-path (catalog/search-path)}
-                         (not attach) (assoc :record-store (type (:records kb))
+                         (not attach) (assoc :record-store (type (or (:inner (:records kb))
+                                                                     (:records kb)))  ; under the summary wrapper
                                              :index-store  (type (:index kb))))})
     ;; A public bind reaches write routes (two of which, /kbs/export and /kbs/load, write
     ;; the host filesystem at a path the request names) over a plaintext wire, and drops the

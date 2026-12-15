@@ -9,11 +9,13 @@
             [vaelii.impl.except :as exc]
             [vaelii.impl.kb :as kb]
             [vaelii.impl.observe :as observe]
+            [vaelii.impl.overlay.kv :as okv]
             [vaelii.impl.progress :as progress]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.special :as special]
+            [vaelii.impl.summary :as summary]
             [vaelii.impl.taxonomy :as tax]))
 
 (defn index-one!
@@ -56,29 +58,41 @@
 
 (defn- mint-conclusions
   "The handles the stored justifications of a mint (`kb/records-mint-kind`) conclude: one
-  fetch per stored justification and per distinct rule-handle informant, chunk-hinted as `recover`'s walk is."
-  [records]
+  fetch per stored justification and per distinct rule-handle informant, chunk-hinted as `recover`'s walk is.
+  Each justification read folds its digest into `folder`."
+  [records folder]
   (with-open [r (progress/start ::read-justifications
                                 "reindex: read the justifications"
                                 (cap/count-justifications records))]
     (into #{}
           (comp (keep #(do (progress/tick! r) (p/get-justification records %)))
+                (map (fn [j] (summary/fold-justification! folder j) j))
                 (filter (let [kind (memoize #(kb/records-mint-kind records %))]
                           #(some? (kind (:informant %)))))
                 (map :consequence))
           (cap/hinting (cap/justification-prefetcher records) cap/recovery-hint-chunk
                        (p/justification-ids records)))))
 
+(defn- family-index?
+  "Does `index` keep the base-summary family itself rather than inherit one?  A fork's own
+  index half is an overlay, and the family a mount reads is its base's."
+  [index]
+  (let [backend (summary/family-backend index)]
+    (and backend (not (okv/overlay-kv? backend)))))
+
 (defn reindex
   "Flush the index store and rebuild every entry from the stored sentexes: each record's
   own entries (`index-one!`) and its mint family entry, then the taxonomy's supporter
   families and the re-check index (`special/post-taxonomy-supporters!`).  The mint
   family is read from the stored justifications, walked first, so each mint is posted
-  from the record the sentex walk holds.  Returns {:sentexes n :rules n}."
+  from the record the sentex walk holds.  A plain index also takes the base-summary
+  family (`vaelii.impl.summary`), folded from the same two walks.  Returns
+  {:sentexes n :rules n}."
   [kb]
   (let [records (:records kb)
         index   (:index kb)
-        minted  (mint-conclusions records)]
+        folder  (summary/folder)
+        minted  (mint-conclusions records folder)]
     (p/clear-index! index)
     (kb/forget-mint-rules! kb)
     (kb/forget-engine-rules! kb)
@@ -96,6 +110,7 @@
                (if-let [sx (p/get-sentex records h)]
                  (do (when (contains? minted h)
                        (special/post-mint! index (sx/sentence-of sx) (:context sx) h))
+                     (summary/fold-sentex! folder h sx)
                      (cond-> (update acc :sentexes inc)
                        (index-one! index sx h) (update :rules inc)))
                  acc))
@@ -105,4 +120,5 @@
              (cap/hinting (cap/prefetcher records) cap/recovery-hint-chunk (p/sentex-ids records))))]
       (exc/note-rewritten kb)
       (special/post-taxonomy-supporters! kb)
+      (when (family-index? index) (summary/write! index folder))
       counts)))

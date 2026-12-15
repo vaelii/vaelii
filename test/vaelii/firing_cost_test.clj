@@ -98,14 +98,14 @@
      'fc_concl_a]))
 
 (defn- unfanned-join
-  "A join antecedent `(fcFn ?x ?y)` with `?x` bound and `fcFn` holding no sub-predicates —
+  "A join antecedent `(fcRel ?x ?y)` with `?x` bound and `fcRel` holding no sub-predicates —
   the case `join-matches` answers through the trie."
   []
   (let [kb (fresh)]
-    (v/assert-rule kb ['(fc_trig ?x) '(fcFn ?x ?y)] '(fcConclB ?x ?y) 'CxPerf
+    (v/assert-rule kb ['(fc_trig ?x) '(fcRel ?x ?y)] '(fcConclB ?x ?y) 'CxPerf
                    {:direction :forward :chain? false})
     (dotimes [i n]
-      (v/assert kb (list 'fcFn (ind "FcA" i) (ind "FcB" i)) 'CxPerf
+      (v/assert kb (list 'fcRel (ind "FcA" i) (ind "FcB" i)) 'CxPerf
                 {:strength :monotonic :chain? false}))
     [kb
      (mapv (fn [i] (v/assert kb (list 'fc_trig (ind "FcA" i)) 'CxPerf

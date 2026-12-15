@@ -88,6 +88,16 @@
       (is (= (list InputGapFn "x")
              (:application (problem kb (list inputGapObserver (list InputGapFn "x")))))))))
 
+(tu/deftest-kb a-shipped-unreifiable-functions-arguments-are-typed
+  (tu/with-terms [Tower]
+    (testing "a magnitude that is no number is refused"
+      (is (= :arg-type (:type (problem kb (list 'heightOf Tower (list 'QuantityFn "five" 'Meter)))))))
+    (testing "a unit that is no unit_of_measure is refused"
+      (is (= :arg-type (:type (problem kb (list 'heightOf Tower (list 'QuantityFn 5 6)))))))
+    (testing "and the well-typed application stores"
+      (is (nil? (problem kb (list 'heightOf Tower (list 'QuantityFn 5 'Meter)))))
+      (is (some? (v/assert kb (list 'heightOf Tower (list 'QuantityFn 5 'Meter)) 'CxUniverse))))))
+
 (tu/deftest-kb a-covering-declaration-convicts-an-application-by-its-result
   ;; `args` / `argsGenl` read each position the way `arg` / `genlArg` read one, so an
   ;; application whose declared result is disjoint from the type is convicted and named by it

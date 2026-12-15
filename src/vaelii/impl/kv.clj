@@ -22,7 +22,7 @@
   a key shape changes (a new family, a renamed tag, a different arity, a different value type
   at an existing key), when the set of sentences a family files changes, or when the test
   that files a body under one of two families changes."
-  26)
+  29)
 
 (defn apply-op
   "Apply one `kv-batch` write op to map `m`, returning `[m' reply]`.  Only
@@ -1354,8 +1354,11 @@
   (family-apply! [_ ops] (apply-family-ops! backend ops))
 
   ;; the backend's own entries, minus the batch-seal counter, which describes the WAL and
-  ;; not the records
-  (index-entries [_]         (remove (fn [[k _]] (= k (count-key sealed-prefix)))
+  ;; not the records, and the base-summary family, which describes the records rather than
+  ;; the sentexes a projection is read back against (`vaelii.impl.summary`)
+  (index-entries [_]         (remove (fn [[k _]]
+                                       (or (= k (count-key sealed-prefix))
+                                           (and (vector? k) (= :base-summary (first k)))))
                                      (kv-entries backend)))
   (index-load    [_ entries] (kv-load    backend entries))
 

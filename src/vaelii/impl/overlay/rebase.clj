@@ -569,15 +569,20 @@
   "Follow a base changed below the fork `kb`'s recorded end (`ostore/remap-owed`).  Resolve
   each moved named handle by content, then record and apply the record half's rewrite.  The
   index ops and the firings of every record the fork holds become a pending catch-up, which
-  `follow-base!` applies.  Each step is recorded before it applies."
+  `follow-base!` applies.  Each step is recorded before it applies.  A fork whose index half
+  a `reindex` rebuilt holds a copy of every posting, so its catch-up posts the merged
+  records over that copy instead of aligning differences."
   [kb]
   (let [rs   (:records kb)
+        fork (mount/kv-backend-of (:index kb))
         m    (or (:m (:plan (ostore/remap-owed rs))) (resolve-moved kb))
         plan (or (:plan (ostore/remap-owed rs))
                  (let [p (assoc (remap-plan kb m) :m m)] (ostore/begin-remap! rs p) p))]
     (ostore/apply-remap! rs plan)
     (ostore/owe-follow! rs (vec (sort (p/sentex-ids (:overlay rs)))))
-    (ostore/begin-follow! rs (replay-ops kb (:m plan)))
+    (ostore/begin-follow! rs (if (okv/index-cleared? fork)
+                               {:rebuild? true}
+                               {:ops (replay-ops kb (:m plan))}))
     (ostore/end-remap! rs)))
 
 (defn- record-all-named!
@@ -599,22 +604,27 @@
                   (when-not (okv/index-cleared? ix) (okv/own-handles ix)))))))
 
 (defn follow-base!
-  "Bring the index of `kb`, a durable fork, to the base its mount accepted.  Apply the ops
-  a catch-up left pending (`ostore/pending-follow`).  Then follow a base changed below its
-  end (`remap!`), or record and apply the ops for the records the base gained
+  "Bring the index of `kb`, a durable fork, to the base its mount accepted.  Apply the step
+  a catch-up left pending (`ostore/pending-follow`): its ops, or the merged records posted
+  over an index half a `reindex` rebuilt.  Then follow a base changed below its end
+  (`remap!`), or record and apply the ops for the records the base gained
   (`ostore/follow-owed`, `follow-ops`).  A fork whose bookkeeping does not name every base
   handle it refers to names them (`record-all-named!`).  `kb/open-kb` calls it first."
   [kb]
   (let [rs   (:records kb)
         fork (mount/kv-backend-of (:index kb))]
     (when (and (ostore/overlay-record-store? rs) (okv/overlay-kv? fork))
-      (let [apply! #(do (p/kv-batch fork (:ops (ostore/pending-follow rs)))
-                        (ostore/end-follow! rs))]
+      (let [apply! (fn []
+                     (let [pending (ostore/pending-follow rs)]
+                       (if (:rebuild? pending)
+                         (reindex/reindex kb)
+                         (p/kv-batch fork (:ops pending)))
+                       (ostore/end-follow! rs)))]
         (when (ostore/pending-follow rs) (apply!))
         (if (ostore/remap-owed rs)
           (do (remap! kb) (apply!))
           (when-let [{:keys [arrivals]} (ostore/follow-owed rs)]
-            (ostore/begin-follow! rs (follow-ops kb arrivals))
+            (ostore/begin-follow! rs {:ops (follow-ops kb arrivals)})
             (apply!)))
         (when (and (:durable? rs) (not (ostore/names-complete? rs)))
           (record-all-named! kb))))))

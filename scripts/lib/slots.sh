@@ -2,13 +2,15 @@
 # scripts/lib/slots.sh — how the suite runners share the box: how many JVMs one spins up by
 # default, which checkout runs the heavy ones, and the one-matrix-at-a-time lock.
 #
-# The slot count first: how many JVMs a suite runner spins up in parallel by default,
-# in one place so the two runners cannot drift: `test-parallel.sh` shards the namespaces,
-# `test-matrix.sh` fans out the configurations, and both size their fan-out from here.
+# The slot count first: how many JVMs a suite runner spins up in parallel by default.
+# One place holds it so the two runners cannot drift: `test-parallel.sh` shards the
+# namespaces, `test-matrix.sh` fans out the configurations, and both size their fan-out
+# from here.
 #
 # The rule is three terms:
 #
 #   slots = min(base − (vaelii JVMs already running), memory)        floored at 1
+#   memory = max(the term below, SLOTS_MIN_PARALLEL)                (3 by default)
 #   base  = P − 2, and on Apple Silicon at most 3/4 of all cores
 #
 #   - **base.**  P counts the cores of every tier macOS does not name `Efficiency`
@@ -43,6 +45,17 @@
 # there on an idle box.  The count on stdout is the only thing a caller captures
 # (`jobs=$(default_slots)`); the note is stderr.
 #
+# SLOTS_MIN_PARALLEL (3) is the floor the memory term cannot lower a runner below: a suite
+# at one shard takes hours, so the floor trades the term's headroom for a run that
+# finishes.  The load term still lowers the count, and a count named with --jobs stays as
+# named.  1 restores the term's own floor.  SLOTS_MEM_WAIT=<seconds> makes `default_slots`
+# and `suite_shards` wait that long for the term to admit two JVMs, polling every
+# SLOTS_MEM_POLL seconds (30), and then use the floor; 0 (the default) starts at once.
+# TEST_JVM_KIB overrides the memory one test JVM is admitted at.  The memory term's reads
+# work in a sandboxed session: liveness is `ps -p`, and the footprint falls back to
+# `footprint -p` when `top` is refused, so a session that cannot signal other processes
+# still charges the claims.
+#
 # Sourced, never executed:
 #   . scripts/lib/slots.sh
 
@@ -70,19 +83,35 @@ running_vaelii_jvms() {
 # The memory the memory term leaves to the OS and to programs that start after the suite.
 MEMORY_RESERVE_GIB=16
 
-# test_jvm_kib prints the memory one test JVM may hold, in KiB: the heap ceiling the
-# `:test` profile gives it (VAELII_TEST_HEAP, else 4g; project-env.clj) and 1 GiB outside
-# the heap.  The 20 test JVMs of one `lein gate` run peaked at 1.6-2.4 GiB resident under
-# the 4g ceiling (2026-11-23).
+# The fewest slots a runner takes when the memory term would admit fewer.  A suite at one
+# shard takes hours (27-32 min against 343 s at 6 shards on :default, 450 namespaces;
+# 2026-09-13), so the floor trades the term's headroom for a run that finishes.  The load
+# term still lowers the count, and a count named with --jobs stays as named.  1 restores
+# the term's own floor.  On a box at its edge, the extra JVMs can push jetsam to end the
+# largest process — the model server.
+SLOTS_MIN_PARALLEL="${SLOTS_MIN_PARALLEL:-3}"
+[[ "$SLOTS_MIN_PARALLEL" =~ ^[1-9][0-9]*$ ]] || SLOTS_MIN_PARALLEL=3
+
+# test_jvm_kib prints the memory one test JVM is admitted at, in KiB: TEST_JVM_KIB when it
+# is a positive integer.  Otherwise it prints three quarters of the heap ceiling the
+# `:test` profile gives it (VAELII_TEST_HEAP, else 4g; project-env.clj) plus 1 GiB
+# outside the heap.  The 20 test JVMs of one `lein gate` run peaked at 1.6-2.4 GiB
+# resident under the 4g ceiling (2026-11-23).  A shard JVM read 2.7 GiB mid-run
+# (2026-12-08).  The ceiling itself is charged at three quarters, and the 1 GiB outside it
+# stays.
 test_jvm_kib() {
   local heap=${VAELII_TEST_HEAP:-4g} kib
+  if [[ "${TEST_JVM_KIB:-}" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$TEST_JVM_KIB"
+    return
+  fi
   case "$heap" in
     *[gG]) kib=$(( ${heap%?} * 1048576 )) ;;
     *[mM]) kib=$(( ${heap%?} * 1024 )) ;;
     *[kK]) kib=${heap%?} ;;
     *)     kib=$(( heap / 1024 )) ;;
   esac
-  printf '%s\n' $(( kib + 1048576 ))
+  printf '%s\n' $(( kib * 3 / 4 + 1048576 ))
 }
 
 # available_kib prints the memory the OS can hand out now, in KiB: MemAvailable on Linux,
@@ -127,33 +156,67 @@ memory_slots() {
 
 # memory_claims_kib prints, in KiB, the memory the claimants in `memory-claims/` under
 # `box_state_dir` may still take.  A claim is a file holding `<pid> <GiB>`: that process
-# may grow to <GiB>.  Each claim whose pid is alive is charged its GiB less the pid's
-# `footprint_kib`, floored at 0, and a claim whose pid is gone is charged nothing.
+# may grow to <GiB>.  Each claim whose pid is alive is charged its GiB less the larger of
+# the pid's `footprint_kib` and its RSS, floored at 0, and a claim whose pid is gone is
+# charged nothing.  `footprint -p`'s phys_footprint can report less than the resident
+# memory a process holds, so a server already past its claim charges no headroom.
 memory_claims_kib() {
-  local dir f pid gib fp total=0
+  local dir f pid gib fp rss total=0
   dir=$(box_state_dir) || { echo 0; return 0; }
   for f in "$dir"/memory-claims/*; do
     [[ -f "$f" ]] || continue
     read -r pid gib <"$f" || continue
     [[ "$pid" =~ ^[0-9]+$ && "$gib" =~ ^[0-9]+$ ]] || continue
-    kill -0 "$pid" 2>/dev/null || continue
+    # ps, not `kill -0`: a sandboxed session may not signal another session's process,
+    # and `kill -0` then fails with EPERM and the claim reads as dead.
+    ps -p "$pid" >/dev/null 2>&1 || continue
     fp=$(footprint_kib "$pid")
+    rss=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ')
+    [[ "$rss" =~ ^[0-9]+$ ]] && (( rss > fp )) && fp=$rss
     (( fp < gib * 1048576 )) && total=$((total + gib * 1048576 - fp))
   done
   echo "$total"
 }
 
+# live_claims prints one line per claim in `memory-claims/` whose pid is alive:
+# `<name> <pid> <cap GiB>`.  The note reads these; it does not call footprint.
+live_claims() {
+  local dir f pid gib
+  dir=$(box_state_dir) || return 0
+  for f in "$dir"/memory-claims/*; do
+    [[ -f "$f" ]] || continue
+    read -r pid gib <"$f" || continue
+    [[ "$pid" =~ ^[0-9]+$ && "$gib" =~ ^[0-9]+$ ]] || continue
+    ps -p "$pid" >/dev/null 2>&1 || continue
+    printf '%s %s %s\n' "${f##*/}" "$pid" "$gib"
+  done
+}
+
 # footprint_kib <pid> prints the memory <pid> holds in KiB, its compressed and swapped pages
-# included: top's MEM on macOS, VmRSS + VmSwap on Linux.
+# included: top's MEM on macOS, VmRSS + VmSwap on Linux.  A sandboxed session cannot run
+# `top` (the sandbox refuses it), so that path falls back to `footprint -p`'s
+# phys_footprint in bytes, then to ps's RSS, which is resident only and under-reports.
 footprint_kib() {
+  local kib
   if [[ -r /proc/$1/status ]]; then
     awk '/^(VmRSS|VmSwap):/ { k += $2 } END { print k + 0 }' "/proc/$1/status"
-  else
-    top -l 1 -pid "$1" -stats mem 2>/dev/null | awk '
-      END { n = $1 + 0; u = substr($1, match($1, /[BKMGT]/), 1)
-            m = (u == "B") ? 1 / 1024 : (u == "M") ? 1024 : (u == "G") ? 1048576 : (u == "T") ? 1073741824 : 1
-            printf "%d\n", n * m }'
+    return
   fi
+  kib=$(top -l 1 -pid "$1" -stats mem 2>/dev/null | awk '
+    END { n = $1 + 0; u = substr($1, match($1, /[BKMGT]/), 1)
+          m = (u == "B") ? 1 / 1024 : (u == "M") ? 1024 : (u == "G") ? 1048576 : (u == "T") ? 1073741824 : 1
+          printf "%d\n", n * m }')
+  if [[ "$kib" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$kib"
+    return
+  fi
+  kib=$(footprint -p "$1" -f bytes 2>/dev/null | awk '/Footprint:/ {
+    for (i = 1; i < NF; i++)
+      if ($(i + 1) == "B" && $i ~ /^[0-9]+$/) { printf "%d\n", $i / 1024; exit } }')
+  if [[ ! "$kib" =~ ^[1-9][0-9]*$ ]]; then
+    kib=$(ps -o rss= -p "$1" 2>/dev/null | tr -d ' ')
+  fi
+  printf '%s\n' "${kib:-0}"
 }
 
 # slot_base prints the base of the rule above.
@@ -191,31 +254,145 @@ slots_beside() {
   local jvms; jvms=$(running_vaelii_jvms "$@")
   local running=0; [[ -z "$jvms" ]] || running=$(wc -l <<<"$jvms" | tr -d ' ')
   local memory; memory=$(memory_slots "$jvms")
+  # the memory term cannot lower a runner below SLOTS_MIN_PARALLEL; the load term still can
+  local eff=$memory
+  [[ -n "$eff" ]] && (( eff < SLOTS_MIN_PARALLEL )) && eff=$SLOTS_MIN_PARALLEL
   local slots=$((base - running))
-  [[ -n "$memory" ]] && (( memory < slots )) && slots=$memory
+  [[ -n "$eff" ]] && (( eff < slots )) && slots=$eff
   (( slots < 1 )) && slots=1
   printf '%s %s %s %s\n' "$slots" "$running" "$base" "${memory:--}"
 }
 
-default_slots() {
+# SLOTS_MEM_WAIT is the longest, in seconds, a runner waits for the memory term to admit
+# two test JVMs before it uses the floor of 1; 0 starts at once, as the rule did before
+# the variable existed.  SLOTS_MEM_POLL is the wait's poll interval, in seconds.
+SLOTS_MEM_WAIT="${SLOTS_MEM_WAIT:-0}"
+SLOTS_MEM_POLL="${SLOTS_MEM_POLL:-30}"
+[[ "$SLOTS_MEM_WAIT" =~ ^[0-9]+$ ]] || SLOTS_MEM_WAIT=0
+[[ "$SLOTS_MEM_POLL" =~ ^[1-9][0-9]*$ ]] || SLOTS_MEM_POLL=30
+
+# slots_wait_for_memory <memory term> waits while the term admits fewer than two test
+# JVMs, up to SLOTS_MEM_WAIT seconds, polling slots_beside every SLOTS_MEM_POLL.  The
+# callers re-read the rule after it returns.
+slots_wait_for_memory() {
+  local memory=$1 waited=0 step
+  [[ "$memory" =~ ^[0-9]+$ ]] && (( memory < 2 )) || return 0
+  (( SLOTS_MEM_WAIT > 0 )) || return 0
+  printf 'slots: memory admits %d more test JVM(s); waiting up to %ds for 2 (SLOTS_MEM_WAIT)\n' \
+    "$memory" "$SLOTS_MEM_WAIT" >&2
+  while (( waited < SLOTS_MEM_WAIT )); do
+    step=$SLOTS_MEM_POLL
+    (( step > SLOTS_MEM_WAIT - waited )) && step=$(( SLOTS_MEM_WAIT - waited ))
+    slot_pause "$step"
+    waited=$(( waited + step ))
+    read -r _ _ _ memory < <(slots_beside)
+    [[ "$memory" =~ ^[0-9]+$ ]] && (( memory >= 2 )) && break
+  done
+  if [[ "$memory" =~ ^[0-9]+$ ]] && (( memory >= 2 )); then
+    printf 'slots: memory admits %d more test JVM(s) after %ds\n' "$memory" "$waited" >&2
+  else
+    printf 'slots: memory still admits %s more test JVM(s) after %ds\n' "${memory:--}" "$waited" >&2
+  fi
+  return 0
+}
+
+# slots_beside_waited prints slots_beside's line, waiting first while the memory term
+# admits fewer than two test JVMs (SLOTS_MEM_WAIT).
+slots_beside_waited() {
   local slots running base memory
   read -r slots running base memory < <(slots_beside)
+  if [[ "$memory" =~ ^[0-9]+$ ]] && (( memory < 2 )); then
+    slots_wait_for_memory "$memory"
+    read -r slots running base memory < <(slots_beside)
+  fi
+  printf '%s %s %s %s\n' "$slots" "$running" "$base" "$memory"
+}
+
+default_slots() {
+  local slots running base memory
+  read -r slots running base memory < <(slots_beside_waited)
 
   slots_note "$slots" "$running" "$base" "$memory"
   printf '%s\n' "$slots"
 }
 
-# slots_note <count> <running> <base> <memory> says on stderr when the load or memory term
-# applied.
+# largest_vaelii_jvm prints `<KiB> <command>` of the largest running vaelii JVM, the
+# leiningen launchers left out as `running_vaelii_jvms` leaves them out.
+largest_vaelii_jvm() {
+  local pid rss cmd best_rss=0 best_cmd=''
+  for pid in $(pgrep -f 'java.*vaelii' 2>/dev/null); do
+    cmd=$(ps -o command= -p "$pid" 2>/dev/null) || continue
+    case "$cmd" in *leiningen.core.main*) continue ;; esac
+    rss=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ') || continue
+    [[ "$rss" =~ ^[0-9]+$ ]] || continue
+    if (( rss > best_rss )); then best_rss=$rss; best_cmd=$cmd; fi
+  done
+  [[ -n "$best_cmd" ]] && printf '%s %s\n' "$best_rss" "$best_cmd"
+  return 0
+}
+
+# slots_note <count> <running> <base> <memory> says on stderr when the load or memory
+# term applied.  When the memory term bound, it says why: the memory the OS can hand out
+# beside the reserve, the model servers' claims and the largest vaelii JVM.
 slots_note() {
+  local avail
   if (( $2 > 0 )); then
     printf 'slots: %d vaelii JVM(s) already running — using %d (base %d on this box)\n' \
       "$2" "$1" "$3" >&2
   fi
   if [[ "$4" =~ ^[0-9]+$ ]] && (( $4 < $3 - $2 )); then
-    printf 'slots: memory for %d more test JVM(s) of %d GiB — using %d\n' \
+    avail=$(available_kib)
+    printf 'slots: memory for %d more test JVM(s) of %d GiB — using %d' \
       "$4" $(( $(test_jvm_kib) / 1048576 )) "$1" >&2
+    [[ "$avail" =~ ^[0-9]+$ ]] && printf ' (%d GiB available, %d GiB reserve)' \
+      $(( avail / 1048576 )) "$MEMORY_RESERVE_GIB" >&2
+    (( $4 < SLOTS_MIN_PARALLEL )) && printf ' — floor %d (SLOTS_MIN_PARALLEL)' \
+      "$SLOTS_MIN_PARALLEL" >&2
+    printf '\n' >&2
+    slots_memory_why
   fi
+}
+
+# slots_memory_why names, on stderr, the live claims and the largest vaelii JVM — what the
+# memory term charges beside the free memory — and warns when the claims plus the reserve
+# reach the box's RAM.  It reads the claim files and ps, not footprint, so it costs no
+# `top` per claimant.
+slots_memory_why() {
+  local claims name pid gib cap=0 first=1 memsize mem_gib jvm rss cmd tree=''
+  claims=$(live_claims)
+  if [[ -n "$claims" ]]; then
+    printf 'slots: claims:' >&2
+    while read -r name pid gib; do
+      (( first )) || printf ',' >&2
+      printf ' %s %d GiB (pid %s)' "$name" "$gib" "$pid" >&2
+      first=0
+      cap=$(( cap + gib ))
+    done <<<"$claims"
+    printf '\n' >&2
+    memsize=$(sysctl -n hw.memsize 2>/dev/null) || memsize=''
+    if [[ "$memsize" =~ ^[0-9]+$ ]]; then
+      mem_gib=$(( memsize / 1073741824 ))
+      if (( (cap + MEMORY_RESERVE_GIB) * 10 >= mem_gib * 9 )); then
+        printf 'slots: the model servers guard %d of %d GiB with the %d GiB reserve — stop one or lower templates/*.claim to admit test JVMs\n' \
+          "$cap" "$mem_gib" "$MEMORY_RESERVE_GIB" >&2
+      fi
+    fi
+  fi
+  jvm=$(largest_vaelii_jvm)
+  if [[ -n "$jvm" ]]; then
+    rss=${jvm%% *}; cmd=${jvm#* }
+    case "$cmd" in
+      *-classpath\ *) tree=${cmd#*-classpath }; tree=${tree%%:*} ;;
+    esac
+    case "$tree" in */test|*/src|*/dev-resources|*/resources) tree=${tree%/*} ;; esac
+    if [[ -n "$tree" ]]; then
+      printf 'slots: largest vaelii JVM: %d GiB (in %s)\n' \
+        $(( rss / 1048576 )) "${tree/#"$HOME"/~}" >&2
+    else
+      printf 'slots: largest vaelii JVM: %d GiB (%s)\n' $(( rss / 1048576 )) "${cmd: -100}" >&2
+    fi
+  fi
+  return 0
 }
 
 # The shard count past which a suite stops getting faster: its longest namespace sets the
@@ -224,10 +401,11 @@ SUITE_MAX_SHARDS=18
 
 # suite_shards prints one sharded suite's default shard count: the slots, at most
 # SUITE_MAX_SHARDS and at least TEST_MIN_JOBS (default: a third of base, or 3), and never
-# more than the memory term admits.
+# more than the memory term admits.  With SLOTS_MEM_WAIT set it waits for the memory term
+# first (slots_beside_waited).
 suite_shards() {
   local slots running base memory least
-  read -r slots running base memory < <(slots_beside)
+  read -r slots running base memory < <(slots_beside_waited)
   least=$((base / 3)); (( least < 3 )) && least=3
   least=${TEST_MIN_JOBS:-$least}
   (( slots > SUITE_MAX_SHARDS )) && slots=$SUITE_MAX_SHARDS
@@ -237,11 +415,14 @@ suite_shards() {
   printf '%s\n' "$slots"
 }
 
-# memory_bound <count> <memory> prints the count held to the memory term's admission,
-# floored at 1, or the count unchanged when <memory> is not a number.
+# memory_bound <count> <memory> prints the count held to the memory term's admission, with
+# the term raised to SLOTS_MIN_PARALLEL first, or the count unchanged when <memory> is not
+# a number.  A count below the floor that the caller named (--jobs) stays as named.
 memory_bound() {
-  local n=$1
-  if [[ "$2" =~ ^[0-9]+$ ]] && (( n > $2 )); then n=$2; fi
+  local n=$1 m=$2
+  [[ "$m" =~ ^[0-9]+$ ]] || { printf '%s\n' "$n"; return; }
+  (( m < SLOTS_MIN_PARALLEL )) && m=$SLOTS_MIN_PARALLEL
+  (( n > m )) && n=$m
   (( n < 1 )) && n=1
   printf '%s\n' "$n"
 }
@@ -481,11 +662,11 @@ matrix_red_recent() {
 
 # ---- one perf run at a time, and a cap on concurrent sharded suites -----------------------
 #
-# `lein perf` and `lein perf-ab` time code, and a second perf run beside the first loads the
-# cores both are timing: each reads the other's JVMs as its own regression, and the suites
-# other sessions run beside them drop to one slot. So every perf run, `--only` and `lein gate`'s
-# perf stage included, from any clone or worktree on the box, holds `perf-lock` in
-# `box_state_dir` while it measures.
+# `lein perf` and `lein perf-ab` time code, and a second perf run beside the first loads
+# the cores both are timing: each reads the other's JVMs as its own regression.  The
+# suites other sessions run beside them drop to one slot. So every perf run, `--only` and
+# `lein gate`'s perf stage included, from any clone or worktree on the box, holds
+# `perf-lock` in `box_state_dir` while it measures.
 #
 # `lein test-parallel` sizes its shard count from the vaelii JVMs already running
 # (`suite_shards`, floored at `TEST_MIN_JOBS`), so seven suites started together would each
@@ -574,7 +755,7 @@ slot_pause() {
 }
 
 # lock_take <dir fn> <name> <slots> <command regex> <no-wait variable> <noun> <command…>
-# takes one slot of a lock for this shell, in the directory <dir fn> prints: the file
+# takes one slot of a lock for this shell, in the directory <dir fn> prints.  The file is
 # `<name>` when <slots> is 1, else the first free of `<name>.1` … `<name>.<slots>`. It
 # sets LOCK_FILE to the file taken and LOCK_WAITED to the seconds it waited. While every
 # slot is held it waits, naming the holders once a minute, or returns 75 when the variable

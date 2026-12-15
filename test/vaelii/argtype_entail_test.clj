@@ -778,7 +778,7 @@
 (tu/deftest-kb a-subsuming-membership-does-not-suppress-the-entailment
   ;; The stance with pruning off, stated as a test: `(dog Muffet)` under `(genl dog animal)`
   ;; already *reaches* `animal` by subsumption, and the entailment is drawn anyway.
-  ;; Withholding it is what `*prune-subsumed-mints?*` does, by default
+  ;; Withholding it is what `*prune-subsumed-mints?*` does with the switch on
   ;; (`a-subsuming-membership-withholds-the-entailment-when-pruning`).
   (tu/with-terms [animal dog parentOf Muffet Mary CxWorld]
     (with-mints-kept
@@ -2480,12 +2480,10 @@
    :fact   (believed? kb (list parentOf Fred Mary) ctx)})
 
 (tu/deftest-kb every-arrival-order-reaches-the-same-belief
-  ;; the declaration, the fact, and a competing type the argument already holds —
-  ;; in all six orders.  `dog` is under `animal`, so the competing type is what makes
-  ;; the entailment redundant, and *when* it arrives must not decide whether the KB
-  ;; ends up believing a minted `(animal Fred)` on top of it.  The pruning reading asks
-  ;; the same question the other way round and gets the same answer in all six —
-  ;; `every-arrival-order-prunes-the-same-way`.
+  ;; The declaration, the fact, and a competing type the argument already holds, in all
+  ;; six orders.  `dog` is under `animal`, so the competing type makes the entailment
+  ;; redundant, and *when* it arrives must not decide whether the KB believes a minted
+  ;; `(animal Fred)` on top of it.
   (let [results
         (for [order (tu/permutations [:decl :fact :type])]
           (tu/with-neutral-kb [kb tu/fresh]
@@ -2565,10 +2563,8 @@
         (str "the membership varied by arrival order: " (pr-str results)))))
 
 (tu/deftest-kb every-arrival-order-prunes-the-same-way
-  ;; The same orders with the `genl` edge that makes `dog` more specific than `animal`. With
-  ;; pruning on, the mint is withheld where `(dog Fred)` and the edge came before it and
-  ;; withdrawn where either came after; with every mint kept, every order holds the same
-  ;; justifications. Each reading ends its twenty-four orders at one KB.
+  ;; The same orders with the `genl` edge that makes `dog` more specific than `animal`.
+  ;; Each reading ends its twenty-four orders at one KB.
   (doseq [prune? [true false]]
     (let [results
           (for [order (tu/permutations [:edge :decl :fact :type])]
@@ -2596,6 +2592,54 @@
             "the type the specific membership already says is kept exactly when pruning is off")
         (is (every? (comp :dog second) results)
             "which is the membership every order does keep")))))
+
+(defn- pruning-answer
+  "The `{:mint :rock}` belief the five sentences leave in `order`, with the entailment on
+  and `checks/*prune-subsumed-mints?*` bound to `prune?`."
+  [prune? order]
+  (tu/with-neutral-kb [kb tu/fresh]
+    (tu/with-terms [animal rock parentOf dog Fred Mary CxWorld]
+      (binding [argument/*assertive-arg-types?* true
+                checks/*prune-subsumed-mints?* prune?]
+        (a-context kb CxWorld)
+        (v/assert kb (list 'genl animal 'thing) CxWorld {:strength :monotonic})
+        (v/assert kb (list 'genl rock 'thing) CxWorld {:strength :monotonic})
+        (v/assert kb (list 'disjoint animal rock) CxWorld {:strength :monotonic})
+        (doseq [step order]
+          (case step
+            :decl  (v/assert kb (list 'arg parentOf 1 animal) CxWorld
+                             {:strength :monotonic})
+            :fact  (v/assert kb (list parentOf Fred Mary) CxWorld
+                             {:strength :monotonic})
+            :edge  (v/assert kb (list 'genl dog animal) CxWorld)
+            :type  (v/assert kb (list dog Fred) CxWorld)
+            :other (v/assert kb (list rock Fred) CxWorld)))
+        {:mint (believed? kb (list animal Fred) CxWorld)
+         :rock (believed? kb (list rock Fred) CxWorld)}))))
+
+(def ^:private pruning-orders (tu/permutations [:decl :fact :edge :type :other]))
+
+(defn- one-pruning-reading?
+  "Both readings answer the same way in every order: the mint defeats `(rock Fred)`
+  whether it is stored at the write or re-created by the settle."
+  [orders]
+  (let [kept   (mapv #(pruning-answer false %) orders)
+        pruned (mapv #(pruning-answer true %) orders)]
+    (is (true? checks/*prune-subsumed-mints?*) "the switch is on by default")
+    (is (= #{{:mint true :rock false}} (set kept))
+        (str "the kept reading varied by arrival order: " (pr-str (frequencies kept))))
+    (is (= (set kept) (set pruned))
+        (str "pruning changed an answer: " (pr-str (frequencies pruned))))))
+
+(tu/deftest-kb ^:slow every-arrival-order-keeps-the-mint-and-pruning-changes-no-answer
+  ;; The five sentences of docs/argtypes.md's witness, in all 120 orders.  The mint
+  ;; defeats `(rock Fred)` under either reading, and the default is asserted rather than
+  ;; assumed, so this test fails under a pruning default that is off.
+  (one-pruning-reading? pruning-orders))
+
+(tu/deftest-kb sampled-arrival-orders-keep-the-mint-and-pruning-changes-no-answer
+  ;; The sampled twin: every tenth order; the first ends with `(rock Fred)`.
+  (one-pruning-reading? (take-nth 10 pruning-orders)))
 
 (tu/deftest-kb a-record-a-rule-concludes-takes-the-withheld-mints-in-every-order
   ;; The route through `mid` says `(genl kind top_t)`, so the mint `(kindOf kind Zoo)`

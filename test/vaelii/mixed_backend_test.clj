@@ -28,6 +28,7 @@
             [vaelii.impl.disk.files :as dfiles]
             [vaelii.impl.disk.lock :as lock]
             [vaelii.impl.kb :as kb]
+            [vaelii.impl.summary :as summary]
             [vaelii.test-util :as tu]))
 
 (defn- with-tmp
@@ -624,7 +625,8 @@
     (fn [dir]
       (let [kb1 (populate! (v/open-kb {:backend :disk-log :dir dir :recover? false}))
             kb2 (v/open-kb {:backend :disk-memory :dir dir :recover? :auto})]
-        (is (identical? (:records kb1) (:records kb2)) "one record store")
+        (is (identical? (summary/unwrap (:records kb1)) (summary/unwrap (:records kb2)))
+            "one record store")
         (is (not (identical? (:index kb1) (:index kb2))) "two index stores")
         (is (instance? vaelii.impl.memory.MemoryKvBackend (:backend (:index kb2)))
             "and the second KB's is the RAM one it asked for")

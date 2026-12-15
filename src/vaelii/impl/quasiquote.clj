@@ -4,32 +4,11 @@
   "Quasiquotation — the metalinguistic constructor (mention-opacity: docs/argtypes.md).
 
   `(Quasiquote T)` builds the syntactic term `T` with each `(Unquote v)` hole replaced by
-  `v`, and names the result *as syntax* — a mention.  `(Quasiquote (isa (Unquote ?x) Dog))`
-  fired with `?x`=Fido constructs the term for `(isa Fido Dog)`.
-
-  The model is **skolemization**, not the `evaluate` prover: a `Quasiquote` is a
-  term-constructor sitting in argument position (`(believes Tom (Quasiquote …))`), built
-  deterministically from a firing's bindings and reified when the conclusion is placed.  Reduction of a
-  ground `(Quasiquote T)` strips its `Unquote` holes to the expression `E`, then reifies
-  `(Quote E)` — `Quote` being a reifiable **quoting** function, so `E` reifies to an opaque
-  `nat/` constant that mention-opacity holds apart from its referents' merges.  Determinism
-  is content-addressed for free: `E` *is* the content, so `nat/reify-or-mint-nat` dedups two
-  firings on one binding to one constant (no rule digest / frontier is needed, unlike a
-  skolem witness, which is anonymous).
-
-  `Quasiquote` is an `unreifiable_function`, so an *open* template — the one that lives in a
-  rule consequent until the antecedent binds its `Unquote` holes — stays structural and is
-  never minted; range restriction (`rules/check-range-restricted`) already refuses a hole no
-  antecedent binds, so an open template never reaches storage.  `Quote` and `Quasiquote` are
-  the engine's quoting functions (`sx/quoting-functors`), fixed rather than declared, so
-  while a template waits in the rule its `Unquote`-marked spellings are held opaque to an
-  identity merge exactly as a `Quote` payload is, in every KB and from the first assert.
-
-  The reducer is turned on by declaration, like `reifiable_function` turns the reify pass
-  on: a KB that has not declared `(unreifiable_function Quasiquote)` pays one taxonomy-prop
-  read per firing/assert and the reducer is a no-op.  Reduction mints through the reify
-  pass, so `ensure-quasiquote-functions` (or the marks it asserts) precedes the
-  constructions it reduces."
+  `v`, and names the result *as syntax*: a mention.  A ground template reduces to
+  `(Quote E)` and reifies to a mention constant; an open template stays structural until a
+  firing grounds its holes.  The reducer turns on by the `(unreifiable_function
+  Quasiquote)` mark (`ensure-quasiquote-functions`).  docs/inference.md, \"Quoted forms in
+  unification\"."
   (:require [vaelii.impl.kb :as kb]
             [vaelii.impl.naming :as nm]
             [vaelii.impl.nat-read :as nat-read]
@@ -56,23 +35,18 @@
   sx/quote-functor)
 
 (defn any-quasiquote?
-  "Presence check: is quasiquotation enabled — `(unreifiable_function Quasiquote)` declared?  False ⇒
-  the reducer short-circuits, one prop read.  Mirrors `nat-read/any-reifiable-functions?`.
-
-  The mark is read unscoped: the check asks whether the KB stores it."
+  "Presence check: is quasiquotation enabled — `(unreifiable_function Quasiquote)` declared?
+  False ⇒ the reducer short-circuits.  The mark is read unscoped: the check asks whether the
+  KB stores it."
   [kb]
   (tax/has-prop? (reasoning/taxonomy kb) :unreifiable quasiquote-function))
 
 (defn ensure-quasiquote-functions
   "Enable quasiquotation as a unit — declare the two marks it needs, each only if absent:
-  `Quote` reifiable (the constructed expression reifies to a mention constant) and
-  `Quasiquote` unreifiable (an open template stays structural).  Both are quoting functions
-  without any declaration (`sx/quoting-functors`).  The last mark,
-  `(unreifiable_function Quasiquote)`, is the mark `any-quasiquote?` reads, so this call is
-  what turns the reducer on.  Idempotent, asserted without chaining or settling since it is
-  pure metadata — the shape `skolem/ensure-skolem-function` uses.
-
-  The marks are read unscoped: the question is whether the KB stores each one."
+  `Quote` reifiable and `Quasiquote` unreifiable.  The second is the mark `any-quasiquote?`
+  reads, so this call is what turns the reducer on.  Idempotent, asserted without chaining
+  or settling since it is pure metadata, as `skolem/ensure-skolem-function` is.  The marks
+  are read unscoped: the question is whether the KB stores each one."
   [kb]
   (let [tax (reasoning/taxonomy kb)]
     (doseq [s (cond-> []
@@ -91,9 +65,8 @@
 (defn- strip-unquotes
   "The template body `t` with each `(Unquote v)` replaced by `v` — the constructed
   expression.  A `Quasiquote` nested inside is its own mention level and is left **whole**,
-  its `Unquote`s untouched, so it stays literal syntax in the constructed expression (and
-  `reduce-term` holds it opaque there too — the two must agree, or a construction stored one
-  way is queried another)."
+  its `Unquote`s untouched, and `reduce-term` holds it opaque there too: the two must agree,
+  or a construction stored one way is queried another."
   [t]
   (cond
     (unquote-form? t)    (second t)
@@ -104,19 +77,15 @@
 
 (defn- reduce-term
   "Every **ground** `(Quasiquote T)` subterm of `term` replaced by `(reify-fn (Quote E))`,
-  `E` its constructed expression.  An open template (a hole still unbound) is left
-  untouched — in a rule consequent it reduces at firing, once substitution grounds it; a
-  direct open assert is a non-ground fact `wff` already refuses."
+  `E` its constructed expression.  An open template is left untouched: in a rule consequent
+  it reduces at firing, once substitution grounds it."
   [kb term reify-fn]
   (cond
     (and (quasiquote-form? term) (sx/ground-term? term))
     (reify-fn (list quote-function (strip-unquotes (second term))))
-    ;; a mention is opaque — a quoting function's application (`Quote`, or an open/nested
-    ;; `Quasiquote`) or a quoting-predicate payload (`natFormula` / `rewriteOf`, the reified
-    ;; NAT's own bookkeeping): a `Quasiquote` nested inside is literal syntax, not reduced
-    ;; here.  Without this the `(natFormula K E)` re-assert `mint-nat!` makes would re-run
-    ;; over `E` and reduce a nested construction the write already fixed, leaving it stored
-    ;; one way and queried (top level only) another.
+    ;; a mention is opaque: a nested `Quasiquote` is literal syntax, not reduced here.  The
+    ;; `(natFormula K E)` re-assert `mint-nat!` makes would otherwise re-run over `E` and
+    ;; reduce a nested construction the write already fixed.
     (and (seq? term)
          (or (contains? res/nat-quoting-predicates (first term))
              (sx/quoting-functor? (first term))))
@@ -127,11 +96,9 @@
 
 (defn maybe-reduce
   "Strip ground `Quasiquote`s to their `(Quote E)` mention form on the write, derivation and
-  read paths, and stop — the reify pass beside it (`maybe-reify-nats` on write and
-  `chain/reify-conclusion` on a fired conclusion, both minting; `maybe-reify-for-read` on
-  read, deduping) reifies `(Quote E)`, so the spellings of one construction meet at one
-  constant.  Structural: mints nothing itself.  It is a no-op unless quasiquotation is
-  declared."
+  read paths; the reify pass beside it reifies `(Quote E)`, so the spellings of one
+  construction meet at one constant.  Structural: mints nothing itself, and a no-op unless
+  quasiquotation is declared."
   [kb sentence]
   (if (any-quasiquote? kb)
     (reduce-term kb sentence identity)
@@ -139,34 +106,19 @@
 
 (defn prepare-goal-for-read
   "Bring a `prove` / `query` / `ask` goal (a formula, or a vector of them = a conjunction)
-  into the form the stored content is in, so a lookup can meet it: **reify** ground
-  NATs to their existing constants, then **rewrite** terms to their equality-class
-  representatives and schematic normal forms (`kb/rewrite-goal`).  A never-minted NAT reads
-  as `nat/no-match`, except in a positive equation (`res/equation?`), which keeps it as
-  written (`nat-read/reify-existing`) so the equality closure compares it by identity and
-  congruence.
+  into the form the stored content is in, so a lookup can meet it: **reify** ground NATs to
+  their existing constants, then **rewrite** terms to their equality-class representatives
+  and schematic normal forms (`kb/rewrite-goal`).  A never-minted NAT reads as
+  `nat/no-match`, except in a positive equation (`res/equation?`), which keeps it as written
+  so the equality closure compares it by identity and congruence.
 
-  This is the parity every read path holds to, and the backward chainers need it as
-  much as the rest: without the rewrite step a goal naming a merged spelling — or one
-  an oriented equation would normalize — is answered by `sentexes-matching`/`ask` but
-  silently missed by `prove`/`query`, and the same knowledge answers path-dependently.
-  It is the **top** goal that is normalized, exactly as `sentexes-matching`/`ask`
-  normalize theirs; stored facts are already in normal form (migration), so subgoals a
-  rule expansion generates need no further rewriting — the same reliance `ask` makes.
-  `rewrite-goal` exempts
-  `different` and a positive equation, whose arguments must stay un-rewritten to read class
-  membership (`res/goal-held-as-spelled?`), and the
-  congruence walk under it exempts a **mention** — a quoting function's arguments, and the
-  proposition a `modal_predicate` attributes to its agent, which is normalized against the
-  *agent's* partition where the projection reads it rather than against the asker's
-  (docs/belief.md).  Both exemptions hold on the stored side too, so the goal and the
-  sentex still meet at one form.
-
-  Rewritten by the merges `context` sees, since that is where the goal is asked.  It lives
-  here, beside `maybe-reduce`, because it composes the two read-time reductions
-  (`maybe-reduce` and `nat-read/maybe-reify-for-read`) with the equality rewrite, and both
-  `vaelii.core`'s read entry points and `vaelii.impl.predall`'s audit prepare a goal the
-  same way through this one function."
+  The **top** goal is normalized, as `sentexes-matching`/`ask` normalize theirs; stored
+  facts are already in normal form, so subgoals a rule expansion generates need no further
+  rewriting.  `rewrite-goal` exempts `different` and a positive equation, and the congruence
+  walk under it exempts a **mention** (docs/belief.md, Opacity).  Both exemptions hold on
+  the stored side too, so the goal and the sentex still meet at one form.  Rewritten by the
+  merges `context` sees.  Both `vaelii.core`'s read entry points and
+  `vaelii.impl.predall`'s audit prepare a goal the same way through this one function."
   [kb goal context]
   (letfn [(read-nats [g] (if (res/equation? g)
                            (binding [nat-read/*withheld*  (nat-read/withheld-at kb context)
@@ -201,9 +153,8 @@
 (defn ask-prepared
   "Answer `goal` through the prover registry in the one context `ctx`, the goal prepared
   as every read prepares it (`prepare-goal-for-read`).  This is `vaelii.core/ask`'s
-  per-context step, which `ask` and `ask?` call inside `read-in-context`, and the whole of
-  the read the `fluent` and `predall` audits run below `vaelii.core`: they pass a concrete
-  context, expand no rule, and the `genlCx` ancestor scoping is applied in the matching
-  layer below."
+  per-context step, and the whole of the read the `fluent` and `predall` audits run: they
+  pass a concrete context, expand no rule, and the `genlCx` ancestor scoping is applied in
+  the matching layer below."
   [kb goal ctx]
   (provers/ask kb (prepare-goal-for-read kb goal ctx) ctx))

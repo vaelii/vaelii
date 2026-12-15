@@ -76,7 +76,8 @@ should. The file map is [namespaces.md](namespaces.md). Entry points are `lein r
 (assert-many kb sentences context opts)         ; the collection form -> vector of handles;
                                                 ; :interrupted keeps the sentences before it (:stored)
 (bulk-assert-facts! kb facts context opts?)     ; a trusted corpus's ground facts on the fast path:
-                                                ; no per-fact checks, no dedup, no provenance, no
+                                                ; no per-fact checks, no dedup but a symmetric
+                                                ; functor's probe, no provenance, no
                                                 ; chaining, one settle.  The caller owns the two
                                                 ; preconditions — well-formed, pairwise-distinct.
                                                 ; `:on-progress` reports the load's facts/sec
@@ -308,26 +309,16 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; query? stops the search at the first answer
 (query-status kb goal context opts)            ; query's answers PLUS a report -> {:answers :count :status
                                                ; :truncated? :unenumerated :unenumerated-in-guards :depth
-                                               ; :time-to-first-answer-ms
-                                               ; :total-time-ms :stats}.  :truncated? tells a too-shallow
-                                               ; :max-depth (the bound cut a rewrite) from a genuinely empty
-                                               ; answer; it is conservative (a cyclic set is truncated at
-                                               ; every depth).  :unenumerated names each transitive P a
-                                               ; (P ?x ?y) goal answered by its extent, not its closure;
-                                               ; :status is :complete, :truncated, :incomplete, or
-                                               ; :timeout when :max-ms passed first.
-                                               ; One concrete context — a fanned context is refused
+                                               ; :time-to-first-answer-ms :total-time-ms :stats}
+                                               ; :status is :complete, :truncated, :incomplete or :timeout;
+                                               ; one concrete context — a fanned context is refused
 (prove kb goal context opts)                   ; recur DFS backward chaining -> [solutions].  With no
                                                ; opts the UNBOUNDED one: terminates on the data,
                                                ; facts+rules
                                                ; goal = a sentence, or a VECTOR of them = a
                                                ; conjunctive query (shared vars join; cost-ordered)
                                                ; opts: `prove-opt-keys` — {:max-ms n :max-depth n
-                                               ; :refuse-depth-cut? bool}.  :max-depth PRUNES (the
-                                               ; answer is complete for that depth); :max-ms
-                                               ; SUSPENDS, and a deadline reached is
-                                               ; `:budget-exhausted`, never a short answer, as is a
-                                               ; depth cut under :refuse-depth-cut?
+                                               ; :refuse-depth-cut? bool} (docs/anytime.md)
 (provable? kb goal context opts)               ; boolean (same single-or-vector goal, same opts).
                                                ; Stops at the first solution; an exhausted :max-ms
                                                ; is `:budget-exhausted`, never `false`
@@ -346,11 +337,9 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; :complete, :incomplete, :timeout or :capped
 (resume partial budget)                        ; continue a :timeout/:capped partial result
 (abduce kb goal context opts)                   ; what would have to be true for the goal to follow:
-                                               ; hypotheses minted as :default premises in a scratch
-                                               ; context -> {:solutions :hypotheses :refused
-                                               ; :context :status}.  Torn down before it returns
-                                               ; unless {:keep? true}; only (abducible_predicate P)
-                                               ; makes a predicate assumable (docs/abduction.md)
+                                               ; -> {:solutions :hypotheses :refused :context :status};
+                                               ; only (abducible_predicate P) makes a predicate
+                                               ; assumable (docs/abduction.md)
 (abduce-discard! kb result)                     ; discard a kept abduction's context and everything in it
 (query-plan kb goal context)                    ; a sentence -> applicable provers: est-bindings + cost
                                                ; tier + completeness.  A VECTOR -> the join plan: the
@@ -359,19 +348,21 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; it sits there (docs/inference.md)
 (search-tree kb goal context {:max-depth n})    ; the run that plan predicts: the search TREE as data
                                                ; -> {:goals :context :strategy :status :bounded? :answers
-                                               ; :nodes :stats :unenumerated :unenumerated-in-guards}, every node
-                                               ; the frontier reached with its itemized estimate and the
-                                               ; rewrite that produced it.  Needs a depth; bounded by a
-                                               ; node budget + :max-ms (docs/inference.md, docs/web.md)
-                                               ; opts: `search-tree-opt-keys` — :max-depth :strategy
-                                               ; :node-budget :max-ms, and nothing else
+                                               ; :nodes :stats :unenumerated :unenumerated-in-guards};
+                                               ; needs a depth; opts: `search-tree-opt-keys` —
+                                               ; :max-depth :strategy :node-budget :max-ms, nothing else
+                                               ; (docs/inference.md, docs/web.md)
 (compare-tacticians kb goal context {:max-depth n}) ; the same goal under each tactician -> one row per
-                                               ; ordering: its tree-stats, wall-clock :ms, :status,
-                                               ; :unenumerated and :answers SET.  Every complete tactician returns the same set —
-                                               ; the rows let you verify it, not trust it
-                                               ; opts: `compare-tacticians-opt-keys` — the same three
-                                               ; bounds + :tacticians, and NOT :strategy (set per row);
-                                               ; :max-ms is one deadline for every row
+                                               ; ordering: tree-stats, :ms, :status, :unenumerated and
+                                               ; :answers SET; every complete tactician returns the
+                                               ; same set.  opts: `compare-tacticians-opt-keys` — the
+                                               ; same bounds + :tacticians, and NOT :strategy (set per
+                                               ; row); :max-ms is one deadline for every row
+(provers kb)                                   ; every registered prover, in registry order:
+                                               ; name, claimed predicates, sources, cost,
+                                               ; completeness, an evaluatable's arities and
+                                               ; result slot, and whether it is a built-in
+                                               ; (docs/inference.md)
 (add-prover kb prover)                         ; register a custom prover
 (prover {:applicable? f :solve f})             ; a prover built from fns of [kb goal context], for
                                                ; add-prover.  :solve-with-support in place of :solve,
@@ -384,20 +375,15 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; {:result :first|:last|n}, a value bound into that
                                                ; slot.  A fn value, never eval of data
                                                ; (docs/inference.md)
-(register-modal-predicate kb pred [context])    ; grant `pred` belief-style projection:
-                                               ; `(pred agent sentence)` is answered by proving
-                                               ; `sentence` in the agent's context, as `believes`
-                                               ; is.  A convenience over asserting
-                                               ; `(modal_predicate pred)`, so the grant follows
-                                               ; retraction and is scoped by the context holding
-                                               ; it — `CxUniverse` by default (docs/belief.md) -> kb
+(register-modal-predicate kb pred [context])    ; grant `pred` belief-style projection: `(pred agent
+                                               ; sentence)` is answered by proving `sentence` in the
+                                               ; agent's context, as `believes` is; a convenience over
+                                               ; asserting `(modal_predicate pred)` (docs/belief.md) -> kb
 (add-reasoner kb :allen :rcc8)                 ; register shipped ones by name, recorded in the
                                                ;   store an open is held to (docs/storage.md) -> kb
-(reasoners)                                    ; the list: the six algebras + :duration :metric-time
+(reasoners)                                    ; the names: the six algebras + :duration :metric-time
                                                ;   :sign :calendar :includes-instant
-                                               ;   :tightest-start-bound, and
-                                               ;   :brave-cautious, the ASP dilemma reader
-                                               ;   (docs/labeling.md)
+                                               ;   :tightest-start-bound, and :brave-cautious
 (reasoner :allen)                              ; one as a value, for a registry of your own
 (lookup kb level goal context [opts])          ; the lookup-to-query stack, levels 0-7; opts
                                                ; `lookup-opt-keys`: {:max-ms n}, a vector answer or
@@ -408,11 +394,10 @@ default-chain-opts                              ; the bounds a chain run takes w
 (explain-levels kb goal context)               ; what every level yields -> per-level counts, and
                                                ; :unenumerated on a row whose count lacks closure pairs
 (levels)                                       ; the level table as data
-;; qualitative constraint reasoning (docs/qcn.md).  Reads: a network is a property of
-;; the stored facts, so these answer whether or not the calculus's prover is registered.
-;; A variable context is not a reader at these four: it reads every context's facts into
-;; ONE network, where two incomparable contexts compose for nobody — a diagnostic reading of
-;; everything stored, off which no goal is answered.  A goal fans over the readers.
+;; qualitative constraint reasoning (docs/qcn.md).  A network is a property of the stored
+;; facts, so these answer whether or not the calculus's prover is registered.  A variable
+;; context is not a reader at these four: it reads every context's facts into ONE
+;; diagnostic network, off which no goal is answered.
 (calculi)                                      ; the shipped calculi: base relations + vocabulary, Allen's endpoint orders
 (qualitative-network kb calculus context)      ; the tightened network + :consistent? (+ :unsatisfiable, :unsatisfiable-sources)
 (possible-relations kb calculus context a b)   ; the base relations still possible between two terms
@@ -424,8 +409,7 @@ default-chain-opts                              ; the bounds a chain run takes w
 (answer-sets kb context [opts])                ; the program context sees, solved as clingo reads it
                                                ;   -> {:status :costs :answer-sets [#{sentence}]
                                                ;   :answer-set-costs}; {:reading :brave|:cautious}
-                                               ;   -> :consequences; :among :limit :project and the
-                                               ;   search options (docs/solving.md)
+                                               ;   -> :consequences (docs/solving.md)
 (recover kb)                                   ; rebuild taxonomy + JTMS from the durable stores
 (reindex kb)                                   ; rebuild the index (trie/roots/rule/term) from the records, then recover
 (clear! kb)                                    ; empty both durable stores — `recover`'s counterpart,
@@ -451,23 +435,17 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; source digests, and :fraction against the recover
                                                ; the image records; nil when no rebuild runs
 (store-state kb [ks])                          ; {:readable? :network? :believes? :recoverable?} —
-                                               ; records read back as sentexes (else :thawed-keys),
-                                               ; a belief network exists, something is IN, and
-                                               ; recover has premises or justifications to read;
                                                ; ks limits it to the keys asked for
 (export-text! kb dir opts?)                    ; write its PREMISES out as a text KB — one
                                                ; <Context>.txt per context, the format the shipped
                                                ; ontology is authored in; opts {:context C} or
-                                               ; {:ancestor-set C} to narrow.  Content-ordered and free of
-                                               ; anything about the run, so the same knowledge
-                                               ; always writes the same bytes.  {:delta? true} on
-                                               ; a fork writes the fork's own writes only
+                                               ; {:ancestor-set C} to narrow, {:delta? true} on a
+                                               ; fork for the fork's own writes (docs/kbs.md)
 (load-text! kb path opts?)                     ; read one back — a directory of Cx*.txt, or one
                                                ; such file.  The file name is the context, and
                                                ; every form goes through `assert`, so this is
-                                               ; export-text!'s inverse and NOT import!'s;
-                                               ; {:merge? true} reports a refused form in
-                                               ; :refused instead of throwing
+                                               ; export-text!'s inverse, not import!'s;
+                                               ; {:merge? true} reports a refused form in :refused
 (export! kb dir opts?)                         ; write it out as a portable dump — field-map frames,
                                                ; no class names; opts {:variant :records|:records+index
                                                ; :compression :gzip|:xz|:none :chunk-size n
@@ -480,32 +458,8 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; :drop-principal? bool :rebase? bool
                                                ; :on-replayed f}; :rebase? true on a fork
                                                ; replaces its base and asserts the fork's own
-                                               ; writes again, calling :on-replayed with each
-                                               ; one's old record and new handle
-                                               ; (docs/overlay.md);
-                                               ; provenance lands as
-                                               ; written, and :drop-principal? true drops each
-                                               ; map's :principal (koinii's pull! passes it).  :belief?
-                                               ; true (the default) installs the dump's belief
-                                               ; image when it still describes the records it
-                                               ; landed, and recovers belief otherwise; :stored
-                                               ; stores every justification and premise mark and
-                                               ; leaves the recover for later; false reads no
-                                               ; justification stream at all — browsable, not
-                                               ; belief-queryable, the path past what an in-RAM
-                                               ; JTMS scales to.  The summary counts two
-                                               ; disagreements with the dump and stops for
-                                               ; neither: :naming, stored but not re-assertable,
-                                               ; and :refused, not constructible at all and so
-                                               ; skipped with whatever rested on it.  A
-                                               ; remapped load also reports what its own
-                                               ; deletions cost, apart because they are
-                                               ; different facts: :orphaned-ids, dump ids the
-                                               ; load left naming nothing, and
-                                               ; :dropped-justifications-orphaned, the
-                                               ; deductions that went with them — as against
-                                               ; the deductions a dump simply hangs off
-                                               ; sentexes it never carried
+                                               ; writes again (docs/overlay.md).  The modes and
+                                               ; the summary are "Reading a dump back"
 (read-manifest file)                           ; a dump's or store's meta.edn / format.edn, read
                                                ; under a byte bound: :manifest-too-large past it,
                                                ; :malformed-manifest for content EDN cannot parse
@@ -610,56 +564,24 @@ default-chain-opts                              ; the bounds a chain run takes w
 (describe kb term [context] [opts])            ; EVERYTHING the KB holds about one term, in one map,
                                                ; keyed by the term's role — "what can I ask about X?"
                                                ; every shape: :term :role :context :comment, the
-                                               ; three closure lines :genls :specs :disjoint, and
-                                               ; the three DECLARED readings beside them —
-                                               ; :genls-direct / :specs-direct (one genl edge, not
-                                               ; reflexive) and :disjoint-maximal (the types the
-                                               ; separation was declared between).  On the OpenCyc
-                                               ; import (docs/kbs.md, about 114k types) a closure
-                                               ; line can name most of them where the declared
-                                               ; reading names a handful
-                                               ; :predicate adds :arity (inherited through genl
-                                               ;   included) :arity-via :arity-length (the
-                                               ;   exact or least length) :arg-declarations :props
-                                               ;   :inverse :extent-count and the four grants
-                                               ;   :closed-extent? :abducible? :modal?
-                                               ;   :decontextualized?
-                                               ; :type adds :predicates-for-type :instance-count
-                                               ; :individual adds :types :predicates (with counts)
-                                               ; :context adds :up :down :sentex-count, and
-                                               ;   :computed-spec-of for a reified one
-                                               ; :type and :predicate add :definitional-block:
-                                               ;   the definitional block's parts as {:part :value}
-                                               ;   rows in predicateDisplayOrder's order,
-                                               ;   :missing where the KB holds none; a sentence
-                                               ;   is in it when its predicate is a
-                                               ;   definitional_predicate; :kind apart from
-                                               ;   :arity-class; :links for seeAlso and
-                                               ;   termsRelated; a type's
-                                               ;   :siblings rows each name the :separation
-                                               ;   that decides them (:overlaps with a
-                                               ;   :witness and :via where one is shown)
+                                               ; closure lines :genls :specs :disjoint, and the
+                                               ; DECLARED readings :genls-direct / :specs-direct (one
+                                               ; genl edge, not reflexive) and :disjoint-maximal (the
+                                               ; types the separation was declared between).  Each
+                                               ; role's own keys are the docstring's table
                                                ; Every declaration, grant and comment is read from
                                                ; `context`'s genlCx ANCESTOR SET, so two vantages give two
                                                ; correct answers; `?ctx` (the default) reads every
-                                               ; context.  Every list is truncated, with its size beside
-                                               ; it — {:terms|:rows … :total :exact? :sorted?} —
-                                               ; capped at :limit (`default-describe-limit`, 50);
-                                               ; `describe-opt-keys` is the key set
+                                               ; context.  Every list is {:terms|:rows :total :exact?
+                                               ; :sorted?}, capped at :limit (`default-describe-limit`;
+                                               ; `describe-opt-keys` is the key set)
 (kb-diff a b)                                  ; what two KBs disagree about, as CONTENT ->
-                                               ; {:added :removed :moved :belief-changed}.  Each side
-                                               ; is a KB or a STRING naming a text KB (read with
-                                               ; load-text! into an in-RAM KB of its own).  Keyed on
-                                               ; the canonical sentence + context + strength, never on
-                                               ; a handle, so a KB reloaded from its own export diffs
-                                               ; empty; premises and derived alike, told apart by
-                                               ; :premise? on every row.  Justifications, provenance
-                                               ; and handles are not compared
+                                               ; {:added :removed :moved :belief-changed}; each side
+                                               ; is a KB or a STRING naming a text KB.  Keyed on
+                                               ; content, never on a handle; the docstring's table
+                                               ; is the row shapes
 (readable-sentence sx)                         ; a sentex's sentence with the author's variable names
-                                               ; put back — a rule is stored numbered (?var0, ?var1)
-(sentence-of sx)                               ; a sentex's canonical sentence — a literal's :sentence,
-                                               ; or a rule's (implies …) form, built from its
-                                               ; :antecedent / :consequent (a rule map has no :sentence)
+                                               ; put back; sentence-of is the canonical (?var0 …) form
 (representative kb term [context]) / (same-class? kb a b [context])  ; the equality
 (equiv-class kb term [context]) / (deprecated? kb term)  ; partition, read — scoped by
                                                          ; context like genls / specs
@@ -734,11 +656,10 @@ assertable-strengths                            ; #{:monotonic :default}, the se
 (canonical-sentex kb sentence context)          ; the canonical sentex for a sentence WITHOUT
                                                 ; storing it — same map shape as `sentex`, no
                                                 ; `:id`; a stable content key / address
-(digest kb handle) / (digest kb s context)      ; the content digest "sha256:<64 hex>" of a
-                                                ; sentex, equal in every KB that holds it; a
-                                                ; checksum (docs/storage.md, "Content digests")
-(digests kb handles opts?)                      ; the same over many handles, one digest per record;
-                                                ; {:provenance? true} digests :creator and :created too
+(digest kb handle) / (digest kb s context)      ; the content digest "sha256:<64 hex>" of a sentex,
+                                                ; equal in every KB that holds it (storage.md)
+(digests kb handles opts?)                      ; the same over many handles; {:provenance? true}
+                                                ; digests :creator and :created too
 (digest? x)                                     ; is x a digest string?
 ;; the meta-sentex handle term: `(sentexHandle H)` names a stored sentex so a meta can
 ;; predicate about it — `except` / `exceptWhen` and a `target_following_predicate` reply
@@ -791,74 +712,35 @@ assertable-strengths                            ; #{:monotonic :default}, the se
 (believed kb handles)                           ; (believed? kb h) in batch -> the believed set
 (why kb handle)                                 ; the justification graph down to premises:
                                                 ; {:root h :nodes {h {… :support [{:rule :verdict
-                                                ;  :because [h1 h2 …]}]} h1 {…} …}}, one node per
-                                                ; reachable handle, rules originalized.  Linear in
-                                                ; the graph, so no depth bound and no truncation
+                                                ;  :because [h1 h2 …]}]} h1 {…} …}}, rules
+                                                ; originalized, no depth bound
 (why kb handle {:content? true})                ; the same graph with every sentex named (ist Cx S)
                                                 ; and no handle, so two seats compare it with =
                                                 ; (overlay.md, "Two seats' explanations").
                                                 ; why-not's sentence arity and argue take it too
-(why-not kb handle)                             ; stored but not believed: :defeated (+ what contradicts it)
-                                                ; / :withdrawn (+ the defeats it rests on)
-                                                ; / :superseded (+ the restatement that displaced it)
-                                                ; / :inert (a tuple breaking its arity binding, or a
-                                                ;   fact its argument types convict)
-                                                ; / :forced-conclusion (+ the rule, and the antecedent
-                                                ;   and matched predicates not forced-monotonic)
-                                                ; / :excepted (+ the exceptWhen whose :default
-                                                ;   blocker its guard defeat rests on), checked first
-                                                ; / :unsupported (+ the missing antecedents) / :not-stored
-(why-not kb sentence context)                   ; the same reasons, plus :closed-extent (a
-                                                ; closed_extent_predicate grant says the extent is
-                                                ; complete and this is not in it) and :excepted for
-                                                ; a conclusion a :monotonic blocker leaves unstored —
-                                                ; there is no handle to pass for either.  A stored
-                                                ; sentence delegates to the handle arity
-(why-not kb sentence context opts)              ; {:nearest n} runs a BOUNDED backward search and
-                                                ; adds :nearest — the n rules that came closest, each
-                                                ; {:rule :rule-sentence :satisfied :missing :bindings}
-                                                ; — plus :nearest-search, saying which bound bit.
-                                                ; OFF by default (it costs a search); bounds are
-                                                ; :max-depth (`default-nearest-depth`, 3) and :max-ms
-                                                ; (`default-nearest-ms`, 2000).  Attached to
-                                                ; :not-stored alone; `why-not-opt-keys` is the key set
+(why-not kb handle)                             ; stored but not believed: one :reason per way, with
+                                                ; its evidence; the table is "Contract notes: why-not"
+(why-not kb sentence context)                   ; the same reasons, plus :closed-extent for a sentence
+                                                ; no handle carries and :unmentioned for a predicate
+                                                ; the KB nowhere mentions; a stored sentence delegates
+(why-not kb sentence context opts)              ; {:nearest n} adds :nearest and :nearest-search from a
+                                                ; BOUNDED backward search; OFF by default.  The key set
+                                                ; is `why-not-opt-keys`
 (argue kb asent context opts)                   ; four-valued epistemic status of one ground sentence:
                                                 ; :true / :false / :unknown / :contradiction, with the
                                                 ; results and justifications of BOTH sides.  No opts
                                                 ; and it is `ask` (no rule expands); {:max-depth n} and
-                                                ; it is `query`.  There is no default depth here either
-                                                ; A ground side's search stops at its first answer
-                                                ; opts: `argue-opt-keys`, checked at THIS entry point — a
-                                                ; misspelt depth checked downstream is never checked at
-                                                ; all, and answers :unknown for a derivable sentence
-                                                ; :for-why / :against-why are `why`'s graph, for a
-                                                ; side the store holds; :for-derivation /
-                                                ; :against-derivation are `query`'s {:proof? true} tree,
-                                                ; for a ground side the store does not hold, or below a
-                                                ; positive depth the one leaf a prover answered.  A side
-                                                ; carries at most one.  A leaf a SupportingProver answered
-                                                ; names its records under :supports, one vector of
-                                                ; {:handle :sentence :context} per reading.  A stored sentence
-                                                ; a placed nogood defeats at context is :false, with its
-                                                ; defeat reports under :defeated-by
+                                                ; it is `query`.  A side carries at most one of
+                                                ; :for-why / :for-derivation; a prover leaf names its
+                                                ; records under :supports.  The docstring's map is the
+                                                ; return shape; `argue-opt-keys` is the key set
 ;; introspection: sentex, justification, supporting-justifications, dependent-justifications, premise?, mint-rule-kind, defeat-class
-;;   both justification listings are ordered by CONTENT — the informant's own sentence,
-;;   then the antecedent sentences — and so is the antecedent vector inside each
-;;   justification, which is what `why`'s :because and `why-not`'s :missing print.  So
-;;   the same knowledge reports identically whatever order it was loaded in (nmtms.md)
-(justification-verdicts kb handle context)      ; {jid reason}: the verdict `context` reads on
-                                                ; each justification of `handle` — :supports,
-                                                ; :antecedent-out, :blocked, :inert, :void,
-                                                ; :guard or :exempt (nmtms.md).  `why` carries it on each
-                                                ; :support entry at the node's own context
-(blocked-justifications kb)                     ; the ids a rule exception currently blocks —
-                                                ; every antecedent IN and supporting nothing.
-                                                ; The one justification property belief does
-                                                ; not report, so a proof tree reads it beside
-                                                ; belief rather than instead of it
-                                                ; (exceptions.md).  The whole set: the caller
-                                                ; is rendering a tree and wants one read
-                                                ; rather than one per justification
+;;   both justification listings and the antecedent vector inside each are in CONTENT order (nmtms.md)
+(justification-verdicts kb handle context)      ; {jid reason}: the verdict `context` reads on each
+                                                ; justification — :supports, :antecedent-out, :blocked,
+                                                ; :inert, :void, :guard or :exempt (nmtms.md)
+(blocked-justifications kb)                     ; the ids a rule exception currently blocks, as of
+                                                ; the last settle (exceptions.md)
 
 ;; the log dial — process-wide, since one JVM has one `taoensso.trove/*log-fn*`, and
 ;; turnable on a process that is already running (docs/operations.md)
@@ -938,46 +820,33 @@ expansion each will do**.  Pick by what you are asking, not by habit:
 | Reach for | When you want | Machinery | Returns |
 |-----------|---------------|-----------|---------|
 | **`query` / `query?`** | **the default** — one entry point, one dial: how deep to expand rules | no `:max-depth` and the registry answers alone; a `:max-depth` and the node engine expands rules that deep.  Either way a **conjunctive** join (vector goal) | binding maps `{?x v}` |
-| `query-status` | to tell a **too-shallow `:max-depth`** from an unprovable goal — the answers plus whether the bound cut the search, and the run's timings | the same search `query` runs, driven with truncation tracking on (`inference/search-report`); one concrete context | a report map — `:answers` `:truncated?` `:unenumerated` `:status` `:time-to-first-answer-ms` `:total-time-ms` `:stats` |
+| `query-status` | to tell a **too-shallow `:max-depth`** from an unprovable goal — the answers plus whether the bound cut the search, and the run's timings | the same search `query` runs, driven with truncation tracking on (`inference/search-report`); one concrete context | a report map — `:answers` `:truncated?` `:unenumerated` `:status` `:time-to-first-answer-ms` `:total-time-ms` `:stats` `:unmentioned` |
 | `ask` / `ask?` | an answer from what the KB stores or has cached, at a cost that does not depend on the rule graph | the prover registry (facts, transitivity, disjointness, inverse/symmetric metadata, evaluable arithmetic, NAF, arg) — **no rule expansion** | binding maps `{?x v}` |
 | `sentexes-matching` | *stored, believed* literals matching a pattern — retrieval, not reasoning | belief-filtered index read; no inference, no subtype expansion | **sentex maps** |
 | `prove` / `provable?` | backward chaining with **no depth to pick**: it terminates on the data | the recursive chainer, with the registry answering each literal it does not rewrite, so it finds at least what `ask` finds; a **conjunctive** join (vector goal) | a vector of binding maps, **one per derivation** — equal maps repeat, so `distinct` for an answer set |
 | `lookup` / `escalate` / `explain-levels` | *diagnostics* — which level of machinery reaches this, and how dear | one explicit level of the 8-level stack | level maps |
 
-**Result shapes differ by family.** `sentexes-matching` and the extent/term readers
-(`find-sentexes`, `sentexes-in-context`, …) return **sentex maps**; `query` / `ask` /
-`prove` return **binding maps**; `lookup` returns **level-result maps**
-(`{:level :handle :sentence :context :bindings}`).
+**Result shapes differ by family**: sentex maps, binding maps, or level-result maps
+(`{:level :handle :sentence :context :bindings}`), per the table's Returns column.
 
 **Every read above takes an `(ist Ctx S)` goal**, asking `S` in `Ctx` with the named
-context winning over the `context` argument — the resolution `assert` makes, so the form
-means one thing on both sides of the KB.  So do `handle-of` and `why-not`'s sentence
-arity.  Retrieval answers the sentexes stored in `Ctx`; the reasoning entry points answer from
-everything `Ctx` inherits.  A wrong arity is refused `:shape`, and an `(ist …)` standing as
-a **conjunct** of a vector goal is refused `:not-well-formed` — a join's conjuncts share
-their bindings, so there is no per-literal context to honor; ask the whole conjunction in
-`Ctx`.  A rule is refused an `ist` in any position (docs/contexts.md).
+context winning over the `context` argument; so do `handle-of` and `why-not`'s sentence
+arity.  Retrieval answers the sentexes stored in `Ctx`; the reasoning entry points answer
+from everything `Ctx` inherits.  A wrong arity is refused `:shape`, and an `(ist …)`
+conjunct of a vector goal `:not-well-formed` (docs/contexts.md#ist-find-or-create-in-a-context,
+and [Argument-shape contracts](#argument-shape-contracts)).
 
 A **sentex map** has the stable keys `:id` (the handle) and `:context`; a literal adds
 `:sentence`, and a rule `:antecedent` / `:consequent` / `:engines` / `:defeasible` /
-`:effect` in its place ([storage.md](storage.md#the-sentex-records--literalsentex-and-rulesentex)).
-A rule map carries no `:sentence` — `sentence-of` builds its `implies` form, and
-`readable-sentence` the same form in the author's variable names. A negative literal's
-`:sentence` is `(not S)`; no separate key carries the sign.
-Key into it.
-The concrete record class behind it (`vaelii.impl.types.sentex/LiteralSentex` / `RuleSentex`) is an
-`impl` detail and not part of the contract — never `instance?`-test it.
+`:effect` with no `:sentence`
+([storage.md](storage.md#the-sentex-records--literalsentex-and-rulesentex)).  A negative
+literal's `:sentence` is `(not S)`.  Key into it; the concrete record class is an `impl`
+detail — never `instance?`-test it.
 
-**The sentex-map readers are lazy, over live state.**  `sentexes-matching` and the three
-extent readers fetch records as their seq is walked, which is what lets a consumer bound
-an open read — the browser shows fifty of an imported ontology's hundred thousand
-`comment`s a page by taking fifty, not by fetching them all — and it means a seq held
-across a write yields what is stored when it is walked, not when it was asked for.
-`vec` one to fix the answer.  Over the daemon wire every answer is realized before it is
-sent (`wire-safe`), so a remote caller always holds a fixed answer.  Beside a writer
-thread in the same process the answer is still not one state's: a read takes the index
-postings and then belief per candidate. `query` reads the same way, and the engine makes
-neither read one state's ([storage.md](storage.md#the-single-writer-contract)).
+**The sentex-map readers are lazy, over live state.**  `vec` one to fix the answer; a seq
+held across a write yields what is stored when it is walked.  Over the daemon wire every
+answer is realized before it is sent (`wire-safe`).  Beside a writer thread the answer is
+not one state's ([storage.md](storage.md#the-single-writer-contract)).
 
 ## Batched assertion
 
@@ -998,37 +867,19 @@ once the batch has closed.
 The taxonomy's depth potential is deferred with it, so a batch that adds `genl` /
 `genlCx` edges does not pay the per-edge repair either (`docs/taxonomy.md`).
 
-**Neither is a transaction, and that is on purpose.**  `with-deferred-settle` runs an
-arbitrary body and `assert-many` a bare collection of sentences; a throw part-way through
-either leaves what was already stored in place with belief unsettled.  That is the
-documented state — the KB is consistent, only the settle did not run, so re-running or
-settling by hand recovers it — and it is what an order-insensitive loader is built on:
-`seed/load-sentences` asserts what it can, retries what a later sentence would have
-admitted, and needs the sentences that *did* land to stay landed.  Rolling a bulk load
-back would also cost an audit entry per premise mark, on the one path whose whole reason
-for existing is that it is the fast one.  The depth potential is repaired on the way out
-even so, since nothing else would ever repair it and every later reachability read would
-pay for that.  **Where a batch must be all-or-nothing, use `edit!`** — the all-or-nothing entry point,
+**Neither is a transaction.**  A throw part-way through leaves what was stored in place
+with belief unsettled — the documented state, repaired by settling by hand or re-running —
+and the depth potential is repaired on the way out.  Why a batch is not rolled back, and
+what an order-insensitive loader needs from it:
+[defenses.md](defenses.md#a-deferred-settle-batch-is-not-a-transaction).
+**Where a batch must be all-or-nothing, use `edit!`** — the all-or-nothing entry point,
 and the one with a `:remove` half.
 
-**Interrupting a thread that writes a KB.**  The engine reads no interrupt flag, so
-`future-cancel` on a running `assert-many`, or `Thread.interrupt` on any writer, does not
-stop a write between two steps:
-
-- **A memory KB** runs the write to completion.  `future-cancel` returns true and the
-  batch goes on storing, chaining and settling to its end.
-- **A KB with a store on disk** (`:disk-log`, the other `:disk-*` backends, and the index
-  of `:pg-disk-log`) loses a file channel.  A `FileChannel` closes when the thread
-  blocked in it is interrupted, so the write that was in the channel fails, and the
-  store stops: that write and every later
-  call on the store, from any thread, throw `:store-unusable` with `:reason
-  :interrupted`, until the directory is opened again.  `close!` releases the stopped
-  store without throwing, and the next open recovers what reached the log.  A batch
-  interrupted this way leaves what it stored before the interrupt, as a throw part-way
-  through leaves it above.
-  [storage.md](storage.md#a-store-that-stops).
-
-Stop a batch by giving it less to do, and interrupt only a thread that does not write.
+**Interrupting a thread that writes a KB.**  The engine reads no interrupt flag: a memory
+KB runs the write to completion, and a store on disk stops with `:store-unusable` and
+keeps what it stored before the interrupt.  Stop a batch by giving it less to do, and
+interrupt only a thread that does not write
+([storage.md](storage.md#a-store-that-stops)).
 
 **`bulk-assert-facts!`** is `assert-many` with the machinery a *trusted* corpus does not
 need turned off as well: the per-fact definitional checks (the `arg` store query
@@ -1086,14 +937,8 @@ call.  The **handle counter** is the one thing that moves, since handles are min
 assertion order and never reissued — the same thing a `preview` leaves behind, and
 nothing reads a handle as a fact about the KB ([defenses.md](defenses.md)).
 
-The refusal is rethrown carrying its own `ex-data` plus `:rolled-back true` and
-`:in` / `:index` / `:entry` naming the line that raised it — `check-edit`'s vocabulary —
-with the original hung off it as the cause.  A throw that is not an `ex-info` is rethrown
-exactly as raised; the rollback ran the same.  A rolled-back batch emits **no** change-feed
-event ([feed.md](feed.md)), and `edit-with-consequences!` is `edit!` and inherits all of
-it.  The rollback is the one `preview` uses ([preview.md](preview.md)); a removal is the
-half no rollback can put back, so every `:remove` is asked for its refusal after the adds
-and before the first teardown, and past that point the batch is committed.
+`edit-with-consequences!` is `edit!` and inherits all of it.  The refusal's shape, the
+removal ordering and the feed: "Contract notes: `edit!`" below.
 
 ## Three formats, and which question each answers
 
@@ -1115,53 +960,15 @@ the engine already reads.
 `import!` reads a dump into an **empty** KB and refuses a KB that holds a sentex, except a
 fork under `:rebase? true`, where the dump replaces the fork's base and the fork's own writes
 are asserted again over it ([overlay.md](overlay.md#replacing-the-base)). A dump
-refused for its own content leaves the KB empty, so the retry needs no `clear!`. Three
-such refusals are met in the middle of the stream: a handle named twice, a frame naming
-a class, and a frame no reader decodes. The import empties the store before it throws.
-A callback that throws, a torn stream or a store failure leaves the KB holding what had
-already landed.
+refused for its own content leaves the KB empty, so the retry needs no `clear!`; the
+refusals met in the middle of the stream, and what a torn stream leaves behind, are
+[storage.md](storage.md#importing-a-dump).
 
-`export-text!` writes one `<Context>.txt` per context: **the file name is the context**,
-and a sentence for another one says so with `(ist Cx S)` as it would anywhere else. Each
-premise keeps its `:strength` — `:monotonic` as a `(set/monotonic S)` wrapper, `:default`
-as nothing, since that is the entry point's own fallback — and each rule its `set/*Rule` /
-`set/defaultRule` wrappers and its `exceptWhen`, so a reload yields the same canonical
-sentexes at the same strengths and the same beliefs. An `exceptWhen` is **two** premises
-at two strengths, and the wrapper's position says which: outside, it is the assertion's
-own option and reaches both halves; on the query, `(exceptWhen (set/monotonic Q) R)`, it
-is the exception's alone ([exceptions.md](exceptions.md)). `{:context C}` narrows to one file
-and `{:ancestor-set C}` to `C` plus every context it sees.
-
-**Premises and inert sentexes, and no handles.** A derived sentex is what the engine
-concluded, so writing it would store as a premise what the KB believes as a conclusion;
-chaining puts it back at load. An inert sentex is written `(set/inert S)`, which
-`load-text!` stores through `assert-inert` ([kbs.md](kbs.md#text-you-exported-yourself)).
-Over a KB whose belief is not built, an inert sentex and a derived one read alike, so the
-export refuses `:unrecovered-kb` when the store holds a sentex that is neither a premise
-nor a TMS node. A premise that names a sentex *by handle* at a reference position — an
-`(except H)`, a `target_following_predicate` meta — is written with `(ist Cx S)` in place of
-each `(sentexHandle H)`, the named record's context and sentence, and `load-text!` resolves
-it as `assert` does
-([canonicalization.md](canonicalization.md#a-reference-to-a-stored-sentex)). `:skipped`
-counts a record naming a handle at any other position, or one no stored record holds. For
-handle identity itself, the entry point is `export!`.
-
-**A fork's delta.** `{:delta? true}` on a fork writes what the fork wrote over its base,
-and `(load-text! kb dir {:merge? true})` reads it into another KB, reporting each form it
-refuses under `:refused`, a digest mismatch as `:canonical-mismatch`
-([overlay.md](overlay.md#a-delta)).
-
-**Deterministic.** Forms are ordered by content and the text carries nothing about the run
-that wrote it, so two KBs holding the same knowledge write byte-identical files whatever
-order they were built in ([defenses.md](defenses.md)).
-
-`load-text!` reads a directory (or one file) in **one order-insensitive pass**: a form
-refused because content further down has not arrived yet is retried, and the context
-topology goes in first whatever order it arrived in — a firing with no placement context
-is *dropped* rather than refused, so a `genlCx` edge arriving after the fact it would have
-placed is the one thing retrying cannot fix. Every form goes through the ordinary write
-path, so the KB it lands in need not be empty. `lein cli load` is this entry point
-([operations.md](operations.md)).
+`export-text!` writes one `<Context>.txt` per context, the format the shipped ontology is
+authored in; `load-text!` reads it back through the ordinary write path, and `lein cli
+load` is this entry point. The wrapper forms, the premise and inert-sentex rules, and the
+load's order are [kbs.md](kbs.md#text-you-exported-yourself); the delta a fork writes is
+[overlay.md](overlay.md#a-delta).
 
 ## Reading a dump back
 
@@ -1177,9 +984,8 @@ the only mode that keeps them at all: the records-only path carries no strength 
 foreign record and marks no premise, so a later `recover` over that store believes nothing.
 
 A dump refused for its own content leaves `kb` as empty as it found it, so the retry needs
-no `clear!`: a handle named twice, a frame naming a class, and a frame no reader decodes
-are refused mid-stream, and the import empties the store before it throws. A callback that
-throws, a torn stream or a store failure leaves `kb` holding what had already landed.
+no `clear!`; a callback that throws, a torn stream or a store failure leaves `kb` holding
+what had already landed ([storage.md](storage.md#importing-a-dump)).
 
 Provenance lands as the dump wrote it. `:drop-principal? true` drops each map's
 `:principal`, the key a daemon records from its token table
@@ -1204,6 +1010,11 @@ excepted; a non-finite measure; an `exceptWhen` over a fact; a sentex in a query
 A skipped frame goes with whatever rests on it, and is reported; `:sentexes` and `:frames`
 differ by those, by `:collapsed`, and by the further forms `:expanded` counts. An `(ist Ctx
 S)` frame is stored as S in Ctx, which is what `assert` stores.
+
+A remapped load reports what its own deletions cost, apart from what the dump lacks:
+`:orphaned-ids` are dump ids the load left naming nothing, and
+`:dropped-justifications-orphaned` the deductions that went with them
+([storage.md](storage.md)).
 
 `true` and `:stored` land two frames with one canonical form on one handle at the stronger
 strength, and count the second in `:collapsed`; `false` stores one record per frame, so
@@ -1247,12 +1058,16 @@ functor alone, so a rule's antecedents and consequent are reported by frame and
 spelling — `functor lives_in in rule consequent (lives_in ?x cold_place) is snake_case
 … write it camelCase as livesIn` (docs/naming.md).
 
+A conviction a stored denial draws is the one problem `assert` stores rather than throws:
+`assert` stores the sentence, and the premise sweep reads `check` to report it
+([argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)).
+
 It returns a **vector of problems**, empty when the sentence is admissible.  Each is a
 map with the `:type` keyword `assert` would have thrown — `:naming`, `:not-ground`,
 `:not-well-formed`, `:unknown-handle` (an `except` naming no stored sentex), `:not-range-restricted`, `:not-indexable`, `:disjunction-too-wide`, `:not-stratified`,
-`:not-assertible`, `:exception-not-closed`, `:exact-present` (an exact, dated or upper-bounded start of the real
+`:not-assertible`, `:exception-not-closed`, `:naf-not-closed`, `:quantifier-not-local`, `:exact-present` (an exact, dated or upper-bounded start of the real
 world's present, [time.md](time.md#the-real-worlds-present)), `:arg-type`, `:arg-genl`, `:inter-arg-type`,
-`:disjoint`, `:functional`, `:asymmetric`,
+`:disjoint`, `:diachronic`, `:functional`, `:asymmetric`,
 `:anti-transitive` — a readable
 `:message`, and whatever else that check knows (`:arg` / `:expected` / `:position` for an
 arg breach, plus `:trigger` and `:trigger-position` for the `interArg` form, which
@@ -1272,17 +1087,8 @@ write.  The stages stop
 at the first that finds anything, since each later one reads the KB assuming the earlier
 ones held.
 
-**An option key nothing reads is refused, because the default it falls back to is silent.**
-`{:strenth :monotonic}` stores known-true content as a default that the first contradicting
-default defeats, and `{:strength 0.7}` names a class the KB lacks, which `strength/rank-of`
-scores below `:default`; so `:strength` accepts the two assertable classes only (undercutting
-is `exceptWhen`'s job). `{:max-result 5}` leaves a cap off and `:bounded?` false, `{:believed
-true}` returns the stored extent where the believed one was asked for, and a misspelt
-`:max-derivation` runs a chain unbounded. The five kinds of entry point (bound, extent,
-assert, chain, search) share one check, `core/check-opts!`, which appends the matching
-clause to the refusal and then checks the value domains (`opts/bound-domains`): a string
-`:max-depth`, or a non-fn `:on-progress`, is refused as `:unknown-option` instead of
-throwing a bare cast error later.
+**An option key nothing reads is refused**, because the default it falls back to is
+silent; the key sets and the value domains are "Argument-shape contracts" below.
 
 `check-edit` is the same over an `edit!` batch, and each problem additionally carries
 `:in` (`:add` / `:remove`), `:index` and `:entry`, so a caller can point at the line
@@ -1321,8 +1127,8 @@ A check of a declaration counts a stored record that the context it reads the re
 from, or a context below that one, believes. Below that context an `except` can take the
 record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-vantage)).
 
-- the sentence against believed content: a `:disjoint`, `:functional`, `:asymmetric`,
-  `:anti-transitive` or `:cover` clash, from the checks `assert` runs;
+- the sentence against believed content: a `:disjoint`, `:diachronic`, `:functional`,
+  `:asymmetric`, `:anti-transitive` or `:cover` clash, from the checks `assert` runs;
 - a positive tuple against its functor's length (`arity/relation-length`): a tuple whose
   argument count breaks the length is `:violation :arity`, `:clashes-with` names the
   bindings stating the length, and `:detail` holds `:length` (or `:min`), `:via` (the
@@ -1337,16 +1143,11 @@ record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-va
   `:detail :pred` is the marked predicate. `assert` stores both, and the settle places
   each ([nmtms.md](nmtms.md#the-nogood-families));
 - a length binding (`arity`, `arityMin`, an exact-arity class, `variable_arity`), a `genl`
-  edge, or a `:monotonic` membership or `genl` edge of a metatype route
-  ([taxonomy.md](taxonomy.md#arity)) against the believed positive tuples of each functor
-  whose length the write moves: a stored length that the length with the write breaks,
-  and the length without it does not, is `:violation :arity` when a tuple at it is
-  believed. `:detail :shapes` lists `{:relation :arguments :count}` per such length, the
-  count of its believed tuples, `:detail :count` the tuples and
-  `:detail :relations` the relations. An `except` of a stored binding is `:violation
-  :arity` too, naming the binding in `:clashes-with` and `:detail :excepted`. `assert`
-  stores each write: the tuples are held inert, and the length stays bound under the
-  except;
+  edge, or a `:monotonic` metatype route ([taxonomy.md](taxonomy.md#arity)) that moves a
+  functor's length onto believed tuples stored at it, or an `except` of a stored binding:
+  `:violation :arity`, with `:detail :shapes` (`{:relation :arguments :count}` per length),
+  `:detail :count` and `:detail :relations`, or `:detail :excepted` for the except.
+  `assert` stores each write, the tuples held inert;
 - an argument declaration (`arg`, `genlArg`, `interArg`, `interArgEqual`, `argArg`,
   `arg1` through `arg5`) naming a position past its predicate's bound length, and a
   length binding, `genl` edge or `:monotonic` metatype route whose length would strand a
@@ -1395,18 +1196,13 @@ record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-va
 - the sentence and those mints against each other. A member that is part of the write
   appears in `:clashes-with` without a `:handle`;
 - the sentence against its complement, `(not S)` for a positive `S` and `S` for a denial,
-  as a read from the context answers it: a believed `:monotonic` match whose path to the
-  complement crosses only `genl` and `genlInverse` edges held at `:monotonic` is
-  `:violation :complement`, and `:clashes-with` names each such match. With
-  `(genl dog animal)` at `:monotonic`, a stored `(not (animal Rex))` refuses `(dog Rex)`
-  and a stored `(dog Rex)` refuses `(not (animal Rex))`; a `:default` edge on the path
-  refuses nothing ([inference.md](inference.md#predicate-subsumption-in-matching)). A
-  forced-monotonic literal reads `:monotonic` at either written strength
-  ([nmtms.md](nmtms.md#the-forced-monotonic-set)), so a denial of a believed one is
-  refused. A forced-monotonic positive is never refused here, since it wins against its
-  denial. A complement at `:default` refuses nothing: the pair is stored and
-  `contradictions` lists it. A rebuttal whose loss the complement's strength alone decides
-  is refused here, and a rebuttal the settle weighs lands. `assert` stores both;
+  as the context reads it: a believed `:monotonic` match reached over only `:monotonic`
+  `genl` / `genlInverse` edges is `:violation :complement`, and `:clashes-with` names each
+  such match.  A forced-monotonic literal reads `:monotonic` at either written strength
+  ([nmtms.md](nmtms.md#the-forced-monotonic-set)); its denial is refused and its positive
+  is never refused here.  A `:default` complement refuses nothing — the pair is stored and
+  `contradictions` lists it — and a rebuttal the complement's strength alone decides is
+  refused here while one the settle weighs lands.  `assert` stores both;
 - after the write settles, the temporal, qualitative and sign networks it moves: a region
   `(contradicts …)` the settle placed naming a sentex the write premised or concluded is
   `:violation :unsatisfiable-network`, `:clashes-with` names the region's other members
@@ -1438,18 +1234,18 @@ KB holds whichever membership arrived first.
 
 `check` answers whether a batch would be *admitted*.  **`preview`** answers what it
 would *mean*: `(preview kb {:add […] :remove […]} opts)` returns the belief the batch
-would add and the belief it would take away, and then puts the KB back exactly as it
-found it.
+would add and the belief it would take away, and then puts the KB back at the handles it
+wrote.  A bound that stops the rollback reports `:rollback-truncated`, and a rollback that
+cannot put the batch back refuses the call (`:rollback-failed`); [preview.md](preview.md)
+has both.
 
 **`edit-with-consequences!`** is the same question after the fact — `edit!`'s
 `{:added :removed}` with `:believed-added` / `:believed-removed` **and `:bounded?`**
 merged in, in `preview`'s entry shapes, so a caller renders a promise and its outcome
-with one renderer — and knows when a cap bit, since a capped diff read as complete is
-a consequence silently unreported.  `edit!`
-alone reports the handles it stored, which is what the caller already said; this reports
-what followed, and `:premise?` on each entry is what separates the two.  Its removed half
-omits what the sweep *deleted* (there is no record left to describe) — for that, ask
-`preview`, which suspends rather than retracts.  See [preview.md](preview.md).
+with one renderer — and `:bounded?` says when a cap bit.  `edit!` alone reports the handles
+it stored; this reports what followed, and `:premise?` on each entry separates the two.
+Its removed half omits what the sweep *deleted* (there is no record left to describe) — for
+that, ask `preview`, which suspends rather than retracts.  See [preview.md](preview.md).
 
 ## Being told, instead of asking again
 
@@ -1459,18 +1255,8 @@ moved belief; `(watch kb goal context f)` is a **standing query**, calling `f` o
 entries `goal` answers and carrying the `:bindings` that answered.  Both return a token for
 `unwatch`; `watchers` lists what is registered.
 
-A batch settles once, so a batch is one call, and its halves are what
-`edit-with-consequences!` reports for the same batch.  A single `assert` is one call too,
-including one that mints a constant and so settles twice, and a refused one is none.  A `preview` and a `recover` are
-silent, a mutation that moved no belief is silent, and a goal whose truth is not a function
-of the moved region — a conjunction, an aggregate, `unknown`, `thereExists`, an evaluable,
-an `ist` — is **refused** (`:not-watchable`) rather than watched for nothing, and so is
-an `or`: no stored sentence unifies with a disjunction, so a watch on one would fire
-never.  The read entry points refuse the same goal at the shape guard (`:shape`), a read
-normalizing to one conjunction rather than a union
-([canonicalization.md](canonicalization.md)).  A listener
-runs after the settle, so it may write; one that throws loses its own event and nothing
-else.  See [feed.md](feed.md).
+Which settles deliver one event, which goals are refused (`:not-watchable`), and when a
+listener runs are [feed.md](feed.md).
 
 ## Three reads for a reader rather than a program
 
@@ -1494,7 +1280,9 @@ bind, and nothing in the answer would say so.  And **every list is truncated, wi
 beside it** — `{:terms :total :exact? :sorted?}` for terms, `{:rows …}` for maps — because
 on an imported ontology one type has nearly all of its ~114k types as subtypes
 ([kbs.md](kbs.md#opencyc-40-which-you-supply)), and a reader who is handed a truncated
-list without its total has been told something false.
+list without its total has been told something false. The sort itself stops at a budget
+and the answer says so
+([defenses.md](defenses.md#a-bounded-list-sorts-up-to-a-budget-and-says-when-it-did-not)).
 
 Stored content overrides `term-role`'s spelling read. A term `relation?` answers for at the
 asking context (an arity of two or more, or `variable_arity`) is described as a
@@ -1513,14 +1301,13 @@ in the rule's canonical order, so two antecedents that hold only under different
 variable the goal leaves open put one of them under `:missing`.
 
 It is **off by default** and that is deliberate: `why-not` is inexpensive enough to call in a
-loop over a conflict list, and a backward search per call is not.  The bounds are
-`:max-depth` (3) and `:max-ms` (2000), both overridable, and `:nearest-search` reports
-which of them bit — `:complete`, `:bounded`, `:timeout`, or `:refused` where the search
-would not start.  The frontier is the **node engine's** whatever `*query-engine*` is bound
-to: the DFS holds its unfinished proofs on the JVM stack and unwinds them as it fails, so
-there is nothing left to read, while the node engine's state is a value that outlives the
-search ([inference.md](inference.md)).  A rule needing more rewrites than `:max-depth`
-allows is therefore not reported, and the bound in the answer is what says so.
+loop over a conflict list, and a backward search per call is not.  The bounds, their
+defaults and what `:nearest-search` reports are [Contract notes:
+`why-not`](#contract-notes-why-not).
+
+The same arity names a predicate the KB has never seen.  A misspelt functor answers
+`:not-stored` exactly as an unasserted fact does, and `:unmentioned` says which name no
+sentex stores.
 
 **`kb-diff` — what changed?**  Two KBs holding identical knowledge share not one handle:
 handles are allocated in assertion order, so a reload renumbers everything and a diff keyed
@@ -1631,22 +1418,17 @@ admitted wherever the entry point's own contract admits it.
 
 ### What an exhausted bound answers
 
-The two bounds on those entry points are not the same kind of thing, and the answers differ
-because of it.
+`:max-depth` **prunes**: the space under the depth is exhausted, so the answer is complete
+for that depth, and `(provable? kb g ctx {:max-depth 2})` answering `false` means *no
+derivation within two rewrites*.
 
-`:max-depth` **prunes**: the space under the depth is genuinely exhausted, so what comes
-back is the whole of what that depth admits. `(prove kb g ctx {:max-depth 2})` is a
-complete answer to a smaller question, and `(provable? kb g ctx {:max-depth 2})` answering
-`false` means *no derivation within two rewrites*, which is a real thing to be told.
-
-`:max-ms` **suspends**: the search stops where it is, and what it has is a *prefix* of the
-answer set. So these entry points refuse rather than return it — `:type :budget-exhausted`,
-carrying `:entry-point`, the `:bound` it was given, the `:status` (`:timeout`) and `:elapsed-ms`.
-A prefix handed back as an answer set is indistinguishable from the whole of a KB that
-knows less, and on `ask?` / `provable?` it would be a `false` that means *we stopped
-looking* rather than *the KB does not say so*. A caller who wants the prefix asks through
-[`ask-within` / `prove-within`](anytime.md), which return it with a `:status` saying
-exactly what it is, and `resume` continues from there.
+`:max-ms` **suspends**: what the search has is a *prefix* of the answer set, so `query`,
+`ask`, `ask?`, `prove` and `provable?` refuse (`:type :budget-exhausted`, carrying
+`:entry-point`, `:bound`, `:status` and `:elapsed-ms`) rather than return it.  A caller who
+wants the prefix asks through [`ask-within` / `prove-within`](anytime.md), which return it
+with a `:status`, and `resume` continues it.  The contract and the reasons:
+[anytime.md](anytime.md#the-partial-result-contract),
+[defenses.md](defenses.md#a-deadline-on-ask--prove-refuses-a-depth-does-not).
 
 Everywhere a key off the key set is
 `:unknown-option`, and `check` reports what the writing entry point would throw.  The CLI keeps a key set of its own —
@@ -1880,8 +1662,7 @@ settle places the clash, which is what gives the loser a `why-not`.
 | `:forced-conclusion` | a stored firing concluding a forced-monotonic literal, or its denial, from a rule whose antecedents are not all forced-monotonic or that has an `unknown`, `exceptWhen` or `set/defaultRule`, or through a matched stored literal that is not forced-monotonic.  The firing is held void at some reader, so it supports nothing there.  `:not-forced-monotonic` names the rule's antecedent predicates and the matched literals' predicates that are not forced-monotonic (docs/nmtms.md).  A void firing has no entry when its rule concludes the same sentex through a firing that is not void and whose handles are all IN.  Read off the stored firings at each call, not filed: the entry stands while the firing is stored and convicted, `:sentence` is the conclusion's stored spelling, and the entry carries no `:run` | `:not-forced-monotonic` `:message` |
 | `:aggregate` | an aggregate prover cannot reduce an extent — values that are not numbers of one dimension, or bounds only partially ordered.  Filed once per distinct error, since a count is recomputed rather than cached | `:message` `:values` |
 | `:qualitative-inconsistency` | the qualitative network visible from a context is unsatisfiable, so no goal naming a node of an unsatisfiable component is answered there | `:calculus` `:message` `:nodes` `:pairs` `:sources` |
-| `:metric-temporal-mixed-dimensions` | the `temporalDistance` facts visible from a context span more than one dimension, so it gets no metric network at all | `:message` `:dimensions` `:units` |
-| `:metric-temporal-inconsistency` | the metric temporal constraints visible from a context cannot all be satisfied | `:message` `:unit` `:nodes` `:pairs` `:cycle` |
+| `:metric-temporal-inconsistency` | the metric temporal constraints visible from a context include a conflicted region — a negative cycle, or a pair of facts whose dimension keys differ and which share an instant | `:message` `:unit` `:dimensions` `:nodes` `:pairs` `:cycle` |
 | `:sign-inconsistency` | the sign facts visible from a context leave some quantity with no possible sign at all, so no sign goal is answered there | `:message` `:quantities` |
 
 A disjointness clash between two memberships each admissible where it was written is
@@ -1899,14 +1680,10 @@ them differently, and each one entry per edge rather than one per trigger.
 | `:context-edge-exposure-truncated` | a `genlCx` edge's own **merge**-deriving sweep, over `functional` / `functionalInArg` / `anti_symmetric`, was cut short, so pairs beyond the budget go **unmerged for this edge** | `:context` `:mark` `:budget` `:message` |
 | `:genl-edge-revival-truncated` | a revived `genl` edge's **merge**-deriving sweep over its spec subtree, under a `functional` / `functionalInArg` / `anti_symmetric` mark, was cut short, so facts past the budget that arrived while the edge was OUT go **unmerged** | `:edge` `:context` `:budget` `:message` |
 
-`:context-edge-exposure-truncated` is the one entry here filed from an assert rather
-than a settle — eagerly, from the `genlCx`-edge assert that triggers
-`special/equate-under-context-edge` — and its residual is narrower than every other
-row's for it.  A merge this row's sweep does not reach is not derived by anything else
-afterward, since nothing re-triggers on a `genlCx` edge that has already landed.
-`:genl-edge-revival-truncated` is filed from a settle, by the sweep it runs for a
-revived `genl` edge (`special/revived-declaration-sweeps`), and no later settle
-re-examines a merge past its cut.
+`:context-edge-exposure-truncated` is filed eagerly from the `genlCx`-edge assert, and
+nothing re-triggers on an edge that has landed.  `:genl-edge-revival-truncated` is filed
+from a settle's revived-edge sweep (`special/revived-declaration-sweeps`), and no later
+settle re-examines a merge past its cut.
 
 Why a truncation is one entry per edge rather than per trigger, and what the instance
 budget bounds: docs/taxonomy.md and docs/exceptions.md.
@@ -1966,6 +1743,17 @@ nothing for is looked for in the contexts `context` inherits from, most specific
 (`inherited-sentex-handle`), since `ask?` and `believed?` answer from those too.  Neither
 stored, inherited nor excepted is `:not-stored`.  It takes an `(ist Ctx S)` sentence, asking after S in Ctx and
 reporting it under that context (`ist-goal`).
+
+**The sentence arity names an unmentioned predicate.**  A goal whose functor no stored
+sentex and no registry prover mentions answers `()` exactly as a true "no" does, so the
+answer carries `:unmentioned`: one `{:predicate P :stored-in contexts}` per unmentioned
+predicate, sorted by name.  `:stored-in` lists the contexts that store a posting the
+asking context does not see, `nil` when the KB names the predicate nowhere, and
+`:unscanned` when the functor has more postings than the walk reads.  The test is of stored
+vocabulary, not belief, so a defeated fact still names its predicate; `:reason` stays
+`:not-stored`, and the key rides beside `{:nearest n}`.  `query-status` and the first step
+of `ask-within` / `prove-within` carry it too
+([troubleshooting.md](troubleshooting.md#a-query-answers-nothing)).
 
 **`{:nearest n}` answers the emptiest case.**  `:not-stored` says nothing is there, which
 is exactly the answer a reader whose rule was supposed to conclude the goal cannot use.
@@ -2114,36 +1902,25 @@ restates an inert sentex.  The browser's term bar runs an operation as a job
 
 ### Contract notes: `query`
 
-The depth may also come from `*query-options*` `:max-depth`, which is where `prove`
-reads it from too — so one dynamic binding sets the depth for every read in its scope.
-`opts` wins over it.  It has no default, so a depth bound nowhere stays the
-no-rule-expansion answer rather than a number nobody chose.
+The depth may also come from `*query-options*` `:max-depth`, which `prove` reads too, so
+one dynamic binding sets the depth for every read in its scope; `opts` wins.  It has no
+default, so a depth bound nowhere stays the no-rule-expansion answer
+(docs/inference.md, "The bound is the termination condition").
 
 **`{:proof? true}`** changes the result shape to `[{:bindings … :proof …}]`, one
-**justification tree** per answer — the derivation the search took, reading the way
-`why` does (`:goal` / `:via` / `:because`).  `why` explains a *stored* belief by
-reading the JTMS; this explains an *ephemeral* one by reading the search, and the two
-are deliberately one shape.  Needs a depth, since without one no rule was expanded and
-there is no derivation to show.
+**justification tree** per answer — the derivation the search took, reading the way `why`
+does (`:goal` / `:via` / `:because`).  It needs a depth, since without one no rule was
+expanded and there is no derivation to show.
 
-Everything else in `opts` is the node engine's, defaulting from `*query-options*` —
-`:strategy` (`vaelii.impl.tactics`), `:portfolio?`, `:auto?`, `:racers` — and is
-ignored where no depth sends the query there.  That is the whole key set
-(`query-opt-keys`); a key off it is refused (`:unknown-option`) rather than handed on,
-since the engine would ignore it and `{:max-deph 3}` would answer facts-only with
-nothing to say so.  A non-map `opts` and a `:max-depth` that is not a natural number
-are refused the same way.
+A key off `query-opt-keys` is refused (`:unknown-option`), as are a non-map `opts` and a
+`:max-depth` that is not a natural number (docs/api.md, "Argument-shape contracts").
 
-**A depth reaches further, never against belief.**  An answer a rule expansion produced
-whose sentence names a stored sentex the JTMS holds **defeated** is not returned at any
-depth, and does not feed a rule above it either — so a depth answers more than the
-registry alone and never disagrees with `ask` about which side of a settled clash holds
+**A depth reaches further, never against belief**: an answer a rule expansion produced
+whose sentence names a sentex the JTMS holds defeated is not returned at any depth
 (docs/inference.md, "Answers belief has already decided against").
 
-Two things this is not.  `prove` is the *unbounded* backward chainer: it terminates
-on the data rather than on a bound, so it answers a chain deeper than any depth you
-would have guessed, at the cost of facts-and-rules only.  `sentexes-matching` is the
-belief-filtered index read, and returns sentexes rather than bindings.
+`prove` is the unbounded backward chainer, terminating on the data; `sentexes-matching` is
+the belief-filtered index read, returning sentexes rather than bindings.
 
 ### Contract notes: opening, forking, ordering and reading terms
 
@@ -2161,10 +1938,8 @@ records, so taking a fork costs the recovery, not a copy of the base.  A `:colum
 is refused because a KV decorator would fork its roots and leave the native trie behind.
 
 **`sort-by-content` is public** so an application ranking its own answers breaks ties on
-content, as the engine does.  The default comparator walks a key in place, so no ambient
-`*print-*` var can elide two distinct keys to one, and a key outside the walked shapes (a
-map, a set) is ordered by its full print with the print bounds released.  The key is built
-once per element, where `sort-by` builds it once per comparison.
+content, as the engine does.  A key outside the walked shapes (a map, a set) is ordered by
+its full print with the print bounds released.
 
 **`terms` and `find-terms` read the term-name set**, so cost is the size of the
 vocabulary.  `terms` returns a sorted vector because a sorted set loses its order over EDN.
@@ -2178,11 +1953,6 @@ the matcher reads (`:pattern-too-costly`), because `find-terms` runs under the d
 single-writer monitor and an unbounded match would stall every write behind it; the
 counter is shared across the candidates of one call and refuses past `scan-budget` with
 `:scope :scan`.
-
-**The extent readers are lazy over live state.**  A root on an imported ontology runs to
-a hundred thousand records and the browser shows fifty a page, so `records-of` fetches each
-record as the seq is walked.  A seq held across a write yields what is stored when it is
-walked.
 
 **`term-role` precedence.**  A namespace decides `:lexeme` outright and the name half is
 not ours to read; a context name is also CapitalCamel, so `:context` wins over
@@ -2199,10 +1969,8 @@ durable KBs in a loop keeps no index per finished directory.
 daemon's bearer token is optional on the loopback default, so an op that turns on `:trace`
 would let a socket caller spend the operator's disk.
 
-**`with-deferred-settle` and `assert-many` are not transactions**, on purpose: an
-order-insensitive loader (`seed/load-sentences`) needs the sentences that landed to stay
-landed, and rolling a bulk load back costs an audit entry per premise mark.  Use `edit!`
-for all-or-nothing.  The depth potential is repaired on the way out even after a throw.
+**`with-deferred-settle` and `assert-many` are not transactions**, and the depth potential
+is repaired on the way out even after a throw ("Batched assertion" above).
 
 **`:on-progress` at `bulk-assert-facts!`** is the load's rate: it is not `assert`'s
 chaining callback, since `:chain? false` is forced.

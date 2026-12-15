@@ -2,77 +2,14 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.provers
   "Pluggable provers for the query engine.  A prover answers a goal and declares
-  how it expects to perform, so the engine can choose among applicable provers:
+  `applicable?`, `est-bindings`, `cost`, `completeness` and `solve`; `ask` runs the
+  cheapest complete prover alone, else unions the applicable provers cheapest first by
+  `cost` tier.  A `completeness` of 100 claims that the prover's answers subsume every
+  prover reading the same sources; the engine asks `sole-prover` whether any source is
+  unread.  The `:answers` facet a declaration carries is a fact about the declaration,
+  not about who answers a goal.
 
-    applicable?   can it answer this goal at all?
-    est-bindings  ~how many solution bindings it will produce
-    cost          a qualitative first-answer cost tier (see `cost-tiers`)
-    completeness  0..100 — see the contract below
-    solve         the solutions, as raw binding maps
-
-  `ask` runs the cheapest *complete* prover alone (fewest `est-bindings`);
-  otherwise it unions the applicable provers cheapest first by `cost` tier.
-  Built-in provers: transitivity (genl/genlCx,
-  complete via the cached closures), disjointness (complete), `minCommonGenl` and
-  `maxCommonSpec` (complete, read off the same closures), `different` (the
-  unique-name assumption read off the equality closure — ground only, see
-  docs/equality.md), facts (the index), and rules (backward chaining through the same
-  engine).
-
-  ## What completeness 100 claims
-
-  **For this goal shape, my answers are a superset of what every other prover reading
-  the same sources would answer.**  That is the reading that licenses running alone,
-  and it is a claim a prover is competent to make about itself.
-
-  One alternative to avoid — *nothing else can answer this goal* — is a claim about a
-  predicate, and it stops being true the moment a KB adds a second way to reach that
-  predicate.  Whether such a way exists is not a question any one prover can answer,
-  because it is about the sources it does **not** read.  So the engine asks it, once
-  per goal, in `sole-prover`: a claimant runs alone only when `shadowing-channels` is
-  empty.  A prover therefore declares a constant and reasons only about its own
-  sources, and a prover registered through `add-prover` is guarded without its author
-  knowing the mechanism exists.
-
-  A computed prover normally earns the claim it makes: the closure provers are built
-  out of the very facts `FactProver` would return and out of the derivations a rule
-  contributes, and a calculus reads both into its network — converse and composition
-  included — before entailing anything.
-
-  ## Why a prover is not a predicate's property
-
-  Nothing here is declared per predicate, and the registry is deliberately unreachable
-  from `vaelii.impl.predicates` — which holds what is *said* about each term of the
-  engine's grammar, and holds nothing about who answers a goal.  It is the completeness
-  argument above, one level down: a claim about *a predicate* is not a claim any single
-  component is competent to make.  Three reasons, and they are why binding provers to
-  predicates in the declaration is the wrong shape rather than the missing half.
-
-  * **`applicable?` reads a goal's shape, not a predicate's name.**  `EvaluableProver`
-    reads the arguments in front of it; `QuantityProver` reads a unit table first;
-    `ArgTypeProver` answers a goal on any predicate carrying a declared argument type.
-    None of the three is \"predicate P is answered by prover X\", so none of them has an
-    entry to write.
-  * **`add-prover` is public API**, and it registers a prover with no declaration entry
-    at all.  Nine ship in-tree opt-in — `space`, `interval`, `stp`, `duration`, `sign`,
-    `orientation`, `relative`, `calendar`, `distance`, each documenting its own
-    registration — and third-party ones are the point of the extension.  A framework
-    requiring an entry either breaks those or grows an escape hatch that makes the entry
-    advisory, and an advisory entry is a hand-kept list again: the thing `predicates` exists to
-    stop being.
-  * **`sole-prover` already answers the coordination question** a per-predicate binding
-    would be reaching for, and answers it better.  A prover declares a constant about its
-    own sources, and the engine asks once per goal whether anything shadows it.  That is
-    a question about the KB, which moves when the KB does, rather than about the
-    vocabulary, which does not.
-
-  What the *declaration* carries is narrower, and is a fact about the declaration rather
-  than about any prover: the `:answers` facet, meaning this term's arrival moves what a
-  level-6 query says about some predicate — which is what obliges it to post an exception
-  re-check, by its own arms or through `special/declaration-subjects`
-  (`predicates/check-facets`).  That is the line the four functor lists in this file sit
-  on either side of, and it is the same line each time: a prover's **shape** table stays
-  with the prover, and its **enrolment** is the declaration's."
+  See docs/inference.md."
   (:require [clojure.string :as str]
             [vaelii.impl.budget :as budget]
             [vaelii.impl.caches :as caches]
@@ -107,28 +44,18 @@
             [vaelii.impl.violations :as violations]))
 
 (def cost-tiers
-  "First-answer cost tiers, cheapest first: is the answer something you look up, compute, or
-  search for?  Qualitative, not milliseconds.
-
-  - `:lookup`: a bounded single-step retrieval (an O(1) ground test, a cached closure or
-    metadata read, or one index hit).
-  - `:compute`: a fixpoint over stored facts before the first answer (a closure).
-  - `:search`: recursive backward chaining.
-
-  `cost-rank` gives the ordinal.  The union path orders applicable provers by it, and
-  `budget`'s `:max-cost` uses it as a ceiling.  No registry member expands a rule, so `:search`
-  is unoccupied and `:max-cost :compute` and `:search` select the same provers; `add-prover`
-  can supply a searching one.  Rule expansion is bounded by `core/query`'s `:max-depth`."
+  "First-answer cost tiers, cheapest first: is the answer something you look up, compute,
+  or search for?  `:lookup` is a bounded single-step retrieval, `:compute` a fixpoint over
+  stored facts before the first answer, `:search` recursive backward chaining.  The union
+  path orders by `cost-rank`, and `budget`'s `:max-cost` uses it as a ceiling.  No registry
+  member expands a rule, so `:search` is unoccupied."
   [:lookup :compute :search])
 
 (def cost-rank (into {} (map-indexed (fn [i t] [t i])) cost-tiers))
 
-;; Several records reach the engine that dispatches them, and the engine is assembled
-;; below the records it holds — so the knot is closed with one forward declaration.
-;; `unknown` / `thereExists` / an aggregate run their argument back through
-;; `solve-goal-with` over the whole `registry`, and order its conjuncts by `est-goal` and
-;; `applicable-provers`; `parse-rule` builds the `exceptWhen` guard that a rule read
-;; carries; `solve-inverted` composes the metadata provers minus itself.
+;; Several records reach the engine assembled below them (`unknown`, `thereExists`, an
+;; aggregate, `parse-rule`, `solve-inverted`), so the knot is closed with one forward
+;; declaration.
 (declare parse-rule solve-inverted solve-mirrored registry solve-goal-with est-goal
          applicable-provers)
 
@@ -141,11 +68,9 @@
 
 (defn- concludes-goal?
   "Does a stored rule, in any context, conclude something `goal` unifies with?  The
-  candidates are `res/concluding-rule-handles` (the goal's predicate or a spec of it, at
-  `res/goal-heads`), behind `res/concludes?`'s index-only answer, and the match is
-  `res/subsuming-unifiers`, the test the backward chainer applies before it expands a
-  rule.  A goal whose predicate some rule concludes, but at arguments the goal's cannot
-  unify with, is concluded by no rule."
+  candidates are `res/concluding-rule-handles`, behind `res/concludes?`'s index-only
+  answer, and the match is `res/subsuming-unifiers`.  A goal whose predicate some rule
+  concludes, but at arguments the goal's cannot unify with, is concluded by no rule."
   [kb goal context]
   (let [pred (nm/functor goal)]
     (and (res/concludes? kb pred context)
@@ -180,33 +105,23 @@
 
 (defn shadowing-channels
   "The ways this KB could reach `goal` that a **computed** prover does not read: the set a
-  conditionally-complete prover checks before claiming its answers are a superset of everyone
-  else's (the completeness contract at the head of this file).  Each channel is found by
-  differencing the complete prover against every other applicable prover.
+  conditionally-complete prover checks before claiming its answers are a superset of
+  everyone else's.  Each channel is found by differencing the complete prover against
+  every other applicable prover.
 
   - `:preserving`: an `(transitiveInArg P n R)` declaration licenses a claim about a tuple in
     no stored fact, rule conclusion or constraint network.
-  - `:rules`: a rule whose consequent unifies with the goal (`concludes-goal?`).  A
-    `set/backwardRule` never fires forward and no registry member is one, so the claim must
-    be read in the scope that reaches the rule.  Not narrowed to backward rules: a forward
-    rule is absorbed only if the fixpoint ran to it (`{:chain? false}`, `:max-depth`).
+  - `:rules`: a rule whose consequent unifies with the goal (`concludes-goal?`).
   - `:inverse`: a declared `(inverse P Q)` for a goal about `P`, unless the calculus owning
     `P` owns `Q` and its converse table implies the pair (`unread-inverse?`).
-  - `:negates`: a `(not (Q …))` goal with `Q` at or below a side of a `negates` declaration
-    (`NegatesProver`).
+  - `:negates`: a `(not (Q …))` goal with `Q` at or below a side of a `negates` declaration.
   - `:calendar`: an argument of the goal, or of the literal it negates, that is a calendar
-    term (`(YearFn 2000)`, `DatetimeFn`, `InstantFn`), ordered by its fields.
+    term.
   - `:forever`: a goal `ForeverProver` answers (`forever-goal?`).
 
-  Absorbed, so not a channel: a stored fact, a merged term (rewritten into the goal first),
-  `symmetric` / `transitive` / `reflexive` over a calculus's own predicate, and `arg` type
-  inference and the metadata provers, which answer shapes no computed prover claims.
-
-  Cost: `inherit/positions` is behind a root-intersection presence check, `tax/inverses-under`
-  and `tax/negates-over` are one map read each, and `datetime/time-term?` reads the goal's
-  arguments.  `res/concludes?` probes the consequent index per member of `pred`'s spec closure
-  (O(specs) for a goal no rule concludes), and `concludes-goal?` then fetches concluding rules
-  until one unifies.  `cond->` evaluates every test."
+  Absorbed, so not a channel: a stored fact, a merged term, `symmetric` / `transitive` /
+  `reflexive` over a calculus's own predicate, and `arg` type inference and the metadata
+  provers.  See docs/inference.md."
   [kb goal context]
   (when (sequential? goal)
     (let [pred (nm/functor goal)]
@@ -226,14 +141,8 @@
   A prover claims `completeness` 100 for its goal shape, subsuming every prover whose sources
   it reads.  The engine then asks whether a source none of them reads exists
   (`shadowing-channels`); if so, nobody runs alone.  The guard lives here and not in each
-  prover, so a new channel is one edit and `add-prover` registrants are guarded.  Guarding
-  only moves a goal from one prover to the union, which includes the claimant, so every
-  claimant is asked alike, including unstorable goal shapes (`different`, `unknown`,
-  `thereExists`, `forall`, aggregates).
-
-  The channels are read once per goal and only for a goal some prover claims.  Each claimant's
-  estimate is taken once and carried, because `sort-by` re-evaluates its keyfn per comparison;
-  the sort is stable, so ties break on registry order.  See docs/inference.md."
+  prover, so a new channel is one edit and `add-prover` registrants are guarded.  Each
+  claimant's estimate is taken once and carried.  See docs/inference.md."
   [kb applicable goal context]
   (let [claimants (filterv #(>= (budget/checked-call
                                  (fn [] (completeness % kb goal context)))
@@ -251,10 +160,8 @@
 ;; ---- facts (the index) --------------------------------------------------
 
 (defn- est-by-functor
-  "Estimated bindings for a goal: how many stored facts share its functor.  Read from
-  the predicate extent, which counts either polarity and any arity — the trie's
-  `count-at [pred]` sees only positive facts, since a negative one keys under
-  `:false` and would estimate 0."
+  "Estimated bindings for a goal: how many stored facts share its functor, from the
+  predicate extent, which counts either polarity and any arity."
   [kb goal]
   (if (sequential? goal) (reads/stored-count-with-functor (:index kb) (first goal)) 1))
 
@@ -273,11 +180,8 @@
 
 (def transitive-predicates
   "The relations the cached-closure `TransitivityProver` answers — genl / genlCx, held
-  out of the generic per-predicate transitive machinery.  Defined once in the taxonomy.
-
-  Not enrolled in the declaration, because it already is: `tax/closure-relations` is the
-  entries whose `:storage` is `[:edge …]`, and `predicates_test` asserts the two equal.  An
-  alias where the prover reads it, over a second enumeration to keep in step."
+  out of the generic per-predicate transitive machinery.  `tax/closure-relations`, the
+  entries whose `:storage` is `[:edge …]`."
   tax/closure-relations)
 
 (defn- trans-fns [kb pred context]
@@ -311,22 +215,17 @@
         (and (ground? a) (ground? b)) (if (contains? (up a) b) [{}] [])
         (ground? a) (map (fn [s] {b s}) (up a))      ; a's supertypes/ancestors
         (ground? b) (map (fn [s] {a s}) (down b))    ; b's subtypes/descendants
-        ;; One variable in **both** places — `(genl ?x ?x)` — asks which members the
-        ;; closure holds of themselves, and binds one variable rather than two.  Stated
-        ;; rather than left to fall through: `{a x b y}` with two equal keys throws
-        ;; `IllegalArgumentException: Duplicate key` out of a prover and past `ask`
-        ;; untyped.  The cached closures are **reflexive** (`genls t` includes `t`), so
-        ;; the answer is every node the relation holds at all — the `:when` follows the
-        ;; closure rather than asserting a reflexivity of its own.
+        ;; One variable in **both** places — `(genl ?x ?x)` — binds one variable rather
+        ;; than two; `{a x b y}` with two equal keys throws a duplicate-key error out of
+        ;; a prover.  The closures are reflexive, so the answer is every node held.
         (= a b) (for [x all :when (contains? (up x) x)] {a x})
         :else (for [x all, y (up x)] {a x b y})))))
 
 (defn slice-parts
   "`[context time natFormula-handle]` of the slice `c`: the arguments of a `(CxTimeFn
   context time)` application written in place, with no handle, or named by a believed
-  `(natFormula c (CxTimeFn …))` in CxUniverse, or under `nat-read/*stated-maps?*` a
-  stated one; nil when `c` is not a slice.  `cached?` false reads the literal cache
-  neither on the way in nor on the way out, so an internal check fills none of it."
+  `(natFormula c (CxTimeFn …))` in CxUniverse; nil when `c` is not a slice.  `cached?`
+  false fills no literal-cache entry."
   ([kb c] (slice-parts kb c true))
   ([kb c cached?]
    (let [parts #(when (and (sequential? %) (= 'CxTimeFn (first %)) (= 3 (count %))) (vec (rest %)))]
@@ -360,11 +259,10 @@
 
 (defn- slice-time
   "The time the slice `c` covers from its `natFormula` map and the times the context it
-  slices states, or nil when `c` is not a slice.  A slice's own time is its time where
-  the context it slices states none.  Where that context states a time, the slice's time
-  is the meet of the two: `Forever` is the identity, and the narrower of two calendar
-  times is the meet.  Reading a stated time here is what refuses a slice at a time the
-  context does not cover (`checks/empty-meet-problem`)."
+  slices states, or nil when `c` is not a slice.  Where that context states a time, the
+  slice's time is the meet of the two: `Forever` is the identity and the narrower calendar
+  time wins.  Reading a stated time here is what refuses a slice at a time the context
+  does not cover (`checks/empty-meet-problem`)."
   [kb c context cached?]
   (letfn [(meet [a b]
             (cond
@@ -385,11 +283,9 @@
 
 (defn context-time-parts
   "The time the context `c` covers, as the reader `context` sees it, split by source:
-  `{:stated [time …] :map time-or-nil}`.  `:stated` holds the believed `(cxTimeOf c ?t)`
-  facts visible from `context`, in content order; `:map` holds the slice time from `c`'s
-  `natFormula` map, or nil when `c` is not a slice.  A context with an empty `:stated`
-  and a nil `:map` states no time.  `cached?` false fills no literal-cache
-  entry, for a caller reading inside a write.  See docs/time.md."
+  `{:stated [time …] :map time-or-nil}`.  A context with an empty `:stated` and a nil
+  `:map` states no time.  `cached?` false fills no literal-cache entry, for a caller
+  reading inside a write.  See docs/time.md."
   ([kb c context] (context-time-parts kb c context true))
   ([kb c context cached?]
    {:stated (stated-cx-times kb c context cached?)
@@ -397,10 +293,9 @@
 
 (defn cx-time-of
   "The times the context `c` covers, as the reader `context` sees them: the believed
-  `(cxTimeOf c ?t)` facts visible from `context` and the slice time from its `natFormula`
-  map, or no time when neither names one.  A context that states no time covers an
-  unknown time, not `Forever`.  A stated time that differs from a slice's map time is
-  answered beside it, so the two are a contradiction."
+  `(cxTimeOf c ?t)` facts and the slice time from its `natFormula` map, or no time when
+  neither names one.  A stated time that differs from a slice's map time is answered
+  beside it, so the two are a contradiction."
   [kb c context]
   (let [{:keys [stated] :as parts} (context-time-parts kb c context)]
     (->> (cons (:map parts) stated)
@@ -432,11 +327,9 @@
 
 ;; ---- disjointness -------------------------------------------------------
 
-;; An open disjointness goal is answered from the declarations, not the vocabulary.  A
-;; `(disjoint x y)` declaration convicts `specs(x) × specs(y)` (`tax/separating-partners`,
-;; `tax/separating-pairs`), so what is fed to `tax/disjoint?`, which still decides the ground
-;; goal, is bounded by the declaration set and not the type count (docs/taxonomy.md).
-;; `distinct` because two declarations can convict one type.
+;; An open disjointness goal is answered from the declarations, not the vocabulary: a
+;; `(disjoint x y)` declaration convicts `specs(x) × specs(y)`, so the answer is bounded
+;; by the declaration set rather than the type count (docs/taxonomy.md).
 
 (defn- disjoint-with
   "The types disjoint from `a` in `context`: every subtype of a type a visible
@@ -466,8 +359,8 @@
   Prover
   (applicable? [_ _ goal _] (binary-pred? goal 'disjoint))
   ;; Sized off the declarations, like the enumeration it estimates: the sum of the
-  ;; convicted subtrees, an upper bound on the answer (two partners may share a
-  ;; subtype) that costs a cached closure read per partner and no walk over the types.
+  ;; convicted subtrees, an upper bound on the answer that costs one closure read per
+  ;; partner.
   (est-bindings [_ kb goal context]
     (let [[_ a b] goal, tx (reasoning/taxonomy kb)
           spec-count (fn [t] (count (tax/specs tx t context)))
@@ -486,9 +379,8 @@
   ;; The cache is built from the stored declarations and refreshed from belief, so it
   ;; contains what a fact or a forward rule could say.
   (completeness [_ _ _ _] 100)
-  ;; scoped: a disjointness holds where its declaration (and the genl edges it
-  ;; closes under) are visible, so the query's own context is the vantage — a
-  ;; `?ctx` context is the unscoped read, as everywhere
+  ;; scoped: a disjointness holds where its declaration and the genl edges it closes
+  ;; under are visible; a `?ctx` context is the unscoped read.
   (solve [_ kb goal context]
     (let [[_ a b] goal tx (reasoning/taxonomy kb)]
       (cond
@@ -503,12 +395,9 @@
 ;; ---- the minimal common genls and maximal common specs -------------------
 ;;
 ;; `(minCommonGenl ?x t1 t2 …)` binds `?x` to each member of `tax/min-common-genls` of the
-;; input types, and `(maxCommonSpec ?x t1 t2 …)` to each member of `tax/max-common-specs`.
-;; With argument 1 ground the goal is a membership test, and its negation `(not
-;; (minCommonGenl x t1 …))` holds when `x` is no member: the set is computed from the
-;; closure in full, so a type outside it is proved outside it rather than left unknown.
-;; Both predicates are query-only (`wff/common-genl-problems`), so no stored fact or rule
-;; conclusion answers either one beside this prover.
+;; input types, `(maxCommonSpec …)` to each member of `tax/max-common-specs`.  With
+;; argument 1 ground the goal is a membership test, and its negation holds when `x` is no
+;; member.  Both predicates are query-only, so no stored fact or rule answers either.
 
 (def common-genl-predicates
   "The predicates `CommonGenlProver` answers, each to the taxonomy read that computes it."
@@ -564,13 +453,9 @@
   `dir` is `:succ` (node in argument 1) or `:pred` (node in argument 2).
 
   One probe per visible `(inverse P' Q)` with `P'` at or below `pred`, plus the direct one,
-  since `(P x y)` and `(Q y x)` are one edge recorded two ways and a partner of a
-  sub-predicate records a `pred` tuple by subsumption (`inverses-under`).  Every declared
-  partner is probed, so visibility does not depend on declaration order.  The partner is probed
-  with `matches-visible` on the swapped literal and not by delegating to the registry, so the
-  step relation is a function of the KB alone (`vaelii.impl.literal-cache`) and a mutual
-  inverse pair cannot cycle here.  A `P` declared its own inverse yields the two probes of a
-  symmetric predicate."
+  since `(P x y)` and `(Q y x)` are one edge recorded two ways.  The partner is probed
+  with `matches-visible`, not by delegating to the registry, so the step relation is a
+  function of the KB alone and a mutual inverse pair cannot cycle here."
   [kb dir pred node context]
   (let [qs (sort (tax/inverses-under (reasoning/taxonomy kb) pred context))]
     (if (= dir :succ)
@@ -580,30 +465,18 @@
 (defn- closure-key
   "The key a walk's reach and its neighbour sets are held under, one function because three
   sites must agree: the open ask that fills the cache and the closed pair that reads it from
-  either end.
-
-  `[dir pred node context]` covers what the step relation reads.  The belief mode is the
-  fifth, not covered by the clock: a `CxEverything` read moves nothing, so without it a blind
-  and an ordinary read share an entry.  The sixth and seventh are `tax/*search*` and
-  `tax/*network-belief*`.  `memo-neighbours` is not a site: its memo is bound per search step
-  (`observe/with-search-scope`), where the belief mode cannot change, and keying it here would
-  put a `^:dynamic` deref in the walk's innermost loop (`res/belief-blind?`)."
+  either end.  The belief mode joins the step relation's `[dir pred node context]` because a
+  `CxEverything` read moves no clock."
   [dir pred node context]
   [dir pred node context (res/belief-blind?) exc/*unscoped-own* tax/*search* tax/*network-belief*])
 
 (defn- memo-neighbours
   "The neighbours of `node` under `pred` as `{neighbour #{handle}}`: the terms one hop away,
   each with the handles of the stored sentexes that record the hop, cached in
-  `observe/*reach-memo*` when one is bound.  `dir` is `:succ` (node in argument 1) or `:pred`
-  (node in argument 2).
-
-  The key `[dir pred node context]` covers what the step relation reads (`closure-key` gives
-  the belief mode).  Neighbours are keyed by term, so an edge recorded in both spellings is one
-  member whose handle set gathers every spelling.  The handles make this a map: a closure
-  answer supports a forward firing (`SupportingProver`) and rests on the edges it crossed, and
-  keeping every spelling avoids keying the justification on arrival order.  Read with
-  `matches-visible`'s `cached?` false, since a walk asks each literal once and an insertion
-  per node would clear the solution cache."
+  `observe/*reach-memo*` when one is bound.  `dir` is `:succ` (node in argument 1) or
+  `:pred` (node in argument 2).  An edge recorded in both spellings is one member whose
+  handle set gathers every spelling; the handles are what a closure answer supports a
+  forward firing with (`SupportingProver`)."
   [kb dir pred node context]
   (let [compute #(reduce (fn [m [h b]]
                            (if-let [rv (get b '?rv)]
@@ -636,9 +509,8 @@
 (defn- walk-sources
   "Every term the closure can start from: argument 1 of a believed `pred` fact, and
   argument 2 of a believed partner fact for each visible `(inverse P Q)`.  A node with no
-  outgoing edge reaches nothing and contributes no pair, so this is the whole closure's
-  seed set and not an enumeration of the vocabulary — bounded by the extent, the way
-  `DisjointnessProver`'s open goal is bounded by the declarations."
+  outgoing edge contributes no pair, so this is the closure's seed set and not an
+  enumeration of the vocabulary."
   [kb pred context]
   (let [qs   (sort (tax/inverses-under (reasoning/taxonomy kb) pred context))
         ends (fn [pat k] (keep #(get (second %) k) (res/matches-visible kb pat context)))]
@@ -650,14 +522,10 @@
   "The nodes reachable from themselves under `step`, starting from `sources` — the answer
   to `(P ?x ?x)` for a declared-transitive `P`.
 
-  **One pass over the graph, not one closure per source.**  Asking `reaches?` per source
-  walks that source's whole reach to fail, so an acyclic chain of *n* nodes costs O(n²) to
-  answer nothing — the form a temporal or part-of chain actually has, and the shape this
-  arm is most often asked about.  A node lies on a cycle exactly when its strongly
-  connected component has more than one member, or when it has a self-edge, so Tarjan
-  answers every source at once in O(V+E).
-
-  Iterative (`graph/scc`): a 100k-node `before` chain would overflow a recursive walk."
+  One pass over the graph, not one closure per source: a node lies on a cycle exactly when
+  its strongly connected component has more than one member, or when it has a self-edge, so
+  Tarjan answers every source at once in O(V+E).  Iterative (`graph/scc`), so a 100k-node
+  chain does not overflow the stack."
   [sources step]
   (let [cyclic (volatile! (transient #{}))]
     ;; the self-edge is read off the successors already in hand: a singleton component
@@ -675,32 +543,23 @@
 ;; ---- the closure answer cache ------------------------------------------
 ;; `reach` is a fixpoint, and this is the only layer that can answer a repeat: a walk asks
 ;; each node's neighbour literal once, so the per-literal solution cache is neither
-;; consulted nor filled by one (`res/matches-visible`, `cached?` false).  A repeat costs
-;; 52 µs against 127 µs for the walk over a 40-member class (`lein bench-walk`).
-;; A reach set is neither tier-dependent nor scope-dependent, the two properties
-;; `literal-cache` requires and `solve-goal` lacks: dropping this prover means `solve` is
-;; never called, and the walk reads `matches-visible` and the taxonomy's generation-keyed
-;; memos, never `observe/cached`.  The entry is an answer of this prover, not of the
-;; registry.
+;; consulted nor filled by one.  A reach set is neither tier-dependent nor scope-dependent,
+;; so the entry is this prover's answer, not the registry's.  A repeat costs 52 µs against
+;; 127 µs for the walk over a 40-member class (`lein bench-walk`).
 
 (def ^:dynamic *closure-answer-limit*
   "The most reach **members** one KB's closure cache holds before it is dropped
-  wholesale.  Members, not entries, and that is the whole of the design: an entry here is
-  a whole reach set, so ten entries can be ten members or a million, and a bound counting
-  entries would bound nothing.  A single reach larger than this is never stored — it is
-  the case the bound exists for — and a total that reaches it drops the map rather than
-  evicting entry by entry, the wholesale clearing `literal-cache` and `observe` take and
-  for the reason they give.
+  wholesale.  Members, not entries: an entry is a whole reach set, so a bound counting
+  entries would bound nothing.  A single reach larger than this is never stored, and a
+  total that reaches it drops the map rather than evicting entry by entry.
 
   Dynamic so a test can drive the bound rather than build a corpus large enough to reach
-  it — the bound is a decision, and one nothing exercises is one nothing checks."
+  it."
   100000)
 
 (defn- closure-hit
   "The cached reach at `k`, or nil — only under `clock`, since one clock move retires
-  every entry at once and the clock value is therefore the map's rather than the entry's.
-  A KB with no cache atom answers nil, which is a miss and costs an extra walk rather than
-  a wrong answer."
+  every entry at once.  A KB with no cache atom answers nil, a miss that costs a walk."
   [kb k ^long clock]
   (when-let [a (reasoning/closures kb)]
     (let [c @a]
@@ -728,14 +587,10 @@
   "The reach of `node` under `pred` in `dir`, from the KB's cache when it holds one, else
   walked and held.
 
-  The clock is read **before** the walk and the answer kept only if it has not moved by
-  the time the walk finishes — `literal-cache/lookup`'s discipline, and the same two
-  reasons.  Reading the clock afterwards would claim the set describes a state it was never
-  computed from; and a caller that *writes while it reads* — forward chaining, whose own
-  conclusions move the clock under it — fills this with nothing rather than with
-  something stale.  Belief is covered by the same clock value: a relabel moves the clock,
-  so a defeated edge retires the closure that crossed it without anything here knowing
-  which entry to look for.  Belief *mode* is not: see `closure-key`."
+  The clock is read **before** the walk and the answer kept only if it has not moved by the
+  time the walk finishes: a caller that writes while it reads fills this with nothing rather
+  than with something stale, and a relabel retires the closure that crossed a defeated edge.
+  Belief mode is not covered by the clock; see `closure-key`."
   [kb dir pred node context step]
   (let [k     (closure-key dir pred node context)
         clock (observe/change-clock (:clock kb))
@@ -752,15 +607,11 @@
          v)))))
 
 (defn- reaches?
-  "Is `tgt` in the transitive reach of `seed` under `step`?  Stops at the first
-  sighting, so a near answer is cheap — the membership question is *not* the closure
-  question, and answering it by building the closure charges a two-hop pair for the
-  whole extent (measured flat at 7ms from 2 hops to 800 on an 800-long chain).  Only a
-  goal with an open argument needs every node, and that is what `reach` is for.
-
-  Guards with `seen`, so a cycle terminates: nothing refuses one in a
-  declared-transitive predicate the way `wff` refuses a `genl` cycle, and a cyclic
-  transitive relation genuinely does entail reflexivity around the loop."
+  "Is `tgt` in the transitive reach of `seed` under `step`?  Stops at the first sighting,
+  so a near answer is cheap; building the closure to answer a membership charges a two-hop
+  pair for the whole extent (measured flat at 7ms from 2 hops to 800 on an 800-long chain).
+  Guards with `seen`, so a cycle terminates: a cyclic transitive relation does entail
+  reflexivity around the loop."
   [seed step tgt]
   (loop [seen #{}, frontier (vec seed)]
     (if-let [x (peek frontier)]
@@ -772,10 +623,8 @@
 
 (defn- support-parents
   "One breadth-first walk out from `root`, recording for every node reached the node it was
-  first reached from and the handles of that hop: `{node [parent #{handle}]}`, with `nil` as
-  the parent of `root`'s own neighbours.  The first visit is along a shortest chain, so a
-  chain is at most as long as the graph is deep whatever the edge arrival order.  Neighbour
-  sets come from `memo-neighbours`, sharing its memo inside a search scope."
+  first reached from and the handles of that hop: `{node [parent #{handle}]}`.  The first
+  visit is along a shortest chain; neighbour sets come from `memo-neighbours`."
   [kb dir pred root context]
   (let [edges #(memo-neighbours kb dir pred % context)]
     (:tree (graph/bfs-tree (map (fn [[n hs]] [n [nil hs]]) (edges root))
@@ -784,15 +633,9 @@
 
 (defn- support-chain
   "The handles of the chain `support-parents` recorded from its root to `node`, or nil
-  when nothing reached `node`.
-
-  Every hop contributes every handle that records it, which is the `SupportingProver` protocol's sanctioned
-  over-approximation: a hop written both as `(P x y)` and as an inverse `(Q y x)` is
-  licensed by either, and naming only one would decide the justification by arrival order.
-
-  Guarded with `seen` because a cycle can make a node its own ancestor in the parent map's
-  eyes — the parent pointers are a tree over the *first* sighting, and a cycle's last edge
-  closes back onto a node already in it."
+  when nothing reached `node`.  Every hop contributes every handle that records it, the
+  `SupportingProver` protocol's sanctioned over-approximation.  Guarded with `seen`,
+  because a cycle can make a node its own ancestor in the parent map."
   [parents node]
   (loop [n node seen #{} out #{}]
     (if-let [[p hs] (and n (not (seen n)) (get parents n))]
@@ -884,10 +727,8 @@
            back #(preds-of kb pred % context)]
        (cond
          ;; A closed goal asks about *one* pair, so it stops at the answer — and it
-         ;; **consults** the closure cache without filling it, which is the whole of the
-         ;; asymmetry: an entry answers the pair by membership, while computing one to
-         ;; store would charge a two-hop question for the entire extent, the early exit
-         ;; `reaches?` exists for.
+         ;; **consults** the closure cache without filling it: an entry answers the pair by
+         ;; membership, while computing one would charge a two-hop question for the extent.
          (and (ground? a) (ground? b))
          (let [clock (observe/change-clock (:clock kb))
                from  (closure-hit kb (closure-key :succ pred a context) clock)
@@ -896,46 +737,34 @@
              from  (if (contains? from b) [{}] [])
              into' (if (contains? into' a) [{}] [])
              :else (if (reaches? (fwd a) fwd b) [{}] [])))
-         ;; an open argument enumerates, and `reach` is a fixpoint — computing *any* of
-         ;; the closure computes all of it, so only the wrapping is lazy here.  That is
-         ;; inherent to a closure, not a missed optimization.
+         ;; an open argument enumerates; `reach` is a fixpoint, so only the wrapping is
+         ;; lazy here.
          (ground? a) (map (fn [y] {b y}) (cached-reach kb :succ pred a context fwd))
          (ground? b) (map (fn [x] {a x}) (cached-reach kb :pred pred b context back))
-         ;; `(P ?x ?x)` asks which nodes lie on a cycle and binds one variable.  It is written out
-         ;; for the `Duplicate key` reason `TransitivityProver` gives above, and answered by one
-         ;; condensation, since `reaches? x x` would walk the whole reach to fail on an acyclic chain.
-         ;; The sort key is a printed form (`nm/print-key`), because a binding can be a list and a
-         ;; bare sort throws on a non-`Comparable` term.
+         ;; `(P ?x ?x)` asks which nodes lie on a cycle and binds one variable, written
+         ;; out for the duplicate-key reason above.  One condensation answers it; the sort
+         ;; key is a printed form because a binding can be a list.
          (= a b) (map (fn [x] {a x})
                       ;; the key keeps a list-valued binding sortable; built once per term
                       (nm/sort-by-content-key nm/print-key compare
                                               (on-a-cycle (walk-sources kb pred context) fwd)))
-         ;; Both open: nothing from here, so the extent answers through the ordinary match path.
-         ;; `completeness` 70 makes the registry union rather than run this alone, so an empty seq
-         ;; is a contribution of none.  The closure of a transitive relation is quadratic in a
-         ;; chain's length, and `reach` is a fixpoint costing a whole node's closure per pair, so it
-         ;; is computed for membership and one bound end and never enumerated whole.  A report read
-         ;; learns of the skip through `*unenumerated*`.
+         ;; Both open: nothing from here, so the extent answers through the ordinary match
+         ;; path.  `completeness` 70 makes the registry union rather than run this alone.
+         ;; A report learns of the skip through `*unenumerated*`.
          :else (do (when-let [a *unenumerated*]
                      (let [g? *in-guard*]
                        (swap! a #(cond-> (update % :all conj pred) g? (update :guarded conj pred)))))
                    [])))))
 
   SupportingProver
-  ;; Both sets are empty: the functors this answers are those a KB declared
-  ;; `(transitive P)` of, a taxonomy read that a protocol with no `kb` argument cannot
-  ;; return.  `chain/transitive-antecedent?` and `chain/transitive-rejoin-rules` ask the
-  ;; taxonomy instead, and `solve-with-support` needs no functor list.
+  ;; Both sets are empty: the functors this answers are those a KB declared `(transitive P)`
+  ;; of, a taxonomy read that a protocol with no `kb` argument cannot return.
   (support-functors [_] #{})
   (support-sources  [_] #{})
   ;; The same solutions `solve` gives, in the same order, each carrying the handles of one
-  ;; chain of stored edges.  The bindings come from the same `reach` / `reaches?`, closure
-  ;; cache included, and the chain from one breadth-first pass with parent pointers that
-  ;; shares `memo-neighbours`.  A cycle answer is walked per node, since the condensation
-  ;; holds no edges.  Both arguments open answers nothing, as in `solve`.  A chain of more
-  ;; than one handle also rests on the declaration, so it is answered once per believed
-  ;; `(transitive P)` that `context` sees (`res/declaration-supports`); a declaration
-  ;; stated apart from the hops licenses the pair only below both.
+  ;; chain of stored edges.  A cycle answer is walked per node.  Both arguments open answers
+  ;; nothing, as in `solve`.  A chain of more than one handle also rests on the declaration,
+  ;; so it is answered once per believed `(transitive P)` that `context` sees.
   (solve-with-support [_ kb goal context]
     (unblocked
      kb goal context
@@ -1050,11 +879,11 @@
   (cost         [_ _ _ _] :lookup)
   (completeness [_ _ _ _] 50)
   ;; the diagonal holds of a term the declared argument types admit at both positions
-  ;; (`res/arg-admits-fn`), the admission a calculus asks of the same goal, and outside an
-  ;; unsatisfiable component of the calculus's network (`unblocked`)
+  ;; (`nat-read/arg-admits-fn`), the admission a calculus asks of the same goal, and
+  ;; outside an unsatisfiable component of the calculus's network (`unblocked`)
   (solve [_ kb goal context]
     (let [[p a b] goal
-          admits? #(let [f (res/arg-admits-fn kb p context)] (and (f % 0) (f % 1)))]
+          admits? #(let [f (nat-read/arg-admits-fn kb p context)] (and (f % 0) (f % 1)))]
       (unblocked kb goal context
                  (cond (and (ground? a) (ground? b)) (if (and (= a b) (admits? a)) [{}] [])
                        (ground? a) (if (admits? a) [{b a}] [])
@@ -1383,11 +1212,8 @@
   "Does positive position `n` exist in a well-formed application of a relation with this arity
   shape?  `true` when it does, `false` when it does not, `nil` when the KB has not said.
 
-  `admitsArgnum`, `checks/arg-position-problem` and `quality`'s position census all read it, so
-  they cannot answer one position two ways.  `variable?` is whether the relation reads a chain
-  of any length; `declared` is its exact declared arity or nil.  A variable-arity relation
-  admits every positive position, a fixed-arity one one through its declared arity, and a
-  relation with neither leaves the question open."
+  `admitsArgnum`, `checks/arg-position-problem` and `quality`'s position census read it, so
+  they cannot answer one position two ways."
   [variable? declared n]
   (cond
     (not (and (integer? n) (pos? n))) false
@@ -1417,9 +1243,8 @@
 ;; ---- different: the unique-name assumption over the equality closure ----
 
 (defn- scoped-equiv-class
-  "`term`'s equivalence class as `visible?` sees the merges: the global class when the read
-  is unscoped or nothing merged `term`, else the scoped election (`tax/scoped-class`), since
-  an invisible edge can split a class."
+  "`term`'s equivalence class as `visible?` sees the merges: the scoped election
+  (`tax/scoped-class`) when something merged `term`, else the global class."
   [kb visible? term]
   (let [tx (reasoning/taxonomy kb)]
     (if (and visible? (tax/merged? tx term))
@@ -1437,11 +1262,8 @@
 
 (defn- category-indeterminate? [kb term context]
   ;; a believed member of `indeterminate_term` or of any collection that genl-reaches it,
-  ;; in ONE indexed point-read: `res/matches-visible` fans the functor over its genl-spec
-  ;; closure, so a stored `(vague_kind term)` under `(genl vague_kind indeterminate_term)`
-  ;; matches the `indeterminate_term` pattern already.  A membership scan beside this read
-  ;; would decide nothing it does not and would walk every sentex naming the term on the
-  ;; negative answer, which is the common one.
+  ;; in one indexed point-read: `matches-visible` fans the functor over its genl-spec
+  ;; closure, so a membership scan beside it would decide nothing new.
   (boolean (seq (res/matches-visible kb (list 'indeterminate_term term) context))))
 
 (defn- class-indeterminate?
@@ -1456,17 +1278,15 @@
 (defn indeterminate-term?
   "Is `term` an **indeterminate term** in `context` (docs/predall.md)?  A believed member
   of the `indeterminate_term` category, subkinds included, makes every name of its class
-  one, as `context` sees the merges.  A skolem constant, read off its `SkolemFn` minting
-  expression, is one only while nothing merges it.  Public for `vaelii.impl.predall`'s
-  `predAllSpecified` audit, which asks the same question of a filler."
+  one, as `context` sees the merges.  A skolem constant is one only while nothing merges
+  it.  Public for `vaelii.impl.predall`'s `predAllSpecified` audit."
   [kb term context]
   (class-indeterminate? kb (res/visible-supporter-fn kb context) term context))
 
 (defn- proxy-term?
   "Is `term` a believed member of `proxy_term` at `context`, a member of either part or
   of a subkind?  A reified constant is one without a stored membership.  One indexed
-  point-read, as `category-indeterminate?` reads: `res/matches-visible` fans the functor
-  over its genl-spec closure."
+  point-read, as `category-indeterminate?` reads."
   [kb term context]
   (or (nat-read/reified-nat-symbol? term)
       (boolean (seq (res/matches-visible kb (list 'proxy_term term) context)))))
@@ -1474,10 +1294,8 @@
 (defn determinateness
   "The determinateness level of `term` as mentioned at `context`, read off the term and
   not its equality class (core.txt, \"three levels of determinateness\").  A term that is
-  no `proxy_term` is `:determinate`.  A `proxy_term` is `:indeterminate` when it is a
-  skolem constant or a believed member of `indeterminate_term` or a subkind, and
-  `:placeholder` otherwise: a reified constant such as `(<MomFn Muffet>)` for
-  `(MomFn Muffet)`, or a believed member of `placeholder_term` or a subkind.
+  no `proxy_term` is `:determinate`; a `proxy_term` is `:indeterminate` when it is a
+  skolem constant or a member of `indeterminate_term`, and `:placeholder` otherwise.
   `checks/functional-merges?` merges a filler that is not `:determinate`."
   [kb term context]
   (cond
@@ -1490,7 +1308,7 @@
 (defn indeterminacy-supports
   "The handles of the stored sentexes, in any context, that make `term` an indeterminate
   term where they are visible: its `SkolemFn` minting expression and its memberships of
-  `indeterminate_term` or a subkind (`indeterminate-term?`'s two readings), sorted."
+  `indeterminate_term` or a subkind, sorted."
   [kb term]
   (into (sorted-set)
         (map first)
@@ -1502,12 +1320,8 @@
 (defn- pairwise-distinct?
   "Do no two of `args` share an equivalence class as `context` sees the merges, with no
   argument an `indeterminate-term?`?  `(different A A)` fails on the `=` arm without
-  reading the closure.  Compound arguments normalize recursively
-  (`res/representative-term`).
-
-  The exemption is read after the pairwise check, so a goal that fails on a repeat reads
-  no `indeterminate_term`: `(different A A)` measures 14.6 us/op against 19.4 for the
-  other order, over a KB holding core.txt and no indeterminate term."
+  reading the closure; compound arguments normalize recursively.  The exemption is read
+  after the pairwise check, so a goal that fails on a repeat reads no `indeterminate_term`."
   [kb context args]
   (let [vis (res/visible-supporter-fn kb context)
         rep #(res/representative-term kb vis %)
@@ -1553,8 +1367,7 @@
 
 (defn- public-class-spellings
   "The scoped identity class, without exposing a spelling retired by a visible rename.
-  Nonretired sameAs/equals aliases remain distinct answers: this is not an identity
-  collapse onto one representative. Raw class/storage/provenance reads are unchanged."
+  Nonretired sameAs/equals aliases remain distinct answers."
   [kb visible? term]
   (let [tx (reasoning/taxonomy kb)]
     (distinct (map #(tax/spelling-representative tx % visible?)
@@ -1602,8 +1415,7 @@
 
 (defn- structure-kind
   "The kind `sx/structure-constructors` names for `t`, a ground application of a structure
-  constructor, else nil (docs/nat.md, \"A data structure is a structural term\").  A ground
-  application holds no rest variable, so it is never dotted."
+  constructor, else nil (docs/nat.md)."
   [t]
   (when (and (seq? t) (seq t) (ground? t))
     (get sx/structure-constructors (first t))))
@@ -1615,7 +1427,7 @@
 
 (defn- structure-items
   "The arguments of a structure of `kind` as the store spells it, a set's or map's repeats
-  dropped by identity, so a KB that declares no mark on the constructor still reads one."
+  dropped by identity."
   [kb kind s]
   (let [items (rest (sx/canonical-subterm s (res/store-marks kb)))]
     (if (#{:set :map} kind) (distinct items) items)))
@@ -1738,8 +1550,7 @@
 
 (defn- solve-structure-predicate
   "The answers to a corresponding predicate: the canonical structure its ground elements
-  build, or each way its element patterns, a rest after them binding what they leave, name
-  the elements of its ground structure in `context`'s normal form."
+  build, or each way its element patterns, a rest after them, name the elements."
   [kb [f s & args] context]
   (let [ctor   (get sx/structure-predicates f)
         marks  (res/store-marks kb)
@@ -1834,22 +1645,15 @@
         :else           (if (= result v) [{}] [])))))
 
 ;; ---- user-registered evaluatable predicates / functions -----------------
-;; `EvaluableProver` and `EvaluateProver` above are the two shapes of a *computed*
-;; answer — a check over ground arguments, and a value bound into an output slot — each
-;; hand-written for one built-in functor.  `EvaluatableFn` is the same two shapes made
-;; generic: it wraps a plain Clojure fn the caller supplies, so registering a
-;; compute-a-truth predicate or a compute-a-value function is one call
-;; (`vaelii.core/add-evaluatable`) rather than a hand-written five-method record.  The
-;; wrapped fn is a real fn *value*, never `clojure.core/eval` of KB data — the same
-;; safe-evaluation posture `EvaluateProver` keeps.
+;; `EvaluableProver` and `EvaluateProver` are the two shapes of a *computed* answer — a
+;; check over ground arguments, and a value bound into an output slot.  `EvaluatableFn`
+;; makes them generic: it wraps a plain Clojure fn value, never `clojure.core/eval` of KB
+;; data.  See docs/inference.md.
 
 (defn- fn-arities
-  "The fixed `invoke` arities `f` declares, as a set of ints — empty for a purely
-  variadic fn, whose arity reflection cannot read.  An evaluatable dispatches on its
-  predicate's name **and** this arity (`applicable?`), so a wrapped fn answers only the
-  goal shape it can actually take, and a KB that also declares the same functor at some
-  other arity is left to the other provers.  A caller whose fn is variadic sets `:arity`
-  instead."
+  "The fixed `invoke` arities `f` declares, as a set of ints — empty for a purely variadic
+  fn, whose arity reflection cannot read.  An evaluatable dispatches on its predicate's
+  name and this arity, so a wrapped fn answers only the goal shape it can take."
   [f]
   (into #{}
         (comp (filter #(= "invoke" (.getName ^java.lang.reflect.Method %)))
@@ -1868,13 +1672,9 @@
 
 (def deferred-est
   "The `est-bindings` an evaluatable reports while its inputs are unbound, and any prover
-  whose answer to an open argument is not complete.  An evaluatable computes from ground
-  inputs and enumerates nothing, so on unbound inputs it can neither answer nor prune — the
-  most *unselective* a literal can be, and reported as such so the join planner
-  (`vaelii.impl.plan`, through `est-goal`) runs a generator that binds those inputs first
-  and the computation lands with everything ground.  It is `plan/unbounded`, which the
-  unranked order also reads: a literal an `:est-override` costs at it waits for its
-  binders with the ranking off."
+  whose answer to an open argument is not complete.  It is `plan/unbounded`, so the join
+  planner runs a generator that binds the inputs first and the computation lands with
+  everything ground.  See docs/inference.md."
   plan/unbounded)
 
 (defrecord ExpressionKindProver []          ; what kind of expression a quoted form is
@@ -1910,12 +1710,10 @@
 
 (defn membership-route
   "The handles the believed membership at `h`, `(S x)`, rests on as a member of the type
-  `c`: `[h]` when `S` is `c`, else `h` followed by the least believed supporter in content
-  order of each `genl` edge on one path from `S` up to `c` (`tax/genl-path-edges`) that a
-  reader at `context` can use, every supporter when `context` is nil.  Where an edge on
-  that path has none, the supporters of a path `context` sees (`tax/reach-support`).  nil
-  when `context` sees no path up to `c`.  The 5-arity takes `S` for an `h` that types a
-  term without being a membership, such as a `(result F S)` declaration."
+  `c`: `[h]` when `S` is `c`, else `h` followed by one supporter of each `genl` edge on a
+  path from `S` up to `c` that a reader at `context` can use.  nil when `context` sees no
+  path up to `c`.  The 5-arity takes `S` for an `h` that types a term without being a
+  membership."
   ([kb h c context]
    (membership-route kb h (nm/functor (sx/sentence-of (p/get-sentex (:records kb) h))) c context))
   ([kb h s c context]
@@ -1937,9 +1735,7 @@
 (defn nonempty-witness
   "The handles a believed member of the type `c` seen from `context` rests on, as a set,
   or nil when `c` has none: the `membership-route` of the first in content order of the
-  believed memberships `(S x)` that `res/matches-visible` answers for `(c ?x)` that has
-  one.  Reads one count per subtype of `c` first (`reads/stored-count-with-functor`), and
-  the visible extent of `c` in full when one is positive."
+  memberships `res/matches-visible` answers for `(c ?x)`."
   [kb c context]
   (let [tms   (reasoning/tms kb)
         recs  (:records kb)
@@ -2123,27 +1919,19 @@
 
 (defn evaluatable
   "A `Prover` wrapping the plain Clojure fn `f` as the evaluatable predicate/function
-  `pred`, the value `vaelii.core/add-evaluatable` registers.  It answers by computing, in one
-  of two shapes:
+  `pred`, the value `vaelii.core/add-evaluatable` registers.  It answers by computing, in
+  one of two shapes:
 
   - **check** (no `:result`): `(pred a …)` holds when `f` applied to the ground arguments
     returns truthy.  Every argument must be ground.
   - **result-binding** (`:result` names an output slot): `(pred … ?out …)` binds `?out` to
-    `(f <the other, ground arguments>)`.  A ground output slot is checked against the value.
+    `(f <the other, ground arguments>)`; a ground output slot is checked.
 
-  `opts` (a map, or nil):
-
-  - `:result`: `:first`, `:last`, or a 0-based index; its presence selects result-binding.
-  - `:arity`: the fn's input count (an int or a set), derived by reflection when omitted; a
-    variadic fn needs it stated.
-  - `:cost`: a `cost-tiers` keyword, `:lookup` by default.
-  - `:completeness`: 0..100, 100 by default (`sole-prover` still guards it).  Use 50 for a
-    predicate a KB also stores facts under.
-
-  Registered through `add-prover`, so it answers `ask` / `query` goals and discharges a
-  conjunct or antecedent in a `query` with a `:max-depth`.  Forward materialization reaches
-  it through `vaelii.impl.chain/deferred-antecedent?`.  The DFS `prove` does not, since its
-  leaf is the stored facts (docs/inference.md, query-engine section)."
+  `opts`: `:result` (`:first`, `:last`, or a 0-based index, its presence selecting
+  result-binding), `:arity` (the fn's input count, derived by reflection when omitted; a
+  variadic fn needs it), `:cost` (`:lookup` by default) and `:completeness` (100 by
+  default, still guarded by `sole-prover`; use 50 for a predicate a KB also stores facts
+  under).  See docs/inference.md."
   ([pred f] (evaluatable pred f nil))
   ([pred f {:keys [result arity] cost-tier :cost complete :completeness
             :or {cost-tier :lookup complete 100}}]
@@ -2154,22 +1942,17 @@
                     result cost-tier complete)))
 
 (defn evaluatable-preds
-  "The set of predicate functors a KB has registered as evaluatables through
-  `vaelii.core/add-evaluatable` — the `EvaluatableFn` provers in its registry.
-
-  Forward chaining reads this to treat a registered evaluatable the way it treats the
-  built-in `vaelii.impl.sentex/deferred-predicates`: **computed** from the bindings the
-  other antecedents produced, through the registry, never looked up as a stored fact.
-  The built-ins are a static set because they are always present; the evaluatables are
-  per-KB, so this set is read off the KB's live registry.  Empty for a KB with no
-  registered evaluatables — the default registry has none."
+  "The predicate functors a KB has registered as evaluatables through
+  `vaelii.core/add-evaluatable` — the `EvaluatableFn` provers in its registry.  Forward
+  chaining treats them as `sentex/deferred-predicates`: computed through the registry,
+  never looked up as a stored fact.  Empty for a KB with none."
   [kb]
   (into #{} (comp (filter #(instance? EvaluatableFn %)) (map :pred)) (registry kb)))
 
 (defn- input-vars
   "The variables of `goal` prover `p` reads to compute an answer: every argument but an
   `EvaluatableFn`'s `:result` slot, `argN`'s formula, and every argument for any other
-  prover.  The rest of `goal`'s variables are the ones the answer binds."
+  prover.  The rest are the variables the answer binds."
   [p goal]
   (let [args (vec (rest goal))]
     (sx/form-variables
@@ -2189,26 +1972,19 @@
       (into #{} (mapcat #(input-vars % goal)) ds))))
 
 (defn- est-under
-  "The estimate `e` the applicable provers `ps` gave for `goal` as written, read with the
-  variables in `bound` bound: `deferred-est` becomes 1, the one answer or none a
-  computation gives, once `bound` holds every variable the provers among `ps` that report
-  `deferred-est` read (`deferred-reads`), and is `e` otherwise.  Each `:est-override`
-  below reads a goal through this, so `plan/order` runs a computed literal once its inputs
-  are bound, ahead of a literal its output binds."
+  "The estimate `e` the applicable provers `ps` gave for `goal`, read with the variables in
+  `bound` bound: `deferred-est` becomes 1 once `bound` holds every variable the provers
+  reporting `deferred-est` read (`deferred-reads`), and is `e` otherwise.  So `plan/order`
+  runs a computed literal once its inputs are bound."
   [e ps kb goal context bound]
   (let [reads (when (= deferred-est e) (deferred-reads ps kb goal context))]
     (if (and reads (every? (if (set? bound) bound (set bound)) reads)) 1 e)))
 
 (defn evaluatable-est-override
   "An `:est-override` for `vaelii.impl.plan/order` that costs only `preds`, a KB's registered
-  evaluatable functors (`evaluatable-preds`), and returns nil for every other goal.  A goal
-  costs what its `EvaluatableFn`'s `est-bindings` gives under the plan's bindings
-  (`est-under`): `deferred-est` while an input is unbound, else one, so the binders run first.
-
-  Forward chaining (`vaelii.impl.chain/planned-join`) plans with this so a registered
-  evaluatable antecedent follows its binders, as the built-in `deferred-predicates` do by
-  canonical order.  Scoped to evaluatables because forward chaining's leaf is the stored facts
-  (`*matcher*`).  Nil when `preds` is empty."
+  evaluatable functors, and returns nil for every other goal.  A goal costs what its
+  `EvaluatableFn`'s `est-bindings` gives under the plan's bindings (`est-under`), so the
+  binders run first.  Forward chaining plans with this.  Nil when `preds` is empty."
   [kb preds]
   (when (seq preds)
     (let [ps (filterv #(and (instance? EvaluatableFn %) (contains? preds (:pred %))) (registry kb))]
@@ -2297,10 +2073,8 @@
 
 (defn fn-prover
   "The `Prover` `vaelii.core/prover` builds from `spec`, a map of plain fns and constants;
-  the refusals and defaults are that fn's contract.  A spec with `:solve-with-support`
-  builds a `SupportingFnProver`, whose `solve` is the bindings of `:solve-with-support`;
-  one with `:solve` builds a `FnProver`, which implements `Prover` alone.  Each answer is
-  checked as it is realized."
+  the refusals and defaults are that fn's contract.  `:solve-with-support` builds a
+  `SupportingFnProver`, `:solve` a `FnProver`.  Each answer is checked as it is realized."
   [spec]
   (opts/check! spec fn-prover-keys "prover"
                "A key nothing reads takes the default in silence.")
@@ -2346,13 +2120,10 @@
         (->FnProver app sv est c done)))))
 
 ;; ---- quantity / measure comparison (measure-evaluating) --------------------
-;; A measure is a structural NAT — `(QuantityFn N Unit)` (a point) or
-;; `(QuantityIntervalFn Lo Hi Unit)` (an interval) — an `unreifiable_function`
-;; application that stays *structural* so its magnitude and unit are readable.  This
-;; prover normalizes two ground measures against the KB's `dimensionOf` /
-;; `conversionFactor` table and compares them.  It never asserts or stores anything, and
-;; it is deliberately **not** the equality closure — `sameQuantity` is a *computed*
-;; result, and the closure refuses numbers and compounds outright.  See docs/quantity.md.
+;; A measure is a structural NAT — `(QuantityFn N Unit)` or `(QuantityIntervalFn Lo Hi
+;; Unit)` — whose magnitude and unit stay readable.  This prover normalizes two ground
+;; measures against the `dimensionOf` / `conversionFactor` table and compares them.  It is
+;; not the equality closure: `sameQuantity` is a computed result.  See docs/quantity.md.
 
 (def measure-comparisons
   "The measure-comparison predicates `QuantityProver` answers — check-only over two
@@ -2361,29 +2132,20 @@
      quantityLessThanOrEqual quantityGreaterThanOrEqual measuresAgree})
 
 (def ^:dynamic *quantity-tolerance*
-  "Absolute tolerance for measure equality.  Cross-unit normalization multiplies a
-  magnitude by a stored (usually floating-point) conversion factor, so exact `=` would
-  make `5 Kilogram` and `5000 Gram` unequal on a last-bit rounding difference.  Two base
-  magnitudes count as equal when they differ by at most this much, and strict `<` / `>`
-  demand a gap wider than it — so exactly one of `<`, `=`, `>` holds for any pair.
-  Absolute (not relative) and small; rebind for a coarser or finer policy, and the
-  rounding grid a computed magnitude is snapped to follows the rebinding
-  (`tolerance-scale`)."
+  "Absolute tolerance for measure equality.  Cross-unit normalization multiplies by a
+  stored (usually floating-point) factor, so exact `=` would make `5 Kilogram` and `5000
+  Gram` unequal on a last-bit difference.  Two base magnitudes count as equal when they
+  differ by at most this much, and strict `<` / `>` demand a gap wider than it.  Rebind
+  for a coarser or finer policy; the rounding grid follows (`tolerance-scale`)."
   1e-9)
 
 (defn measure?
-  "Is `x` a ground measure term — `(QuantityFn N Unit)` or
-  `(QuantityIntervalFn Lo Hi Unit)`, numeric magnitude(s) and a symbol unit?  This is
-  the check-only condition: a comparison is claimed only when *both* arguments are ground
-  measures, so `(sameQuantity ?x M)` is refused, never enumerated.
+  "Is `x` a ground measure term — `(QuantityFn N Unit)` or `(QuantityIntervalFn Lo Hi
+  Unit)`, numeric magnitude(s) and a symbol unit?  A comparison is claimed only when both
+  arguments are ground measures, so `(sameQuantity ?x M)` is refused, never enumerated.
+  Public because every prover that reads a measure must agree on the question.
 
-  Public because it is the shared answer to \"is this a measure?\": every prover that
-  reads one — the comparison here, the durations, the metric temporal network — must
-  agree on the question, and three copies of this could not be kept agreeing.
-
-  A magnitude is a **finite** number: `##Inf` and `##NaN` read as not-a-measure, the
-  same answer `assert` gives them (`:not-well-formed`), so the magnitude arithmetic
-  never sees one."
+  A magnitude is a finite number: `##Inf` and `##NaN` read as not-a-measure."
   [x]
   (let [num? (fn [n] (and (number? n) (Double/isFinite (double n))))]
     (and (sequential? x) (seq x)
@@ -2395,17 +2157,10 @@
 
 (defn- table-read
   "One reading of the unit table: `[values handles]`, where `values` is the bindings of `ks`
-  that every believed match of `pat` visible from `context` **agrees** on, nil when there is no
-  match or two disagree, and `handles` names the declarations read.  One `matches-visible`
-  read.
-
-  Agreement and not the first match, since the first is handle order.  A disagreement is
-  declined, not adjudicated, as in `duration/interval-length-with-support` and
-  `stp/endpoints-with-support`.  The same declaration in several contexts collapses to one.
-  `ks` is a vector because a `conversionFactor` names a base and a factor that are one
-  reading.  `handles` is every declaration read: retracting one of two agreeing declarations
-  withdraws a conclusion the survivor would license, which is preferred to belief depending on
-  arrival order (docs/nmtms.md)."
+  that every believed match of `pat` visible from `context` agrees on, nil when there is no
+  match or two disagree, and `handles` names the declarations read.  Agreement and not the
+  first match, since the first is handle order.  `ks` is a vector because a
+  `conversionFactor` names a base and a factor that are one reading."
   [kb pat context ks]
   (let [ms (res/matches-visible kb pat context)
         vs (into #{} (map (fn [m] (mapv #(get (second m) %) ks))) ms)]
@@ -2414,27 +2169,20 @@
 
 (def unit-table-predicates
   "The two predicates a measure is normalized through: what `normalize-quantity` reads, and
-  what a conclusion drawn from a measure comparison rests on besides the facts that bound the
-  measures.  A prover's own source list, kept here and not as a `:support-source` field on the
-  declaration: neither predicate is grammar (both live in `kb/upper/measure.txt`), and
-  `support-source-preds` asks the registry live, so a prover added through `add-prover`
-  contributes its sources."
+  what a measure comparison's conclusion rests on.  A prover's own source list, so a prover
+  added through `add-prover` contributes its sources."
   '#{dimensionOf conversionFactor})
 
 (defn normalize-quantity-with-support
-  "Resolve a ground measure to `[[dimension lo-base hi-base] handles]`: its dimension and its
-  magnitude bounds converted direct-to-base (one multiply, no chaining), with the declarations
-  the conversion was read from.  A point `(QuantityFn N U)` has `lo-base = hi-base`.
+  "Resolve a ground measure to `[[dimension lo-base hi-base] handles]`: its dimension and
+  its magnitude bounds converted direct-to-base (one multiply, no chaining), with the
+  declarations the conversion was read from.  A point has `lo-base = hi-base`.
 
-  - Dimension is `(dimensionOf U ?d)`, or `U` itself when the unit declares none, so two
-    measures in the same unit always compare and two distinct undeclared units do not.
+  - Dimension is `(dimensionOf U ?d)`, or `U` itself when the unit declares none.
   - Base magnitude is `N × (conversionFactor U ?base ?factor)`, the factor defaulting to `1`.
-    Every unit of one dimension must convert to a single base unit.
 
-  Both reads go through `table-read`, so a unit declared twice and differently falls back to
-  being its own dimension and base.  The handles are empty when the unit declares neither,
-  since an absence is not a sentex a retraction can take away; `SupportingProver`'s
-  `support-sources` covers a declaration arriving later."
+  Both reads go through `table-read`, so a unit declared twice and differently falls back
+  to being its own dimension and base."
   [kb measure context]
   (let [[lo hi unit] (case (first measure)
                        QuantityFn         (let [[_ n u] measure]   [n n u])
@@ -2454,23 +2202,15 @@
   (first (normalize-quantity-with-support kb measure context)))
 
 ;; ---- and the way back out ------------------------------------------------
-;; `normalize-quantity` reads a measure in; these three write one back.  They live
-;; beside it because they are the same contract seen from the other end — an answer is
-;; rendered in the dimension's base unit, read out of the very `conversionFactor` table
-;; the normalization multiplied by, so nothing separate can disagree about the unit the
-;; arithmetic happened in.  Every prover that computes a measure rather than merely
-;; comparing one shares them.
+;; `normalize-quantity` reads a measure in; these three write one back, in the base unit
+;; read out of the same `conversionFactor` table, so nothing separate can disagree about
+;; the unit the arithmetic happened in.
 
 (defn base-unit-with-support
   "The base unit `unit` converts to, and the declaration that says so: `[base handles]`.
-  The second argument of its `conversionFactor`, or `unit` itself when it declares none
-  and is therefore its own base — the latter with empty support, for
-  `normalize-quantity-with-support`'s reason.
-
-  Exactly the unit `normalize-quantity`'s magnitudes come back in, because the two read
-  one declaration through the same `table-read`: a unit whose factor is declined for
-  disagreeing has its base declined with it, so the answer is never rendered in a unit the
-  arithmetic did not happen in."
+  The second argument of its `conversionFactor`, or `unit` itself when it declares none —
+  the latter with empty support.  Exactly the unit `normalize-quantity`'s magnitudes come
+  back in, because the two read one declaration through the same `table-read`."
   [kb unit context]
   (let [[v hs] (table-read kb (list 'conversionFactor unit '?base '?factor)
                            context '[?base ?factor])]
@@ -2484,11 +2224,9 @@
 
 (defn measure-with-support
   "A ground measure as `[[[dimension base-unit] lo-base hi-base] handles]`:
-  `normalize-quantity-with-support` with its dimension paired with the unit its
-  magnitudes are in (`base-unit-with-support`), and the declarations of both reads.  Two
-  measures compare only under one `[dimension base-unit]` key, so a unit with no
-  `conversionFactor`, its own base at factor 1, compares with itself and with no other
-  unit of its dimension."
+  `normalize-quantity-with-support` with its dimension paired with the unit its magnitudes
+  are in (`base-unit-with-support`), and the declarations of both reads.  Two measures
+  compare only under one `[dimension base-unit]` key."
   [kb measure context]
   (let [[[dim lo hi] nsup] (normalize-quantity-with-support kb measure context)
         [base bsup]        (base-unit-with-support kb (last measure) context)]
@@ -2497,13 +2235,8 @@
 (defn- tolerance-scale
   "The decimal scale the tolerance grid sits on — the places `*quantity-tolerance*`
   distinguishes, `-⌊log₁₀ tol⌋`: 9 at the shipped `1e-9`, 3 under a `1e-3` rebinding.
-
-  Derived rather than fixed, because the grid and the comparisons have to be the same
-  policy: a caller who coarsens `*quantity-tolerance*` coarsens what `q=` calls equal,
-  and a grid left behind would then snap two equal magnitudes to two different figures.
-  Clamped to `[0, 18]` — the top of the range is what a non-positive tolerance (exact
-  comparison, nothing to snap) reads as, and 18 keeps the result inside the `long`
-  precision the caller tests for."
+  Derived rather than fixed, so the grid and the comparisons stay one policy.  Clamped to
+  `[0, 18]`."
   ^long []
   (let [t (double *quantity-tolerance*)]
     (if (pos? t)
@@ -2511,16 +2244,10 @@
       18)))
 
 (defn round-magnitude
-  "Snap a computed magnitude to the tolerance grid, and hand back a long when what is
-  left is a whole number.  Two reasons, and only the second is cosmetic: a sum of
-  converted magnitudes carries float noise that would render as `2.5000000000000004`,
-  and a rendered `(QuantityFn 9000.0 Second)` is not `=` to the `(QuantityFn 9000
-  Second)` a caller would write, so a bound answer would not compare equal to the
-  obvious way of writing it.
-
-  The grid is `*quantity-tolerance*`'s own (`tolerance-scale`), so rebinding the
-  tolerance moves the rounding with the comparisons rather than leaving the two on
-  different policies."
+  "Snap a computed magnitude to the tolerance grid, and hand back a long when what is left
+  is a whole number.  A sum of converted magnitudes carries float noise that would render
+  as `2.5000000000000004`, and a rendered `(QuantityFn 9000.0 Second)` is not `=` to the
+  `(QuantityFn 9000 Second)` a caller would write.  The grid is `tolerance-scale`'s."
   [x]
   (let [b (-> (BigDecimal/valueOf (double x))
               (.setScale (int (tolerance-scale)) java.math.RoundingMode/HALF_UP)
@@ -2531,9 +2258,7 @@
 
 (defn render-quantity
   "The measure the bounds `[lo hi]` in `unit` denote: a **point** when they coincide, an
-  **interval** when they do not.  A computed answer never claims a precision it lacks — an
-  over-approximation renders as an interval and says so, rather than picking a figure
-  out of a range it only bounded."
+  **interval** when they do not, so a computed answer never claims a precision it lacks."
   [lo hi unit]
   (let [lo* (round-magnitude lo)
         hi* (round-magnitude hi)]
@@ -2542,10 +2267,8 @@
       (list 'QuantityIntervalFn lo* hi* unit))))
 
 (defn q=
-  "Are two base magnitudes equal within `*quantity-tolerance*`?  Normalization multiplies
-  by a stored (usually floating-point) conversion factor, so exact `=` would make one sum
-  unequal to itself written in another unit.  The measure comparisons here and
-  `duration`'s bound checks call it."
+  "Are two base magnitudes equal within `*quantity-tolerance*`?  Exact `=` would make one
+  sum unequal to itself written in another unit.  `duration`'s bound checks call it."
   [a b]
   (<= (abs (- a b)) *quantity-tolerance*))
 (defn- q<  [a b] (< a (- b *quantity-tolerance*)))
@@ -2554,12 +2277,10 @@
 (defn- q>= [a b] (>= a (- b *quantity-tolerance*)))
 
 (defn- measures-hold?
-  "Does comparison `pred` hold between two measures `[key lo hi]` (`measure-with-support`)?
-  The interval reading is **necessary** (definite): the comparison holds only when it
-  holds of every point of each interval, which collapses to ordinary number comparison for
-  a point (`lo = hi`).  `measuresAgree` is the one possible reading: the two intervals
-  meet.  A **key mismatch is never comparable** — a dimension, or a base unit, the two do
-  not share — and the guard yields nil (⇒ the goal fails); it never throws."
+  "Does comparison `pred` hold between two measures `[key lo hi]`?  The interval reading is
+  **necessary**: the comparison holds only when it holds of every point of each interval.
+  `measuresAgree` is the one possible reading: the two intervals meet.  A key mismatch
+  yields nil (the goal fails); it never throws."
   [pred [d1 lo1 hi1] [d2 lo2 hi2]]
   (when (= d1 d2)
     (case pred
@@ -2573,12 +2294,9 @@
 
 (defn measures-agree?
   "Can the ground measures `a` and `b` denote one magnitude, read at `context`: both
-  measures, normalized under one `[dimension base-unit]` key (`measure-with-support`),
-  with bounds that meet within `*quantity-tolerance*`.  Two points agree when they are
-  equal, a point and an interval when the interval holds the point, and two intervals
-  when they overlap.  False for anything that is not a measure.  The functional check
-  and the tuple placement read it, so a functional slot holding `(QuantityFn 20
-  Kilogram)` and `(QuantityFn 20000 Gram)` holds one value (docs/quantity.md)."
+  measures, normalized under one `[dimension base-unit]` key, with bounds that meet within
+  `*quantity-tolerance*`.  False for anything that is not a measure.  The functional check
+  and the tuple placement read it (docs/quantity.md)."
   [kb a b context]
   (boolean
    (when (and (measure? a) (measure? b))
@@ -2605,16 +2323,14 @@
 
   SupportingProver
   (support-functors [_] measure-comparisons)
-  ;; The unit table, and nothing else.  The measure *terms* are already in the firing's
-  ;; antecedents — a comparison is check-only over two ground measures, so whatever bound
-  ;; them was an ordinary matched antecedent — and only the conversion behind them is read
-  ;; from somewhere no antecedent names.
+  ;; The unit table, and nothing else: the measure terms are already in the firing's
+  ;; antecedents, and only the conversion behind them is read from somewhere no antecedent
+  ;; names.
   (support-sources [_] unit-table-predicates)
   (solve-with-support [_ kb goal context]
     ;; Both normalizations are read whichever way the comparison goes, so the support is
-    ;; the union: a `(quantityLessThan (QuantityFn 500 Gram) (QuantityFn 1 Kilogram))`
-    ;; that holds only because a gram is a thousandth of a kilogram rests on the gram's
-    ;; row *and* the kilogram's, and retracting either is what un-holds it.
+    ;; the union: a comparison across two units rests on both rows, and retracting either
+    ;; is what un-holds it.
     (let [[pred a b] goal
           [na sa] (measure-with-support kb a context)
           [nb sb] (measure-with-support kb b context)]
@@ -2634,10 +2350,8 @@
   "`conjuncts` in an order every computed conjunct can run in, given the variables
   `bound` at entry: each computed one, and each literal the predicate `tests` holds of,
   placed once the variables it reads are bound, matched conjuncts keeping their canonical
-  order.  Such a literal reads the variables `(reads c)` names, or every variable it holds
-  when `(reads c)` is nil.  `tests` and `reads` are called only on a literal reached with
-  a variable unbound.  A conjunct nothing can make ready is placed anyway, not dropped;
-  `sentex/check-naf-closed` refuses such a rule (docs/naf.md, \"The conjunction is joined\")."
+  order.  A conjunct nothing can make ready is placed anyway, not dropped;
+  `sentex/check-naf-closed` refuses such a rule (docs/naf.md)."
   [conjuncts bound tests reads]
   (loop [pending (vec conjuncts) bound (set bound) out []]
     (if (empty? pending)
@@ -2659,10 +2373,8 @@
   `context`: the one joined evaluator `unknown`, `thereExists`, `exceptWhen` and an
   aggregate's census read.  Each conjunct, in `planned-conjuncts` order, is substituted
   with what the conjuncts before it bound, put in `norm`'s normal form when `norm` is
-  non-nil, and run through the registry.  A conjunct its prover answers only bound (a
-  closed negative over a closed extent, or one at `deferred-est`) runs after its binders.
-  Lazy throughout, so a caller taking one solution enumerates no extent (docs/naf.md,
-  \"The conjunction is joined\")."
+  non-nil, and run through the registry.  Lazy throughout, so a caller taking one solution
+  enumerates no extent (docs/naf.md)."
   ([kb conjuncts bindings context] (conjunction-solutions kb conjuncts bindings context nil))
   ([kb conjuncts bindings context norm]
    (let [pv      (registry kb)
@@ -2770,10 +2482,9 @@
 
 (defn closed-extent-for-arg?
   "Is the believed extent of `sentence`'s predicate declared **complete for this
-  sentence** as read from `context` — is a `(closedExtentForArg P n v)` visible up its
-  `genlCx` ancestor set whose position `n` in `sentence` is ground and equal to `v`?
-  The taxonomy prop `:closed-extent-arg` is the presence check; the position and value
-  are read from the believed grants visible from `context`."
+  sentence** as read from `context` — is a `(closedExtentForArg P n v)` visible whose
+  position `n` in `sentence` is ground and equal to `v`?  The taxonomy prop
+  `:closed-extent-arg` is the presence check."
   [kb sentence context]
   (let [pred (nm/functor sentence)]
     (boolean
@@ -2897,41 +2608,34 @@
         (conjunction-solutions kb [(res/substitute member b0)] b0 context)))))
 
 ;; ---- evaluative defnSufficient: prove membership by evaluating the condition ----
-;; A `(defnSufficient Coll C)` whose condition `C` is built from computed predicates alone
-;; (`integer`, `lessThan`, an `add-evaluatable` check) derives no member forward, since its
-;; companion rule (`sentex/defn-companion-rules`) fires only when a stored conjunct binds the
-;; member.  On `(Coll a)` this prover substitutes `a` for `?x` in `Coll`'s visible conditions
-;; and asks whether the condition holds through the registry, which evaluates them
-;; (`conjunction-derivable?`, level 6, no backchaining).  It augments the fact prover and the
-;; forward rule (completeness 50); a believed condition is deduped.
-;;
-;; Positive membership descends to a spec's sufficient over `tax/specs`, which is reflexive.
-;; A passing sufficient admits even against a failing own necessary (the inconsistency is
-;; documented, not arbitrated), but a failing necessary of a strict genl fast-fails the
-;; query (`genl-necessary-fails?`).  The negation prover is the converse build, below.
+;; A `(defnSufficient Coll C)` whose condition is built from computed predicates alone
+;; derives no member forward, since its companion rule (`sentex/defn-companion-rules`)
+;; fires only when a stored conjunct binds the member.  On `(Coll a)` this prover
+;; substitutes `a` for the member and asks whether the condition holds through the
+;; registry (`conjunction-derivable?`, level 6, no backchaining).  It augments the fact
+;; prover and the forward rule (completeness 50).  Positive membership descends to a
+;; spec's sufficient over `tax/specs`; a failing necessary of a strict genl fast-fails the
+;; query (`genl-necessary-fails?`).
 
 (def ^:private ^:dynamic *defn-stack*
   "The collections a defn prover solve is already inside — the re-entry guard shared by the
-  positive (sufficient-descent) and negative (necessary-ascent) walks, so a self-referential
-  condition — `(defnSufficient Coll (Coll ?x))`, which nothing forbids — cannot recur
-  without end.  Level-6 has no depth guard of its own, so the re-entry is bounded here."
+  positive and negative walks, so a self-referential condition cannot recur without end.
+  Level-6 has no depth guard of its own, so the re-entry is bounded here."
   #{})
 
 (defn- defn-conditions
-  "The conditions `C` of every visible `(pred coll C)` for the definitional relation
-  `pred` (`defnSufficient` / `defnNecessary`), from `context` — the member still named by
-  `sx/defn-member-var`, which fact canonicalization preserves (only rule canonicalization
-  renames variables).  Lazy, so a `take 1` applicability probe stops at the first."
+  "The conditions of every visible `(pred coll C)` for the definitional relation `pred`
+  (`defnSufficient` / `defnNecessary`), from `context` — the member still named by
+  `sx/defn-member-var`.  Lazy, so a `take 1` probe stops at the first."
   [kb pred coll context]
   (keep #(get (second %) '?cond)
         (res/matches-visible kb (list pred coll '?cond) context)))
 
 (defn- condition-holds?
-  "Does the defn condition `cond` hold for `member`, evaluated at query time through the
-  registry (level-6, no backchaining)?  The member is substituted for `sx/defn-member-var`
-  and each conjunct answered by the evaluables, the facts and the closures.  **Two-valued**:
-  a condition that is not derivable is false — there is no third 'unknown' state.  `held`,
-  a volatile map one walk shares across its conditions, answers each ground conjunct once."
+  "Does the defn condition `cond` hold for `member`, evaluated through the registry
+  (level-6, no backchaining)?  **Two-valued**: a condition that is not derivable is false.
+  `held`, a volatile map one walk shares across its conditions, answers each ground
+  conjunct once."
   ([kb cond member context] (condition-holds? kb cond member context nil))
   ([kb cond member context held]
    (let [cs (sx/conjuncts (res/substitute cond {sx/defn-member-var member}))]
@@ -2947,30 +2651,24 @@
        (conjunction-derivable? kb cs {} context)))))
 
 ;; ---- applicability checks: is a defn even in reach, without the per-node walk? ---
-;; Both defn provers ship in the default registry, so their `applicable?` runs on EVERY
-;; ground unary goal — and the exact test, "does `coll`'s spec/genl ancestor set carry a
-;; visible defn", is a `tax/specs`/`tax/genls` walk with a `matches-visible` per node.  On a
-;; goal about a predicate that bears no defn (the overwhelming majority, even under a full
-;; upper ontology where only a dozen collections are defined) that walk finds nothing at a
-;; cost that scales with the predicate's fan-out.  Two cheaper questions decide it instead,
-;; each equivalent to the walk's emptiness test but bounded by the DECLARATIONS, not the
-;; taxonomy: first "is there any such defn fact at all" (one functor count — the whole
-;; answer on a defn-free KB), then "is any of the few declaring collections in the
-;; subsumption relation to `coll`" (a `tax/genl?` per declarer).
+;; Both defn provers ship in the default registry, so their `applicable?` runs on every
+;; ground unary goal.  Two cheaper questions decide it than a `tax/specs`/`tax/genls` walk:
+;; first "is there any such defn fact at all" (one functor count), then "is any of the few
+;; declaring collections in the subsumption relation to `coll`" (a `tax/genl?` per
+;; declarer).  Each is equivalent to the walk's emptiness test but bounded by the
+;; declarations, not the taxonomy.
 
 (defn- has-defn-fact?
-  "O(1): does the store hold ANY `pred` (`defnSufficient` / `defnNecessary`) fact?  The
-  O(1) pre-filter the applicability checks and the negative fast-fail share — a
-  defn-free KB answers here, before any taxonomy read.  `stored-count-with-functor` is the
-  same one-integer presence check the engine's other definitional checks front themselves
-  with (reads.clj)."
+  "O(1): does the store hold any `pred` (`defnSufficient` / `defnNecessary`) fact?  The
+  pre-filter the applicability checks and the negative fast-fail share, so a defn-free KB
+  answers before any taxonomy read."
   [kb pred]
   (pos? (reads/stored-count-with-functor (:index kb) pred)))
 
 (defn- defn-declaring-colls
   "The collections carrying a visible `(pred coll _)` declaration, from `context` — the
-  arg0 of each such fact, read off the functor posting.  One per declaration, so a small
-  set even under a full ontology; empty on a KB that declares no defn of this kind."
+  arg0 of each such fact.  One per declaration, so a small set even under a full
+  ontology."
   [kb pred context]
   (into #{} (keep #(get (second %) '?coll))
         (res/matches-visible kb (list pred '?coll '?cond) context)))
@@ -2978,10 +2676,8 @@
 (defn- spec-carries-sufficient?
   "Does `coll`'s reflexive spec ancestor set carry a visible defnSufficient — the
   `DefnSufficientProver` applicability test, without the per-spec walk?  A declaring
-  collection is a spec of `coll` exactly when it is `coll` or a subtype of it, so this is
-  `(seq (spec-sufficient-conditions kb coll context))` decided over the declaring
-  collections and a `tax/genl?` each, independent of `coll`'s descendant count.
-  Short-circuits on a defn-free KB before touching the taxonomy."
+  collection is a spec of `coll` exactly when it is `coll` or a subtype of it, so a
+  `tax/genl?` per declaring collection decides it."
   [kb coll context]
   (and (has-defn-fact? kb 'defnSufficient)
        (let [tx (reasoning/taxonomy kb)]
@@ -2990,10 +2686,8 @@
 
 (defn- genl-carries-necessary?
   "Does `coll`'s reflexive genl ancestor set carry a visible defnNecessary — the
-  `DefnNecessaryNegationProver` applicability test, the converse of
-  `spec-carries-sufficient?`?  A declaring collection is a genl of `coll` exactly when it
-  is `coll` or a supertype of it.  Bounded by the declaring collections, not by `coll`'s
-  ancestor count; short-circuits on a defn-free KB."
+  `DefnNecessaryNegationProver` applicability test?  A declaring collection is a genl of
+  `coll` exactly when it is `coll` or a supertype of it."
   [kb coll context]
   (and (has-defn-fact? kb 'defnNecessary)
        (let [tx (reasoning/taxonomy kb)]
@@ -3001,30 +2695,25 @@
                         (defn-declaring-colls kb 'defnNecessary context))))))
 
 (defn- spec-sufficient-conditions
-  "Every defnSufficient condition in `coll`'s spec ancestor set (reflexive `tax/specs`), lazily —
-  `coll`'s own and every spec's, the descent the positive walk admits on."
+  "Every defnSufficient condition in `coll`'s spec ancestor set (reflexive `tax/specs`),
+  lazily — `coll`'s own and every spec's."
   [kb coll context]
   (mapcat #(defn-conditions kb 'defnSufficient % context)
           (tax/specs (reasoning/taxonomy kb) coll context)))
 
 (defn- most-general-first
   "`colls` ordered most-general-first — a linear extension of the genl partial order, so an
-  ancestor is always checked before any of its descendants.  The key is the ancestor count
-  (`tax/genls` is reflexive; a genl's ancestors are a subset of its spec's, so the count
-  ascends down the chain), with a printed-term tie-break for a deterministic order."
+  ancestor is checked before any descendant.  The key is the ancestor count, with a
+  printed-term tie-break."
   [tx context colls]
   (sort-by (fn [c] [(count (tax/genls tx c context)) (nm/print-key c)]) colls))
 
 (defn- genl-necessary-fails?
   "Does some necessary of a **strict** genl of `coll` fail for `member` — the positive
-  query's fast-fail?  Walks the strict genls of `coll` that declare a necessary,
-  most-general-first, and stops at the first failing necessary (the broadest disqualifier),
-  so a consistent KB rejects without evaluating the sides or the (possibly expensive) sufficient.
-  **Strict** (excludes `coll` itself): a collection's own necessary does not veto its own
-  sufficient — sufficient is authoritative — and the ancestor set is a set, so a defn reachable
-  by two genl paths (a diamond's apex) is checked exactly once.  Sound only on a consistent
-  KB: on an inconsistent one the negation prover records
-  the ¬member half and this merely declines to admit."
+  query's fast-fail?  Walks the strict genls that declare a necessary, most-general-first,
+  and stops at the first failing one.  Strict, because a collection's own necessary does
+  not veto its own sufficient; the ancestor set is a set, so a defn reachable by two genl
+  paths is checked once."
   [kb coll member context held]
   (and (has-defn-fact? kb 'defnNecessary)
        (let [tx        (reasoning/taxonomy kb)
@@ -3040,9 +2729,7 @@
   Prover
   ;; A ground unary membership goal `(Coll a)` for a `Coll` whose spec ancestor set carries a
   ;; visible defnSufficient.  Ground because the condition is evaluated against the member:
-  ;; an open `(Coll ?x)` would ask a computed condition to *enumerate* its members, which a
-  ;; sufficient built from `integer` / `lessThan` cannot do (no generator enumerates an
-  ;; infinite extent).
+  ;; an open `(Coll ?x)` would ask a computed condition to enumerate its members.
   (applicable? [_ kb goal context]
     (and (sequential? goal)
          (symbol? (first goal))
@@ -3052,9 +2739,8 @@
          (spec-carries-sufficient? kb (first goal) context)))
   (est-bindings [_ _ _ _] 1)                    ; a ground membership test: it holds or not
   (cost         [_ _ _ _] :compute)             ; a bounded level-6 subquery, at worst a closure
-  ;; Augments `FactProver` and the forward defn rule rather than replacing them: a
-  ;; believed condition is answered by both and deduped, so the union carries the stored
-  ;; path and adds the computed one.  Not the sole complete method, so it never runs alone.
+  ;; Augments `FactProver` and the forward defn rule rather than replacing them; the union
+  ;; dedups, so it carries the stored path and adds the computed one.
   (completeness [_ _ _ _] 50)
   (solve [_ kb goal context]
     (let [coll   (first goal)
@@ -3070,34 +2756,28 @@
           [{}])))))
 
 ;; ---- negated defn checks: (not (coll x)) via a FAILING necessary (the converse) --------
-;; The exact converse of the positive walk, with three flips:
-;; member ↔ non-member, sufficient ↔ necessary, and the genl-walk direction — the positive
-;; walk descends to a spec's *sufficient*, the negative ascends to a genl's *necessary*.
-;; `(not (Coll x))` is provable iff a defnNecessary fails for `x` — `Coll`'s own or any
-;; genl's (member ⇒ every necessary up the chain, so a failed one anywhere at-or-above
-;; proves ¬member).  This is NOT closed-world negation-as-failure: it never fires merely
-;; because `(Coll x)` cannot be proved; it fires only on a necessary that positively FAILS
-;; (two-valued — the condition is evaluably false).  A `Coll` with no necessary in its ancestor set
-;; makes this prover inapplicable, so absence of a proof is never mistaken for a disproof.
+;; The converse of the positive walk: `(not (Coll x))` is provable iff a defnNecessary
+;; fails for `x` — `Coll`'s own or any genl's.  This is not closed-world negation as
+;; failure: it never fires because `(Coll x)` cannot be proved, only on a necessary that
+;; positively fails.  A `Coll` with no necessary in its ancestor set makes this prover
+;; inapplicable.
 
 (defn- ancestor-necessary-conditions
-  "Every defnNecessary condition in `coll`'s **reflexive** genl ancestor set (`tax/genls`), lazily
-  — `coll`'s own and every genl's.  Reflexive (unlike the positive fast-fail's strict ancestor set)
-  because a collection's own failing necessary is itself a sound negative witness."
+  "Every defnNecessary condition in `coll`'s **reflexive** genl ancestor set (`tax/genls`),
+  lazily — `coll`'s own and every genl's.  Reflexive because a collection's own failing
+  necessary is a sound negative witness."
   [kb coll context]
   (mapcat #(defn-conditions kb 'defnNecessary % context)
           (tax/genls (reasoning/taxonomy kb) coll context)))
 
 ;; ---- what a :monotonic definition decides about a literal value ---------------
-;; The argument checks judge a literal value by its kind (`checks/value-outside?`), and a
-;; type no kind reaches convicts it.  A `:monotonic` defn over evaluable conditions states
-;; the kind a type's members are, so it decides the value first: docs/defns.md, "A
-;; definition decides a literal value at the argument check".
+;; A `:monotonic` defn over evaluable conditions states the kind a type's members are, so
+;; it decides a literal value first: docs/defns.md, "A definition decides a literal value
+;; at the argument check".
 
 (defn- value-defn-matches
   "The visible `(f coll ?cond)` matches of `pred` (`defnSufficient` / `defnNecessary`) and
-  of `defnIff`, which states both, from `context`, lazily.  The value checks read `defnIff`
-  here; the defn provers read the bare forms (`defn-conditions`)."
+  of `defnIff`, which states both, from `context`, lazily."
   [kb pred coll context]
   (mapcat #(res/matches-visible kb (list % coll '?cond) context) [pred 'defnIff]))
 
@@ -3114,18 +2794,16 @@
 
 (defn- monotonic-conditions
   "The conditions of the visible `:monotonic` definitions stating a `pred` condition on
-  `coll`, from `context`: `res/holding-class` reads the live class, so a `:default` or an
-  OUT definition contributes none."
+  `coll`, from `context`; a `:default` or OUT definition contributes none."
   [kb pred coll context]
   (let [class-of (res/holding-class kb)]
     (keep (fn [[h b]] (when (= :monotonic (class-of h)) (get b '?cond)))
           (value-defn-matches kb pred coll context))))
 
 (defn- condition-on-value
-  "`true` or `false` when every conjunct of the condition `cond` is an evaluable literal or
-  its negation (`evaluable-predicates`, the KB's evaluatables) and the evaluation answers
-  for the literal value `v`, else nil.  A conjunct naming a stored predicate leaves a value
-  open, and a pattern too costly to match decides nothing."
+  "`true` or `false` when every conjunct of `cond` is an evaluable literal or its negation
+  and the evaluation answers for the literal value `v`, else nil.  A conjunct naming a
+  stored predicate leaves a value open, and a pattern too costly to match decides nothing."
   [kb cond v context]
   (let [evs (into evaluable-predicates (evaluatable-preds kb))
         lit (fn [l] (if (rules/negative-literal? l) (second l) l))]
@@ -3139,8 +2817,7 @@
   "The half of `value-definition` no value enters, for the type `t` from `context`:
   `{:above :below :own}`, the `:monotonic` necessary conditions of the strict supertypes
   of `t`, the sufficient conditions of `t` and its subtypes, and `t`'s own necessary
-  conditions, each in the order `value-definition` tries them.  Nil when `t` is no symbol
-  or the store holds no definition."
+  conditions.  Nil when `t` is no symbol or the store holds no definition."
   [kb t context]
   (when (and (symbol? t) (value-defn-stored? kb))
     (let [tx    (reasoning/taxonomy kb)
@@ -3156,13 +2833,10 @@
 (defn value-definition
   "What the `:monotonic` definitions decide about the literal value `v` under the type `t`,
   from `context`: `:outside` when a necessary condition of a strict supertype of `t` is
-  false on `v`, else `:member` when a sufficient condition of `t` or of a subtype of `t`
-  is true on `v`, else `:outside` when a necessary condition of `t` itself is false on
-  `v`, else nil.  Only a condition `condition-on-value` evaluates decides, and nil for a
-  `v` that is no literal value.  The order is the defn provers': a supertype's necessary
-  is checked first, and a sufficient admits against `t`'s own necessary.  The argument
-  checks read this (`checks/value-outside?`), and pass `frame-of`, a thunk answering
-  `value-definition-frame` of `t` and `context`, to share it across values."
+  false on `v`, else `:member` when a sufficient condition of `t` or of a subtype is true
+  on `v`, else `:outside` when a necessary condition of `t` itself is false, else nil.
+  Only a condition `condition-on-value` evaluates decides.  The argument checks read this
+  (`checks/value-outside?`) and pass `frame-of` to share `value-definition-frame`."
   ([kb v t context] (value-definition kb v t context #(value-definition-frame kb t context)))
   ([kb v t context frame-of]
    (when (literal-value-kind v)
@@ -3176,8 +2850,8 @@
 
 (defn value-definition-reaches?
   "Can a `:monotonic` definition decide a literal value under the type `t`, from `context`
-  (`value-definition`): does a visible `:monotonic` definition state a sufficient
-  condition of `t` or of a subtype, or a necessary condition of `t` or of a supertype?"
+  (`value-definition`): does one state a sufficient condition of `t` or a subtype, or a
+  necessary condition of `t` or a supertype?"
   [kb t context]
   (boolean
    (and (symbol? t)
@@ -3191,10 +2865,9 @@
                     (value-defn-colls kb 'defnNecessary context)))))))
 
 (defn- definition-entries
-  "The visible `(pred coll condition)` declarations as witness maps.  Keeping the
-  declaring collection beside the condition matters to an integrity report: a
-  sufficient inherited from a spec is evidence about a different declaration than
-  the queried collection's own necessary."
+  "The visible `(pred coll condition)` declarations as witness maps.  The declaring
+  collection stays beside the condition: a sufficient inherited from a spec is evidence
+  about a different declaration than the queried collection's own necessary."
   [kb pred coll context]
   (for [declaring-coll coll
         [_ bindings _] (res/matches-visible
@@ -3237,11 +2910,9 @@
              :failing-necessary own-failing}))))))
 
 (defn- sufficient-definition-collections
-  "The finite visible collection population the positive definition prover can reach.
-
-  This is the sweep's one unavoidable open definition census: callers bound ground
-  candidate terms but deliberately do not restate collection names. Every validation
-  after this census is focused on one collection and one ground candidate."
+  "The finite visible collection population the positive definition prover can reach: the
+  collections a `defnSufficient` declaration names and their `genl` ancestors.  Callers
+  bound ground candidate terms but do not restate collection names."
   [kb context]
   (let [tx (reasoning/taxonomy kb)
         declared
@@ -3256,13 +2927,11 @@
 (defn definition-inconsistencies
   "Query-only definitional inconsistencies over the finite ground `candidate-terms`.
 
-  Returns one witness per `[collection term]` for which the definition provers can answer both
-  `(collection term)` and `(not (collection term))`: some own-or-spec sufficient condition
-  passes, the collection's own necessary condition fails, and no strict-genl necessary
-  fast-fails the positive query.  Each witness carries every passing sufficient and failing
-  necessary declaration involved.  The collections are those induced by `defnSufficient`
-  declarations and their `genl` ancestors.  `vaelii.impl.integrity/kb-integrity` supplies
-  `candidate-terms`.  Reads only."
+  Returns one witness per `[collection term]` for which the definition provers can answer
+  both `(collection term)` and `(not (collection term))`: a sufficient condition passes,
+  the collection's own necessary fails, and no strict-genl necessary fast-fails the
+  positive query.  `vaelii.impl.integrity/kb-integrity` supplies `candidate-terms`.  Reads
+  only."
   [kb candidate-terms context max-results]
   (let [query-colls (sufficient-definition-collections kb context)]
     (loop [pairs (seq (for [coll   (sort-by nm/print-key query-colls)
@@ -3285,7 +2954,7 @@
   Prover
   ;; A ground `(not (Coll x))` for a `Coll` whose reflexive genl ancestor set carries a visible
   ;; defnNecessary.  Ground, for the positive walk's reason: an open `(not (Coll ?x))` is a
-  ;; search over the domain's complement, not a test.
+  ;; search over the domain's complement.
   (applicable? [_ kb goal context]
     (and (rules/negative-literal? goal)
          (empty? (sx/free-vars goal))
@@ -3311,20 +2980,16 @@
           [])))))
 
 ;; ---- disjointness: (not (T x)) from a believed membership in a separated type ----
-;; `(not (T x))` holds when `x` is believed a member of a type `S` that a visible
-;; separation keeps apart from `T` (a `disjoint` pair, a disjoint metatype, a
-;; `sibling_disjoint` parent or a `partition`, each closed under `genl` on both sides),
-;; and every `genl` edge the separation climbs on either side holds at `:monotonic`.  A
-;; `:default` edge applies forward and does not contrapose: "a `pa` is typically a `pb`"
-;; leaves room for an atypical `pa` outside `pb`.  `res/separation-denials` is the read,
-;; and the cover family names the same witnesses (`checks/cover-problem`).
-;; Open-world: it fires on a positive membership, never on an unprovable one.
+;; `(not (T x))` holds when `x` is believed a member of a type `S` a visible separation
+;; keeps apart from `T`, and every `genl` edge the separation climbs holds at `:monotonic`.
+;; A `:default` edge does not contrapose.  Open-world: it fires on a positive membership,
+;; never on an unprovable one.  `res/separation-denials` is the read.
 
 (defrecord DisjointnessNegationProver []
   Prover
   ;; A ground `(not (T x))` for a unary `T` a separation reaches (`tax/separable?`).
-  ;; Ground, for `unknown`'s reason: an open `(not (T ?x))` enumerates the members of
-  ;; every type separated from `T`, which is a search over the complement of an extent.
+  ;; Ground, for `unknown`'s reason: an open `(not (T ?x))` is a search over the
+  ;; complement of an extent.
   (applicable? [_ kb goal _context]
     (and (rules/negative-literal? goal)
          (empty? (sx/free-vars goal))
@@ -3345,33 +3010,25 @@
 
 ;; ---- covering: the part a cover leaves when every other is ruled out -----
 ;;
-;; `(covering W A B C)` says that an instance of `W` is an instance of at least one named
-;; part.  With `(W x)` believed and every part but one believed **not** to hold of `x`,
-;; the remaining part holds.  That is the whole of the inference, and it fires on explicit
-;; negation alone: a part that merely cannot be proved rules out nothing, which is the
-;; line between a coverage axiom and negation as failure (`docs/naf.md`).
-;;
-;; The shape is `DefnSufficientProver`'s — a ground unary membership goal, decided by
-;; bounded level-6 subqueries, declining in one map lookup on a KB whose covers name
-;; nothing about the goal's collection.  A `partition` declaration is recorded as a
-;; cover too, so it licenses the same inference; what it adds is the separation, which is
-;; `disjointness-test`'s and not this one's.
+;; `(covering W A B C)` says an instance of `W` is an instance of at least one named part.
+;; With `(W x)` believed and every part but one believed **not** to hold of `x`, the
+;; remaining part holds.  It fires on explicit negation alone: a part that merely cannot
+;; be proved rules out nothing (`docs/naf.md`).  The shape is `DefnSufficientProver`'s — a
+;; ground unary membership goal decided by bounded level-6 subqueries.  A `partition` is
+;; recorded as a cover too; the separation it adds is `disjointness-test`'s.
 
 (defn- believed-literal?
   "Does the ground literal `lit` hold in `context`, through a bounded level-6 subquery?
-  `conjunction-derivable?` over one conjunct — the same read `condition-holds?` makes of a
-  defn condition, so a stored fact, a closure and an evaluable all count and a backward
-  rule does not."
+  A stored fact, a closure and an evaluable all count; a backward rule does not."
   [kb lit context]
   (conjunction-derivable? kb [lit] {} context))
 
 (defn- cover-leaves-only
   "Does the declaration `[whole parts]` leave `part` as the only membership `member` can
   hold — `(whole member)` believed, and `(not (p member))` believed for every other part?
-
-  The negations are asked of the *other* parts alone.  Asking it of `part` as well would
-  turn a cover whose every part is ruled out into a proof of each of them; that state is a
-  contradiction, and `settle` reports it as one rather than deriving from it here."
+  The negations are asked of the *other* parts alone: asking it of `part` too would turn a
+  cover whose every part is ruled out into a proof of each, a contradiction `settle`
+  reports rather than one derived from here."
   [kb whole parts part member context]
   (and (believed-literal? kb (list whole member) context)
        (every? (fn [p] (believed-literal? kb (list 'not (list p member)) context))
@@ -3379,18 +3036,15 @@
 
 (def ^:private ^:dynamic *covering-goals*
   "The `[goal context]` pairs a `CoveringProver` solve is already inside.  A denial the
-  cover asks for can ask the cover's own goal again: with two parts `B` and `C` closed,
-  `ClosedExtentProver` answers `(not (B x))` by asking `(B x)`, whose cover asks
-  `(not (C x))`.  The prover declines a pair already in the set, as `*defn-stack*` bounds
-  the defn provers' walks."
+  cover asks for can ask the cover's own goal again, so the prover declines a pair already
+  in the set, as `*defn-stack*` bounds the defn provers' walks."
   #{})
 
 (defrecord CoveringProver []
   Prover
   ;; A ground unary membership goal `(Part a)` for a `Part` some visible cover names.
-  ;; Ground for `DefnSufficientProver`'s reason: an open `(Part ?x)` would ask the cover to
-  ;; enumerate the terms every *other* part is explicitly denied of, which is a search over
-  ;; the complement of an extent rather than a test.
+  ;; Ground for `DefnSufficientProver`'s reason: an open `(Part ?x)` is a search over the
+  ;; complement of an extent.
   (applicable? [_ kb goal context]
     (and (sequential? goal)
          (symbol? (first goal))
@@ -3400,9 +3054,8 @@
          (seq (tax/covers-naming-visible (reasoning/taxonomy kb) (first goal) context))))
   (est-bindings [_ _ _ _] 1)                    ; a ground membership test: it holds or not
   (cost         [_ _ _ _] :compute)             ; one bounded level-6 subquery per part
-  ;; Augments `FactProver` and the closures rather than replacing them: a stored or
-  ;; inherited membership is answered by both and deduped, so the union carries the stored
-  ;; path and adds the computed one.
+  ;; Augments `FactProver` and the closures rather than replacing them; the union dedups,
+  ;; so it carries the stored path and adds the computed one.
   (completeness [_ _ _ _] 50)
   (solve [_ kb goal context]
     (let [part   (first goal)
@@ -3417,9 +3070,9 @@
 ;; ---- negates: a denial read off the other side -----------------------------
 ;;
 ;; `(negates P R)` says no tuple of `P` and of `R` holds of one argument list, so a
-;; believed `(R a …)` answers `(not (P a …))`, and `(not (Q a …))` for every `Q` below
-;; `P`.  No denial is stored per fact: the declaration and the believed tuple are read at
-;; the query (docs/taxonomy.md, "Predicate metadata").
+;; believed `(R a …)` answers `(not (P a …))` and `(not (Q a …))` for every `Q` below
+;; `P`.  The declaration and the believed tuple are read at the query
+;; (docs/taxonomy.md, "Predicate metadata").
 
 (defn- negated-form
   "The tuple `(Q a …)` a `(not (Q a …))` goal denies, its functor a symbol, else nil."
@@ -3474,11 +3127,9 @@
 (defn- aggregate-values
   "The values `?v` takes over the body's joined solutions (`conjunction-solutions`), in
   solution order, distinct by the equality closure's representative as `context` reads
-  it.  A solution that leaves `?v` unbound contributes nothing.
-
-  `merged-term-pred` is read once per call, so a KB that has merged nothing skips the
-  representative lookup.  A compound value takes the recursive `representative-term`,
-  since the closure is keyed by symbol and the flat lookup returns a compound unchanged."
+  it.  A solution that leaves `?v` unbound contributes nothing.  A KB that has merged
+  nothing skips the representative lookup; a compound value takes the recursive
+  `representative-term`."
   [kb goal v context]
   (let [merged (tax/merged-term-pred (reasoning/taxonomy kb))
         vis    (when merged (res/visible-supporter-fn kb context))]
@@ -3518,9 +3169,9 @@
       :avg (/ (double (reduce + xs)) (count xs)))))
 
 (defn- reduce-measures
-  "The reduction of a non-empty measure list, as a rendered measure, each bound summed
-  in sorted order as `reduce-numbers` sums.  `:sum` and `:avg` carry an interval
-  through; `:min` and `:max` answer nil unless every value is a point (`lo = hi`)."
+  "The reduction of a non-empty measure list, as a rendered measure, each bound summed in
+  sorted order.  `:sum` and `:avg` carry an interval through; `:min` and `:max` answer nil
+  unless every value is a point."
   [op unit bounds]
   (let [los (sort (map first bounds)), his (sort (map second bounds))
         n   (count bounds)]
@@ -3534,9 +3185,8 @@
 
 (defn aggregate-value
   "The value an aggregate reduces to over `values`, or nil when there is none: over an
-  empty extent `:count` and `:sum` give 0 and the others nil, and a value list that is
-  neither all numbers nor measures of one dimension files an `:aggregate` violation and
-  gives nil."
+  empty extent `:count` and `:sum` give 0 and the others nil; a value list neither all
+  numbers nor measures of one dimension files an `:aggregate` violation and gives nil."
   [kb goal op values context]
   (cond
     (= op :count) (count values)
@@ -3581,14 +3231,10 @@
 
 ;; ---- modal belief projection --------------------------------------------
 ;; `(believes Agent P)` is answered by proving `P` inside `Agent`'s own context
-;; (`CxAgent<Agent>`) rather than in the asker's — the dual projection
-;; `(believes a p) ↔ p-holds-in-CxAgent<a>`.  Nothing here is belief machinery: an
-;; agent context is an ordinary context, `P` is an ordinary goal, and the projection is
-;; the ordinary registry run with the context swapped.  Two agents believing opposite
-;; things raise no contradiction because their contexts share no genlCx ancestor, which
-;; is the property the context lattice was built to give.  See `vaelii.impl.modal` and
-;; docs/belief.md.  This is a projector, not a modal logic — no K/T/4/5 schema, and a
-;; nested `(believes A (believes B P))` gets only what the marker's visibility gives it.
+;; (`CxAgent<Agent>`) rather than in the asker's.  An agent context is an ordinary
+;; context, and the projection is the ordinary registry run with the context swapped; two
+;; agents believing opposite things raise no contradiction because their contexts share no
+;; `genlCx` ancestor.  A projector, not a modal logic.  See docs/belief.md.
 
 (defn- projected-goal
   "The proposition `p` of a projected attitude prepared as a goal read in the agent's
@@ -3599,51 +3245,31 @@
 
 (defrecord BeliefProjectionProver []
   Prover
-  ;; Claimed only for a **registered modal predicate** (`(modal_predicate P)` believed
-  ;; where the query is asked — read scoped, like `abducible_predicate`), of **arity 2**,
-  ;; whose **agent argument is ground** and yields a legal context name, over a
-  ;; **sentence-shaped proposition**.  An unbound agent is excluded deliberately: it
-  ;; would mean "search every agent's context", a different and far costlier operation
-  ;; than a projection into one — `projectable-agent?` is the check, and it refuses a
-  ;; `?variable` because the minted context name would carry a `?` no context name may.
+  ;; Claimed only for a **registered modal predicate** of arity 2, whose **agent argument
+  ;; is ground** and yields a legal context name, over a sentence-shaped proposition.  An
+  ;; unbound agent is excluded: it would mean "search every agent's context".
   (applicable? [_ kb goal context]
     (and (binary? goal)
          (tax/has-prop? (reasoning/taxonomy kb) :modal (nm/functor goal) context)
          (modal/projectable-agent? (second goal))
          (sequential? (nth goal 2))))
-  ;; The planner should order a belief query by what the *inner* query actually costs,
-  ;; so delegate to the inner goal's own estimate in the agent context — a complete
-  ;; prover's count when one owns the inner shape, else the index model the inner
-  ;; functor would get asked directly.  Estimated under the spelling `solve` will ask,
-  ;; which is the agent's, or a merge inside the agent context prices a goal the query
-  ;; never runs.
+  ;; Delegate to the inner goal's own estimate in the agent context, under the spelling
+  ;; `solve` will ask, so the planner costs what the inner query actually runs.
   (est-bindings [_ kb goal _]
     (let [actx  (modal/context-of-agent (second goal))
           inner (projected-goal kb (nth goal 2) actx)]
       (or (est-goal kb inner actx) (est-by-functor kb inner))))
   ;; A projection is a sub-query, not a lookup: it runs the inner goal through the whole
-  ;; registry before it can answer, which is the `:compute` tier.  The registry expands
-  ;; no rule, so the inner query never reaches `:search` — `:compute` is both the floor
-  ;; a projection deserves and the ceiling the sub-query can hit.
+  ;; registry, which is the `:compute` tier.
   (cost         [_ _ _ _] :compute)
-  ;; Augments, never replaces.  `(believes A P)` can *also* be a plain stored fact, and
-  ;; `believes` is a real relation someone may want to assert — so 50 keeps `FactProver`
-  ;; in the union (invariant: `believes` stays assertible), and `distinct` folds the two
-  ;; witnesses when both a stored belief and a projected one hold.
+  ;; Augments, never replaces: `believes` stays assertible, so 50 keeps `FactProver` in
+  ;; the union and `distinct` folds the two witnesses.
   (completeness [_ _ _ _] 50)
-  ;; Answer `P` in the agent's context — **the agent's, never the asker's** (`context`
-  ;; is discarded here on purpose: the whole point is that a belief is read from where
-  ;; the belief lives).  The inner bindings are over `P`'s variables, which are exactly
-  ;; the outer goal's arg-2 variables, so they project straight back out.
-  ;;
-  ;; `P` arrives in the spelling the caller wrote: the read entry points reify and
-  ;; normalize the whole goal, and this position is held opaque to both
-  ;; (`nat-read/reify-in`, `res/representative-term`), since the asker's merges are not the
-  ;; agent's.  So the reify and the normalization owed it happen here, in the **agent's**
-  ;; context (`projected-goal`) — which is the ordinary rule that the reader is what
-  ;; elects (docs/equality.md), applied to the reader a projection actually has.  An
-  ;; identity the agent holds licenses the substitution inside their own belief, and only
-  ;; for them.
+  ;; Answer `P` in the agent's context, never the asker's.  The inner bindings are over
+  ;; `P`'s variables, which are the outer goal's arg-2 variables, so they project straight
+  ;; back out.  `P` arrives in the caller's spelling and is reified and normalized in the
+  ;; **agent's** context (`projected-goal`): the reader is what elects (docs/equality.md),
+  ;; and only an identity the agent holds licenses the substitution inside their belief.
   (solve [_ kb goal _context]
     (let [actx  (modal/context-of-agent (second goal))
           inner (projected-goal kb (nth goal 2) actx)]
@@ -3653,10 +3279,8 @@
 
 (defn- believed-sentexes-with
   "The sentexes naming `term` that `context` can see and does believe: the term index read,
-  filtered as a retrieval is.  Visibility is `res/visible-supporter-fn` (belief, `genlCx`
-  inheritance and stored `except`s), nil for a nil or `?var` context, where belief alone
-  decides.  A scoped read drops a spelling `context` has retired (`res/retired-for?`).  Lazy,
-  so `inferred-types` stops at the first witness."
+  filtered as a retrieval is.  A scoped read drops a spelling `context` has retired
+  (`res/retired-for?`).  Lazy, so `inferred-types` stops at the first witness."
   [kb term context]
   (let [visible? (res/visible-supporter-fn kb context)
         live?    (or visible? #(jtms/in? (reasoning/tms kb) %))
@@ -3671,11 +3295,8 @@
   "Every route of `[handle ctx]` supporters that lets a fact spelled `stored-functor`
   answer a literal on `goal-functor`, read globally: each `genl` route no other route
   covers (`tax/reach-supports`), or the one signed route across `genlInverse` edges.  A
-  route resting on an edge supporter a placed defeat or an except can hide somewhere
-  (`exc/defeated-anywhere?`, `exc/closure-excepted-anywhere?`) covers only the routes
-  resting on that supporter too, so a reader hiding it still reads a route it covered.
-  `[[]]`, one route resting on nothing, when the functors are equal or no closure relates
-  them."
+  route resting on an edge a defeat or an except can hide covers only the routes resting
+  on that supporter too.  `[[]]` when the functors are equal or no closure relates them."
   [kb goal-functor stored-functor]
   (let [tax (reasoning/taxonomy kb)]
     (or (when (and (symbol? goal-functor) (symbol? stored-functor)
@@ -3697,14 +3318,10 @@
   "Every derivation of a type an individual `x` must have because it fills an arg-constrained
   argument of a believed relation, as `[type usage c P' T']`: the type, the believed sentex
   `(P .. x@n ..)`, and the `:instance` entry `c` of `res/arg-constraints-at` covering position
-  `n` (an `(arg P' n T')`, or an `(argAndRest P' m T')` / `(args P' T')` reaching `n`), where
-  `P'` is `P` or a super-predicate and `type` is `T'` or a supertype.  This is `arg` read as
-  an inference: Muffet eats Bone1 and eat's 2nd argument is food, so Bone1 is food.
-
-  The declarations are the reader `assert` uses (`res/arg-constraints-at`), `P`'s own and the
-  visible super-predicates', so `ask` types what `assert` refuses for being ill-typed.  The
-  declaration (`matches-visible`) and the tuple (`believed-sentexes-with`) are both read from
-  the asking context.  Lazy, so a ground membership test stops at the first derivation."
+  `n`, where `P'` is `P` or a super-predicate and `type` is `T'` or a supertype.  This is
+  `arg` read as an inference: Muffet eats Bone1 and eat's 2nd argument is food, so Bone1 is
+  food.  The declarations are the reader `assert` uses, so `ask` types what `assert` refuses
+  for being ill-typed.  Lazy, so a ground membership test stops at the first derivation."
   [kb x context]
   (for [s (believed-sentexes-with kb x context)
         :let [sen (:sentence s) pred (nm/functor sen) as (vec (nm/args sen))]
@@ -3717,28 +3334,24 @@
     [super s c via type]))
 
 (defn- inferred-types
-  "The types `type-derivations` gives `x`, lazy and deduped: `distinct` over the lazy
-  derivations, so a *ground* `(Type x)` test (ArgTypeProver.solve's `some`) realizes the
-  believed-sentex scan only as far as the first sentex witnessing the type it seeks,
-  instead of computing x's whole type set.  The open `(?t x)` case consumes the whole
-  seq."
+  "The types `type-derivations` gives `x`, lazy and deduped, so a ground `(Type x)` test
+  realizes the scan only as far as the first witness it seeks.  The open `(?t x)` case
+  consumes the whole seq."
   [kb x context]
   (distinct (map first (type-derivations kb x context))))
 
 (defn- constraint-declarations
   "The declarations `context` sees that state the `res/arg-constraints` entry `c`, as
   `[spelling handle]` pairs: `(arg P n T)` for one position and `(argAndRest P n T)` for a
-  tail, the twin an `(args P T)` declaration's forward rule stores among them."
+  tail."
   [kb {:keys [from to type via]} context]
   (let [k (if (= from to) 'arg 'argAndRest)]
     (map (fn [[h]] [k h]) (res/matches-visible kb (list k via from type) context))))
 
 (defn- derivation-supports
   "The handle sets a `type-derivations` entry rests on, one per declaration stating its
-  constraint and combination of routes: the usage and the declaration, with a route
-  (`subsumption-routes`) from the usage's predicate to the declared one, from the declared
-  type to the derived one, and from a spec of the declaration's spelling (`arg` or
-  `argAndRest`) it is stored on to that spelling."
+  constraint and combination of routes: the usage and the declaration, with a
+  `subsumption-routes` route for the predicate, the type, and the declaration's spelling."
   [kb [super s c declared t'] context]
   (let [routes #(subsumption-routes kb %1 %2)]
     (for [[k h] (constraint-declarations kb c context)
@@ -3751,8 +3364,7 @@
   "The `(arg P n T')` declarations `context` sees whose `T'` is `t` or a spec of it and
   whose memberships no stored one covers, as distinct `[P n]` pairs: every such
   declaration under the constraint-only reading, and under the entailing reading those
-  whose `T'` `arity/mintable-type?` refuses, since the entailment mints the rest.  A spec
-  no fact names at argument 3 is skipped on one count read."
+  whose `T'` `arity/mintable-type?` refuses."
   [kb t context]
   (let [tax     (reasoning/taxonomy kb)
         ix      (:index kb)
@@ -3767,10 +3379,9 @@
 
 (defn- open-candidates
   "The individuals at argument `n` of a stored fact of `P` or a predicate below it, for
-  each `[P n]` of `uncovered-declarations`, stated in a context `context` sees: the
-  distinct atoms at the position (`reads/as-stored-atoms-at-global`, as the trie keys the
-  context last), each narrowed to `context`'s ancestor set.  A candidate set, which
-  `ArgTypeProver` filters through the ground test."
+  each `[P n]` of `uncovered-declarations`, stated in a context `context` sees, each
+  narrowed to `context`'s ancestor set.  A candidate set, which `ArgTypeProver` filters
+  through the ground test."
   [kb t context]
   (let [tax  (reasoning/taxonomy kb)
         ix   (:index kb)
@@ -3817,14 +3428,13 @@
 
   SupportingProver
   ;; Both sets are empty, for `TransitivePredicateProver`'s reason: the functors answered
-  ;; are every type and the functors read every predicate, which no constant names.
-  ;; `vantage/post-hoc` reaches `solve-with-support` through `placeable-prover?`.
+  ;; are every type and the functors read every predicate.  `vantage/post-hoc` reaches
+  ;; `solve-with-support` through `placeable-prover?`.
   (support-functors [_] #{})
   (support-sources  [_] #{})
   ;; One pair per derivation and route rather than per binding, so a binding two usages
-  ;; derive appears once for each, with its own handles: a placement that drops one keeps
-  ;; the other.  The bindings in order of first appearance are `solve`'s.  An open
-  ;; argument's answer carries the support the ground goal on its binding carries.
+  ;; derive appears once for each with its own handles.  The bindings in order of first
+  ;; appearance are `solve`'s.
   (solve-with-support [_ kb goal context]
     (let [[t x] goal]
       (distinct
@@ -3838,28 +3448,16 @@
 ;; `(arg petMammal 1 animal)` succeeds off a stored `(arg petMammal 1 mammal)` when
 ;; `(genl mammal animal)`, as `check` walks it, so `assert` and `ask` agree.  A bounded
 ;; closure walk answers here instead of declaring the meta-predicates `transitiveInArg`,
-;; which would route every `arg`/`genlArg` lookup through the preservation prover.
-;;
-;; The predicate position reaches down (`constraining-predicates`).  An unconditional type
-;; reaches up: `arg`/`genlArg` position 3 and `interArg`'s target position 5.  `interArg`'s
-;; trigger (position 3) is contravariant and reaches down: a stored `(interArg P n animal m U)`
-;; answers `(interArg P n mammal m U)` and never `(… n thing m U)`.  The reverse is unsound
-;; and incomplete against `check`.  On-demand and non-materializing, so it follows belief.
-;; `arity` is not here: a sub-predicate may carry its own signature, and
-;; `arity/relation-length` holds a silent one to its supers.
+;; which would route every `arg`/`genlArg` lookup through the preservation prover.  The
+;; predicate position reaches down; an unconditional type reaches up, except `interArg`'s
+;; trigger, which is contravariant.  On-demand and non-materializing, so it follows belief.
 (def ^:private meta-constraint-shape
   "By functor: the goal-list index of the predicate, the position-number indices that must
   match a stored declaration exactly, the type indices that reach UP `genl` (covariant) and
-  those that reach DOWN (contravariant).  Only `interArg`'s trigger is contravariant.  The
-  homogeneity constraints `interArgs` / `interArgAndRest` hold their type in `:fixed`, since
-  one type that is trigger and target reaches neither way.
-
-  The table covers the whole `:argument-constraint` family, `quotedArg` included, so `ask`
-  agrees with `checks/declaration-reader` and the entry point.  Answering `quotedArg` is not
-  entailing it: nothing is minted from one (docs/argtypes.md, \"The quoted twin\").  The
-  variance is this prover's reading and stays here; the key set is enrolment,
-  `meta-constraint-functors`, held to the family by `predicates/check-facets`'s
-  `:family-list` rule."
+  those that reach DOWN (contravariant).  Only `interArg`'s trigger is contravariant; the
+  homogeneity constraints hold their type in `:fixed`.  The table covers the whole
+  `:argument-constraint` family, `quotedArg` included, so `ask` agrees with
+  `checks/declaration-reader` and the entry point (docs/argtypes.md)."
   '{arg      {:pred 1 :fixed [2] :types-up [3]}
     genlArg     {:pred 1 :fixed [2] :types-up [3]}
     quotedArg   {:pred 1 :fixed [2] :types-up [3]}
@@ -3887,19 +3485,14 @@
 
 (def meta-constraint-functors
   "The argument constraints this prover answers along the `genl` closure, as a set —
-  `meta-constraint-shape`'s keys.
-
-  Public because it is the second list that reads the `:argument-constraint` family
-  **as a family**, and `predicates/check-facets` holds it and `checks/constraint-
-  declaration-functors` to enumerating exactly it.  A spelling the entry point reads up
-  `res/constraining-predicates` and this table omits is one declaration meaning one thing
-  to `assert` and another to `ask` — which is what happened to `quotedArg`."
+  `meta-constraint-shape`'s keys.  Public because `predicates/check-facets` holds it and
+  `checks/constraint-declaration-functors` to enumerating exactly it, so a spelling one
+  reads and the other omits cannot mean two things."
   (set (keys meta-constraint-shape)))
 
 (defn- meta-generalizes?
   "Does a stored declaration on `goal`'s predicate or a super-predicate answer `goal`
-  once each type position is read the way its variance allows — covariant positions up
-  the `genl` closure, the contravariant trigger down it?"
+  once each type position is read the way its variance allows?"
   [kb goal context]
   (when-let [{:keys [pred fixed types-up types-down]} (meta-constraint-shape (nm/functor goal))]
     (let [tax  (reasoning/taxonomy kb)
@@ -3938,20 +3531,15 @@
 
 (defn candidate-rules
   "Rules concluding the goal's predicate or a spec of it, at argument heads the goal's do not
-  exclude (`res/goal-heads`), restricted to the backward-capable ones (the consequent index
-  also holds forward-only and inert rules).  A rule concluding a subtype answers a supertype
-  goal (`res/concluding-rule-handles`), and `subsuming-unify` binds the goal variable to the
+  exclude (`res/goal-heads`), restricted to the backward-capable ones.  A rule concluding a
+  subtype answers a supertype goal, and `subsuming-unify` binds the goal variable to the
   subtype instance.  Each carries its `exceptWhen` guard (`parse-rule`).
 
-  A rule is not a candidate when the asking context cannot see it (`res/rule-visible-from?`),
-  when the KB no longer believes it (`res/rule-believed?`), or when a believed visibility
-  `except` hides it from the asking context (`exc/hidden-fn`, built once per goal and nil when
-  nothing is hidden).
+  A rule is not a candidate when the asking context cannot see it, when the KB no longer
+  believes it, or when a believed visibility `except` hides it.
 
-  The result is in content order, `[sentence context]` under `nm/compare-form`, since the index
-  answers in handle order and `prove-within`'s `:max-results` and the node engine's frontier
-  truncate on this list (docs/nmtms.md).  The sentence is the key, so nothing is memoized;
-  `:context` joins it because one sentence stated in two contexts is two rules."
+  The result is in content order, `[sentence context]` under `nm/compare-form`, since
+  `prove-within`'s `:max-results` and the node engine's frontier truncate on this list."
   [kb goal context]
   (when (sequential? goal)
     (let [hidden? (exc/hidden-fn kb context)
@@ -3983,16 +3571,100 @@
    (->StructureProver)
    (->CoveringProver)
    (->AggregateProver) (->BeliefProjectionProver)
-   ;; FactProver before ArgTypeProver: both are :lookup / completeness 50, so vector
-   ;; order breaks the stable-sort tie in the union path (`solve-goal-with`).  A stored
-   ;; fact is the cheaper witness for a ground `(Type Individual)`, and the union is
-   ;; lazy + `distinct` — so a consumer taking one answer gets FactProver's stored
-   ;; match before ArgTypeProver.solve's inferred-type scan is ever forced.
-   ;; MetaConstraintProver sits with them: it too augments FactProver (the stored
-   ;; declaration is the cheaper witness) and answers the genl-generalizations on top.
+   ;; FactProver before ArgTypeProver and MetaConstraintProver: all are :lookup /
+   ;; completeness 50, so vector order breaks the stable-sort tie in the union path.  The
+   ;; stored fact is the cheaper witness, and the union is lazy + `distinct`, so a consumer
+   ;; taking one answer gets it before the inferred-type scan is forced.
    (->FactProver) (->MetaConstraintProver) (->ArgTypeProver)])
 
+(def default-prover-functors
+  "The functor names each `default-provers` member claims in its `applicable?` by name,
+  keyed by the member's class.  A member that reads a stored declaration, a taxonomy
+  property or the goal's shape claims no fixed name and maps to `#{}`.  `quality/unmentioned`
+  reads the union, and `query_status_test` walks `default-provers` so a new member with no
+  entry fails there.  `sx/deferred-predicates` and the KB's evaluatables are read beside
+  this map, not through it."
+  {TransitivityProver        transitive-predicates
+   GenlMonadProver           #{'genlMonad}
+   ContextPartsProver        #{'cxMonadOf 'cxTimeOf}
+   SliceOrderProver          (set (keys slice-orders))
+   ForeverProver             #{'subintervalOf 'includesInstant}
+   DisjointnessProver        #{'disjoint}
+   CommonGenlProver          (set (keys common-genl-predicates))
+   TransitivePredicateProver #{}
+   TransitiveInArgProver     #{}
+   SymmetricProver           #{}
+   InverseProver             #{}
+   ReflexiveProver           #{}
+   EvaluableProver           evaluable-predicates
+   ExpressionKindProver      expression-kind-predicates
+   NonemptyProver            #{'nonempty}
+   StoredLengthProver        #{'storedTupleLength}
+   ResultTypeProver          #{}
+   ArgPositionProver         #{'argN}
+   DifferentProver           #{'different}
+   ProxyTermProver           #{'proxy_term}
+   EqualityProver            closure-equations
+   EvaluateProver            #{'evaluate}
+   QuantityProver            measure-comparisons
+   AdmitsArgnumProver        #{'admitsArgnum}
+   UnknownProver             #{sx/unknown-functor}
+   ThereExistsProver         #{sx/there-exists-functor}
+   ForallProver              #{sx/forall-functor}
+   ClosedExtentProver        #{}
+   StoredSentenceProver      #{sx/stored-sentence-functor}
+   MonotonicReadProver       #{sx/monotonic-read-functor}
+   DefnSufficientProver      #{}
+   DefnNecessaryNegationProver #{}
+   DisjointnessNegationProver #{}
+   NegatesProver             #{}
+   StructureProver           (into (set (keys sx/structure-relations))
+                                   (keys sx/structure-predicates))
+   CoveringProver            #{}
+   AggregateProver           (set (keys sx/aggregate-functors))
+   BeliefProjectionProver    #{}
+   FactProver                #{}
+   MetaConstraintProver      meta-constraint-functors
+   ArgTypeProver             #{}})
+
 (defn registry [kb] (if-let [pv (:provers kb)] @pv default-provers))
+
+(defn- static-reading
+  "`static-reading` answers `r` when it is a constant, and nil when it is a fn read per goal."
+  [r]
+  (when (or (number? r) (keyword? r)) r))
+
+(defn describe-prover
+  "`describe-prover` answers one registered prover as a map.  `:name` is the record's
+  simple class name and `:pred` an `EvaluatableFn`'s predicate.  `:answers` holds the
+  functor names it claims and `:sources` the functors it reads.  `:cost` and
+  `:completeness` hold the values that do not depend on the goal, `:arities` and `:result`
+  an evaluatable's arities and output slot, and `:default?` whether it is a built-in.
+
+  `:answers` is nil for a prover whose claimed names this namespace does not know.  A
+  supporting prover reports its `support-functors` and `support-sources` instead."
+  [kb p]
+  (let [support?   (cap/has? SupportingProver p)
+        evaluable? (instance? EvaluatableFn p)
+        fn?        (or (instance? FnProver p) (instance? SupportingFnProver p))]
+    {:name (or (not-empty (.getSimpleName (class p))) (.getName (class p)))
+     :pred (when evaluable? (:pred p))
+     :arities (when evaluable? (not-empty (:arities p)))
+     :result (when evaluable? (:result p))
+     :answers (cond
+                support?   (support-functors p)
+                evaluable? #{(:pred p)}
+                :else      (get default-prover-functors (class p)))
+     :sources (when support? (support-sources p))
+     :cost (cond
+             evaluable? (:cost-tier p)
+             fn?        (static-reading (:cost-of p))
+             :else      (try (cost p kb nil nil) (catch Throwable _ nil)))
+     :completeness (cond
+                     evaluable? (:complete p)
+                     fn?        (static-reading (:complete p))
+                     :else      (try (completeness p kb nil nil) (catch Throwable _ nil)))
+     :default? (some #(identical? % p) default-provers)}))
 
 ;; ---- the optional reasoners ----------------------------------------------
 ;; Resolved at runtime by name, so loading this namespace loads none of the leaf
@@ -4463,12 +4135,8 @@
 (defn- dispatch-provers
   "The prover dispatch itself, with `run` saying what one prover's answers look like:
   raw bindings for `solve-goal-with`, `[bindings support]` pairs for
-  `solve-goal-with-support`.
-
-  One function rather than two copies, for `applicable-provers`' reason — the two must
-  agree about *which* prover answers a goal, and a copied dispatch is two things to keep
-  agreeing.  What differs between the callers is only the structure of an answer, which is
-  exactly what `run` carries."
+  `solve-goal-with-support`.  One function rather than two copies, so the two cannot
+  disagree about which prover answers a goal."
   [kb provers goal context run]
   (let [run        (fn [prover]
                      (budget/check-unit!)
@@ -4488,11 +4156,10 @@
 (defn solve-goal-with
   "Raw solution bindings for `goal` in `context` from an explicit prover list.
 
-  Lazy: provers are ordered by `cost` tier and expanded one at a time, through
-  `res/lazy-mapcat` (`mapcat` would realize a chunk and call every applicable `solve`), so an
-  expensive prover is never invoked if the consumer stops early.  The complete-prover branch
-  runs one prover.  When several complete provers apply, the one with the fewest
-  `est-bindings` runs."
+  Lazy: provers are ordered by `cost` tier and expanded one at a time through
+  `res/lazy-mapcat`, so an expensive prover is never invoked if the consumer stops early.
+  The complete-prover branch runs one prover; when several complete provers apply, the one
+  with the fewest `est-bindings` runs."
   [kb provers goal context]
   (dispatch-provers kb provers goal context #(solve % kb goal context)))
 
@@ -4503,12 +4170,10 @@
 
 (defn- answers-with-support
   "One prover's answers as `[bindings support]` pairs: its own support when it implements
-  `SupportingProver`, and an **empty** support otherwise.
-
-  Empty is the complete support for a prover that reads nothing stored: `EvaluableProver`
-  compares two numbers, `EvaluateProver` computes one.  A prover that reads stored facts
-  without implementing `SupportingProver` (`FactProver`, `SymmetricProver`,
-  `InverseProver`) gets an empty support too, which names none of the facts it read."
+  `SupportingProver`, and an **empty** support otherwise.  Empty is complete for a prover
+  that reads nothing stored, and names none of the facts a prover that reads the store
+  without implementing the protocol (`FactProver`, `SymmetricProver`, `InverseProver`)
+  read."
   [pr kb goal context]
   (if (cap/has? SupportingProver pr)
     (solve-with-support pr kb goal context)
@@ -4519,38 +4184,31 @@
   is the handles of the stored sentexes the answer was read from (`SupportingProver`), empty
   for any other prover (`answers-with-support`).
 
-  Forward chaining is the caller: a firing stores a conclusion that must be withdrawable, and
-  the handles must come with the bindings in one read.  The dispatch is `solve-goal`'s: the
-  sole complete prover, else the applicable provers cheapest-first, lazily.  Deduped on the
-  pair, so one binding reached with different support survives as two justifications."
+  Forward chaining is the caller: a firing stores a conclusion that must be withdrawable,
+  and the handles must come with the bindings in one read.  Deduped on the pair, so one
+  binding reached with different support survives as two justifications."
   [kb goal context]
   (dispatch-provers kb (registry kb) goal context #(answers-with-support % kb goal context)))
 
 (defn solve-goal-reporting-support
-  "The answers the `SupportingProver`s among `solve-goal-with-support`'s provers give `goal`,
-  as `[bindings support]`.  An empty support means the answer read nothing stored.  A sole
-  complete prover that does not implement `SupportingProver` leaves `goal` unanswered.  No
-  other prover is asked, since its empty support says nothing about what it read
-  (`answers-with-support`)."
+  "The answers the `SupportingProver`s among the registry give `goal`, as
+  `[bindings support]`.  An empty support means the answer read nothing stored.  A sole
+  complete prover that does not implement `SupportingProver` leaves `goal` unanswered; no
+  other prover is asked."
   [kb goal context]
   (dispatch-provers kb (registry kb) goal context
                     #(when (cap/has? SupportingProver %) (solve-with-support % kb goal context))))
 
 (def ^:private ^:dynamic *mirror-depth*
-  "How many mirror delegations are on the stack.  `solve-mirrored` re-enters the
-  registry, and the mirror of a mirror is the original goal — so unbounded delegation
-  is a loop, and a mutual `symmetric` + `inverse` pair could ping between the two
-  delegates the same way.  Two levels admit every one-mirror-plus-one-partner
-  composition; past the bound the mirror falls back to the raw stored read, which is
-  the whole of what it answered before it delegated at all."
+  "How many mirror delegations are on the stack.  The mirror of a mirror is the original
+  goal, so unbounded delegation loops.  Two levels admit every one-mirror-plus-one-partner
+  composition; past the bound the mirror falls back to the raw stored read."
   0)
 
 (defn- fan-mirrors-every-predicate?
   "Does the fact read of a `pred` literal at `context` probe both argument orders of every
   predicate it reads: is each predicate of its fan (`res/sub-predicates` and
-  `res/swapped-sub-predicates`) symmetric at `context`?  The fan mirrors a candidate by
-  that candidate's own mark, and `res/without-unbelieved-spellings` keeps the mirrored row
-  at a reader believing that mark (`has-prop?` reads the same supporters)."
+  `res/swapped-sub-predicates`) symmetric at `context`?"
   [kb pred context]
   (let [tx (reasoning/taxonomy kb)]
     (every? #(tax/has-prop? tx :symmetric % context)
@@ -4559,13 +4217,10 @@
 
 (defn- solve-mirrored
   "Solutions for the mirrored spelling of the symmetric `(pred a b)` — `(pred b a)`
-  through the engine minus this prover, so the mirror composes with facts, the
-  closures, preservation and the partner spellings rather than reading storage alone.
-  The mirror of an *inherited* claim is the case that needs it: nothing is stored, and
-  a raw read answers nothing for a claim `verdict` proves.
-
-  The fact prover is left out too when `fan-mirrors-every-predicate?`, since the fact read
-  of `(pred a b)` beside this prover already read both orders of every stored row."
+  through the engine minus this prover, so the mirror composes with facts, the closures,
+  preservation and the partner spellings rather than reading storage alone.  The fact
+  prover is left out too when `fan-mirrors-every-predicate?`, since the fact read of
+  `(pred a b)` already read both orders of every stored row."
   [kb pred a b context]
   (if (< *mirror-depth* 2)
     (binding [*mirror-depth* (inc *mirror-depth*)]
@@ -4580,13 +4235,11 @@
 
 (defn- solve-inverted
   "Solutions for the inverted spelling of `(pred a b)`, the partner predicate with the
-  arguments swapped, through the engine over a prover list minus `InverseProver`, so a mutual
-  `(inverse P Q)` + `(inverse Q P)` cannot re-enter.  The delegation composes with the other
-  metadata provers (transitive, symmetric, reflexive) and facts.
-
-  Every declared partner of the predicate or a sub-predicate (`inverses-under`) is asked and the
-  solutions are unioned and deduped, so the answer does not depend on declaration order.  A
-  `(not (pred a b))` goal asks `(not (Q b a))` of each partner `inverted-partners` names."
+  arguments swapped, through the engine over a prover list minus `InverseProver`, so a
+  mutual `(inverse P Q)` + `(inverse Q P)` cannot re-enter.  The delegation composes with
+  the other metadata provers and facts.  Every declared partner of the predicate or a
+  sub-predicate is asked and the solutions unioned and deduped, so the answer does not
+  depend on declaration order."
   [kb goal context]
   (let [neg? (sx/negation? goal)
         [_ a b] (if neg? (second goal) goal)
@@ -4601,11 +4254,9 @@
   authoritative answer.
 
   Only a complete prover's estimate is returned, mirroring `solve-goal-with`, which runs it
-  alone.  With none, the engine unions partial provers over the index, whose model
-  `vaelii.impl.plan` uses instead (`ArgTypeProver`'s constant 3 would replace a measurement).
-  The one partial estimate is `deferred-est`, from an applicable `SupportingProver` that
-  computes the goal from an open argument, `(argN ?t 1 ?f)` before `?f` is bound, so the goal
-  waits for its binders."
+  alone.  With none, `vaelii.impl.plan` uses the index model instead.  The one partial
+  estimate is `deferred-est`, from an applicable `SupportingProver` that computes the goal
+  from an open argument, so the goal waits for its binders."
   [kb goal context]
   (let [applicable (applicable-provers kb (registry kb) goal context)]
     (if-let [complete (sole-prover kb applicable goal context)]
@@ -4621,13 +4272,9 @@
   "`est-goal` as the `:est-override` a backward chainer plans with (`res/prove-from`,
   `res/initial-prove-stack`), for an executor whose leaf is the registry and only such an
   executor.  The index model is wrong for that leaf: a `genl` conjunct costs the cached
-  closure's size and not the stored edges the trie counts.  A chainer whose leaf is the stored
-  facts passes nothing.
-
-  Memoized on the goal (`est-goal` reads only the goal; a query mutates nothing), or on the goal
-  and its bound variables for a goal at `deferred-est` (`est-under`).  Without the memo
-  `plan/order` re-estimates every remaining literal on every pick, O(k²) registry sweeps for k
-  antecedents."
+  closure's size, not the stored edges the trie counts.  Memoized on the goal, or on the
+  goal and its bound variables at `deferred-est`, so `plan/order` does not re-estimate every
+  remaining literal on every pick."
   [kb context]
   (let [est   (memoize (fn [goal] (est-goal kb goal context)))
         under (memoize (fn [goal bound]
@@ -4641,38 +4288,27 @@
 
 (defn registry-bounds
   "Search bounds whose leaf is the prover registry: `solve-goal`, costed by
-  `registry-est-override`.  A backward search (`res/prove`, the node engine, the ASP
-  grounding join) then answers a literal it does not rewrite by transitivity, an
-  evaluable, a calculus or an inferred argument type as well as by a stored fact, so a
-  rule expansion never answers less than `ask` does for the same literal."
+  `registry-est-override`.  A backward search then answers a literal it does not rewrite by
+  transitivity, an evaluable, a calculus or an inferred argument type as well as by a
+  stored fact, so a rule expansion never answers less than `ask` does."
   [kb context]
   {:leaf-solver  solve-goal
    :est-override (registry-est-override kb context)})
 
 ;; ---- exceptWhen: evaluating a rule's exception ---------------------------
-;; This lives here, rather than beside the forward chainer that first needed it,
-;; because *three* consumers must agree on it: forward chaining, the recursive chainer
-;; (`vaelii.impl.resolution`) and the node engine (`vaelii.impl.inference`).  An
-;; exception that blocked a rule forward but not backward would make two of them
-;; disagree about the same rule, which is the one thing an exception must never do.
-;;
-;; It runs over the registry, which expands no rule — level 6 of the lookup stack
-;; (`vaelii.impl.levels`), expressed here so nothing has to depend on that namespace
-;; to run the check.
+;; This lives here because three consumers must agree on it: forward chaining, the
+;; recursive chainer (`vaelii.impl.resolution`) and the node engine
+;; (`vaelii.impl.inference`).  An exception that blocked a rule forward but not backward
+;; would make two of them disagree about the same rule.  It runs over the registry, which
+;; expands no rule.
 
 (defn condition-normalizer
   "A `ground-goal -> ground-goal` rewriting a block condition's substituted conjunct to the
-  normal form `context` answers under (every symbol to the representative that context
-  elects, then the schematic equations it can see), or nil when the KB holds no merge and no
-  equation.  `vaelii.impl.levels/engine-goal` and `kb/rewrite-goal` prepare a level-6 read and
-  a query the same way.
-
+  normal form `context` answers under, or nil when the KB holds no merge and no equation.
   Both the bindings a firing substituted in and the conjunct's own constants may name a
-  spelling a later merge retired, and an unrewritten goal then reads as *not excepted* and
-  *not derivable*.  The rewrite is scoped to `context`: a merge it cannot see must not rename
-  the condition.  One visibility predicate serves the whole conjunction.  A goal
-  `res/goal-held-as-spelled?` exempts (`different`, a positive equation) is exempt here as in
-  `kb/rewrite-goal`."
+  spelling a later merge retired, and an unrewritten goal reads as *not excepted*.  The
+  rewrite is scoped to `context`; a goal `res/goal-held-as-spelled?` exempts is exempt here
+  as in `kb/rewrite-goal`."
   [kb context]
   (let [tx (reasoning/taxonomy kb)]
     (when-not (and (nil? (tax/merged-term-pred tx)) (empty? (tax/rewrite-rules tx)))
@@ -4687,20 +4323,15 @@
   "Does `except` — a rule's `exceptWhen` query, a vector of literals — hold under
   `bindings`, evaluated in `context`?  The substituted conjuncts are put in `context`'s
   normal form (`condition-normalizer`) and joined by `conjunction-solutions`, stopping at
-  the first solution; nothing in the registry expands a rule.  An unanswerable or empty
-  exception does not hold.  See docs/exceptions.md, \"The exception is a query, not a
-  literal\"."
+  the first solution.  An unanswerable or empty exception does not hold.  See
+  docs/exceptions.md."
   [kb except bindings context]
   (as-guard #(conjunction-derivable? kb except bindings context (condition-normalizer kb context))))
 
 (defn exception-visible-from?
-  "Does `context` see the exception `entry` (a `rule-exception-entries` element)?
-
-  An `exceptWhen` is a sentex, so a context reasons with the exceptions its `genlCx`
-  ancestor set holds and no others, exactly as it reasons with the rules
-  (`res/rule-visible-from?`).  An exception stated in a context below the conclusion's
-  therefore blocks nothing in the conclusion's context.  An open `?ctx` or nil
-  `context` is the unscoped path and sees every exception."
+  "Does `context` see the exception `entry` (a `rule-exception-entries` element)?  An
+  `exceptWhen` is a sentex, so a context reasons with the exceptions its `genlCx` ancestor
+  set holds, as it does with rules.  An open `?ctx` or nil `context` sees every exception."
   [kb context entry]
   (res/rule-visible-from? kb context (:context entry)))
 
@@ -4733,12 +4364,10 @@
   antecedents cap it: `:default` for a `set/defaultRule`, and for a **guarded** rule, one
   with an `(unknown S)` antecedent or an `exceptWhen` stored against it; `:monotonic`
   otherwise.  A guarded conclusion goes OUT when a blocker arrives, so it is never
-  `:monotonic` (docs/nmtms.md, \"Strength propagates from the antecedents\").
+  `:monotonic` (docs/nmtms.md).
 
-  The exceptions are read as stored, belief unread, so the class is a function of the
-  stored content.  `watched?` is `reads/watched-rule?`'s answer for `handle`, which the
-  chainer has already read for the rule fields (`chain/rule-fields-of`); `dropping-id` is an exception meta-sentex
-  on its way out, which the read leaves out."
+  The exceptions are read as stored, so the class is a function of stored content.
+  `dropping-id` is an exception meta-sentex on its way out, which the read leaves out."
   [kb handle rsx watched? dropping-id]
   (if (or (:defeasible rsx)
           (rules/has-naf? rsx)
@@ -4755,11 +4384,9 @@
 (defn rule-exceptions
   "The conjunctions of `rule-exception-entries`, evaluated block-if-**any**-holds.
 
-  The two-argument arity reads every believed exception wherever it is stored, which
-  is the set a structural reader wants: the re-check index, the stratification graph
-  and the candidate narrowing all over-approximate safely.  The three-argument arity
-  keeps only the exceptions `context` sees (`exception-visible-from?`), which is the
-  set a block decision in `context` reads."
+  The two-argument arity reads every believed exception wherever it is stored, which the
+  re-check index, the stratification graph and the candidate narrowing over-approximate
+  safely.  The three-argument arity keeps only the exceptions `context` sees."
   ([kb handle]
    (mapv :query (rule-exception-entries kb handle)))
   ([kb handle context]
@@ -4786,10 +4413,8 @@
 (defn closed-extent-rules
   "The handles of the stored rules a closed-extent grant on `pred` makes read a
   `(not (pred …))` as negation as failure, deduplicated: each with a closed
-  `(not (pred …))` antecedent (one `[:not pred]` antecedent-index lookup), and each
-  watched under `not` that re-checks a `(not (pred …))` in an `unknown` antecedent, an
-  aggregate body or an `exceptWhen` query (`negated-recheck-bodies`).  Read as stored,
-  whether a grant on `pred` stands or not."
+  `(not (pred …))` antecedent, and each watched under `not` that re-checks one
+  (`negated-recheck-bodies`).  Read as stored, whether a grant on `pred` stands or not."
   [kb pred]
   (let [idx    (:index kb)
         top    (filter #(when-let [rsx (p/get-sentex (:records kb) %)]
@@ -4803,10 +4428,9 @@
 (defn closed-extent-supports
   "The handles each of which alone answers the ground `(not (P …))` literal `l` at level 6
   where it is visible, in any context and in the reading in force: each grant a
-  `ClosedExtentProver` answer rests on, `(closed_extent_predicate P)` or a
-  `(closedExtentForArg P n v)` whose argument `n` of `(P …)` is `v`, and each stored `l`.
-  Nil when no grant covers `l`, and nil when a prover other than `ClosedExtentProver`
-  and `FactProver` answers `l` in some context, since that answer names no handle."
+  `ClosedExtentProver` answer rests on, and each stored `l`.  Nil when no grant covers `l`,
+  and nil when a prover other than `ClosedExtentProver` and `FactProver` answers `l` in
+  some context, since that answer names no handle."
   [kb l]
   (let [b (second l)
         p (nm/functor b)]
@@ -4822,8 +4446,8 @@
 (defn exceptions-block?
   "Is a firing of rule `handle` blocked by any of its exceptWhen exceptions under
   `bindings`, evaluated in `context`?  Block-if-**any**-conjunction-holds, over the
-  exceptions `context` sees.  An ordinary rule (no exception) yields no conjunctions
-  and pays nothing past the watched-rule membership read."
+  exceptions `context` sees.  An ordinary rule pays nothing past the watched-rule
+  membership read."
   [kb handle bindings context]
   (boolean (some #(exception-holds? kb % bindings context)
                  (rule-exceptions kb handle context))))
@@ -4831,15 +4455,13 @@
 (defn rule-guard
   "The firing guard for a rule handle, or nil when the rule carries no exception.
 
-  A guard is a predicate on a firing's completed bindings that is **true when the
-  firing is permitted** — false exactly when one of the rule's exceptions holds.
-  Attaching it to the parsed rule map is what lets the backward chainers construct the
-  argument and then discard it, which is the same decision forward chaining makes
-  before placing a conclusion.
+  A guard is a predicate on a firing's completed bindings that is **true when the firing
+  is permitted** — false exactly when one of the rule's exceptions holds.  Attaching it to
+  the parsed rule map is what lets the backward chainers construct the argument and then
+  discard it.
 
-  Backward there is no placement context, so the exception is evaluated in the
-  **query's** context — the nearest analogue to \"where the conclusion would live\", and
-  the context the caller is asking from."
+  Backward there is no placement context, so the exception is evaluated in the **query's**
+  context, the context the caller is asking from."
   [kb rule-sentex context]
   (let [h (:id rule-sentex)]
     (when (and h (reads/watched-rule? (:index kb) h) (seq (rule-exceptions kb h context)))
@@ -4847,8 +4469,7 @@
 
 (defn parse-rule
   "A rule sentex as the chainers' parsed map — antecedents, consequent, the `exceptWhen`
-  guard if it has one, and the rule's own `:handle`, which is what an executor
-  accumulating supports records (`vaelii.impl.inference`)."
+  guard if it has one, and the rule's own `:handle`."
   [kb rule-sentex context]
   {:antecedents (:antecedent rule-sentex)
    :consequent  (:consequent rule-sentex)
@@ -4946,10 +4567,9 @@
 
 (defn- trim-closures
   "Drop cached reaches from `kb`'s closure cache until the members held are at most `target`,
-  keeping the entries iteration reaches first and recomputing the member count, and answer how
-  many members went.  The cache is bounded by members rather than entries — an entry is a
-  whole reach set — so the guard's target is a member count, and the trim keeps whole reaches
-  up to it rather than dropping the map wholesale the way `:clear` does."
+  keeping the entries iteration reaches first, and answer how many members went.  The trim
+  keeps whole reaches up to the target rather than dropping the map wholesale as `:clear`
+  does."
   [kb ^long target]
   (if-let [a (reasoning/closures kb)]
     (let [before (long (:members @a 0))]

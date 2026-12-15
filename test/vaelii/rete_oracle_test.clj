@@ -1,40 +1,14 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.rete-oracle-test
-  "The correctness oracle test for the incremental matcher (`vaelii.impl.rete`).
-
-  The engine keeps the semi-naive `vaelii.impl.chain` as the **reference**
-  implementation and holds the incremental network to it, exactly as the taxonomy
-  keeps `closures` / `equality-partition` as reference impls the incremental versions
-  are oracle-tested against.  Two layers of oracle:
-
-    * matcher-level — `rete/rete-match-pattern` must return the *same set* as
-      `res/match-pattern` for every probe pattern over a populated KB.  This is the
-      one place the network can differ, so it is asserted directly.
-
-    * end-to-end — the same randomized sequence of rule/fact asserts and retracts,
-      run once through the reference chain and once through the incremental matcher,
-      must leave **identical derived content**: the same stored sentexes and the same
-      justifications (compared by content, since handles are allocated per run).  The two
-      KBs live on the two database pairs the suite reserves (scratch + isolated) so
-      they can be stepped in lock-step and compared after *every* operation, which
-      localizes any divergence to the op that caused it.
-
-  The same stream, the same two KBs and the same comparison serve a **second** claim,
-  because it is the same kind of claim: `chain/*suppress-duplicate-firings*` skips the
-  firings a run would otherwise make twice (`witness_order_test`), and that too has to
-  leave the derived sentexes and the justification sets alone.  It is bound false on
-  one side rather than compared against remembered numbers, so the reference moves
-  with the engine.
-
-  The random ontology exercises every invariant the network must preserve: multi-
-  antecedent joins with a leading-variable non-trigger antecedent (the case the
-  network exists to speed up), recursion + the depth guard, unary subtype fan-out, a
-  symmetric predicate matched as a non-trigger antecedent (the mirror probe), a
-  commutative predicate whose probe fans over its argument arrangements, a
-  deferred `lessThan` antecedent, `exceptWhen` blocking, a `functional` predicate that
-  derives an equality twin, sibling-context firings with no common placement, and
-  retraction with re-derivation."
+  "The correctness oracle for the incremental matcher (`vaelii.impl.rete`), held to the
+  reference `vaelii.impl.chain` the way the taxonomy's incremental closures are held to
+  theirs: `rete-match-pattern`'s set equality against `res/match-pattern` per pattern,
+  and the derived sentex and justification sets end to end over randomized
+  assert/retract sequences.  The same stream and comparison hold
+  `chain/*suppress-duplicate-firings*` false against true.  The two KBs live on the
+  suite's scratch and isolated spaces so they can be stepped in lock-step and compared
+  after every operation.  See docs/inference.md, \"Incremental rule matching\"."
   (:require [clojure.set :as set]
             [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]

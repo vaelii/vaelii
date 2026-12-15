@@ -3,11 +3,9 @@
 (ns vaelii.impl.resolution
   "Unification, pattern matching against the indexed store, and backward chaining.
 
-  Matching is *type-aware*: a unary type predicate is matched over the subtype
-  closure, so an antecedent `(animal ?x)` is satisfied by a stored `(dog Muffet)`.
-  This is how increasing an individual's specificity never loses the reasoning
-  that applied to its more general types — we consult the genl closure at match
-  time rather than materializing supertype facts."
+  Matching is *type-aware*: a unary type predicate is matched over the subtype closure,
+  so an antecedent `(animal ?x)` is satisfied by a stored `(dog Muffet)`.  See
+  docs/inference.md."
   (:require [clojure.set :as set]
             [clojure.string :as str]
             [clojure.walk :as walk]
@@ -84,12 +82,10 @@
 (defn- occurs?
   "Does variable `v` occur in `x`, resolving `x`'s variables through `bindings`?  The
   guard `unify-var` needs before binding `v` to `x`: without it, unifying `?x` with
-  `(f ?x)` builds the cyclic binding `{?x (f ?x)}`, and `substitute` — which assumes
-  acyclic bindings — loops on it.  Resolves each variable inline rather than
-  substituting `x` whole first, so it needs no forward reference to `substitute` and
-  stops at the first occurrence.  Terminates because every prior binding was itself
-  occurs-checked, so `bindings` is acyclic.  A `(Quote X)` form holds no occurrence,
-  since `unify` reads its variables as constants."
+  `(f ?x)` builds the cyclic binding `{?x (f ?x)}`, and `substitute` loops on it.  Resolves
+  each variable inline rather than substituting `x` whole first, so it stops at the first
+  occurrence, and terminates because every prior binding was itself occurs-checked.  A
+  `(Quote X)` form holds no occurrence."
   [v x bindings]
   (cond
     (sx/variable? x)     (or (= v x)
@@ -174,9 +170,7 @@
   variable it passed through, which the cut drops, so resolving them first is wasted.
 
   `bindings` itself when it is already the answer: every key one of `vars` (a set) and
-  every value an atom that is not a variable, which `substitute` hands back as it is.
-  Most lookup answers are, and rebuilding each as a new map cost an ask over a transitive
-  predicate a fifth of its time."
+  every value an atom that is not a variable, which `substitute` hands back as it is."
   [bindings vars]
   (if (and (set? vars)
            (reduce-kv (fn [_ k v]
@@ -581,12 +575,10 @@
 (defn rule-believed?
   "May the rule at `handle` chain: is it believed?  A stored rule is not a believed one,
   and the rule index posts on storage, so both chainers filter through this (a derived
-  rule, docs/generators.md, leaves only when its licence does).  A sentex the TMS holds no
-  node for is available, not disbelieved; for a rule that arm is defence, since
-  `core/assert-inert` refuses a rule no entry point premised, and a wrong answer would
-  silently stop a rule firing.  An inert rule is believed
-  and kept from firing by its `:engines` alone (`rules/forward-sentex?` /
-  `backward-sentex?`, docs/inference.md)."
+  rule leaves only when its licence does).  A sentex the TMS holds no node for is
+  available, not disbelieved; for a rule that arm is defence, since `core/assert-inert`
+  refuses a rule no entry point premised.  An inert rule is believed and kept from firing
+  by its `:engines` alone (`rules/forward-sentex?` / `backward-sentex?`)."
   [kb handle]
   (let [tms (reasoning/tms kb)]
     (or *belief-blind*
@@ -2733,14 +2725,14 @@
                                           m c))
                                 {} comps)]
                   (when (seq m) m))
-          ;; the argument lists a candidate of functor `f` may be probed under, `args`
-          ;; first — the generalization of the symmetric mirror, memoized per functor so
-          ;; a posting of one functor over many contexts builds them once.
           ;; the argument lists the compounds below the literal are probed in
           ;; (`nested-probes`), `args` first; nil when no compound holding a variable
           ;; permutes
           nested (let [ns (nested-probes kb sentence)]
                    (when (next ns) (mapv #(vec (rest %)) ns)))
+          ;; the argument lists a candidate of functor `f` may be probed under, `args`
+          ;; first — the generalization of the symmetric mirror, memoized per functor so
+          ;; a posting of one functor over many contexts builds them once
           alt-args (volatile! {})
           args-for (fn [f]
                      (or (get @alt-args f)
@@ -2848,8 +2840,9 @@
                  (when-let [stored (admit h)]
                    (when prof? (vswap! unifs inc))
                    (let [;; every arrangement, not the first that answers: a pattern with
-                         ;; Two variable arguments bind one stored fact twice and differently; `distinct` collapses a
-                         ;; palindrome arrangement to one.
+                         ;; two variable arguments binds one stored fact twice and
+                         ;; differently, and `distinct` collapses a palindrome arrangement
+                         ;; to one.
                          f' (some-> (sx/body stored) first)
                          n  (count (args-for f'))
                          bs (into [] (comp (keep #(order stored %)) (distinct))
@@ -3446,11 +3439,9 @@
                 (into base (sort (disj (set/intersection declaring supers) pred))))))))
 
 ;; ---- the argument-constraint chokepoint ---------------------------------
-;; Two instance-level constraints are looked up: `arg` (one position) and `argAndRest` (a position and
-;; every later one). The other spellings are sugar whose forward rules store them (core.txt's for the
-;; `argN` projections, the shared interface rule in interface-rules.txt for `args`). The
-;; type-level (`genlArg`, `argsGenl`, `argAndRestGenl`) and quoted (`quotedArg`) twins come back on the
-;; same entries under their own `:kind`.
+;; Two instance-level constraints are looked up: `arg` and `argAndRest`.  The other
+;; spellings are sugar whose forward rules store them, and the type-level and quoted twins
+;; come back on the same entries under their own `:kind`.  docs/argtypes.md.
 
 (def arg-constraint-kinds
   "Per declaration functor, the `:kind` its entries carry and its shape: `:at` types
@@ -3503,27 +3494,6 @@
   (when (and (integer? n) (pos? n))
     (filterv (fn [{:keys [from to]}] (and (<= from n) (or (nil? to) (<= n to))))
              (arg-constraints kb pred context))))
-
-(defn arg-admits-fn
-  "A predicate `(fn [x position] …)`: does every type the instance-level declarations
-  `arg-constraints-at` answers for `pred`'s `position` (0-based) from `context` admit term
-  `x`?  A type admits a term unless the term holds a believed type `context` sees as
-  disjoint from it, so an untyped term is admitted, as `assert` admits it, and nothing is
-  concluded from the declaration.  Each term's types are read once per returned fn, and
-  only at a position some declaration types: an undeclared position admits every term."
-  [kb pred context]
-  (let [tax   (reasoning/taxonomy kb)
-        types (memoize
-               (fn [n]
-                 (into #{} (comp (filter #(= :instance (:kind %))) (map :type))
-                       (arg-constraints-at kb pred context (inc n)))))
-        held  (memoize (fn [x] (into [] (comp (map #(nm/functor (:sentence %))) (distinct))
-                                     (type-memberships kb x context))))]
-    (fn [x position]
-      (let [ts (types position)]
-        (or (empty? ts)
-            (let [hs (held x)]
-              (not-any? (fn [t] (some #(tax/disjoint? tax % t context) hs)) ts)))))))
 
 ;; ---- backward chaining --------------------------------------------------
 ;; goal-key and planned-antecedents are shared by the goal-stack machine here and the node engine
@@ -3711,9 +3681,8 @@
                           (substitute (second step) bindings) bindings)))
 
 ;; ---- scope markers on the goal stack -------------------------------------
-;; The loop guard belongs to a goal's derivation path, not its frame: a marker behind the antecedents
-;; restores the `:seen` scope where the subtree ends, so a later conjunct repeating the goal-key is
-;; not refused (`[(anc Tom ?y) (anc Tom ?z)]`).
+;; A marker behind the antecedents restores the `:seen` scope where the subtree ends, so a
+;; later conjunct repeating the goal-key is not refused (`[(anc Tom ?y) (anc Tom ?z)]`).
 
 (defn- ->scope-marker [seen] [::scope seen])
 (defn- scope-marker? [g] (and (vector? g) (= ::scope (first g))))
@@ -3727,11 +3696,21 @@
 (defn- defeat-marker? [g] (and (vector? g) (= ::defeat (first g))))
 (defn- marker-goal    [g] (second g))
 
+;; ---- argument convictions on the goal stack ------------------------------
+;; A marker behind the antecedents checks the rule's conclusion where it becomes ground, as
+;; the forward chainer checks the conclusion where it places it. It sits behind the guard
+;; and the defeat marker, inside the scope, and is pushed when the conclusion's predicate
+;; carries an argument declaration (`:constrained?` of `:conclusion-check`) or the head
+;; match leaves the functor variable, so the execution-time check decides.
+
+(defn- ->conviction-marker [consequent] [::conviction consequent])
+(defn- conviction-marker? [g] (and (vector? g) (= ::conviction (first g))))
+(defn- marker-conclusion [g] (second g))
+
 ;; ---- answers belief has already decided against -------------------------
-;; The proving levels agree with belief: a conclusion the JTMS holds defeated is not re-derived through
-;; a rule, including a defeated premise reached by another route. Only `defeated`; `blocked` is swept and
-;; `superseded` is rewritten before any prover runs. The stored-fact leaf is already filtered by
-;; `matches-visible`. See docs/inference.md, "Answers belief has already decided against".
+;; The proving levels agree with belief: a conclusion the JTMS holds defeated is not
+;; re-derived through a rule, including a defeated premise reached by another route.  See
+;; docs/inference.md, "Answers belief has already decided against".
 
 (defn defeated-index
   "What the backward chainers filter a rule-expanded answer against: `{:standing
@@ -3837,13 +3816,13 @@
   `solutions` so far) under `bounds`, a map of optional caps (nil runs to completion):
     :deadline `System/nanoTime` instant   :max-results   :max-depth   :max-term-growth
     :leaf-solver (see `leaf-solutions`)   :est-override (see `planned-antecedents`)
-    :truncated   an atom set true when `:max-depth` refuses a rule whose consequent unifies
+    :truncated   a `:max-depth` cut flag   :conclusion-check `checks/conclusion-check`'s pair
   Returns `{:solutions <vector> :status <kw> :stack <frames>}`; `:status` is `:complete`
   (`:stack` empty), else `:timeout` or `:capped` with a non-empty `:stack` to resume from;
   a leaf the deadline stops inside goes back marked `:unbounded-leaf?`."
   [kb rules-fn context
    {:keys [deadline max-results max-depth max-term-growth leaf-solver est-override truncated
-           head-reader]}
+           head-reader conclusion-check]}
    stack solutions]
   ;; One search scope per segment (`observe/with-search-scope`); the loop is eager, as the macro needs.
   ;; `prove-seq` opens a scope per call, which is sound because a query writes nothing. The defeated set is
@@ -3911,6 +3890,19 @@
                               :answer-vars answer-vars :names names :term-base term-base}))
                      solutions)
 
+              ;; the rule's conclusion is ground, and the forward chainer would hold it
+              ;; inert for an argument conviction: the answer is not produced, as a
+              ;; defeated answer is not
+              (conviction-marker? (first goals))
+              (recur (if (and conclusion-check
+                              ((:convicted? conclusion-check)
+                               (substitute (marker-conclusion (first goals)) bindings)))
+                       stack
+                       (conj stack {:goals (rest goals) :bindings bindings :seen seen
+                                    :depth depth :answer-vars answer-vars :names names
+                                    :term-base term-base}))
+                     solutions)
+
               ;; the expanded goal's subtree ends here: the conjuncts still queued behind
               ;; it are siblings, not descendants, and answer under the scope it started in
               (scope-marker? (first goals))
@@ -3976,7 +3968,15 @@
                                             :let [{:keys [antecedents consequent guard]}
                                                   (freshen-rule rule names)]
                                             [b head-step] (rule-head-matches kb g consequent bindings context
-                                                                             head-reader)]
+                                                                             head-reader)
+                                            :let [f (nm/functor (substitute consequent b))
+                                                  ;; the push-time presence check, asked of
+                                                  ;; the conclusion the head match binds: a
+                                                  ;; functor still variable pays the marker,
+                                                  ;; so the execution-time check decides
+                                                  constrained? (and conclusion-check
+                                                                    (or (sx/variable? f)
+                                                                        ((:constrained? conclusion-check) f)))]]
                                         ;; pushed onto the front of `rest-goals` in reverse, so a step costs this rule's goals only
                                         {:goals    (into rest-goals
                                                          (rseq
@@ -3990,7 +3990,12 @@
                                                               ;; is asked about its answer
                                                               (cond-> defeatable?
                                                                 (conj (->defeat-marker g)))
-                                                              ;; behind both: the scope is
+                                                              ;; behind the guard and the defeat
+                                                              ;; marker, so an answer already
+                                                              ;; refused is not checked again
+                                                              (cond-> constrained?
+                                                                (conj (->conviction-marker consequent)))
+                                                              ;; behind all three: the scope is
                                                               ;; restored once this rule's own
                                                               ;; subtree is finished with it
                                                               (conj (->scope-marker seen)))))

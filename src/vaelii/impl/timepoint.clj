@@ -1,11 +1,16 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.timepoint
-  "The six point terms of a temporal thing (`StartFn` … `LatestEndFn`), and
-  `constraints-over`, the point network's node-set reader: the order the terms fix among
-  themselves, carrying no support.  See docs/time.md, \"The points of a temporal thing\"."
+  "The six point terms of a temporal thing (`StartFn` … `LatestEndFn`), and the point
+  network's two readers.  The KB-reading reader reads the believed memberships and the
+  symbol things among its nodes.  `moment-constraints` equates a covered symbol's six
+  points with it, the pair carrying the membership's handle.  `extent-constraints` orders
+  an uncovered thing's start before its end, the pair carrying the `arg` declarations that
+  read its points.  `constraints-over` is the node-set reader for the order the terms fix.
+  See docs/time.md, \"The points of a temporal thing\"."
   (:require [clojure.set :as set]
             [vaelii.impl.datetime :as dt]
+            [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]))
 
 (def point-functions
@@ -102,22 +107,109 @@
    [:earliest-start :earliest-end false] [:latest-start :latest-end false]])
 
 (defn- thing-edges
-  "The order among `x`'s points, over the ones in `present`."
-  [x present]
+  "The order among `x`'s points, over the ones in `present`.  `extent?` adds `S < E` for a
+  symbol thing; the KB-reading arity leaves it to the `:fn` narrowing, whose pair carries
+  the support."
+  [x present extent?]
   (for [[lo hi s] thing-order
         :let [a (point lo x) b (point hi x)]
-        :when (and (present a) (present b))]
+        :when (and (present a) (present b))
+        :when (or extent? (not (and (symbol? x) (= :start lo) (= :end hi))))]
     [a b (if s strict weak)]))
 
-(defn- moment?
-  "Does the term `x` name a moment by its spelling — an `(InstantFn …)` term or a point?"
+(defn moment-term?
+  "Does the term `x` name a moment by its shape — an `(InstantFn …)` term or a point?  A
+  term's shape is its content.  A symbol's moment status is a believed `time_point`
+  membership, which `moment-memberships` reads."
   [x]
   (or (point-term? x) (dt/instant-term? x)))
 
+(defn- node-things
+  "The things the point terms among `nodes` belong to, transitively for a point of a
+  point."
+  [nodes]
+  (let [extended (into (set nodes)
+                       (mapcat #(take-while point-term? (iterate thing-of (thing-of %))))
+                       nodes)]
+    (into #{} (keep thing-of) extended)))
+
+(defn- symbol-memberships
+  "`{symbol #{handle}}` for each symbol a believed `(pred ?x)` membership visible from
+  `context` covers, from one read of the memberships."
+  [kb context pred]
+  (reduce (fn [m [h b]]
+            (let [x (get b '?x)]
+              (if (symbol? x) (update m x (fnil conj #{}) h) m)))
+          {} (res/matches-visible kb (list pred '?x) context)))
+
+(defn moment-memberships
+  "`{symbol #{handle}}` for each symbol a believed `time_point` membership visible from
+  `context` covers, from one read of the memberships."
+  [kb context]
+  (symbol-memberships kb context 'time_point))
+
+(defn moment-symbols
+  "The symbols a believed `time_point` membership visible from `context` covers."
+  [kb context]
+  (into #{} (keys (moment-memberships kb context))))
+
 (defn- moment-edges
-  "Each point of the moment `m` in `present`, equal to `m`."
+  "Each point of the term moment `m` in `present`, equal to `m`."
   [m present]
   (for [w (vals point-functions) :let [p (point w m)] :when (present p)] [p m same]))
+
+(defn moment-constraints
+  "The equalities a believed `time_point` membership visible from `context` puts in the
+  point network, as `{:net … :support …}` in the point algebra's relations, or nil.  Each
+  of a covered symbol's six points equals the symbol, and the membership's handle supports
+  the pair, so a retraction withdraws what an entailment through the equality licensed.
+  `covered` is `moment-memberships`' read."
+  [covered]
+  (let [ms (for [[x hs] covered, h hs] [h x])]
+    (when (seq ms)
+      (reduce (fn [acc [h m]]
+                (reduce (fn [acc w]
+                          (let [p (point w m)]
+                            (-> acc
+                                (update-in [:net [p m]] (fnil conj #{}) :equal)
+                                (update-in [:net [m p]] (fnil conj #{}) :equal)
+                                (update-in [:support [p m]] (fnil conj #{}) h)
+                                (update-in [:support [m p]] (fnil conj #{}) h))))
+                        acc (vals point-functions)))
+              {:net {} :support {}}
+              ms))))
+
+(defn- extent-declarations
+  "The handles of the `(arg StartFn 1 temporal)` and `(arg EndFn 1 temporal)` declarations
+  visible from `context`: what a symbol thing's assumed extent reads.  Empty for a context
+  that sees neither."
+  [kb context]
+  (into #{}
+        (mapcat (fn [f] (map first (res/matches-visible kb (list 'arg f 1 'temporal) context))))
+        '[StartFn EndFn]))
+
+(defn extent-constraints
+  "The extent each symbol thing among `nodes` no believed `time_point` membership covers
+  puts in the point network: `(StartFn X) < (EndFn X)`, as `{:net … :support …}` in the
+  point algebra's relations, or nil when there is none.  Both directions of the pair carry
+  the handles of the `(arg StartFn 1 temporal)` and `(arg EndFn 1 temporal)` declarations
+  visible from `context` and of each believed `(temporal X)` membership of the thing.
+  `covered` is `moment-memberships`' read."
+  [kb context nodes covered]
+  (let [decls (extent-declarations kb context)
+        xs    (filter #(and (symbol? %) (not (contains? covered %))) (node-things nodes))]
+    (when (seq xs)
+      {:net (reduce (fn [net x]
+                      (add-edge net [(point :start x) (point :end x) strict]))
+                    {} xs)
+       :support (reduce (fn [m x]
+                          (let [hs (into decls
+                                         (map first)
+                                         (res/matches-visible kb (list 'temporal x) context))]
+                            (cond-> m
+                              (seq hs) (assoc [(point :start x) (point :end x)] hs
+                                              [(point :end x) (point :start x)] hs))))
+                        {} xs)})))
 
 (defn- calendar-edges
   "Each calendar moment in `present` ordered against the next one in its frame by its
@@ -146,25 +238,34 @@
               [p q (cond-> (if (moment q) strict weak) (= :end (side-of (first p))) rseq)]))]
     e))
 
-(defn constraints-over
-  "The constraints the point terms among `nodes` fix, as `{:net … :support {}}` in the
-  point algebra's relations, or nil when they fix none.  Each thing any of whose points
-  is a node brings its start and end in, and each moment any of whose points is a node
-  brings itself in, transitively for a point of a point.  A bounded point of an
-  `open-functions` application brings its argument in."
-  [nodes]
+(defn- constraints-over*
+  "`constraints-over`'s body.  `extent?` adds `S < E` for each symbol thing; the
+  KB-reading arity leaves that pair to the calculus's `:fn` narrowing, whose pair carries
+  the declarations the extent rests on."
+  [nodes extent?]
   (let [nodes   (into (set nodes)
                       (mapcat #(take-while point-term? (iterate thing-of (thing-of %))))
                       nodes)
         {moments true things false}
-        (group-by moment? (into #{} (keep thing-of) nodes))
+        (group-by moment-term? (into #{} (keep thing-of) nodes))
         present (-> nodes
                     (into moments)
                     (into (mapcat #(vector (point :start %) (point :end %))) things))
         present (into present (keep #(let [[k w] (open-side %)] (when (= :bound k) w))) present)
-        edges   (concat (mapcat #(thing-edges % present) things)
+        edges   (concat (mapcat #(thing-edges % present extent?) things)
                         (mapcat #(moment-edges % present) moments)
                         (calendar-edges present)
                         (open-edges present))]
     (when (seq edges)
-      {:net (reduce add-edge {} edges) :support {}})))
+      {:net (reduce add-edge {} edges)})))
+
+(defn constraints-over
+  "The constraints the point terms among `nodes` fix, as `{:net …}` in the point algebra's
+  relations, or nil when they fix none.  Each thing any of whose points is a node brings
+  its start and end in, each term moment brings itself in, and a bounded point of an
+  `open-functions` application brings its argument in.  The three-argument arity adds no
+  `S < E` for a symbol thing: the calculus's `:fn` narrowing adds that pair, with the
+  handles of the declarations and the membership it rests on.  The one-argument arity
+  reads no KB and gives every symbol thing extent."
+  ([nodes] (constraints-over* nodes true))
+  ([_kb _context nodes] (constraints-over* nodes false)))

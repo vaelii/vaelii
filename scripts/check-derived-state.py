@@ -138,10 +138,7 @@ COVERED_FILES: set[str] = {"decide/arity.clj"}
 
 # `row id -> why it has no `:covered-by` yet`.  Same shrink-only rule as HOLDS_CONTENT: an
 # entry naming a row that declares `:covered-by`, or a row outside COVERED_FILES, fails.
-COVERAGE_OWED: dict[str, str] = {
-    "N3": "unmeasured: the recompute-at-read replacement has not been timed",
-    "N8": "unmeasured: the recompute-at-read replacement has not been timed",
-}
+COVERAGE_OWED: dict[str, str] = {}
 
 # The row whose entries are the beliefs; a row reading it, directly or through other
 # rows, reads belief.

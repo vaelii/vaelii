@@ -430,6 +430,16 @@
     (is (re-find #"class=\"g-edge g-genl\"" s) "which subsumption relation it is, as a class")
     (is (re-find #">genl</text>" s))))
 
+(deftest a-node-and-an-edge-name-the-drawing-position-the-script-matches-them-by
+  (let [ns (svg/row (nodes '[dog mammal]) 0 0 20)
+        s  (html (svg/scene {:nodes ns
+                             :edges [(assoc (svg/trim (first ns) (second ns))
+                                            :label 'genl :kind "g-genl"
+                                            :from 'dog :to 'mammal)]}))]
+    (is (re-find #"<metadata data-node=\"0\"></metadata>" s))
+    (is (re-find #"<metadata data-node=\"1\"></metadata>" s))
+    (is (re-find #"<metadata data-from=\"0\" data-to=\"1\"></metadata>" s))))
+
 (deftest a-both-ways-edge-has-a-head-at-each-end
   (let [ns (svg/row (nodes '[a b]) 0 0 40)
         s  (html (svg/scene {:nodes ns :edges [(assoc (svg/trim (first ns) (second ns))

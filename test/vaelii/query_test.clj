@@ -3,18 +3,9 @@
 (ns vaelii.query-test
   "`query` — the public entry point — and its one dial.
 
-  Everything here is about the *dial* and the *goal shape*, which is where the two ways
-  to get this wrong live.  `query` takes the same two goal shapes `prove` takes (a
-  sentence, or a vector of them that joins on shared variables) and reads one option,
-  `:max-depth`, that says how far to expand rules.  The combinations therefore form a
-  grid, and the tests below walk it: each goal shape at no depth, at a depth, and at a
-  depth that came from a dynamic binding rather than from `opts`.
-
-  What makes the grid worth walking rather than sampling is that a wrong cell does not
-  throw.  A goal shape the depth-0 path cannot join, or a depth the resolution misses,
-  produces an *empty answer* — indistinguishable, to a caller, from a KB that knows
-  nothing.  So the assertions are mostly agreement assertions: the same knowledge read
-  two ways has to come back the same, and `prove` is the second way."
+  The grid of goal shape x depth, and the agreement assertions that walk it: a wrong cell
+  answers empty rather than throwing, so the same knowledge read two ways has to come
+  back the same.  See docs/api.md, \"Contract notes: `query`\"."
   (:require [clojure.set :as set]
             [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
@@ -26,9 +17,7 @@
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
 
 ;; ---- goal shapes: a conjunction is answerable without a depth -------------
-;; A conjunction needs no rule to be a conjunction.  Both conjuncts below are stored
-;; facts, so this asks nothing of the rule graph — and it is the reading `query`'s own
-;; docstring calls the common case, most of a common-sense KB being facts and closures.
+;; A conjunction needs no rule to be a conjunction: both conjuncts below are stored facts.
 
 (tu/deftest-kb a-conjunctive-goal-answers-with-no-depth-at-all
   (tu/with-terms [parentOf dog Ann Bob Cid CxQ]
@@ -106,9 +95,6 @@
     (v/assert-rule kb [(list parentOf '?x '?y)] (list anc '?x '?y) CxQ
                    {:direction :backward})
     (let [goal (list anc Ann '?z)]
-      ;; The cross-engine sweep (`VAELII_QUERY_ENGINE`) sets `inference/*max-depth*` so
-      ;; `prove` can run on the node engine, and `query` does not read it: the answer here
-      ;; is the same in every configuration.
       (testing "with no depth the rule is not expanded"
         (is (= [] (vec (v/query kb goal CxQ))))
         (is (false? (v/query? kb goal CxQ)))
@@ -148,9 +134,7 @@
 
 (tu/deftest-kb a-key-query-does-not-read-is-refused-not-handed-to-the-engine
   ;; The node engine reads the keys it knows and ignores the rest, so an open key set here
-  ;; would let `{:max-deph 3}` answer facts-only with nothing to say a rule was never
-  ;; expanded — the silent-default failure every other entry point refuses.  The key set is the
-  ;; union of `query`'s own dial and the engine's, and it is public.
+  ;; would let `{:max-deph 3}` answer facts-only (docs/api.md, "Argument-shape contracts").
   (tu/with-terms [parentOf anc Ann Bob CxQ]
     (v/assert kb (list parentOf Ann Bob) CxQ)
     (v/assert-rule kb [(list parentOf '?x '?z)] (list anc '?x '?z) CxQ
@@ -282,12 +266,8 @@
         (is (= n4 n16) (str nm ": " n4 " leaf reads at 4 derivations, " n16 " at 16"))))))
 
 (tu/deftest-kb each-debugger-entry-point-accepts-what-it-actually-reads
-  ;; A key set wider than its entry point is the silent default one level in: `search-tree` runs
-  ;; under `:proof? true` and never reaches the portfolio path, and `compare-tacticians`
-  ;; sets the ordering per row — so `query`'s key set handed to either accepts a key the
-  ;; entry point then overwrites.  `{:strategy :cost}` at `compare-tacticians` is the one that
-  ;; reads worst: taken, discarded, and four rows come back under the default orderings
-  ;; as though the caller had named none.
+  ;; A key set wider than its entry point is the silent default one level in
+  ;; (docs/defenses.md, "The debugger reads take their own key set").
   (tu/with-terms [parentOf anc Ann Bob CxDbg]
     (v/assert kb (list parentOf Ann Bob) CxDbg)
     (v/assert-rule kb [(list parentOf '?x '?z)] (list anc '?x '?z) CxDbg
@@ -318,4 +298,14 @@
         (is (= [:cost] (mapv :tactician
                              (v/compare-tacticians kb goal CxDbg
                                                    {:max-depth 2 :tacticians [:cost]
-                                                    :node-budget 200 :max-ms 5000}))))))))
+                                                    :node-budget 200 :max-ms 5000})))))
+      ;; The inference sweep binds `*max-depth*` to 8 for every read, so the refusal a
+      ;; depthless debugger read makes is unreachable there; force the shipped nil, which
+      ;; is the state this assertion is about (`tu/with-shipped`).
+      (tu/with-shipped [#'inference/*max-depth*]
+        (testing "a depth is required, from opts or *query-options*"
+          (doseq [f [v/search-tree v/compare-tacticians]]
+            (is (= :no-depth-bound (:type (data f nil))) (str f))
+            (is (some? (binding [v/*query-options* {:max-depth 2}]
+                         (f kb goal CxDbg nil)))
+                (str f " reads the dynamic depth"))))))))

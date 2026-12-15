@@ -88,8 +88,8 @@
   (testing "the edge is the theory's, not the upper ontology's"
     (is (tu/holds-genl 'image_viewing 'event PCP))
     (is (not (tu/holds-genl 'image_viewing 'event 'CxUniverse))))
-  (testing "taking in an image is not placed acausal"
-    (is (not (tu/holds-genl 'image_viewing 'acausal_event PCP)))
+  (testing "taking in an image is causal, as every event is, and not acausal"
+    (is (tu/holds-genl 'image_viewing 'causal PCP))
     (is (not (tu/holds-genl 'image_viewing 'acausal PCP)))))
 
 (tu/deftest-kb a-user-context-under-cxtra-derives-able-of-image-viewing
@@ -100,7 +100,7 @@
     (testing "a context under the theory reads the ability and its event class"
       (is (tu/holds-ask (list 'able Viewer 'image_viewing) CxRoom))
       (is (tu/holds-ask (list 'able Viewer 'event) CxRoom))
-      (is (not (tu/holds-ask (list 'able Viewer 'acausal_event) CxRoom))))
+      (is (not (tu/holds-ask (list 'able Viewer 'acausal) CxRoom))))
     (testing "a context that does not see the theory concludes no such ability class"
       (doseq [ctx ['CxWell 'CxUniverse]]
         (is (not (tu/holds-ask (list 'able Viewer 'event) ctx))

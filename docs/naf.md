@@ -18,9 +18,12 @@
 ```
 
 `unknown` is negation as failure: `(unknown (flies Tweety))` holds exactly while the
-KB cannot derive `(flies Tweety)`. `thereExists` existentially quantifies its
-variable (or vector of variables) and **projects it out**: it produces no binding and
-is a test. It closes a variable off so `unknown` can negate an existential:
+KB cannot derive `(flies Tweety)`. An unmentioned predicate under `unknown` makes the goal
+hold, and `query-status`'s `:unmentioned` on that non-empty answer is what says so
+([troubleshooting.md](troubleshooting.md#a-query-answers-nothing)). `thereExists`
+existentially quantifies its variable (or vector of variables) and **projects it out**: it
+produces no binding and is a test. It closes a variable off so `unknown` can negate an
+existential:
 
 ```clojure
 (unknown (thereExists ?c (parentOf ?c Tom)))   ; "Tom has no known parent"

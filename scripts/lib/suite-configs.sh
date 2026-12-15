@@ -215,8 +215,9 @@ config_owed_for_path() {
     # `kb.clj` is also where `:tms` picks the network, the one read of that option
     src/vaelii/impl/kb.clj)              printf 'backends tms-reference' ;;
     # `recover` and `reindex` rebuild the belief and the index from whichever record
-    # store the run built, and the rebuilt index is whichever the pairing names; the
-    # import, the record surgery and the op log's store wrapper write through both
+    # store the run built.  The rebuilt index is whichever the pairing names.  The
+    # import, the record surgery, the summary family and the op log's store wrapper
+    # write through both
     src/vaelii/impl/memory.clj \
     |src/vaelii/impl/kv.clj \
     |src/vaelii/impl/recovery.clj \
@@ -224,6 +225,7 @@ config_owed_for_path() {
     |src/vaelii/impl/io/import.clj \
     |src/vaelii/impl/record_edit.clj \
     |src/vaelii/impl/oplog.clj \
+    |src/vaelii/impl/summary.clj \
     |src/vaelii/impl/types/sentex.clj \
     |src/vaelii/impl/protocols.clj \
     |src/vaelii/impl/capabilities.clj \

@@ -167,9 +167,9 @@
       (is (= #{} (:statuses (pair-row (assert-reference kb 'CxUniverse) a_kind z_kind)))))))
 
 (tu/deftest-kb compound-type-nodes-retain-the-reference-order-and-global-reads
-  (tu/with-terms [root_kind first_kind collectionFn Item]
+  (tu/with-terms [root_kind first_kind collection Item]
     (v/assert kb (list 'genl first_kind root_kind) 'CxUniverse)
-    (let [nat (list collectionFn Item)]
+    (let [nat (list collection Item)]
       (v/bulk-assert-facts! kb [(list 'genl nat first_kind)] 'CxUniverse)
       (let [audit (assert-reference kb 'CxUniverse)
             rd (#'v/audit-row-reads kb 'CxUniverse (#'v/instance-reads kb 'CxUniverse) nat)]

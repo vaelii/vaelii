@@ -169,13 +169,13 @@
 (deftest the-slot-rule-admits-only-the-test-jvms-memory-holds
   (with-repo
     (fn [dir]
-      ;; a 12S + 24P box, base 27, with 16 GiB held back and a 5g heap, so 6 GiB charged per test JVM
+      ;; a 12S + 24P box, base 27, with 16 GiB held back and a 5g heap, so 4.75 GiB charged per test JVM
       (doseq [[box available-gib running gib expected]
               [["memory to spare" 400 0 0 "27 18"]
-               ["a model server holds most of it" 64 0 0 "8 8"]
-               ["running JVMs still growing" 100 10 1 "5 5"]
-               ["running JVMs at their charge" 100 10 6 "14 14"]
-               ["none left" 10 0 0 "1 1"]]]
+               ["a model server holds most of it" 64 0 0 "10 10"]
+               ["running JVMs still growing" 100 10 1 "9 9"]
+               ["running JVMs at their charge" 100 10 6 "17 17"]
+               ["none left" 10 0 0 "3 3"]]]
         (is (= expected
                (slots dir {"TEST_MIN_JOBS" "" "VAELII_TEST_HEAP" "5g"}
                       (str (sysctl-stub {"nperflevels" 2 "perflevel0.logicalcpu" 12 "perflevel0.name" "Super"
@@ -213,8 +213,8 @@
         (is (= (str (* 6 1048576)) (claims 4 "memory_claims_kib"))
             "a live claim is charged its GiB less the footprint, and a gone pid's claim nothing")
         (is (= "0" (claims 12 "memory_claims_kib")) "a process past its claim is charged nothing")
-        ;; 100 GiB available, 16 held back, 6 GiB per test JVM: 14 JVMs, 13 beside the claim
-        (is (= "13" (claims 4 (str "available_kib() { echo " (* 100 1048576) "; }; memory_slots ''")))
+        ;; 100 GiB available, 16 held back, 4.75 GiB per test JVM: 17 JVMs, 16 beside the claim
+        (is (= "16" (claims 4 (str "available_kib() { echo " (* 100 1048576) "; }; memory_slots ''")))
             "the memory term subtracts the claims")))))
 
 (deftest a-suite-reads-the-memory-term-only-while-it-holds-mem-admit

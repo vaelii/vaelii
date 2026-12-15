@@ -11,6 +11,7 @@
             [vaelii.impl.disk.record-store :as drs]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.sentex :as sx]
+            [vaelii.impl.summary :as summary]
             [vaelii.test-util :as tu])
   (:import [java.io RandomAccessFile]
            [java.nio.channels FileChannel]))
@@ -160,7 +161,7 @@
       (let [kb (seed! (open dir))]
         (with-redefs [f/force! (fn [_ _] (throw (java.io.IOException. "EIO (simulated)")))]
           (is (= [:store-unusable :fsync-failed]
-                 (refusal #(drs/fsync (:records kb))))))
+                 (refusal #(drs/fsync (summary/unwrap (:records kb)))))))
         (is (= [:store-unusable :fsync-failed]
                (refusal #(v/assert kb '(dog Fido) 'CxUniverse)))
             "the next write is refused")
@@ -173,7 +174,7 @@
   (with-tmp
     (fn [dir]
       (let [kb        (seed! (open dir))
-            prov      (:provenance (:kinds (:records kb)))
+            prov      (:provenance (:kinds (summary/unwrap (:records kb))))
             read-slot f/read-slot]
         ;; the provenance kind's channels close under the store as the provenance write reads its
         ;; slot, as an interrupt on another thread would close them.  Closed before the

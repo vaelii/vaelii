@@ -13,6 +13,11 @@
 positional trie, the secondary roots, the rule index, the exception re-check index, the
 inverted term index, the term-name set beside it, and the taxonomy's supporter families.
 An eighth, the mint family, indexes the stored justifications of argument declarations.
+A ninth, the base-summary family, is the base's record bookkeeping rather than a query
+index. It holds the sum of the records' content digests per block of 1,024 handles, the
+content end and the record count, kept as the base writes (`vaelii.impl.summary`). A
+durable fork's mount compares it, and a fork's projection leaves it out
+([overlay.md](overlay.md#a-base-changed-below-its-end)).
 `KvIndexStore` holds the logic over a `KvBackend` substrate (see
 [storage.md](storage.md#the-index-is-written-once--kvbackend)), so a backend just says how a key, a counter, and a set live in a store; the one
 `IndexStore` that is not a `KvBackend` is `ColumnarIndexStore`, which implements the trie
@@ -80,7 +85,7 @@ ints and keywords keep their type. The whole layout:
 | `[:self-tuple :count [pred]]` | integer | how many ground positive binary self tuples `(pred a a)` are stored |
 | `[:self-tuple :children [pred]]` | set | the contexts that state such a tuple |
 | `[:self-tuple :handles [pred ctx]]` | set | the handles of those tuples stated in `ctx` |
-| `[:arity-binding :count [pred kind value]]` | integer | how many facts bind `pred`'s length as `kind` (`:exact`, `:min` or `:var`) to `value` (nil for `:var`) |
+| `[:arity-binding :count [pred kind value]]` | integer | how many facts bind `pred`'s length as `kind` (`:declared`, `:exact`, `:min` or `:var`) to `value` (nil for `:var`) |
 | `[:arity-binding :children [pred kind value]]` | set | the contexts that state such a fact |
 | `[:arity-binding :handles [pred kind value ctx]]` | set | the handles of those facts stated in `ctx` |
 | `[:arity-binding-kinds pred]` | set | the `[kind value]` of every `:arity-binding` node of `pred` (pairs, not handles) |
@@ -106,6 +111,9 @@ ints and keywords keep their type. The whole layout:
 | `[:mint-in :children []]` | set | the contexts holding a filed mint |
 | `[:mint-in :handles [ctx]]` | set | the handles of the mints filed in `ctx` |
 | `[:mint-rules]` | set | the `[kind handle]` of every stored rule of `kv/mint-rules` (pairs, not handles) |
+| `[:base-summary b]` | long | the sum of the content digests of the records at handles in block `b` (1,024 handles) |
+| `[:base-summary :end]` | long | one above the highest handle a record was stored at |
+| `[:base-summary :count]` | long | how many records the summary folded in |
 
 The registry's `:shape` ([below](#the-index-family-registry)) says which families keep
 explicit counters: the positional trie and the count tries, because a node's count
@@ -751,10 +759,11 @@ answer it, since a positive fact's path carries no length.
 
 ### The arity bindings
 
-A stored fact binds a relation's length: `(arity P n)`, an exact-arity class membership, a
-variable-arity class membership (`variable_arity`, its two specializations, or the three
-`unbounded_arity` kinds), or `(arityMin P m)` (`sx/arity-binding`). Each enters
-the count trie `:arity-binding` under the node `[P kind value]`, the context last. Two
+A stored fact binds a relation's length: `(arity P n)` (`:declared`), an exact-arity class
+membership (`:exact`), a variable-arity class membership (`variable_arity`, its two
+specializations, or the three `unbounded_arity` kinds; `:var`), or `(arityMin P m)`
+(`:min`) (`sx/arity-binding`). Each enters the count trie `:arity-binding` under the node
+`[P kind value]`, the context last. Two
 levels sit above the node: `[:arity-binding-kinds P]` lists the `[kind value]` of P's
 nodes, and `[:arity-bound]` every predicate holding one. The index write posts all three
 from the sentence in hand (`kv/fact-nodes`, `binding-adds`, `binding-retires`): a kind
@@ -762,7 +771,8 @@ enters with its node's first handle and leaves with its last, read off the node'
 before the write, and a predicate enters `[:arity-bound]` with its first kind and leaves
 with its last. `arity/relation-length` reads a predicate's kinds and its bindings in
 every context here (`reads/as-stored-arity-binding-kinds`,
-`as-stored-arity-bindings-global`), the arity pairs read the CxUniverse copies
+`as-stored-arity-bindings-global`), `arity/declared-length` reads them in the reader's
+ancestor set (`as-stored-arity-bindings`), the arity pairs read the CxUniverse copies
 (`as-stored-arity-bindings`), and the lengths stored above a type probe `[:arity-bound]`
 once per type they read (`reads/stored-arity-bound?`), so no binding record is read and
 recover rebuilds no list of them.

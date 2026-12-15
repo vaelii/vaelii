@@ -30,7 +30,11 @@
             [vaelii.impl.chain :as chain]
             [vaelii.impl.duration :as dur]
             [vaelii.impl.interval :as iv]
+            [vaelii.impl.jtms :as jtms]
+            [vaelii.impl.provers :as provers]
+            [vaelii.impl.recheck :as recheck]
             [vaelii.impl.stp :as stp]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
 
 ;; A fresh KB per test: the upper layer and all three opt-in provers registered.  The
@@ -813,3 +817,33 @@
   (tu/with-terms [mammal dog cat]
     (is (= read-all (forward-reads kb [(list 'genl dog mammal) (list 'genl cat mammal)]
                                    (list 'minCommonGenl mammal dog cat) mammal)))))
+
+(tu/deftest-kb a-re-decided-computed-literal-is-solved-once-for-every-firing
+  (tu/with-terms [tmpwff]
+    (let [c 'CxUniverse
+          n 12
+          xs (mapv (fn [_] (tu/tmp-ind "X")) (range n))
+          rule (tu/fwd [(list 'formula '?x) (list 'wff_expression '?x)] (list tmpwff '?x))]
+      (v/assert kb rule c)
+      (doseq [x xs]
+        (v/assert kb (list 'formula x) c)
+        (v/assert kb (list 'wff_expression x) c))
+      (let [rh (v/handle-of kb rule c)
+            cands (set (jtms/dependents (reasoning/tms kb) rh))
+            goals (atom [])
+            orig provers/solve-goal]
+        (is (= n (count (v/ask kb (list tmpwff '?x) c))) "the rule fired once per individual")
+        (is (<= n (count cands)) "the firings the pass re-decides")
+        (with-redefs [provers/solve-goal
+                      (fn [kb goal ctx]
+                        (let [sols (orig kb goal ctx)]
+                          (swap! goals conj goal)
+                          sols))]
+          (is (empty? (recheck/exception-blocked-set kb {} cands))
+              "no firing is blocked"))
+        (let [mine (filter (fn [g] (and (seq? g) (contains? '#{formula wff_expression} (first g))))
+                           @goals)]
+          (is (seq mine) "the re-check asked the computed antecedents")
+          (is (every? (fn [[_ calls]] (= 1 calls)) (frequencies mine))
+              (str "the re-check solved one literal once per firing: "
+                   (into {} (frequencies mine)))))))))

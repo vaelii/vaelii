@@ -66,6 +66,13 @@ completes a disjointness, asymmetry or functionality clash, is stored, and the s
 places it as a nogood ([nmtms.md](nmtms.md#1-order-independence)). `check` reports the
 lot without storing → [api.md](api.md).
 
+Nothing at `assert` or in `check` reports an undeclared predicate: every new predicate's
+first assertion is a name nothing else mentions yet, so an assert-side advisory would
+fire on correct input. The read side names the gap instead. `query-status` and `why-not`'s
+sentence arity report an unmentioned predicate, and `ask-within` / `prove-within` carry
+the same key on their first step
+([troubleshooting.md](troubleshooting.md#a-query-answers-nothing)).
+
 **A contradictory pair coexists.** Two `:default` claims that rebut each other both stay
 believed and are reported as a represented dilemma by `contradictions`; the engine
 arbitrates nothing on its own. Insertion-time integrity is not the model —

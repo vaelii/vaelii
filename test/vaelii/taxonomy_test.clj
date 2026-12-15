@@ -81,6 +81,18 @@
     (is (= '#{low} (ends above true '[a b low])))
     (is (= '#{a b} (ends above false '[a b low])))))
 
+(deftest walk-hits-finds-a-target-through-a-cycle-and-keeps-out-a-pruned-branch
+  (let [walk @#'tax/walk-hits?
+        nbrs {::a #{::b} ::b #{::c} ::c #{::a}}]
+    (testing "a chain reaches its end"
+      (is (true? (walk ::a nbrs #(contains? % ::c) nil))))
+    (testing "a cycle terminates, and a target inside it is found"
+      (is (true? (walk ::a nbrs #(contains? % ::a) nil))))
+    (testing "an unreachable target is false"
+      (is (false? (walk ::c nbrs #(contains? % ::d) nil))))
+    (testing "a neighbour keep? prunes is never visited, so what lies past it is not found"
+      (is (false? (walk ::a nbrs #(contains? % ::c) #{::a}))))))
+
 (deftest max-specs-keeps-a-child-that-has-a-second-parent-outside-the-neighbours
   ;; `c1` is also a subtype of `other`, which is no neighbour of `hub`
   (let [t (tax/create-taxonomy)]
@@ -358,6 +370,14 @@
       (tax/refresh-beliefs t #{1 2 4})                  ; cat (#3) out
       (is (not (tax/disjoint? t 'dog 'cat)))
       (is (tax/disjoint? t 'dog 'fish)))))
+
+(deftest separation-moves-names-the-diachronic-type-and-each-partner-that-moved
+  (let [old   [#{} {} {} #{} {'dog #{'mammal} 'rock #{'mineral}} {} {} #{}]
+        new   [#{} {} {} #{} {'dog #{'animal} 'rock #{'mineral}} {} {} #{}]
+        moves (tax/separation-moves old new)]
+    (is (= '#{dog mammal animal} moves) "the type and both ends of the pair that moved")
+    (is (not (contains? moves 'rock)) "an unchanged diachronic type does not move")
+    (is (not-any? set? moves) "a partner set is not a type")))
 
 (deftest unmarking-a-metatype-takes-its-members-handles-with-it
   ;; Unmarking retires supporters the caller never named: every member's, then the mark's.
@@ -952,8 +972,6 @@
     ;; so defeating one of them must leave the other standing rather than clear `relP`
     [:inverse relP relQ]
     [:inverse relP relR]
-    [:arity relP 2]
-    [:arity relQ 3]
     [:metatype meta_m]
     [:member meta_m d_a]
     [:member meta_m d_b]])
@@ -963,7 +981,6 @@
     :disjoint (tax/add-disjoint t a b h ctx)
     :prop     (tax/mark-prop t a b h ctx)
     :inverse  (tax/add-inverse t a b h ctx)
-    :arity    (tax/add-arity t a b h ctx)
     :metatype (tax/mark-disjoint-metatype t a h ctx)
     :member   (tax/add-metatype-member t a b h ctx)))
 
@@ -972,7 +989,6 @@
     :disjoint (tax/del-disjoint! t a b h)
     :prop     (tax/unmark-prop! t a b h)
     :inverse  (tax/del-inverse! t a b h)
-    :arity    (tax/del-arity! t a b h)
     :metatype (tax/unmark-disjoint-metatype! t a h)
     :member   (tax/del-metatype-member! t a b h)))
 
@@ -980,7 +996,7 @@
   "Every answer the flat caches give, so the oracle compares the whole derived surface
   rather than the one entry a driver step happened to touch."
   [:disjoint :disjoint-index :disjoint-metatypes :metatype-members
-   :props :inverse :arity :cache-ctxs])
+   :props :inverse :cache-ctxs])
 
 (defn- flat-cache-oracle
   "What the flat caches must hold under `believed`: the **unconditional** reconcile of

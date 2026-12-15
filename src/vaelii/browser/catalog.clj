@@ -798,7 +798,7 @@
                   {})
       :starter  (let [kb (open!)]
                   (progress! {:phase :ontology :done 0 :note "the shipped schema"})
-                  (starter/load-into kb)
+                  (starter/load-into-cached kb (starter/dump-root))
                   {})
       :generated (generate/load-into (open!) params {:on-progress progress!})
       :corpus   (let [kb (open!)]

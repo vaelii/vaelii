@@ -60,15 +60,14 @@
 ;; ---- levels 3 and 4: the genlCx fan-out ----------------------------
 ;;
 ;; Catches: an eager walk of the context up-closure at EITHER of its two call sites.
-;; They are separate code — level 3 fans out itself (`levels.clj:185`) because it must
-;; skip the subtype walk that level 4 adds, and level 4 inherits `res/matches-visible`
-;; (`resolution.clj:180`) — so the test runs both, and a mutation of one is not masked by
-;; the other still being lazy.
+;; They are separate code — `levels/level-3` fans out itself because it must skip the
+;; subtype walk that level 4 adds, and level 4 inherits `res/matches-visible` — so the
+;; test runs both, and a mutation of one is not masked by the other still being lazy.
 ;;
-;; The pre-existing coverage (levels_test.clj:252) reaches neither: its fixture puts
-;; every fact in ONE context, so the fan-out has a single branch and eager and lazy
-;; are indistinguishable.  Here the goal is visible from forty contexts, every one of
-;; which would answer it, so a lazy walk stops at the first.
+;; `levels_test`'s `escalate-stops-at-the-cheapest-level-that-answers` cannot tell them
+;; apart: its fixture puts every fact in ONE context, so the fan-out has a single branch
+;; and eager and lazy are indistinguishable.  Here the goal is visible from forty
+;; contexts, every one of which would answer it, so a lazy walk stops at the first.
 
 (tu/deftest-kb one-result-expands-one-context-not-the-whole-up-closure
   (tu/with-terms [parentOf Tom CxSub]
@@ -98,7 +97,7 @@
 
 ;; ---- level 4: the genl subtype fan-out ----------------------------------
 ;;
-;; Catches: `res/match-pattern` (resolution.clj:168) using `clojure.core/mapcat` over
+;; Catches: `res/match-pattern` using `clojure.core/mapcat` over
 ;; the spec closure.  It needs a fixture of its own because `match-pattern` fans out
 ;; only for a UNARY goal — query a binary one and this branch is never entered.
 
@@ -187,7 +186,7 @@
 
 ;; ---- level 2: the symmetric mirror --------------------------------------
 ;;
-;; Catches: `res/raw-match` (resolution.clj:153) using `concat` instead of `lazy-cat`.
+;; Catches: `res/raw-match` using `concat` instead of `lazy-cat`.
 ;; The mirrored probe of a symmetric predicate is a second full index lookup, and the
 ;; `seen` set that dedupes it realizes *every* direct hit to build itself — so an
 ;; eager mirror charges a consumer answered by the direct probe for both.
@@ -208,11 +207,11 @@
 
 ;; ---- level 5: the transitive closure ------------------------------------
 ;;
-;; Catches: `levels/level-5` (levels.clj:206) using `concat` instead of `lazy-cat`.
-;; Its docstring concedes that a closure has no partial answer — computing one link
-;; computes the fixpoint — and claims level 4's stored matches "stream first and
-;; answer alone if they suffice".  That claim is what makes the concession tolerable,
-;; and nothing tested it: level 5 was tested for content only.
+;; Catches: `levels/level-5` using `concat` instead of `lazy-cat`.  Its docstring
+;; concedes that a closure has no partial answer — computing one link computes the
+;; fixpoint — and claims level 4's stored matches "stream first and answer alone if they
+;; suffice".  That claim is what makes the concession tolerable, and this test asserts
+;; it.
 ;;
 ;; `provers/solve-goal-with` is the right probe point because it is not itself lazy at the
 ;; top — it filters for a complete prover and, finding one, calls its `solve`
@@ -237,13 +236,12 @@
 
 ;; ---- escalate ------------------------------------------------------------
 ;;
-;; Catches a REAL BUG, now fixed in levels.clj:263.  `escalate` climbed with
-;; `(first (keep f (range floor 8)))`, and `(range 2 8)` is a **chunked** seq: `keep`'s
-;; chunked path runs `f` over the whole chunk before yielding anything, so a goal
-;; answered at level 2 still ran levels 3, 4, 5, 6 AND 7 — backward chaining
-;; included.  The returned `:tried` said `[2]` the entire time, so the report was
-;; actively misleading about what had been paid.  Nothing caught it because every
-;; level returns the same answers whether or not it was consulted.
+;; `escalate` must run a level only when it reaches it.  `(range floor 8)` is a
+;; **chunked** seq, so a climb written as `(first (keep f (range floor 8)))` runs `f`
+;; over the whole chunk before yielding anything: a goal answered at level 2 would run
+;; levels 3, 4, 5, 6 and 7, backward chaining included.  `:tried` must name the levels
+;; that ran, not the levels the report expected, since every level returns the same
+;; answers whether or not it was consulted.
 
 (tu/deftest-kb escalate-stops-running-levels-at-the-first-one-that-answers
   (tu/with-terms [dog Muffet CxStory]

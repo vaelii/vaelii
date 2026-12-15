@@ -233,3 +233,22 @@
       (is (= [[(list re Ann)]] (mapv :missing (:nearest r))))
       (is (= [3 1] ((juxt :nodes :dead) (:nearest-search r)))
           "the productive node and its parent are live, the other rule's node dead"))))
+
+(tu/deftest-kb an-unmentioned-predicate-is-named-beside-the-not-stored-answer
+  "`:not-stored` is the same answer a fact about a known predicate that was never
+  asserted gets; the key names the typo, and `:reason` stays `:not-stored` so a caller
+  dispatching on it is unaffected."
+  (tu/with-terms [parentOf Ann Bob CxKin]
+    (v/assert kb (list parentOf Ann Bob) CxKin)
+    (testing "the misspelt goal names the predicate the KB nowhere stores"
+      (let [r (v/why-not kb '(parentof Ann Bob) CxKin)]
+        (is (= :not-stored (:reason r)))
+        (is (false? (:believed? r)))
+        (is (= [{:predicate 'parentof :stored-in nil}] (:unmentioned r)))))
+    (testing "the correctly spelt goal carries no key"
+      (is (not (contains? (v/why-not kb (list parentOf Ann Bob) CxKin) :unmentioned))))
+    (testing "and `{:nearest n}` keeps the key beside its search"
+      (let [r (v/why-not kb '(parentof Ann Bob) CxKin {:nearest 1})]
+        (is (= :not-stored (:reason r)))
+        (is (= [{:predicate 'parentof :stored-in nil}] (:unmentioned r)))
+        (is (contains? r :nearest))))))

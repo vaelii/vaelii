@@ -45,7 +45,7 @@
         a    (nth inds (zipf-sample ind-cum rng))
         rst  (repeatedly (dec arity) #(nth inds (zipf-sample ind-cum rng)))
         rst  (if (< (.nextDouble rng) compound-frac)
-               (concat (butlast rst) [(list 'qtyFn (.nextInt rng 1000)
+               (concat (butlast rst) [(list 'qty (.nextInt rng 1000)
                                             (nth units (.nextInt rng (count units))))])
                rst)]
     [(apply list pred a rst) ctx]))

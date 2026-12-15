@@ -15,6 +15,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [vaelii.core :as v]
+            [vaelii.impl.checks :as checks]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.memory :as mem]
             [vaelii.impl.profile :as prof]
@@ -320,11 +321,12 @@
   (into #{} (mapcat :sites) (:reads (run-world kinds n ops known-padding-reads))))
 
 (deftest every-known-padding-read-fires-on-its-world
-  ;; forces the entailing reading: under constraints only nothing mints, so the mint rows have no world
+  ;; forces the entailing reading and pruning: without either, the mint rows have no world
   (tu/with-shipped-config
     (tu/with-entailing
-      (doseq [[row {{:keys [pad ops]} :world}] (sort-by key known-padding-reads)]
-        (is (contains? (sites pad 1 ops) row) (str row " reads no handle of P on its world"))))))
+      (binding [checks/*prune-subsumed-mints?* true]
+        (doseq [[row {{:keys [pad ops]} :world}] (sort-by key known-padding-reads)]
+          (is (contains? (sites pad 1 ops) row) (str row " reads no handle of P on its world")))))))
 
 (deftest a-genlcx-edge-below-a-rule-reads-no-padding
   ;; the seeding reads the moved contexts' postings, which are fewer than the antecedent

@@ -85,9 +85,10 @@
   "Which family `goal` belongs to — `:endpoint`, `:instant`, `:interval`, `:stated` for an
   interval goal naming a named interval, `:negated` for the negation of an instant or
   interval goal, or `:open` for an instant or interval goal with a variable beside a term
-  of its kind or, for an interval goal, beside a named interval, which it answers once the
-  variable is bound — or nil when this prover cannot answer it.  `applicable?` and `solve`
-  both read it."
+  of its kind or, for an interval goal, beside a named interval, or for an endpoint goal
+  whose term slot is a variable and whose answer slot is a variable or an instant, which
+  it answers once the term slot is bound — or nil when this prover cannot answer it.
+  `applicable?` and `solve` both read it."
   [goal]
   (if (sx/negation? goal)
     (when (#{:instant :interval} (shape (second goal))) :negated)
@@ -95,6 +96,7 @@
       (let [[pred a b] goal]
         (cond
           (and (endpoint-slot pred) (some? (dt/bounds a)) (answer-slot? b)) :endpoint
+          (and (endpoint-slot pred) (sx/variable? a) (answer-slot? b))       :open
           (and (point/instant-denotation pred)
                (dt/instant-term? a) (dt/instant-term? b))                   :instant
           (and (stp/interval-denotation pred)

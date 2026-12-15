@@ -26,6 +26,7 @@
             [vaelii.impl.io.export :as export]
             [vaelii.impl.io.import :as imp]
             [vaelii.impl.protocols :as p]
+            [vaelii.impl.summary :as summary]
             [vaelii.test-util :as tu]))
 
 ;;; ── scaffolding ───────────────────────────────────────────────────────
@@ -230,7 +231,7 @@
   ;; store that implements nothing they have to be the loop they replace — the same guard
   ;; and the same end state, including the refusal to mark a handle with no record.
   (let [kb (fresh)
-        rs (:records kb)]
+        rs (summary/unwrap (:records kb))]  ; the store under the KB's summary wrapper
     (is (not (satisfies? p/BulkAnnotating rs)) "the RAM record store annotates one at a time")
     (let [a (p/put-sentex rs {:sentence '(rel A) :context 'CxBulk})
           b (p/put-sentex rs {:sentence '(rel B) :context 'CxBulk})]
@@ -246,7 +247,7 @@
         (is (= #{a b} (set (p/premise-ids rs))))))))
 
 (deftest the-delete-helpers-fall-back-to-one-write-at-a-time
-  (let [rs (:records (fresh))]
+  (let [rs (summary/unwrap (:records (fresh)))]
     (is (not (satisfies? p/BulkDeleting rs)) "the RAM record store deletes one at a time")
     (let [[a b c] (mapv #(p/put-sentex rs {:sentence (list 'rel %) :context 'CxBulk}) '[A B C])
           j       (p/put-justification rs {:informant :premise :consequence a :antecedents []})]
@@ -265,17 +266,18 @@
   ;; `BulkLoading`, so `sentex-sink` answers `put-sentex` per record and the premise mark
   ;; the caller would have made.  Asserted here rather than left to the other tests,
   ;; because it is the path a store takes on the day it implements nothing.
-  (let [kb (fresh)]
-    (is (not (satisfies? p/BulkLoading (:records kb)))
+  (let [kb (fresh)
+        rs (summary/unwrap (:records kb))]
+    (is (not (satisfies? p/BulkLoading rs))
         "the RAM record store bulk-loads nothing")
-    (with-open [^java.io.Closeable sink (cap/sentex-sink (:records kb) {:premises? true})]
+    (with-open [^java.io.Closeable sink (cap/sentex-sink rs {:premises? true})]
       (let [h (p/write-record! sink {:sentence '(rel A) :context 'CxBulk :strength :default})]
         (is (integer? h))
-        (is (= '(rel A) (:sentence (p/get-sentex (:records kb) h)))
+        (is (= '(rel A) (:sentence (p/get-sentex rs h)))
             "and a record written through it is readable at once, since there is no buffer")
-        (is (contains? (set (p/premise-ids (:records kb))) h)
+        (is (contains? (set (p/premise-ids rs)) h)
             "`:premises? true` adds the record to the premise set")))
     (testing ":premises? false leaves the mark to the caller"
-      (with-open [^java.io.Closeable sink (cap/sentex-sink (:records kb) {:premises? false})]
+      (with-open [^java.io.Closeable sink (cap/sentex-sink rs {:premises? false})]
         (let [h (p/write-record! sink {:sentence '(rel B) :context 'CxBulk :strength :default})]
-          (is (not (contains? (set (p/premise-ids (:records kb))) h))))))))
+          (is (not (contains? (set (p/premise-ids rs)) h))))))))

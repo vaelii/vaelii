@@ -294,9 +294,11 @@ the one batch.
   (`text/premise-entries`). A strength that differs is one form retracted and another
   asserted, since `assert` only raises a premise's strength. A rule's direction is read
   the same way: shipped forward over a rule held backward is one assertion, which raises
-  the record in place, and shipped backward over one held forward is a retraction and an
-  assertion. A shipped `set/backwardRule` compares equal to the unwrapped rule it stores
-  as, where backward is the default.
+  the record in place. A shipped forward form that states the weaker strength is the
+  exception: the held record is retracted and the shipped form asserted, as any lowered
+  strength is. Shipped backward over a rule held forward is a retraction and an assertion.
+  A shipped `set/backwardRule` compares equal to the unwrapped rule it stores as, where
+  backward is the default.
 - **CxUniverse is locked to the shipped files where it speaks the engine's vocabulary.**
   A premise there that the engine does not ship is retracted, whoever wrote it, when every
   term it names is one a shipped premise names (`sync/vocabulary`). Three kinds of sentex

@@ -469,27 +469,200 @@
         (testing (str label " " order ": the retraction takes the region out")
           (is (empty? (tu/contradictions-naming kb hs))))))))
 
-(tu/deftest-kb constraints-of-two-dimensions-are-refused-and-reported
+(defn- pair-sentence
+  "The `(contradicts …)` over exactly the handles `hs` among the believed contradictions
+  naming one of them."
+  [kb hs]
+  (let [want (set (map #(list 'sentexHandle %) hs))]
+    (some #(when (= want (set (rest %))) %) (tu/contradictions-naming kb hs))))
+
+(defn- defeated-handles
+  "The handles the believed `(defeat (sentexHandle …))` sentences name."
+  [kb]
+  (into #{} (comp (filter #(v/believed? kb (:id %)))
+                  (keep #(some-> % :sentence second second)))
+        (v/sentexes-with-functor kb 'defeat)))
+
+(defn- mixed-metric-entry
+  "The `:metric-temporal-inconsistency` entry whose sentence names exactly the handles `hs`."
+  [kb hs]
+  (let [want (set (map #(list 'sentexHandle %) hs))]
+    (some #(when (= want (set (rest (:sentence %)))) %) (metric-entries kb))))
+
+(tu/deftest-kb a-mixed-dimension-pair-is-a-dilemma-and-empties-the-interval-network
+  ;; two equal-strength facts that share an instant and disagree on dimension cannot both
+  ;; hold; neither is weaker, so the pair is a placed dilemma, the metric problem stays
+  ;; refused, and time 04's empty-network reading applies (docs/stp.md)
   (load-time-units kb)
   (v/assert kb '(dimensionOf Metre Length) C)
-  (v/clear-violations! kb)
-  (tu/with-terms [P Q R]
-    (v/assert kb (list 'temporalDistance P Q '(QuantityFn 5 Minute)) C)
-    (v/assert kb (list 'temporalDistance Q R '(QuantityFn 5 Metre)) C)
-    (testing "no network is built, and no goal is answered, the gap stated outright included"
-      (is (nil? (stp/problem kb C)))
-      (is (empty? (v/ask kb (list 'temporalDistance P Q '?d) C)))
-      (let [entry (first (filter #(= :metric-temporal-mixed-dimensions (:violation %))
-                                 (v/violations kb)))]
-        (is (some? entry))
-        (is (= C (:context entry)))
-        (is (= '[Duration Length] (:dimensions (:detail entry))))
-        (is (= '[Metre Second] (:units (:detail entry))))))
-    (testing "a query loop reports once"
-      (v/ask kb (list 'temporalDistance P R '?d) C)
-      (v/ask kb (list 'temporalDistance Q R '?d) C)
-      (is (= 1 (count (filter #(= :metric-temporal-mixed-dimensions (:violation %))
-                              (v/violations kb))))))))
+  (tu/with-terms [A B As Ae Bs Be P finished]
+    (v/add-prover kb (iv/allen-prover))
+    (v/assert kb (list 'arg finished 1 'thing) C {:strength :monotonic})
+    (v/assert kb (list 'startOf A As) C)
+    (v/assert kb (list 'endOf A Ae) C)
+    (v/assert kb (list 'startOf B Bs) C)
+    (v/assert kb (list 'endOf B Be) C)
+    (let [h1 (list 'temporalDistance As Ae '(QuantityFn 2 Hour))
+          h2 (list 'temporalDistance Ae Bs '(QuantityFn 1 Hour))
+          h3 (list 'temporalDistance Bs Be '(QuantityFn 3 Hour))
+          mm (list 'temporalDistance As P '(QuantityFn 2 Metre))]
+      (run! #(v/assert kb % C) [h1 h2 h3 mm])
+      (v/assert-rule kb [(list 'before '?x '?y)] (list finished '?x) C {:direction :forward})
+      (let [hs (mapv #(v/handle-of kb % C) [h1 mm])]
+        (testing "the pair is one believed contradiction naming both facts, with no defeat"
+          (is (some? (pair-sentence kb hs)))
+          (is (empty? (filter (set hs) (defeated-handles kb)))))
+        (testing "both facts stay believed and the metric problem is refused"
+          (is (every? #(v/believed? kb %) hs))
+          (is (nil? (stp/problem kb C)))
+          (is (empty? (v/ask kb (list 'temporalDistance As Ae '?d) C))))
+        (testing "the entry names the pair and its two dimensions"
+          (let [e (mixed-metric-entry kb hs)]
+            (is (some? e))
+            (is (= C (:context e)))
+            (is (= '[[Duration Second] [Length Metre]] (:dimensions (:detail e))))))
+        (testing "time 04's empty-network reading: the interval relation is not entailed
+                  and the firing on it is withdrawn"
+          (is (not (v/ask? kb (list 'before A B) C)))
+          (is (empty? (v/sentexes-matching kb (list finished A) '?ctx))))))))
+
+(tu/deftest-kb a-mixed-dimension-pair-is-defeated-and-the-entailed-interval-relation-stays
+  ;; the CxTrip shape: the weaker metre gap shares an instant with the hour facts, so it is
+  ;; defeated and the metric network is built from the hour facts, in every arrival order
+  (load-time-units kb)
+  (v/assert kb '(dimensionOf Metre Length) C)
+  (tu/with-terms [A B As Ae Bs Be P finished]
+    (v/add-prover kb (iv/allen-prover))
+    (v/assert kb (list 'arg finished 1 'thing) C {:strength :monotonic})
+    (v/assert kb (list 'startOf A As) C)
+    (v/assert kb (list 'endOf A Ae) C)
+    (v/assert kb (list 'startOf B Bs) C)
+    (v/assert kb (list 'endOf B Be) C)
+    (let [h1      (list 'temporalDistance As Ae '(QuantityFn 2 Hour))
+          h2      (list 'temporalDistance Ae Bs '(QuantityFn 1 Hour))
+          h3      (list 'temporalDistance Bs Be '(QuantityFn 3 Hour))
+          mm      (list 'temporalDistance As P '(QuantityFn 2 Metre))
+          rule    (list 'before '?x '?y)
+          wrapped (list 'set/forwardRule (list 'implies rule (list finished '?x)))
+          step    {"h1"   #(v/assert kb h1 C {:strength :monotonic})
+                   "mm"   #(v/assert kb mm C)
+                   "rule" #(v/assert-rule kb [rule] (list finished '?x) C {:direction :forward})}
+          hs      (fn [] (mapv #(v/handle-of kb % C) [h1 mm]))
+          clean!  (fn [] (doseq [s [h1 mm wrapped]]
+                           (when-let [h (v/handle-of kb s C)] (v/retract! kb h))))]
+      (v/assert kb h2 C {:strength :monotonic})
+      (v/assert kb h3 C {:strength :monotonic})
+      (doseq [order (tu/permutations ["h1" "mm" "rule"])]
+        (v/clear-violations! kb)
+        (run! #((step %)) order)
+        (let [hs (hs)]
+          (testing (str order ": the weaker metre fact is defeated by the pair it shares an instant with")
+            (is (= (set hs) (set (map second (rest (pair-sentence kb hs))))))
+            (is (= #{(second hs)} (defeated-handles kb)))
+            (is (not (v/believed? kb (second hs))))
+            (is (v/believed? kb (first hs))))
+          (testing (str order ": the metric network is built from the hour facts")
+            (is (= 'Duration (:dimension (stp/problem kb C))))
+            (is (= '(QuantityFn 7200 Second)
+                   (get (tu/sole-answer (v/ask kb (list 'temporalDistance As Ae '?d) C)) '?d))))
+          (testing (str order ": the entailed interval relation and the firing on it stay believed")
+            (is (v/ask? kb (list 'before A B) C))
+            (is (seq (v/sentexes-matching kb (list finished A) '?ctx))))
+          (testing (str order ": the metric entry names the pair and its two dimensions")
+            (let [e (mixed-metric-entry kb hs)]
+              (is (some? e))
+              (is (= '[[Duration Second] [Length Metre]] (:dimensions (:detail e))))))
+          (testing (str order ": try-assert refuses the metre fact that would close the pair")
+            (v/retract! kb (second hs))
+            (let [e (try (v/try-assert kb mm C) nil
+                         (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+              (is (= [:definitional-clash :unsatisfiable-network] [(:type e) (:violation e)]))
+              (is (some #(= h1 (:sentence %)) (:clashes-with e)))))
+          (clean!)))
+      (testing "retracting a member leaves what a KB without it holds"
+        (run! #((step %)) ["h1" "mm" "rule"])
+        (let [[hh hm] (hs)]
+          (v/retract! kb hm)
+          (testing "without the metre fact the hour network answers and the relation holds"
+            (is (nil? (pair-sentence kb [hh hm])))
+            (is (empty? (defeated-handles kb)))
+            (is (= 'Duration (:dimension (stp/problem kb C))))
+            (is (v/ask? kb (list 'before A B) C)))
+          (v/assert kb mm C)
+          (let [hm (v/handle-of kb mm C)]
+            (v/retract! kb hh)
+            (testing "without the hour fact the pair drops, the metre is believed, and the
+                      mixed problem is refused again"
+              (is (nil? (pair-sentence kb [hh hm])))
+              (is (empty? (defeated-handles kb)))
+              (is (v/believed? kb hm))
+              (is (nil? (stp/problem kb C)))
+              (is (not (v/ask? kb (list 'before A B) C))))))
+        (clean!)))))
+
+(tu/deftest-kb a-negative-cycle-beside-a-mixed-pair-stays-in-the-metric-ledger
+  ;; a component whose facts span two dimensions is judged in each dimension, so the
+  ;; Duration cycle keeps its region and its ledger entry when the metre fact arrives
+  ;; (time/18)
+  (load-time-units kb)
+  (v/assert kb '(dimensionOf Metre Length) C)
+  (tu/with-terms [P Q R S]
+    (let [c1 (list 'temporalDistance P Q '(QuantityFn -1 Hour))
+          c2 (list 'temporalDistance Q R '(QuantityFn -1 Hour))
+          c3 (list 'temporalDistance R P '(QuantityFn -1 Hour))
+          mm (list 'temporalDistance P S '(QuantityFn 2 Metre))]
+      (doseq [pos (range 4)]
+        (testing (str "the metre fact arrives at position " pos)
+          (v/clear-violations! kb)
+          (let [order (vec (concat (take pos [c1 c2 c3]) [mm] (drop pos [c1 c2 c3])))]
+            (run! #(v/assert kb % C {:strength (if (= % mm) :default :monotonic)}) order)
+            (let [cycle-hs (mapv #(v/handle-of kb % C) [c1 c2 c3])
+                  hmm      (v/handle-of kb mm C)]
+              (testing "the Duration cycle keeps its region and its entry"
+                (is (some? (pair-sentence kb cycle-hs)))
+                (is (some? (mixed-metric-entry kb cycle-hs))))
+              (testing "the mixed pair is placed and the weaker metre fact defeated"
+                (is (some? (mixed-metric-entry kb [(first cycle-hs) hmm])))
+                (is (= #{hmm} (defeated-handles kb))))
+              (testing "the believed metric network is the Duration one and is unsatisfiable"
+                (is (inconsistent? kb C)))
+              (testing "retracting a cycle member drops its region; re-asserting restores it"
+                (v/retract! kb (v/handle-of kb c1 C))
+                (is (nil? (pair-sentence kb cycle-hs)))
+                (v/assert kb c1 C {:strength :monotonic})
+                (is (some? (pair-sentence kb (mapv #(v/handle-of kb % C) [c1 c2 c3]))))))
+            (run! #(v/retract! kb (v/handle-of kb % C)) [c1 c2 c3 mm])))))))
+
+(tu/deftest-kb a-default-fact-beside-a-stronger-cycle-is-not-defeated
+  ;; two monotonic constraints whose bounds cross are already unsatisfiable; the default
+  ;; constraint on the same pair narrows it but does not decide the conflict, so no
+  ;; defeat is placed
+  (load-time-units kb)
+  (tu/with-terms [P Q]
+    (let [m1     (list 'temporalDistance P Q '(QuantityFn 2 Hour))
+          m2     (list 'temporalDistance P Q '(QuantityFn 3 Hour))
+          weak   (list 'temporalDistance P Q '(QuantityFn 5 Hour))
+          strong [m1 m2]]
+      (doseq [pos (range 3)]
+        (testing (str "the default arrives at position " pos)
+          (let [order (vec (concat (take pos strong) [weak] (drop pos strong)))]
+            (v/clear-violations! kb)
+            (run! #(v/assert kb % C {:strength (if (= % weak) :default :monotonic)}) order)
+            (let [hs (mapv #(v/handle-of kb % C) [m1 m2 weak])]
+              (testing "the stronger facts alone are unsatisfiable, so no member is defeated"
+                (is (empty? (defeated-handles kb)))
+                (is (every? #(v/believed? kb %) hs)))
+              (testing "the region stays one reported contradiction over the three facts"
+                (is (some? (pair-sentence kb hs)))
+                (is (some? (mixed-metric-entry kb hs))))
+              (testing "the metric network stays unsatisfiable and answers no goal"
+                (is (inconsistent? kb C))
+                (is (empty? (v/ask kb (list 'temporalDistance P Q '?d) C))))
+              (testing "retracting the default leaves the stronger pair unsatisfiable"
+                (v/retract! kb (v/handle-of kb weak C))
+                (is (empty? (defeated-handles kb)))
+                (is (inconsistent? kb C)))
+              (run! #(v/retract! kb (v/handle-of kb % C)) strong))))))))
 
 (tu/deftest-kb the-constraints-are-read-under-belief-and-visibility
   (load-time-units kb)
@@ -666,6 +839,26 @@
    (v/assert kb (list 'temporalDistance Bs Be '(QuantityFn 3 Hour)) C)
    (v/assert kb (list 'temporalDistance Ae Bs '(QuantityFn 1 Hour)) C)])
 
+(tu/deftest-kb a-refused-mixed-pair-names-its-dimensions-the-same-in-the-source-and-the-entry
+  ;; the interval network's :metric source and the metric region's ledger entry describe
+  ;; one refused pair, so both name its two [dimension base-unit] keys
+  (load-time-units kb)
+  (v/assert kb '(dimensionOf Metre Length) C)
+  (tu/with-terms [A B As Ae Bs Be P]
+    (with-allen kb
+      (bridge-interval kb A As Ae)
+      (bridge-interval kb B Bs Be)
+      (let [h1 (v/assert kb (list 'temporalDistance As Ae '(QuantityFn 2 Hour)) C)
+            _  (v/assert kb (list 'temporalDistance Ae Bs '(QuantityFn 1 Hour)) C)
+            _  (v/assert kb (list 'temporalDistance Bs Be '(QuantityFn 3 Hour)) C)
+            mm (v/assert kb (list 'temporalDistance As P '(QuantityFn 2 Metre)) C)
+            src (some #(when (= :metric (:source %)) %)
+                      (:unsatisfiable-sources (v/qualitative-network kb :allen C)))
+            e   (mixed-metric-entry kb [h1 mm])]
+        (is (= '[[Duration Second] [Length Metre]] (:dimensions src)))
+        (is (some? e))
+        (is (= (:dimensions (:detail e)) (:dimensions src)))))))
+
 (tu/deftest-kb an-interval-goal-is-answered-off-the-measures-alone
   (load-time-units kb)
   (tu/with-terms [A B As Ae Bs Be]
@@ -831,7 +1024,7 @@
     (testing "a Metre gap refuses the metric network, so the interval network reading it is
               unsatisfiable, names the refusal as its source, and withdraws the firing"
       (is (= {:fired? false :before? false :consistent? false
-              :sources [{:source :metric :dimensions '[Duration Length]}]}
+              :sources [{:source :metric :dimensions '[[Duration Second] [Length Metre]]}]}
              (:during late))))
     (testing "retracting the Metre gap revives the firing"
       (is (= {:fired? true :before? true} (:after late))))
@@ -845,13 +1038,21 @@
   (testing "a calculus folds both sets into its triggers, beside the point network's"
     (is (= (-> (:predicates iv/allen)
                (into stp/allen-narrowing-sources)
-               (into (keys pt/instant-denotation)))
+               (into (keys pt/instant-denotation))
+               (into '#{time_point temporal}))
            (:trigger-predicates iv/allen)))
     (testing "and a conversionFactor names no reader context"
       (is (contains? (:trigger-predicates iv/allen) 'conversionFactor))
       (is (not (contains? (:context-predicates iv/allen) 'conversionFactor)))
       (is (contains? (:context-predicates iv/allen) 'temporalDistance))
-      (is (contains? (:context-predicates iv/allen) 'includesInstant)))))
+      (is (contains? (:context-predicates iv/allen) 'includesInstant)))
+    (testing "a membership moves the point network the Allen narrowing reads"
+      (is (contains? (:trigger-predicates iv/allen) 'time_point))
+      (is (contains? (:trigger-predicates iv/allen) 'temporal))
+      (is (contains? (:replacing-sources iv/allen) 'time_point)
+          "a time_point arrival replaces a symbol thing's extent")
+      (is (not (contains? (:context-predicates iv/allen) 'time_point))
+          "a membership covers an existing symbol and puts no new node in the network"))))
 
 ;; ---- registration --------------------------------------------------------
 

@@ -29,6 +29,7 @@
             [vaelii.impl.reads :as reads]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.special :as special]
+            [vaelii.impl.summary :as summary]
             [vaelii.impl.types.reasoning :as reasoning]))
 
 (defn- hinting-store
@@ -164,11 +165,11 @@
 ;; ---- a store with no capability ----------------------------------------
 
 (deftest the-setting-is-inert-without-the-capability
-  ;; the default state of every backend the engine ships: `prefetcher` answers nil and
-  ;; the walk is the one that was always there.
+  ;; the default state of every backend the engine ships: the store under the KB's summary
+  ;; wrapper implements no Prefetching, so `prefetcher` answers nil for it.
   (let [kb (v/open-kb {:backend :memory :space (gensym "prefetch")})]
     (doseq [i (range 100)] (v/assert kb (list 'rel (symbol (str "Ind" i))) 'CxPrefetch))
-    (is (nil? (cap/prefetcher (:records kb)))
+    (is (nil? (cap/prefetcher (summary/unwrap (:records kb))))
         "the RAM record store implements no Prefetching, so there is nobody to hint")
     (let [off (binding [res/*prefetch-candidates* false] (answer-set kb '(rel ?x)))
           on  (binding [res/*prefetch-candidates* 16]    (answer-set kb '(rel ?x)))]
@@ -249,13 +250,14 @@
           "every stored justification handle, exactly once"))))
 
 (deftest a-store-without-the-capability-recovers-unhinted
-  ;; the same walks over the engine's own stores: `prefetcher` is nil, so the seq the walk
-  ;; consumes is the enumeration itself and nothing is chunked.
-  (let [kb (v/open-kb {:backend :memory :space (gensym "prefetch")})]
+  ;; the same walks over the engine's own stores: the store under the wrapper has no
+  ;; prefetcher, so no hint reaches it.
+  (let [kb (v/open-kb {:backend :memory :space (gensym "prefetch")})
+        rs (summary/unwrap (:records kb))]
     (v/assert-rule kb '[(rel ?x)] '(derived ?x) 'CxPrefetch {:direction :forward})
     (doseq [i (range 20)] (v/assert kb (list 'rel (symbol (str "Ind" i))) 'CxPrefetch))
-    (is (nil? (cap/prefetcher (:records kb))))
-    (is (nil? (cap/justification-prefetcher (:records kb))))
+    (is (nil? (cap/prefetcher rs)))
+    (is (nil? (cap/justification-prefetcher rs)))
     (is (map? (v/reindex kb)) "and the rebuild runs exactly as it did")))
 
 (deftest a-recover-hints-the-records-its-settle-reads-a-handle-at-a-time

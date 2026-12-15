@@ -504,6 +504,64 @@
                                (list 'implies (list trigger '?w)
                                      (list sub3 '?x '?y (list QualifyFn '?z))))))))))
 
+(tu/deftest-kb a-forward-rule-carries-a-conclusion-to-a-read-it-reaches
+  (let [gen (fn [marker sub trigger QualifyFn]
+              (list 'implies (list marker '?y)
+                    (list 'implies (list trigger '?x) (list sub (list QualifyFn '?y)))))]
+    (doseq [[label edge]
+            [["genl" (fn [sub marker] (list 'genl sub marker))]
+             ["a forward rule"
+              (fn [sub marker]
+                (list 'set/forwardRule (list 'implies (list sub '?x) (list marker '?x))))]]]
+      (testing label
+        (tu/with-terms [marker sub trigger QualifyFn]
+          (v/assert kb (edge sub marker) 'CxUniverse {:strength :monotonic})
+          (is (= :not-stratified (refusal kb (gen marker sub trigger QualifyFn)))))))))
+
+(tu/deftest-kb a-forward-rule-feed-is-refused-in-either-arrival-order
+  (let [rule (fn [sub marker]
+               (list 'set/forwardRule (list 'implies (list sub '?x) (list marker '?x))))
+        gen  (fn [marker sub trigger QualifyFn]
+               (list 'implies (list marker '?y)
+                     (list 'implies (list trigger '?x) (list sub (list QualifyFn '?y)))))]
+    (testing "the forward rule arrives first"
+      (tu/with-terms [marker sub trigger QualifyFn]
+        (v/assert kb (rule sub marker) 'CxUniverse {:strength :monotonic})
+        (is (= :not-stratified (refusal kb (gen marker sub trigger QualifyFn))))))
+    (testing "the generator arrives first, so the rule closes the cycle and the next arrival refuses"
+      (tu/with-terms [marker sub trigger QualifyFn]
+        (is (= :accepted (refusal kb (gen marker sub trigger QualifyFn))))
+        (v/assert kb (rule sub marker) 'CxUniverse {:strength :monotonic})
+        (is (= [:not-stratified]
+               (mapv :type (v/check kb (gen marker sub trigger QualifyFn) 'CxUniverse))))
+        (is (= :not-stratified (refusal kb (gen marker sub trigger QualifyFn))))))))
+
+(tu/deftest-kb a-generator-cycle-is-refused-whichever-frontier-pattern-the-walk-expands-first
+  (let [gen   (fn [p r marker typed_kind]
+                (list 'implies
+                      (list 'and (list r '?y) (list typed_kind '?y))
+                      (list 'implies (list marker '?y) (list p '?y))))
+        setup (fn [p q r FirstFn SecondFn A B qualified_kind typed_kind order]
+                (let [cut  (list 'set/forwardRule
+                                 (list 'implies (list p '?x) (list q (list FirstFn A))))
+                      feed (list 'set/forwardRule
+                                 (list 'implies (list p '?x) (list q (list SecondFn B))))
+                      h    (list 'set/forwardRule
+                                 (list 'implies (list q '?y) (list r '?y)))]
+                  (v/assert kb (list 'result FirstFn qualified_kind) 'CxUniverse)
+                  (doseq [s (order [cut feed h])]
+                    (v/assert kb s 'CxUniverse {:strength :monotonic}))
+                  (v/assert kb (list 'disjoint qualified_kind typed_kind)
+                            'CxUniverse {:strength :monotonic})))]
+    (doseq [[label order] [["the rule whose application is cut arrives first"
+                            (fn [[cut feed h]] [cut feed h])]
+                           ["the rule whose application feeds arrives first"
+                            (fn [[cut feed h]] [feed cut h])]]]
+      (testing label
+        (tu/with-terms [p q r marker typed_kind qualified_kind FirstFn SecondFn A B]
+          (setup p q r FirstFn SecondFn A B qualified_kind typed_kind order)
+          (is (= :not-stratified (refusal kb (gen p r marker typed_kind)))))))))
+
 (tu/deftest-kb a-separation-cut-reads-the-swapped-arguments
   (testing "the cut applies at the position the application arrives in, not where it is written"
     (doseq [[written expected] [[:second :not-stratified] [:first :accepted]]]
@@ -517,6 +575,26 @@
                  (refusal kb (list 'implies (list 'and (list marker '?x '?y) (list generic_kind '?y))
                                    (list 'implies (list trigger '?z) concl))))
               (str "application written " written)))))))
+
+(tu/deftest-kb a-generator-looping-through-a-symmetric-mirror-is-refused
+  (doseq [facts-first? [true false]]
+    (testing (str "the pair asserted " (if facts-first? "before" "after") " the refusal")
+      (tu/with-terms [sub generic_kind qualified_kind trigger QualifyFn First Second]
+        (let [facts (fn []
+                      (v/assert kb (list sub First Second) 'CxUniverse {:strength :monotonic})
+                      (v/assert kb (list sub Second First) 'CxUniverse {:strength :monotonic}))
+              gen   (list 'implies (list 'and (list sub '?x '?y) (list generic_kind '?y))
+                          (list 'implies (list trigger '?z)
+                                (list sub '?y (list QualifyFn '?x))))]
+          (v/assert kb (list 'symmetric sub) 'CxUniverse {:strength :monotonic})
+          (v/assert kb (list 'result QualifyFn qualified_kind) 'CxUniverse)
+          (v/assert kb (list 'disjoint qualified_kind generic_kind) 'CxUniverse {:strength :monotonic})
+          (when facts-first? (facts))
+          (is (= :not-stratified (refusal kb gen)))
+          (when-not facts-first? (facts))
+          (is (= 1 (count (v/sentexes-matching kb (list sub First Second) 'CxUniverse)))
+              "the two spellings are one stored sentence")
+          (is (empty? (generated-rules kb 'CxUniverse))))))))
 
 (tu/deftest-kb only-a-separation-every-reader-reads-at-monotonic-cuts-a-feed
   (testing "a default separation, or one stated below CxUniverse, can be overridden or unseen by a reader"

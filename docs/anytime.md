@@ -137,6 +137,9 @@ resume loop under a fixed budget terminates here too. The other readers of the s
  :unenumerated [P …]      ; ask-within / prove-within: transitive predicates whose closure
                           ; a both-open goal did not enumerate, cumulative over the steps
  :unenumerated-in-guards [P …]   ; the subset recorded inside unknown / exceptWhen
+ :unmentioned [{:predicate P :stored-in contexts | nil | :unscanned} …]
+                          ; ask-within / prove-within: the goal's predicates no stored
+                          ; sentex and no prover mentions; first step only
  :truncated?  bool}       ; prove-within: :max-depth refused a rule whose consequent
                           ; unifies, cumulative over the steps
 ```

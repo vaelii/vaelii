@@ -1,30 +1,14 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.deferred-forward-test
-  "Deferred (evaluable) antecedents in a **forward** rule.
-
-  A deferred literal — `lessThan` / `greaterThan` / `evaluate` / `different` — is
-  computed by the prover registry, not stored and looked up.  Forward chaining used
-  to join every antecedent through the index, so a deferred one matched nothing and
-  killed the join: a rule carrying a comparison derived nothing at all, and did it
-  silently, since an empty join looks exactly like a rule with nothing to fire on.
-  Backward chaining never had the bug — it discharges antecedents through
-  `provers/solve-goal` — so the two chainers disagreed about the same rule, which is
-  the thing they may never do.
-
-  This namespace asserts:
-
-    * a comparison **tests** — the rule fires for the pairs that satisfy it and no
-      others, in one direction only;
-    * `evaluate` **binds** — it extends the join with a value the consequent can use;
-    * a computed literal contributes **no handle** to the justification, so a firing
-      is supported by exactly the facts that bound its variables (plus the rule), and
-      retracting any one of them withdraws the conclusion;
-    * an input that is not bound by the time the join reaches it **throws**, rather
-      than reporting a comparison that was never run as one that failed."
-  (:require [clojure.test :refer [is testing use-fixtures]]
+  "Deferred (evaluable) antecedents in a **forward** rule: a comparison tests,
+  `evaluate` binds, a computed literal contributes no handle to the justification, and
+  an input unbound when the join reaches it throws.  docs/inference.md, \"Deferred
+  antecedents in a forward join\"."
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.chain :as chain]
+            [vaelii.impl.sentex :as sx]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -34,6 +18,17 @@
 
 (defn- handle-of [kb pred sentence]
   (:id (first (filter #(= sentence (:sentence %)) (v/sentexes-with-functor kb pred)))))
+
+(deftest the-deferred-predicate-set-is-the-one-the-page-counts
+  (is (= 32 (count sx/deferred-predicates)))
+  (is (every? sx/deferred-predicates
+              '[evaluate lessThan greaterThan matchesPattern different unknown
+                integer string number boolean keyword character
+                sameQuantity quantityLessThan quantityGreaterThan
+                quantityLessThanOrEqual quantityGreaterThanOrEqual measuresAgree
+                agg/count agg/sum agg/min agg/max agg/avg
+                elementOf cardinalityOf multiplicityOf valueAt
+                listOf multisetOf setOf mapOf entryOf])))
 
 ;; ---- a comparison tests --------------------------------------------------
 

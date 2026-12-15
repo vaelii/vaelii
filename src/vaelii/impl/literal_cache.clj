@@ -1,50 +1,9 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.literal-cache
-  "Canonical variable names for a **solution** cache keyed by a literal, and the
-  translation back into the caller's names.
-
-  A backward proof asks the same question many times.  Two sibling branches that both
-  need `(parentOf Tom ?y)` each solve it in full, and a diamond-shaped rule set pays for
-  the shared literal once per path through the diamond — `res/prove-from`'s per-path
-  `:seen` guard stops a goal from re-*expanding* itself on one path, and says nothing
-  about the same goal being re-*solved* on another.  Keying an
-  answer by the literal is what collects that sharing, and the key has to be blind to
-  what the caller happened to name its variables: `(P ?x)` and `(P ?y)` are one question.
-
-  **Why `res/goal-key` is not that key.**  It collapses *every* variable to `?`, so
-  `(P ?x ?x)` and `(P ?x ?y)` share a key.  That is sound for a loop guard, which only
-  has to be conservative — over-matching prunes a branch that was going to be pruned —
-  and unsound for a solution cache, where the second goal's answers include the pairs
-  the first excludes.  Serving one for the other invents solutions.  So the renaming
-  here is **repetition-preserving**: distinct variables get distinct names and a
-  repeated variable keeps its repetition.
-
-  **Why `sentex/alpha-rename` is not it either.**  That one builds an *index* key, where
-  a variable means \"anything in this position\" and each anonymous `_` is therefore
-  fresh and unshared.  `unify` does not read `_` that way — `variable?` admits it and
-  `unify-var` chases its binding, so `(P _ _)` fails against `(P A B)` exactly as
-  `(P ?x ?x)` does.  A cache keyed on retrieval semantics would hand `(P _ _)` the
-  answers of `(P ?0 ?1)`, so `_` is renamed here as the ordinary variable it is.
-
-  **What is cached, and why there.**  The unit is one literal's *visible matches*
-  (`res/matches-visible`), not one literal's *solutions* (`provers/solve-goal`).  That
-  is where the repetition measurably is — a rule-heavy query re-asks a handful of
-  metadata literals (`(arg P n ?t)`, read per believed sentex per argument position
-  by `provers/inferred-types`) hundreds of times, while its rule subgoals arrive
-  already substituted and so are mostly distinct.  It is also the only layer at which
-  the answer is a function of the KB alone.  `solve-goal` is **tier**-dependent, because
-  `ask-capped` drops provers above a cost tier, and **scope**-dependent, because provers
-  underneath it read the taxonomy closures and the resident networks through
-  `observe/cached` — so inside a held-values scope they answer from the values that scope holds fixed.
-  An answer cached at that layer would therefore have to carry the tier and the scope
-  that produced it.  `matches-visible` carries neither and reads nothing through
-  `observe/cached`, so a held-values scope cannot hand it a reading the clock has left.
-
-  There is **one layer, not two**.  A per-query memo would be redundant: a query
-  performs no mutation, so the change clock cannot move while one runs, and every
-  repeat a per-query memo would catch is a repeat this cache already serves under an
-  unmoved change clock."
+  "Canonical variable names for a solution cache keyed by a literal, and the
+  translation back into the caller's names.  See docs/inference.md, \"The literal
+  cache\"."
   (:require [vaelii.impl.caches :as caches]
             [vaelii.impl.observe :as observe]
             [vaelii.impl.sentex :as sx]
@@ -78,20 +37,8 @@
 (defn canonicalize
   "`[canonical rename]` for `form`: its variables renamed to `?0 ?1 …` in
   first-occurrence order, and the map from each canonical name back to the caller's.
-
-  First occurrence, not sorted — the order is a function of the literal's own shape, so
-  two spellings of one question converge without either of them being consulted about
-  the other.  Shape is preserved (a vector stays a vector), as `sentex/alpha-rename`
-  preserves it and for the same reason: a conjunction is a vector and a literal a list.
-
-  `rename` is empty for a ground literal, which is the common post-substitution case —
-  and one this returns **unchanged**, without rebuilding it.  That fast path is not a
-  micro-optimization: canonicalizing sits in front of every cached lookup, so it is
-  charged to the calls that *hit* as much as to the ones that miss, and rebuilding a
-  ground literal to discover it had nothing to rename is the whole cost of the lookup it
-  was meant to save.  A `(Quote …)` form is left as written, since `res/unify` matches
-  it only by equality.  A `java.util.HashMap` for the scratch numbering, for the same
-  reason — the map is thrown away at the end of the call and never escapes."
+  Shape is preserved, and a `(Quote …)` form is left as written.  A ground form is
+  returned unchanged with an empty `rename`, without allocating."
   [form]
   (if-not (has-variable? form)
     [form {}]
@@ -128,10 +75,9 @@
 (defn rename-bindings
   "A canonical-space solution binding map translated back into the caller's variable
   names, or nil when the translated bindings do not unify.  Identity when `rename` is
-  empty (a ground literal).  Each binding is renamed in its key and its value and added
-  through `unify` (`res/unify`, passed in because this namespace cannot require it), so a
-  stored formula that carries the caller's own variable names answers as it does
-  uncached.  See docs/inference.md, \"The literal cache\"."
+  empty.  Each binding is renamed in its key and its value and added through `unify`
+  (`res/unify`, passed in because this namespace cannot require it).  See
+  docs/inference.md, \"The literal cache\"."
   [unify rename bindings]
   (if (empty? rename)
     bindings
@@ -152,30 +98,22 @@
 ;; ---- the cache -----------------------------------------------------------
 
 (def ^:dynamic *enabled*
-  "Whether a cached lookup is consulted at all.  Bound false, `matches-visible` is
-  byte-for-byte the uncached path — no key built, no atom read, nothing allocated —
-  which is what makes the off state genuinely free rather than merely cheap.
-
-  A toggle that changes cost and not results, in the spirit of `plan/*enabled*`."
+  "Whether a cached lookup is consulted at all.  Bound false, `matches-visible` is the
+  uncached path with no key built and nothing allocated.  A toggle that changes cost and
+  not results."
   true)
 
 (def ^:private cache-limit
-  "The most entries a KB's cache holds before it is cleared wholesale.  The same bound
-  and the same wholesale clearing `observe/resident-limit` takes, and for the same
-  reason: evicting exactly the right entry costs more bookkeeping than the entry saved,
-  and a cache that has grown past this is one whose queries have moved on."
+  "The most entries a KB's cache holds before it is cleared wholesale: evicting one entry
+  costs more bookkeeping than the entry saves, and a cache this large is one whose
+  queries have moved on."
   4096)
 
 (defn- storing
-  "`xs`, with the fully realized answer handed to `store!` **at the moment the source
-  runs dry** — and never if the consumer stops first.
-
-  This is what keeps the cache compatible with the laziness contract
-  (`docs/anytime.md`): a bounded run (`budget/collect` hitting `:max-results`, a
-  deadline, a `take`) realizes exactly what it asked for, and stores nothing, so the
-  next unbounded ask for the same literal cannot be served a truncated prefix as though
-  it were the whole extent.  Realize-and-store is a decision made by the *source*
-  ending, not by the consumer leaving."
+  "`xs`, with the fully realized answer handed to `store!` when the source runs dry, and
+  never if the consumer stops first.  A bounded run (`:max-results`, a deadline, a
+  `take`) therefore stores nothing, so the next unbounded ask cannot be served a
+  truncated prefix.  See docs/anytime.md."
   [store! xs]
   (let [acc (volatile! [])]
     ((fn step [s]
@@ -194,24 +132,11 @@
 
 (defn lookup
   "The cached value of `k` in the per-KB `cache` atom, or `compute`'s answer on the way
-  into it.  A nil `cache` computes every time.
-
-  **The clock is read before `compute` runs, and the entry is stored only if the clock
-  has not moved by the time it is complete.**  Both halves matter.  Reading the clock
-  afterwards would claim the value describes a state it was never computed from; storing
-  across a moved clock would keep a value the mutation invalidated.  Together they mean a
-  stored entry describes exactly the state its clock value names — and that a scope which
-  *writes while it reads* (forward chaining, `chain/process-datum`) fills the cache with
-  nothing, since its own conclusions move the clock under it.  A backward query moves the
-  clock never, so it stores everything it completes.
-
-  The correctness argument is `observe/note-change`'s, unrestated: any mutation moves
-  the clock, so a hit is served only across a stretch in which the engine performed no
-  mutation at all — which is the stretch a query spends reading.
-
-  Inside a second-route search each step of the realization runs under
-  `caches/*open-mark*`, and an answer one of whose steps read a route question still open
-  is provisional and is not stored (`marked-seq`)."
+  into it; a nil `cache` computes every time.  The clock is read before `compute` runs,
+  and the entry is stored only if the clock has not moved by the time it is complete, so
+  a stored entry describes the state its clock value names.  Inside a second-route search
+  an answer that read a still-open route question is provisional and is not stored
+  (`marked-seq`).  See docs/inference.md, \"The literal cache\"."
   [c cache k compute]
   (if (nil? cache)
     (compute)

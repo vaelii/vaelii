@@ -330,7 +330,10 @@
      ops applied one at a time in order; reply per op the node's count after it, or nil
      when it changed nothing.  A count-trie retire's leaf path may end in `any-context`;
      a flat set's throws `:bad-args`.")
-  (index-entries [store]         "Every index entry as a lazy `[key value]` seq — the portable projection.")
+  (index-entries [store]
+    "Every index entry as a lazy `[key value]` seq — the portable projection.  The shipped
+     stores leave out the base-summary family (`vaelii.impl.summary`), which describes the
+     records rather than the sentexes a projection is read back against.")
   (index-load    [store entries] "Install `[key value]` entries into an empty index, in this store's own representation.")
   (clear-index!        [store]       "Remove every index entry (wipe the store — `reindex` rebuilds)."))
 

@@ -1276,6 +1276,9 @@ refresh owed (`arity/moved?`): removing a `(unary_predicate T)` the refresh with
 `T`'s length after the refresh read it, and the next pass holds the tuples that length
 breaks inert
 (`absent_type_order_test/a-length-arriving-after-a-mint-holds-it-out-at-that-write`).
+A pass that leaves a nogood placement queued (`chain/placement-queued?`) is productive
+too: an arm that drew a justification onto a record a nogood family holds queued its
+placement after `place-nogoods!` read the family, so the next pass places it.
 A **rebuild** stands
 aside (`settle/*rebuilding?*`): `recover` relabels the whole graph, so most of what it
 believes reads as newly believed, and the stored justifications it replays already carry
@@ -2180,7 +2183,9 @@ The derivation path and `assert` therefore store the same set in either arrival 
 a `recover` decides the hold from the stored sentex. A conviction of a function
 application's input is dropped as `:arg-type`, `:arg-genl`, `:inter-arg-type` or
 `:quoted-arg-type`, since `assert` refuses the same sentence
-(`checks/check-application-inputs`). Two more kinds ride the same path: a completed firing
+(`checks/check-application-inputs`). A conviction a stored denial draws (`:denied?`) is
+not dropped: `assert` and a firing store the sentence, and the premise sweep reports the
+premise. Two more kinds ride the same path: a completed firing
 with **no placement context** is recorded as `:no-placement`, and a *derived*
 `genl`/`genlCx` edge that would close a cycle through negation is dropped and recorded as
 `:not-stratified`. A rule a **generator** minted and the rule checks refuse is dropped
@@ -2198,12 +2203,13 @@ sweeps in `special` and in the settle, bounded by `tax/*exposure-instance-budget
 nothing re-examines a merge past either cut ([equality.md](equality.md)).
 
 The kinds are not only this path's. An aggregate prover that cannot reduce an extent
-files `:aggregate`; the metric-temporal network files `:metric-temporal-mixed-dimensions`
-when a context's constraints span two dimensions; and the qualitative, metric-temporal and
-sign networks file `:qualitative-inconsistency`, `:metric-temporal-inconsistency` and
-`:sign-inconsistency` for each `(contradicts …)` they place over a conflicted region
-([qcn.md](qcn.md#support-what-an-entailed-relation-rests-on)). Each of those drops no
-conclusion. The full list,
+files `:aggregate`; and the qualitative, metric-temporal and sign networks file
+`:qualitative-inconsistency`, `:metric-temporal-inconsistency` and `:sign-inconsistency`
+for each `(contradicts …)` they place over a conflicted region
+([qcn.md](qcn.md#support-what-an-entailed-relation-rests-on)). A mixed-dimension pair is
+such a region, so it files `:metric-temporal-inconsistency` and no separate kind; a
+context whose believed facts still span two dimensions after arbitration files nothing.
+Each of those drops no conclusion. The full list,
 kind by kind with the `:detail` keys each carries, is the set of tables in `core/violations`' docstring,
 and `violation_kinds_test` fails on a kind the engine files with no row there, on a row
 naming a kind nothing files, and on a row whose `:detail` keys are not the ones the
@@ -2376,6 +2382,26 @@ justification the nogood placed earlier whose context, sentence or edges the sta
 longer gives, and the sweep collects a placed sentex it leaves unsupported. Each family
 places its nogoods again when a `genlCx` edge moves where it reaches (below), so the edge
 arriving first and last store the same placed sentexes (`placed_nogood_test`).
+
+**A temporal region's weaker member is defeated over its cycle.** The network-region
+family (`vaelii.impl.network-regions`) places one `(contradicts …)` per conflicted region
+with no verdict. For the point network it searches each `:default` member that is not
+forced-monotonic for the shortest strict cycle through it over the region's strictly
+stronger facts (`point/defeat-cycles`). It places that cycle as its own nogood with the
+member's `defeat`, so `decide/verdict` over the cycle names one loser. A metric, calculus
+or sign region places its whole verdict instead, so its unique weakest member is defeated
+and an equal-strength minimum is a dilemma. A region whose strictly stronger members are
+unsatisfiable alone places no verdict (`stp/stronger-unsat?`, `qcn-kb/stronger-unsat?`,
+`sign/stronger-unsat?`), since the weaker member does not decide its conflict. A metric
+region that is a mixed-dimension pair
+is one such region: the pair's own region places the verdict, and the metric network is
+built from the facts left believed. A region whose unsatisfiability comes from a metric
+problem refused for spanning more than one dimension places no verdict, since its members
+are no conflict among its network's facts. A region of one member places no verdict: its member
+conflicts with no other fact. The region is detected at the network label
+(`tax/*network-belief*`), so the member a `defeat` hides stays in the network that placed
+it. A query reads belief, so the defeated member is out of the network the read builds, and
+the read answers from the facts outside every region it believes.
 
 **A nogood with a superseded member keeps its placement.** The negation, membership,
 related-types and tuple families detect their nogoods over the network's IN label,
@@ -3121,7 +3147,10 @@ its feature check, and on such a write the arms cost about a third of the write.
 (`settle/owes-nothing-up-front?`), and when all of them hold it runs no pass and closes
 the settle as a first pass that found nothing closes it: `finish-settle` at pass 1, belief
 unmoved, no defeat move. `settle`'s rounds run as before: the respell queue, the retired
-firings and the feed.
+firings and the feed. A live settle's pass loop asks the placement row again before each
+convergence (`settle*`), because a pass's later arms can queue a placement after
+`place-nogoods!` read the families. A rebuild leaves the row for the first live settle,
+which owes every placement.
 
 The questions are rows of one table, `settle/idle-conditions`. A row names the arms of
 `pass-work` it answers for (`:arms`), its question (`:idle?`, over the KB and the touched
@@ -3250,7 +3279,7 @@ another. These checks hold invariant 2 end to end:
 | the placed nogoods ([The nogood families](#the-nogood-families)): a mark, a binding or a declaration arriving over its candidates and the first read after it, a metatype edge arriving over its members, a write beside the placed pairs it does not reach, a write beside contexts each holding a placed nogood, a membership joining one of n standing dilemmas or joining a nogood as its loser, a write adding a candidate beside the candidates standing elsewhere, a write beside the candidates of four families stated where its context does not see them, a warm read of a placed loser, a read beside the candidate tuples a binding holds, a vantage below the members' maximum, the join naming a chain's contexts, a brave or cautious ask between writes, an ask of the candidate index after an image install, and the first write after one | `irreflexive-mark-arrival` (3.0×), `arity-binding-arrival` (3.0×), `metatype-edge-arrival`, `membership-declaration-arrival`, `tuple-mark-determinant-write`, `functional-in-arg-empty-determinant-sweep`, `negation-reader-write`, `verdict-published-set-write`, `reader-scoped-write`, `standing-nogood-write`, `standing-loser-write`, `candidate-write`, `reached-reader-family-read`, `decided-warm-read`, `held-shape-first-withdrawal`, `per-reading-vantages`, `chain-join`, `brave-ask-between-writes` (3.0×), `installed-image-reads`, `first-write-after-install` |
 | placement and the read walk ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)): a write naming no placed nogood, a write making a nogood whole or dissolving one beside its loser's consequences, a `genlCx` edge reaching none of the placed nogoods or changing none of their contexts' views, a membership beside the types its term holds, a separation beside the kept terms, a read below a vantage beside the defeats outside its support, a `belief-status` beside the excepts and defeats on other targets, a read of a tuple whose supers bind two lengths, a `genl` edge's defeat beside the defeats of other edges, a hidden route beside the unclaimed types under its end, a reading of a context's dilemmas beside those it does not see, a `genl` edge beside the contradicted `orthogonal`s (3.0×), a fact naming no nogood member asserted under a listener, a read beside the defeats in contexts its reader does not see, a read in the depth of the derivation it asks beside defeats, placements or arity candidates its reader does not see, a read of a `:monotonic` fact beside the permuting marks, a backward query beside the candidates no context places, a `genlCx` edge giving a nogood one more placement beside the placements it holds, a closure read at the readers a `genl` edge's defeat does not reach, a hidden firing's read beside the memberships under their own hidden edges, an `except` beside the carried inherited-clash entries whose questions do not read its target, and a `genl` edge into a type separated from a preserved predicate beside that type's memberships, with its closure under or past the crossing cap | `vantage-unrelated-write`, `whole-beside-loser-consequences`, `dissolving-beside-loser-consequences`, `whole-beside-unary-loser-consequences`, `dissolving-beside-unary-loser-consequences`, `vantage-dissolving-write`, `vantage-context-edge-unreached`, `context-edge-beside-membership-nogoods`, `membership-beside-held-types`, `separation-beside-kept-terms`, `read-below-vantage`, `hidden-check-beside-excepts`, `arity-exempt-read`, `genl-defeat-beside-defeats`, `hidden-route-beside-unclaimed-types`, `hidden-route-beside-untyped-types`, `reader-dilemmas-beside-unseen-ones`, `edge-beside-contradicted-orthogonals` (3.0×), `listener-write-beside-defeats`, `read-beside-unseen-defeats`, `default-chain-beside-many-unseen-defeats`, `default-chain-beside-unseen-contradicts`, `default-chain-beside-unseen-arity-candidates`, `monotonic-read-beside-marks`, `monotonic-chain-beside-seen-defeats`, `backward-query-beside-candidates`, `context-edge-beside-placements`, `defeat-beside-unreached-readers`, `hidden-route-beside-hidden-claims`, `inherited-entry-except`, `genl-edge-under-separated-type`, `genl-edge-past-the-crossing-cap` |
 | retrieval: an argument after a variable, a compound, an intersection or an overlay posting, a columnar insert, a closure already asked, an open `disjoint` goal, a membership of a busy term, and a plan | `arg-root-retrieval`, `compound-probe`, `intersect-selectivity`, `overlay-selectivity`, `columnar-fanout`, `closure-membership`, `disjoint-enumeration`, `membership-read-under-busy-term`, `plan-scaling` |
-| solving, the qualitative calculi, a write closing a metric, dated metric or RCC-8 region, and a datum on a `SupportingProver` source beside the firings of rules whose computed antecedents no prover reading it answers | `solve-rule-grounding`, `label-beside-unrelated-facts`, `qcn-network-residency`, `qcn-arrival-over-standing-firings` (3.5×), `qcn-arrival-beside-an-unmoved-network` (2.5×), `metric-region-write` (2.5×), `metric-dated-region-write` (2.5×), `rcc8-region-write` (2.5×), `source-datum-beside-computed-firings` |
+| solving, the qualitative calculi, a write closing a metric, dated metric or RCC-8 region, a datum on a `SupportingProver` source beside the firings of rules whose computed antecedents no prover reading it answers, and a `time_point` membership beside the standing firings of a point rule | `solve-rule-grounding`, `label-beside-unrelated-facts`, `qcn-network-residency`, `qcn-arrival-over-standing-firings` (3.5×), `qcn-time-point-arrival-over-standing-firings` (3.5×), `qcn-arrival-beside-an-unmoved-network` (2.5×), `metric-region-write` (2.5×), `metric-dated-region-write` (2.5×), `rcc8-region-write` (2.5×), `source-datum-beside-computed-firings` |
 
 `second-route-over-a-deep-chain` claims a read of a firing flat in the length of the
 `genl` chain its second route climbs. The search asks whether the goal's type is in the

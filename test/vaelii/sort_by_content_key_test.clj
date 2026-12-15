@@ -316,7 +316,7 @@
     [path n (str/trim line)]))
 
 (deftest no-ordering-key-is-a-bare-str
-  ;; The wider half of the same class, and the one that had ~50 live sites: `str` honours
+  ;; The wider half of the same class: `str` honours
   ;; the print vars exactly as `pr-str` does, so `(sort-by str terms)` over a list that may
   ;; hold a NAT is the printed-key hazard with the printing hidden.  Nothing throws, both
   ;; readings are legal, and the order the page or the report is read in falls back to

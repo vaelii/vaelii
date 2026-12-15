@@ -1,64 +1,10 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.impl.rete
-  "Incremental forward-chaining match — a TREAT-style alpha network.
-
-  The reference forward chainer (`vaelii.impl.chain`) is semi-naive: a new fact seeds
-  the agenda, candidate rules are found by the rule index, and each candidate's
-  non-trigger antecedents are re-joined against the store on every assert.  That
-  re-join goes through `res/match-pattern`, which walks the **count-aware trie** —
-  and the trie narrows strictly left to right, so a non-trigger antecedent with a
-  *leading variable* (`(parentOf ?x Pi)`, the second half of a grandparent join) has
-  no selective prefix.  The **secondary argument roots** answer that shape on the
-  reference path, in one predicate-scoped set read (`res/*arg-root-retrieval*`, on by
-  default, docs/indexing.md).
-
-  This namespace keeps **alpha memories** in RAM — the stored facts grouped by
-  functor and indexed by argument value — and answers a non-trigger antecedent with
-  a hash lookup on its most selective ground argument: `(parentOf ?x Pi)` reads the
-  bucket of facts with `Pi` in position 2 directly.
-
-  What that is worth depends on the rule shape.  On the grandparent load
-  (`lein bench-forward`) the two paths are level from n=2000 up, both flat at
-  ~500µs/fact — the argument roots already answer what the alpha memories would.  On
-  the OpenRuleBench join pyramid (`vaelii.bench.pyramid` at join.1k, C2, six
-  interleaved runs a side) the alpha memories hold a thin lead on the identical
-  answer set: 11.8s against 12.5s.  The predicate-scoped argument roots answer the
-  same leading-variable shape with one bucket read of the literal's own predicate
-  (docs/indexing.md), which is why the two candidate sources sit close; matching is
-  ~12% of the run (`vaelii.bench.pyramid`'s `profile` mode measures it) and placement
-  is the rest, which bounds what any matcher moves there.
-
-  ## Correctness by reuse, not by reimplementation
-
-  The one and only novelty here is *which stored facts a non-trigger antecedent
-  finds*.  Everything else — the semi-naive agenda, the trigger match (`match1`),
-  context placement, `exceptWhen` blocking, the definitional checks on the derivation
-  path, justification dedup, functional-equality twins, the depth guard — is the
-  reference's, reached by binding one extension point (`chain/*matcher*`) and calling
-  `chain/chain-all` unchanged.  So the network cannot diverge in *any* of those; it
-  can only diverge in the match, and `rete-match-pattern` is written to return the
-  **identical set** `res/match-pattern` returns — same belief filter, same
-  polarity check, same symmetric mirror, same sub-predicate fan-out, same `?ctx`
-  binding — differing only in the candidate source (a RAM bucket, a superset of the trie hits,
-  filtered by the identical `unify`).  `rete_oracle_test` asserts that equality directly
-  (per pattern) and end to end (the derived sentex + justification sets over randomized
-  assert/retract sequences must match the reference `chain`).
-
-  ## The alpha memories
-
-  A per-KB atom, `{:by-functor {f {:all {id sentex}
-                                    :by-arg {[pos val] {id sentex}}}}}`.  Only ground
-  **facts** live here (rules are matched by the rule index, not as facts, and never
-  appear among a fact pattern's trie hits).  Belief is *not* baked in: a defeated or
-  superseded datum stays in its memory, and a read tests `jtms/in?` as `match-one`
-  does, the caller dropping what its reader hides.  So a belief flip updates no memory.  The
-  only structural mutations are a stored fact arriving (`kb/create-sentex`) or leaving
-  (`integrate/sentex-removed!`), routed here through `vaelii.impl.observe`.  Subtype
-  and symmetric resolution also happen at read time (over the live taxonomy), so a
-  `genl` or `symmetric` edge change needs no memory update either.
-
-  See docs/inference.md, \"Incremental rule matching\"."
+  "Incremental forward-chaining match: a TREAT-style alpha network over the reference
+  chainer.  `rete-match-pattern` answers a non-trigger antecedent from per-KB alpha
+  memories, with the identical result set `res/match-pattern` returns.  See
+  docs/inference.md, \"Incremental rule matching\"."
   (:require [vaelii.impl.caches :as caches]
             [vaelii.impl.chain :as chain]
             [vaelii.impl.jtms :as jtms]
@@ -72,25 +18,11 @@
   (:import [java.lang.ref ReferenceQueue WeakReference]))
 
 ;; ---- the per-KB alpha registry ------------------------------------------
-;; Keyed by KB **object identity** (two KBs over one space can be `=` — their record
-;; stores wrap the same shared state — but must not share an alpha), and holding each KB
-;; **weakly**, so the registry never keeps a KB from being collected.  A KB its owner has
-;; dropped is reclaimed by GC and its entry purged (`purge!`), and one released through
-;; `core/close!` is dropped at once (`forget-kb!`): a process that opens KBs in a loop
-;; keeps one alpha per *live* tracked KB, not one per KB it ever opened.  Neither built-in
-;; map fits — an `IdentityHashMap` holds keys strongly, a `WeakHashMap` keys on value
-;; equality — so the keys are identity `WeakReference`s drained through a `ReferenceQueue`.
-;;
-;; Synchronized, unlike the alphas it holds.  The engine is single-writer and each alpha
-;; is an atom, but this map is JVM-lifetime shared state reached from the store observer
-;; hooks — which fire on whichever thread is writing — and a `HashMap` racing its own
-;; rehash does not merely lose an entry: a reader can spin on a probe loop that never
-;; terminates.  The cost is one uncontended monitor per lookup against a map with as many
-;; entries as the process has live KBs.
-;;
-;; The alpha memories are also a registered cache (`:rete-alpha`, foot of file): each is
-;; rebuilt from the store on next use, so the memory-pressure guard may drop one and
-;; `alpha-for` rebuilds it.
+;; Keyed by KB object identity and holding each KB weakly: an identity `WeakReference`
+;; drained through a `ReferenceQueue`, since neither an `IdentityHashMap` (strong keys)
+;; nor a `WeakHashMap` (value equality) fits.  Synchronized, because the store observer
+;; hooks fire on whichever thread is writing and a racing rehash can spin a reader.  Each
+;; alpha is also a registered cache (`:rete-alpha`), rebuilt from the store on next use.
 (defonce ^:private ^java.util.Map registry
   (java.util.Collections/synchronizedMap (java.util.HashMap.)))
 
@@ -286,12 +218,7 @@
   functor over the genl closure instead, the direction a `genl` edge carries through a
   negation, and rebuilds the `not` around each member."
   [kb by-functor sentence context]
-  ;; both fans are the reference matcher's, not copies of them — `res/fanned-match`
-  ;; decides the decomposition, the direction a negation fans and the singleton
-  ;; short-circuit, `res/raw-match-with` the argument arrangements and their dedup, and
-  ;; this twin supplies only what is its own: the alpha-index probe, and an eager
-  ;; `mapcat` where `match-pattern` wants a lazy one.  `chain` only ever joins at
-  ;; `'?ctx`, so the closure here is the global one.
+  ;; both fans are the reference matcher's; this twin supplies only the alpha probe.
   (res/fanned-match kb sentence context
                     (fn [s] (res/raw-match-with
                              kb #(match-one-via-alpha kb by-functor % context) s))
@@ -305,12 +232,8 @@
   (match-pattern-via-alpha kb (:by-functor @(alpha-for kb)) pattern context))
 
 ;; ---- driving a KB through the network -----------------------------------
-;; Two ways in, and neither wraps `chain`: `enable!` root-binds the matcher for the
-;; process (the `VAELII_RETE=1` sweep), and `track!` plus the caller's own `binding`
-;; scopes it to one KB (`vaelii.bench.pyramid`).  The scoped form stays the caller's to
-;; write, because the caller is the one deciding what runs inside the binding — a
-;; convenience that engaged, tracked and chained in one call would fix that choice for
-;; them, and fix it to the one chain entry point it happened to name.
+;; `enable!` root-binds the matcher for the process; `track!` plus the caller's own
+;; `binding` scopes it to one KB.
 
 (defn track!
   "Engage the observers and materialize `kb`'s alpha memories now, so every fact

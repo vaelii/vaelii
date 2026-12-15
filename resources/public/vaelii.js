@@ -16,6 +16,11 @@
      5. a sentex's menu: a right-click on a badge opens Copy / Edit / Remove at the
         pointer, the controls of the sentex page's action bar fetched from
         /sentex-actions.
+     6. the concept graph's box: a zoom control over it, Ctrl/Cmd + wheel to zoom
+        about the pointer, a corner grip that resizes the box, and a drag on a node
+        that moves it and redraws the edges meeting it.
+     7. the font load: Vaelii Mono carries the badge glyphs, and a failed load adds the
+        class that switches the stylesheet to the drawn badge.
 
    A sentex row carries no script.  The row is text, so a press-drag over it selects
    that text the way a press-drag over any other text does, and the row's `[edit]`
@@ -34,6 +39,21 @@
   };
 
   const closeEditor = () => { const e = $("#editor"); if (e) e.innerHTML = ""; };
+
+  // ---- the font and the badge --------------------------------------------
+  // Vaelii Mono carries the private-use badge glyphs; when it is absent (VAELII_FONT=system,
+  // a failed request, or a browser that refuses it) the stylesheet's drawn badge is the
+  // fallback.  data-font is the server's answer; the class is the load's.
+  const watchFont = () => {
+    if (document.documentElement.dataset.font !== "vaelii") return;
+    const done = () => {
+      const face = [...document.fonts].find((f) => f.family.replace(/["']/g, "") === "Vaelii Mono");
+      if (!face || face.status !== "loaded") document.documentElement.classList.add("font-fallback");
+    };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(done);
+    else document.documentElement.classList.add("font-fallback");
+  };
+  watchFont();
 
   // ---- palette, theme, menubar -------------------------------------------
 
@@ -743,4 +763,328 @@
   document.addEventListener("htmx:afterSettle", paintBands);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paintBands);
   else paintBands();
+})();
+
+// ---- the graph box's zoom and resize ------------------------------------
+// A `.kb-graph-box` holds one server-drawn <svg> at its natural pixel size.  This wraps
+// the box in a positioned frame, so a zoom control and a resize grip sit over its corners
+// without scrolling with the picture.  Zoom sets the svg's CSS width and height, which
+// scales its labels and boxes together; the − and + buttons and Ctrl/Cmd + wheel scale
+// about the box's centre or the pointer, and the percent button restores 100%.  The grip
+// drags the box's width and height, and the size holds while the page stays open.  With
+// no script the box is the server's plain scroll box.
+(() => {
+  "use strict";
+
+  const MIN_ZOOM = 0.25, MAX_ZOOM = 4;
+  const BUTTON_STEP = 1.2;
+  const MIN_W = 160, MIN_H = 80;
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const boxes = () => document.querySelectorAll(".kb-graph-box");
+
+  // The natural size the svg is scaled from: the pixel width and height `svg/scene`
+  // wrote as attributes, or the viewBox when they are absent.
+  function natural(svg) {
+    const vb = svg.viewBox && svg.viewBox.baseVal;
+    return [parseFloat(svg.getAttribute("width")) || (vb && vb.width),
+            parseFloat(svg.getAttribute("height")) || (vb && vb.height)];
+  }
+
+  // Zoom about a point: the user-space point under (`ax`, `ay`) stays there, so a wheel
+  // over a node keeps that node under the pointer.  Without a point, the box's centre.
+  function applyZoom(box, z, ax, ay) {
+    const st = box._kbGraph;
+    if (!st) return;
+    z = clamp(z, MIN_ZOOM, MAX_ZOOM);
+    if (z === st.zoom) return;
+    const r = box.getBoundingClientRect();
+    const before = st.svg.getBoundingClientRect();
+    const px = ((ax === undefined ? r.left + r.width / 2 : ax) - before.left) / st.zoom;
+    const py = ((ay === undefined ? r.top + r.height / 2 : ay) - before.top) / st.zoom;
+    const z0 = st.zoom, sl = box.scrollLeft, stp = box.scrollTop;
+    st.zoom = z;
+    st.svg.style.width = (st.w * z) + "px";
+    st.svg.style.height = (st.h * z) + "px";
+    const after = st.svg.getBoundingClientRect();
+    box.scrollLeft = sl + (after.left - before.left) + px * (z - z0);
+    box.scrollTop = stp + (after.top - before.top) + py * (z - z0);
+    st.pct.textContent = Math.round(z * 100) + "%";
+  }
+
+  // Ctrl/Cmd + wheel is the zoom gesture; a plain wheel keeps scrolling the box and the
+  // page.  The listener is non-passive so the browser's page zoom is cancelled.
+  function onWheel(ev) {
+    if (!(ev.ctrlKey || ev.metaKey)) return;
+    const box = ev.currentTarget, st = box._kbGraph;
+    if (!st) return;
+    ev.preventDefault();
+    let d = ev.deltaY;
+    if (ev.deltaMode === 1) d *= 16;
+    else if (ev.deltaMode === 2) d *= box.clientHeight;
+    applyZoom(box, st.zoom * Math.exp(-d * 0.0015), ev.clientX, ev.clientY);
+  }
+
+  // The widest the box may be dragged: half the page in the term page's two-column
+  // layout, where the picture column is capped at 50%, and the content's width otherwise.
+  function maxWidth(box) {
+    const grid = box.closest(".term-layout");
+    const fig = box.closest(".term-fig");
+    const wide = fig && getComputedStyle(fig).position === "sticky";
+    const host = grid || document.querySelector("#main") || document.documentElement;
+    return Math.max(MIN_W, (wide ? host.clientWidth / 2 : host.clientWidth) - 8);
+  }
+
+  // The frame is as wide as the column, and a dragged box may be narrower.  Keep the
+  // control and the grip against the box's own right edge, not the column's.
+  function align(box) {
+    const st = box._kbGraph;
+    if (!st) return;
+    const gap = Math.max(0, st.frame.clientWidth - box.offsetWidth);
+    st.tools.style.right = (gap + 6) + "px";
+    st.grip.style.right = gap + "px";
+  }
+
+  function wireResize(box, grip) {
+    grip.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      const x0 = ev.clientX, y0 = ev.clientY;
+      const r = box.getBoundingClientRect();
+      const w0 = r.width, h0 = r.height, maxW = maxWidth(box);
+      grip.setPointerCapture(ev.pointerId);
+      const move = (e) => {
+        box.style.width = clamp(w0 + e.clientX - x0, MIN_W, maxW) + "px";
+        box.style.height = Math.max(MIN_H, h0 + e.clientY - y0) + "px";
+        box.style.maxHeight = "none";
+        align(box);
+      };
+      const end = () => {
+        grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("pointerup", end);
+        grip.removeEventListener("pointercancel", end);
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", end);
+      grip.addEventListener("pointercancel", end);
+    });
+  }
+
+  function control(text, label) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    return b;
+  }
+
+  function enhance(box) {
+    if (box._kbGraph) return;
+    const svg = box.querySelector("svg.kb-graph");
+    const [w, h] = svg ? natural(svg) : [];
+    if (!(w > 0 && h > 0)) return;
+
+    const frame = document.createElement("div");
+    frame.className = "kb-graph-frame";
+    box.before(frame);
+    frame.append(box);
+
+    const tools = document.createElement("div");
+    tools.className = "kb-graph-zoom";
+    tools.setAttribute("role", "group");
+    tools.setAttribute("aria-label", "Graph zoom");
+    const out = control("−", "Zoom out");
+    const pct = control("100%", "Reset zoom to 100%");
+    pct.classList.add("kb-graph-pct");
+    const into = control("+", "Zoom in");
+    tools.append(out, pct, into);
+
+    const grip = document.createElement("div");
+    grip.className = "kb-graph-grip";
+    grip.title = "Drag to resize the graph box";
+    frame.append(tools, grip);
+
+    box._kbGraph = { svg, zoom: 1, w, h, pct, frame, tools, grip };
+    out.addEventListener("click", () => applyZoom(box, box._kbGraph.zoom / BUTTON_STEP));
+    into.addEventListener("click", () => applyZoom(box, box._kbGraph.zoom * BUTTON_STEP));
+    pct.addEventListener("click", () => applyZoom(box, 1));
+    box.addEventListener("wheel", onWheel, { passive: false });
+    wireResize(box, grip);
+    align(box);
+  }
+
+  const enhanceAll = () => boxes().forEach(enhance);
+  document.addEventListener("htmx:afterSwap", enhanceAll);
+  document.addEventListener("htmx:afterSettle", enhanceAll);
+  addEventListener("resize", () => boxes().forEach(align));
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", enhanceAll);
+  else enhanceAll();
+})();
+
+// ---- moving a graph node ------------------------------------------------
+// The server draws the picture once, with each edge as an element of its own.  A drag on
+// a node translates that node's group and redraws every edge that names it in its
+// `<metadata>`: a straight edge is re-trimmed at both boxes, a bent edge keeps its middle
+// points and moves the end at the moved node, and a frame that held the node grows to
+// hold it again.  The drag suppresses the click that would otherwise follow the link, and
+// a touch pointer is left to scroll the box.  Positions last while the page stays open;
+// the server's picture is still the one printed and the one the tests check.
+(() => {
+  "use strict";
+
+  // where a ray from a box's centre towards (`tx`, `ty`) leaves the box
+  function clip(st, tx, ty) {
+    const cx = st.x + st.dx + st.w / 2, cy = st.y + st.dy + st.h / 2;
+    const dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return [cx, cy];
+    const ax = dx === 0 ? Infinity : st.w / 2 / Math.abs(dx);
+    const ay = dy === 0 ? Infinity : st.h / 2 / Math.abs(dy);
+    const t = Math.min(ax, ay);
+    return [Math.round(cx + dx * t), Math.round(cy + dy * t)];
+  }
+
+  const centre = (st) => [st.x + st.dx + st.w / 2, st.y + st.dy + st.h / 2];
+
+  // A straight edge is re-trimmed at both boxes.  A bent edge keeps its middle points and
+  // moves only an end whose node has been dragged, so its routing survives the drag.
+  function redraw(edge, nodes) {
+    const a = nodes.get(edge.from), b = nodes.get(edge.to);
+    if (!a || !b || a === b) return;
+    if (edge.line) {
+      const [ax, ay] = centre(a), [bx, by] = centre(b);
+      const [x1, y1] = clip(a, bx, by), [x2, y2] = clip(b, ax, ay);
+      edge.line.setAttribute("x1", x1);
+      edge.line.setAttribute("y1", y1);
+      edge.line.setAttribute("x2", x2);
+      edge.line.setAttribute("y2", y2);
+      if (edge.label) {
+        const mx = Math.round((x1 + x2) / 2), my = Math.round((y1 + y2) / 2);
+        const anchor = edge.label.getAttribute("text-anchor") || "middle";
+        const x = anchor === "start" ? mx + 6 : anchor === "end" ? mx - 6 : mx;
+        edge.label.setAttribute("x", x);
+        edge.label.setAttribute("y", my - 5);
+        edge.label.querySelectorAll("tspan").forEach((t) => t.setAttribute("x", x));
+      }
+    } else if (edge.poly && edge.pts.length > 1) {
+      const last = edge.pts.length - 1;
+      if (a.moved) edge.pts[0] = clip(a, edge.pts[1][0], edge.pts[1][1]);
+      if (b.moved) edge.pts[last] = clip(b, edge.pts[last - 1][0], edge.pts[last - 1][1]);
+      edge.poly.setAttribute("points", edge.pts.map((p) => p.join(",")).join(" "));
+    }
+  }
+
+  // a frame that held the node's original centre grows to hold its current box; it never
+  // shrinks back during the visit
+  function growFrames(st) {
+    const [cx, cy] = centre(st);
+    const x0 = cx - st.w / 2, y0 = cy - st.h / 2, x1 = cx + st.w / 2, y1 = cy + st.h / 2;
+    for (const f of st.frames) {
+      f.x = Math.min(f.x, x0);
+      f.y = Math.min(f.y, y0);
+      f.w = Math.max(f.x + f.w, x1) - f.x;
+      f.h = Math.max(f.y + f.h, y1) - f.y;
+      f.el.setAttribute("x", f.x);
+      f.el.setAttribute("y", f.y);
+      f.el.setAttribute("width", f.w);
+      f.el.setAttribute("height", f.h);
+    }
+  }
+
+  const parsePoints = (s) => (s || "").trim().split(/\s+/).filter(Boolean)
+    .map((p) => p.split(",").map(Number));
+
+  function down(ev, svg, st, box) {
+    if (ev.pointerType === "touch" || ev.button !== 0) return;
+    const scale = box && box._kbGraph ? box._kbGraph.zoom : 1;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    const id = ev.pointerId;
+    let moved = false;
+    const move = (e) => {
+      if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 4) return;
+      if (!moved) {
+        // capture on the node's group, never on the svg: a press that does not move is a
+        // click, and it must reach the anchor the group sits in
+        try { st.g.setPointerCapture(id); } catch (e) { /* moves still reach the svg */ }
+      }
+      moved = true;
+      st.moved = true;
+      st.g.classList.add("g-dragging");
+      st.dx = (e.clientX - x0) / scale;
+      st.dy = (e.clientY - y0) / scale;
+      st.g.setAttribute("transform", "translate(" + st.dx + " " + st.dy + ")");
+      st.incident.forEach((edge) => redraw(edge, svg._kbNodes.nodes));
+      growFrames(st);
+    };
+    const end = () => {
+      svg.removeEventListener("pointermove", move);
+      svg.removeEventListener("pointerup", end);
+      svg.removeEventListener("pointercancel", end);
+      st.g.classList.remove("g-dragging");
+      if (moved) svg._kbDragEnd = performance.now();
+    };
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", end);
+  }
+
+  function wire(svg) {
+    if (svg._kbNodes) return;
+    const box = svg.closest(".kb-graph-box");
+    const nodes = new Map();
+    svg.querySelectorAll(".g-node").forEach((g) => {
+      const meta = g.querySelector("metadata[data-node]");
+      const rect = g.querySelector("rect.g-box");
+      if (!meta || !rect) return;
+      const x = +rect.getAttribute("x"), y = +rect.getAttribute("y");
+      const w = +rect.getAttribute("width"), h = +rect.getAttribute("height");
+      if (![x, y, w, h].every(Number.isFinite)) return;
+      const st = { g, x, y, w, h, dx: 0, dy: 0, moved: false,
+                   cx0: x + w / 2, cy0: y + h / 2, frames: [], incident: [] };
+      nodes.set(meta.dataset.node, st);
+      g.classList.add("g-draggable");
+      g.addEventListener("pointerdown", (ev) => down(ev, svg, st, box));
+    });
+
+    const edges = [];
+    svg.querySelectorAll(".g-edge").forEach((g) => {
+      const meta = g.querySelector("metadata[data-from]");
+      if (!meta) return;
+      const line = g.querySelector("line");
+      const poly = line ? null : g.querySelector("polyline");
+      if (!line && !poly) return;
+      edges.push({ from: meta.dataset.from, to: meta.dataset.to, line, poly,
+                   pts: poly ? parsePoints(poly.getAttribute("points")) : null,
+                   label: g.querySelector(".g-edge-label") });
+    });
+
+    const frames = [...svg.querySelectorAll("rect.g-frame")].map((el) => ({
+      el, x: +el.getAttribute("x"), y: +el.getAttribute("y"),
+      w: +el.getAttribute("width"), h: +el.getAttribute("height") }));
+    for (const st of nodes.values()) {
+      st.frames = frames.filter((f) => st.cx0 >= f.x && st.cx0 <= f.x + f.w &&
+                                        st.cy0 >= f.y && st.cy0 <= f.y + f.h);
+    }
+    for (const e of edges) {
+      const a = nodes.get(e.from), b = nodes.get(e.to);
+      if (a && b && a !== b) { a.incident.push(e); b.incident.push(e); }
+    }
+
+    svg._kbNodes = { nodes, edges };
+    svg.addEventListener("dragstart", (ev) => {
+      if (ev.target.closest && ev.target.closest(".g-node")) ev.preventDefault();
+    });
+    // the pointerup after a drag is followed by a click on the link: swallow that one
+    svg.addEventListener("click", (ev) => {
+      if (performance.now() - (svg._kbDragEnd || -1e9) < 300) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    }, true);
+  }
+
+  const wireAll = () => document.querySelectorAll("svg.kb-graph").forEach(wire);
+  document.addEventListener("htmx:afterSwap", wireAll);
+  document.addEventListener("htmx:afterSettle", wireAll);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wireAll);
+  else wireAll();
 })();

@@ -1434,6 +1434,16 @@ neither spelling. `exceptWhen` refuses the stored-but-not-believed state for its
 conclusions because the engine can recompute them. A superseded spelling is a caller's
 premise, so the KB keeps it stored, and retracting the equality gives it back.
 
+### A deferred-settle batch is not a transaction
+
+Defends [api.md](api.md#batched-assertion).  A throw part-way through
+`with-deferred-settle` or `assert-many` leaves what was already stored in place with
+belief unsettled, rather than rolling it back.  An order-insensitive loader
+(`seed/load-sentences`) asserts what it can, retries what a later sentence would have
+admitted, and needs the sentences that did land to stay landed.  Rolling a bulk load back
+would also cost an audit entry per premise mark, on the path that exists to be fast.  The
+KB is consistent with the settle unrun, and re-running or settling by hand recovers it.
+
 ## Contexts and placement
 
 Defends [contexts.md](contexts.md).
@@ -1728,6 +1738,76 @@ it is why both readings now go through one reader.
 
 Defends [inference.md](inference.md).
 
+### A firing that restates an antecedent places nothing
+
+A rule whose conclusion is one of the facts its own antecedents matched draws firings
+that place nothing. `(implies (and (aspatial ?x) (atemporal ?x)) (nowhere_never ?x))`
+matches a stored `(nowhere_never X)` at both antecedent positions, and a justification
+holding its own conclusion among its antecedents never brings that conclusion IN and
+confers no class above the fact's. `chain/derive-conclusion` drops the conclusion before
+placement, and `chain/fire-rules-for` skips the join when the trigger binding alone fixes
+the conclusion to the arriving datum.
+
+The alternative is to store the justification and let the JTMS reject it. On the starter
+and the test-world, with `(intersection nowhere_never aspatial atemporal)` and
+`(intersection spatiotemporal spatial temporal)` asserted in `core.txt`, the load
+(`tu/load-starter!` then `vaelii.world/load-into`) stores 5,261 justifications with the
+drop. The same load stores 5,575 with `chain/restates-an-antecedent?` redefined to
+`(constantly false)`, 292 of the 314 extra holding their own conclusion.
+The sentexes and the belief are the same either way.
+`starter_test/no-stored-justification-holds-its-own-conclusion-among-its-antecedents`
+asserts the property.
+
+### The literal cache's key is a canonical literal, not a goal key
+
+The literal cache serves one answer to two spellings of one question, so its key is
+blind to the caller's variable names and preserves repetition. `res/goal-key` collapses
+every variable to `?`, which is sound for a loop guard that may over-prune and unsound
+for a solution cache: `(P ?x ?x)` and `(P ?x ?y)` would share an entry, and the second
+goal's answers include pairs the first excludes. `sentex/alpha-rename` builds an index
+key in which each `_` is a fresh wildcard, but `unify` binds `_` and chases it, so
+`(P _ _)` fails against `(P A B)` exactly as `(P ?x ?x)` does.
+`literal-cache/canonicalize` renames to `?0 ?1 …` in first-occurrence order,
+repetition-preserving, with a map back to the caller's names. `literal_cache_test`
+asserts the convergence and the repetition.
+
+### The literal cache caches visible matches, not solutions
+
+`res/matches-visible` answers are cached; `provers/solve-goal` answers are not.
+`solve-goal` is tier-dependent, because `ask-capped` drops provers above a cost tier. It
+is scope-dependent too, because provers underneath it read the taxonomy closures and
+resident networks through `observe/cached`. An answer cached there would have to carry
+the tier and the scope that produced it. `matches-visible` carries neither and reads nothing
+through `observe/cached`, so a held-values scope cannot hand it a reading the clock has
+left. A per-query memo of retrieval would be redundant: a query performs no mutation, so
+the change clock cannot move while one runs, and every repeat such a memo would catch the
+cache already serves under an unmoved clock.
+
+### A deferred literal with an unbound input throws, not joins empty
+
+A deferred literal is computed from the bindings the other antecedents produced.
+`sentex/canonicalize-rule` holds deferred literals after the generators in the canonical
+antecedent order, and `chain/planned-join` holds them behind their binders, so a rule
+whose deferred input no generator can bind is refused at assert (`:naf-not-closed`). A
+literal that reaches the join unbound anyway throws `:unbound-deferred` naming the goal
+and the unbound variables (`chain/solve-deferred`). Reporting it as an empty join would
+present a comparison that was never run as one that failed, and a rule with an
+unsatisfiable input would be indistinguishable from one whose input is false.
+`deferred_forward_test` asserts both the assert-time refusal and the join's throw.
+
+### A transitive closure seeds the partner triggers, not the links
+
+A declared-transitive predicate's closure is answered, never stored, so a pair two hops
+apart is no datum and no trigger. A rule joined to the closure reaches a pair only from
+its other antecedent's trigger. When a link arrives, re-seeding the `pred` facts buys
+nothing: their own trigger position joins the other antecedent at the term the link
+already names. The seeds are the facts of the partner predicates, whose reach the new
+link just grew. Without the re-seed, the three ingredients `(transitive causes)`,
+`(does A1 E0)`, `(causes E0 E1)`, `(causes E1 E2)` and the rule `[(does ?a ?act) (causes
+?act ?e)]` derive `(responsibleFor A1 E2)` in some arrival orders and not others.
+`order_independence_test/a-rule-joined-to-a-growing-transitive-extent-is-order-independent`
+asserts the conclusion in every linear extension of the three ingredients.
+
 ### There is no separate defaults phase
 
 Defaults look like they need their own rounds: derive the strict consequences, then
@@ -1781,6 +1861,16 @@ make a query stop answering. Scoping the guard to the subtree instead keeps it a
 statement about descent — a claim about a path, not about a frame — so the order
 conjuncts are tried in is free to change without changing what the query proves.
 
+### A negated antecedent is keyed by its body's predicate, not under `not`
+
+`rules/antecedent-key` files `(not (p ?x))` under `[:not p]`, not under the bare `not`.
+Keyed under `not`, every negated antecedent of every rule shares one bucket, and each
+arriving negation decodes and tries to match every one of them. Keyed by the body's
+predicate, an arriving `(not (p a))` reaches the rules with a negated antecedent on `p`,
+and, through `trigger-keys`' genl walk, those on a genl of `p`. That is the direction
+subsumption runs under a negation. A vector key keeps the two apart from a predicate,
+which is always a symbol. [indexing.md](indexing.md#3-the-rule-index)
+
 ### The leaf must never itself backchain
 
 `prove-from` and the node engine both take a `:leaf-solver` — how a literal the
@@ -1828,6 +1918,80 @@ reproduce it, which is [order independence](nmtms.md) spent on a shape nobody as
 cycle is refused where it is written instead, beside the five other shapes a generator
 cannot have. A refusal is a fact about the rule, and it reads the same on every load.
 
+### Completeness is a claim about a prover's sources, not about a predicate
+
+A prover's `completeness` of 100 claims that, for its goal shape, its answers are a
+superset of what every other prover reading the same sources would answer.  The
+alternative — *nothing else can answer this goal* — is a claim about a predicate, and it
+stops being true when a KB adds a second way to reach that predicate.  No prover can
+answer it, because it is about the sources the prover does not read.  The engine asks it
+once per goal in `sole-prover`: a claimant runs alone only when `shadowing-channels` is
+empty, so a new channel is one edit and a prover registered through `add-prover` is
+guarded without its author knowing the mechanism.  The guard moves a goal from one prover
+to the union and never the reverse, and the union includes the claimant.
+
+Declaring provers per predicate in the declaration is the same claim in another place,
+and it fails for three reasons.  `applicable?` inspects the goal rather than the
+predicate's name.  `EvaluableProver` reads the arguments in front of it, `QuantityProver`
+a unit table, and `ArgTypeProver` answers on any predicate carrying a declared argument
+type, so none of the three has an entry to write.  `add-prover` is public API and
+registers a prover with no declaration entry, so a framework requiring one either breaks
+the in-tree opt-in reasoners and the third-party ones or grows an escape hatch that makes
+the entry advisory.  And `sole-prover` already answers the coordination question, about
+the KB that moves when the KB does rather than about the vocabulary that does not.
+
+What a declaration carries is narrower: the `:answers` facet, meaning the term's arrival
+moves what a level-6 query says about some predicate, which obliges it to post an
+exception re-check (`predicates/check-facets`).  A prover's shape table stays with the
+prover, and its enrolment is the declaration's.  See
+[inference.md](inference.md#the-pluggable-prover-engine-vaeliiimplprovers-ask).
+
+### The node engine canonicalizes each node rather than threading one namespace
+
+The path-structured chainer threads one variable namespace down a derivation and calls
+`res/freshen-rule` to rename each rule instance apart.  The node engine could do the same
+and instead gives every node its own canonical numbering: `sentex/canonical-conjunction`
+numbers the conjunction's variables `?var0 ?var1 …` by first occurrence, and a rule is
+numbered past the node's variables before it is unified.
+
+The choice gives every node a structural identity.  Two conjunctions that differ only in
+variable names are one question.  Canonical numbering therefore lets the claimed-key set
+recognize a node the search already built, and the rule collision is impossible by
+construction rather than by decorating names apart after the fact.  A stored rule is
+spelled `?var0 ?var1 …`, so numbering past the node's variables is enough; freshening
+would be per-rewrite work for a property the canonical form already has.  A node's
+namespace does not reach its children's, and `push-terms` carries the asker's answers and
+each pending guard's terms through the head unifier into the child's numbering.  Those maps hold terms rather than variables, because a rewrite can ground
+what the asker asked about.  See
+[inference.md](inference.md#the-node-engine-vaeliiimplinference).
+
+### The node engine is a second chainer, not the DFS replaced
+
+The node engine could have been the only backward chainer, and the measurement is why it
+is not.  Against the DFS on the same KB, over a kinship DAG and two conjunction shapes,
+node counts are exact and times are one box's, rounded:
+
+| shape | nodes | `prove` | node engine |
+|---|---|---|---|
+| kinship DAG, 16 leaves, open | 7 | ~4.8 ms | **~2 ms** |
+| kinship DAG, 64 leaves, open | 7 | ~14 ms | **~2.5 ms** |
+| same-generation, open | 9 | ~17 ms | **~6 ms** |
+| kinship DAG, head bound | 7 | **~0.3 ms** | ~0.8 ms |
+| two-literal conjunction | 49 | **~9 ms** | ~29 ms |
+
+The residual stays symbolic — `(anc ?y ?z)` is rewritten once, not re-asked per binding
+of `?y`.  The node count is therefore a function of the rule graph and the depth bound,
+not of the data: the same seven nodes answer 16 leaves and 64.  Each node's conjunction is
+then one planned join rather than a tuple-at-a-time walk, which is where the 2–6× on an
+open query comes from.  A bound query loses because the rewrite ignores what the caller
+already knows and computes the relation before filtering it, and a conjunctive query
+loses further because it has more ways to be rewritten.
+
+The two engines terminate on different things: the DFS on the data, the node engine on
+its depth bound, so parity holds up to the bound and not past it, which is why
+`core/*query-engine*` defaults to `:dfs`
+([inference.md](inference.md#the-bound-is-the-termination-condition)).
+
 ### The subtype fan is made cheaper, not memoized
 
 `plan/est-matches` costs a unary type literal by summing an estimate over the type's
@@ -1851,6 +2015,17 @@ Memoizing the sum does not reach the remaining cost, by path:
 
 The remaining cost is in computing the fan, so holding its answer longer does not
 reduce it.
+
+### The debugger reads take their own key set
+
+`search-tree` and `compare-tacticians` read their own key sets rather than `query`'s plus
+their extras.  The alternative is to accept `query`'s keys and drop the ones a read
+overwrites or never consults.  `search-tree` runs under `:proof? true` and reaches the node
+engine's session directly, so `:proof?`, `:portfolio?`, `:auto?` and `:racers` would be
+accepted and discarded; `compare-tacticians` sets the ordering per row, so a caller's
+`:strategy` would be discarded the same way.  An option that changes nothing is the silent
+default the key sets exist to prevent ([api.md](api.md#argument-shape-contracts));
+`:tacticians` names the orderings `compare-tacticians` runs instead.
 
 ## Exceptions
 
@@ -2100,6 +2275,21 @@ answers would flow on exactly as before. A refusal is the only signal a caller c
 accidentally skip, and `ask-within` / `prove-within` are one call away for the caller who
 wants the prefix.
 
+### A bounded list sorts up to a budget and says when it did not
+
+`describe`'s lists are truncated at `:limit` (50 by default), and each carries `:sorted?`.
+Sorting before truncating costs O(n log n) in the closure's size, and the OpenCyc import
+has about 114,000 types with `thing` reaching nearly all of them as subtypes
+([kbs.md](kbs.md#opencyc-40-which-you-supply)), while a reader asks for fifty. So
+`describe-sortable` (1000) bounds what a list realizes and sorts; past it the list is in
+the closure's own order and `:sorted?` is false. The alternative — sort the whole closure,
+then take — pays that sort on every `describe` of a large type. The alternative of never
+sorting leaves every list in closure order, which at the size a hand-written schema has is
+the order the edges were stored.
+`describe_test/a-separation-is-answered-twice-as-the-closure-and-as-what-was-declared`
+holds both sides, and `describe_test/every-list-is-truncated-and-says-how-big-the-answer-is`
+holds the envelope.
+
 ## Qualitative constraint networks
 
 Defends [qcn.md](qcn.md).
@@ -2203,16 +2393,6 @@ temporal copy from numeric instants.
 off one closed point network and one `qcn-kb/closure-with-support` pass. Asking each
 comparison of the network as a goal reads the same closure but first walks the network's
 node set, and a read over n things asks 4n² goals.
-
-### A symbol moment keeps its extent
-
-`timepoint/constraints-over` gives every symbol argument `S < E`, including a symbol a
-`time_point` membership calls a moment. A narrowing only narrows
-([qcn.md](qcn.md#a-network-can-have-a-second-reader)), and the delta join relies on a fact
-never loosening a pair. A reader that dropped `S < E` when the membership arrived would
-loosen the pair, and a conclusion drawn from `S < E` would outlive the membership that
-withdrew it. An `arg` declaration cannot refuse the case either: `time_point` is below
-`temporal`, so no type admits every thing with extent and excludes a moment.
 
 ### A moment is six integers, not a full-precision `DatetimeFn`
 
@@ -2389,6 +2569,21 @@ one.
 The browser presents the token only on a public bind. Wrapping the loopback default in it
 as well would take a variable a daemon on the same machine already needs and make it a
 password on the operator's own browser, for a bind that answers only that machine.
+
+### A server's thread pool is stated rather than defaulted
+
+`serve/http-threads` (50) and `subscribe/max-parked` (16) decide whether a daemon answers
+at all, and neither is derived from the other.  Ring's default pool is 50 against a
+subscription ceiling of 64, so a caller doing exactly what the long poll is for could park
+more requests than the pool has threads.  55 concurrent polls drove the pool to 50/50 and
+took `GET /health` from 62 ms to 26 s.  One subscription is enough to do it, since nothing
+bounds polls per token.
+
+The rejected shape is a default.  A defaulted pool cannot be checked against the ceiling it
+has to stay under, so the relationship holds only while nobody moves either number.
+`serve_test` asserts the pair, and asserts that every way the daemon is started passes the
+size — a command-line daemon on Jetty's default would hold the relationship for the tests
+only.
 
 ## The web browser
 

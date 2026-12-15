@@ -1971,13 +1971,13 @@
 (defn- commuted-mints
   "`[constants equalities-in-CxParent joined?]` after the six sentences with `names` for
   the four individuals, the two `equals` in CxA in written order or `reversed?`, `joined?`
-  whether CxA reads the constants of `(fooFn a b)` and `(fooFn b a)` as one term."
+  whether CxA reads the constants of `(FooFn a b)` and `(FooFn b a)` as one term."
   [kb [a b c d] reversed?]
   (let [m  {:strength :monotonic}
-        e1 (list 'equals (list 'fooFn c b) (list 'fooFn b a))
-        e2 (list 'equals (list 'fooFn d a) (list 'fooFn a b))]
-    (doseq [[s cx] '[[(reifiable_function fooFn) CxUniverse] [(binary_function fooFn) CxUniverse]
-                     [(functionCorrespondingPredicate fooFn fooOf 3) CxUniverse]
+        e1 (list 'equals (list 'FooFn c b) (list 'FooFn b a))
+        e2 (list 'equals (list 'FooFn d a) (list 'FooFn a b))]
+    (doseq [[s cx] '[[(reifiable_function FooFn) CxUniverse] [(binary_function FooFn) CxUniverse]
+                     [(functionCorrespondingPredicate FooFn fooOf 3) CxUniverse]
                      [(genlCx CxParent CxUniverse) CxParent] [(ternary_predicate fooOf) CxParent]
                      [(commutativeInArgs fooOf 1 2) CxParent] [(functionalInArg fooOf 3) CxParent]
                      [(genlCx CxA CxParent) CxParent]]]
@@ -1985,8 +1985,8 @@
     (doseq [e (if reversed? [e2 e1] [e1 e2])] (v/assert kb e 'CxA m))
     [(count (distinct (map '?k (v/ask kb '(natFormula ?k ?e) 'CxUniverse))))
      (count (v/sentexes-matching kb '(equals ?x ?y) 'CxParent))
-     (v/same-class? kb (nat/constant-for nat-read/nat-namespace (list 'fooFn a b))
-                    (nat/constant-for nat-read/nat-namespace (list 'fooFn b a)) 'CxA)]))
+     (v/same-class? kb (nat/constant-for nat-read/nat-namespace (list 'FooFn a b))
+                    (nat/constant-for nat-read/nat-namespace (list 'FooFn b a)) 'CxA)]))
 
 (deftest a-commuted-application-mints-its-own-constant-and-joins-the-value-the-writer-reads-for-every-name-and-order
   ;; a merge's restatement of a corresponding fact in CxA is no second value for a

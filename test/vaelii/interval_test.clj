@@ -4,7 +4,8 @@
   "Allen's interval algebra (`vaelii.impl.interval`): the algebra alone, its table and
   converse derived a second time from the endpoint inequalities, then the prover over a
   KB.  The laws every algebra holds are `qcn_algebra_test`'s (docs/time.md)."
-  (:require [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [clojure.set :as set]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.interval :as iv]
             [vaelii.impl.naming :as nm]
@@ -346,11 +347,14 @@
      :context  C}]])
 
 (tu/deftest-kb argue-names-the-facts-an-entailed-allen-relation-rests-on
+  ;; the support is one derivation's: a derivation through a thing's extent names the
+  ;; declarations that extent reads beside the two facts, so the facts are a subset.
   (tu/with-terms [A B D]
     (let [ab (v/assert kb (list 'before A B) C)
           bd (v/assert kb (list 'meets B D) C)
           r  (v/argue kb (list 'before A D) C)]
-      (is (= [#{ab bd}] (mapv #(set (map :handle %)) (:supports (first (:for-derivation r)))))))))
+      (is (some #(set/subset? #{ab bd} (set (map :handle %)))
+                (:supports (first (:for-derivation r))))))))
 
 (tu/deftest-kb a-contradictory-component-answers-nothing-and-a-term-outside-it-answers
   ;; a rule concluding `subintervalOf` sends its goals down the union path, where

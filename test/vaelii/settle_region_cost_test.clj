@@ -253,7 +253,7 @@
         edge (fn [top] (edge-sweep-calls
                         #(v/assert kb (list 'genl 'sre_rel top) 'CxUniverse m)))]
     (try
-      (v/assert kb '(functional sreFn) 'CxUniverse m)
+      (v/assert kb '(functional sreFunc) 'CxUniverse m)
       (v/assert kb '(anti_symmetric sreAnti) 'CxUniverse m)
       (v/assert kb '(genl binary_predicate sre_rel) 'CxUniverse m)
       (v/assert kb '(binary_predicate sreRel0) 'CxUniverse m)
@@ -511,8 +511,8 @@
       (finally (tu/clear-kb! kb)))))
 
 (deftest a-tuple-placement-reads-genl-ends-against-the-marks-with-a-closure-per-mark
-  ;; CxUniverse  srtFnSub2 → srtFnSub1 → srtFn under a `functional`, `functionalInArg` and
-  ;; `irreflexive` mark, two srtFnSub2 tuples one determinant apart, and 3n `genl` edges
+  ;; CxUniverse  srtRelSub2 → srtRelSub1 → srtRel under a `functional`, `functionalInArg` and
+  ;; `irreflexive` mark, two srtRelSub2 tuples one determinant apart, and 3n `genl` edges
   ;; between collections in the same settle: the placement reads every edge's lower end.
   (let [kb (tu/isolated-fresh)]
     (try
@@ -530,16 +530,16 @@
                                                (when @inside? (swap! walks inc))
                                                (apply closure args))}
             #(v/with-deferred-settle kb
-               (doseq [s '[(functional srtFn) (functionalInArg srtFn 2) (irreflexive srtFn)
-                           (genl srtFnSub1 srtFn) (genl srtFnSub2 srtFnSub1)]]
+               (doseq [s '[(functional srtRel) (functionalInArg srtRel 2) (irreflexive srtRel)
+                           (genl srtRelSub1 srtRel) (genl srtRelSub2 srtRelSub1)]]
                  (v/assert kb s 'CxUniverse {:strength :monotonic}))
                (dotimes [i (* 3 n)]
                  (v/assert kb (list 'genl (symbol (str "srt_c" (inc i))) (symbol (str "srt_c" (quot i 3))))
                            'CxUniverse {}))
-               (v/assert kb '(srtFnSub2 SrtA SrtB) 'CxUniverse {})
-               (v/assert kb '(srtFnSub2 SrtA SrtC) 'CxUniverse {})))
+               (v/assert kb '(srtRelSub2 SrtA SrtB) 'CxUniverse {})
+               (v/assert kb '(srtRelSub2 SrtA SrtC) 'CxUniverse {})))
           (is (= 1 (count (v/sentexes-with-functor kb 'contradicts))))
-          (is (= '#{srtFn srtFnSub1 srtFnSub2} @ends))
+          (is (= '#{srtRel srtRelSub1 srtRelSub2} @ends))
           ;; one closure, the marked predicate's subtypes, where each end built its own
           (is (= 1 @walks))))
       (finally (tu/clear-kb! kb)))))

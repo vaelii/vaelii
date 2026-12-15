@@ -1555,6 +1555,10 @@ one that was closed.  A frame inside `kv.log` that does not decode sets the same
 On any of these signs the coverage check rebuilds the index from the records.
 A store whose seal reads zero — one written before the counter, or an index installed
 whole by `import-dump`'s replay — is checked by the root count alone, as before.
+The **base-summary count** is a third instrument (`vaelii.impl.summary`). The family
+folds one digest per stored record, sentexes and justifications alike. A count short of
+the records is a record write whose family update did not land, and the same rebuild
+restores it.
 
 The index WAL additionally **compacts on a clean close**
 when its dead ratio has earned it (the same switch and threshold the background tick

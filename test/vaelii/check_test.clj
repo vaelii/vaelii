@@ -60,8 +60,8 @@
                ;; the rule index is keyed by predicate, and a variable in *antecedent*
                ;; functor position names none — so `check` has to predict the refusal
                ;; `assert` makes, or an editor validating a metarule is told it will land
-               ;; when it will not.  (A variable *consequent* functor is allowed now, so
-               ;; the variable has to sit in the antecedent for this to refuse.)
+               ;; when it will not.  (A variable *consequent* functor is allowed, so the
+               ;; variable sits in the antecedent for this to refuse.)
                ["a rule antecedent literal with a variable predicate"
                 (list 'implies (list 'and (list '?p '?x '?y) (list 'transitive '?p))
                       (list '?p '?x '?x)) CxThe                          :not-indexable]
@@ -217,11 +217,10 @@
           (v/retract! kb h))))))
 
 (deftest a-vector-sentence-is-refused-because-the-read-entry-points-read-it-as-a-join
-  ;; The one spelling both entry points accepted and read differently.  A vector is
-  ;; `sequential?`, so the write entry point took it and canon flattened it to the list it
-  ;; looks like — while a vector goal is what `query` and `prove` spell a *conjunction*
-  ;; with, so the same spelling handed back asked for a join over the sentence's own
-  ;; elements and answered nothing.  Neither entry point raised.
+  ;; A vector is `sequential?`, and a vector goal is what `query` and `prove` spell a
+  ;; *conjunction* with.  Stored as the list it looks like, the same spelling handed back
+  ;; asks for a join over the sentence's own elements and answers nothing, so both entry
+  ;; points refuse it.
   (tu/with-neutral-kb [kb kb-with-starter]
     (tu/with-terms [likesOf Alice Bob dog CxVec]
       (let [before   (v/sentex-count kb)
@@ -731,11 +730,9 @@
           (is (= before (v/sentex-count kb))))))))
 
 (deftest the-NAF-literal-checks-are-predicted-not-only-thrown
-  ;; These live in `sentex/check-naf-closed`, which the constructor runs — so both
-  ;; *storage* entry points had them and the dry-run entry point did not, `check` predicting an assert
-  ;; without building a sentex.  A caller validating a rule before writing it was told
-  ;; the rule was admissible and then handed a throw, which is the one answer `check`
-  ;; must never give.  Now in `checks/check-rule!`, the list every entry point reads.
+  ;; These live in `checks/check-rule!`, the list every entry point reads, so `check`
+  ;; predicts the refusal `assert` makes rather than an admissible verdict followed by a
+  ;; throw.
   (tu/with-neutral-kb [kb kb-with-starter]
     (tu/with-terms [person likes kidOf sick adult loner]
       (let [before (v/sentex-count kb)]

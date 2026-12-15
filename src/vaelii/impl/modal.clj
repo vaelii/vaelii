@@ -40,10 +40,10 @@
 
 (def agent-context-prefix
   "The prefix that turns an agent symbol into its context name.  No separator
-  punctuation: `naming/context?` admits only `Cx[A-Z][A-Za-z0-9]*`, so the bench's
-  `CxAgent_<a>` spelling — with an underscore — is not a legal context here.  The
-  capital `A` of `Agent` is what satisfies the `[A-Z]` a context name needs right after
-  `Cx`, so the agent's own initial is free to be anything alphanumeric."
+  punctuation: `agent-of-context` reads the agent as the prefix's remainder, so a
+  separator would land inside the agent's name — `CxAgent_Alice` reads `_Alice`, which
+  names no role.  The capital `A` of `Agent` is what satisfies the `[A-Z]` a context name
+  needs right after `Cx`, so the agent's own initial is free to be anything alphanumeric."
   "CxAgent")
 
 (defn context-of-agent
@@ -55,7 +55,7 @@
 (defn agent-context?
   "True iff `ctx` names an agent context — a `CxAgent…` context this convention
   minted.  A real context spelled `CxAgent…` would be read as one too: the `CxAgent`
-  span is reserved for agents, the price of having no separator character available."
+  span is reserved for agents, the mint keeping no separator so the agent reads back."
   [ctx]
   (and (symbol? ctx)
        (str/starts-with? (name ctx) agent-context-prefix)

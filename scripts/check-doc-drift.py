@@ -1804,6 +1804,7 @@ E16_GLOBAL_ALLOW = {
     ("src/vaelii/impl/special.clj", "one-justification-rules"),
     ("src/vaelii/impl/checks.clj", "negative-edge-rules"),
     ("src/vaelii/impl/checks.clj", "stored-generators"),
+    ("src/vaelii/impl/checks.clj", "forward-steps"),
     ("src/vaelii/impl/integrity.clj", "converse-rule"),
     ("src/vaelii/impl/integrity.clj", "known-exception?"),
     ("src/vaelii/impl/rules.clj", "direct-concluders"),
@@ -2306,7 +2307,7 @@ E17_ALLOW = {
     ("src/vaelii/impl/chain.clj", "mirrored-antecedent?"),
     ("src/vaelii/impl/chain.clj", "permuting-antecedent?"),
     ("src/vaelii/impl/chain.clj", "symmetric-mirror"),
-    ("src/vaelii/impl/chain.clj", "commuting-components-of"),
+    ("src/vaelii/impl/rules.clj", "commuting-components-of"),
     ("src/vaelii/impl/chain.clj", "transitive-antecedent?"),
     ("src/vaelii/impl/decide/tuple.clj", "self-tuples"),
     ("src/vaelii/impl/decide/tuple.clj", "self-tuples-in"),
@@ -2488,6 +2489,7 @@ E24_ALLOW = {
             length-declaration-conflict membership-handles-led
             relation-kind-conflict""",
         "impl/clashes": "believed-xf clash-grounds",
+        "impl/decide/arity": "declared-length",
         "impl/decide/tuple": "same-class-at?",
         "impl/defining": "definition-evidence*",
         "impl/inherit": "believed-matches:2 general-supporters indexed-matches stated-claims",
@@ -2525,7 +2527,7 @@ E24_ALLOW = {
         "impl/nat": """
             collision-merges formula-rows formula-rows-joined hold-on! minted-applications
             orphans-in-cycle own-reading region-from support-maps""",
-        "impl/network_regions": "placement",
+        "impl/network_regions": "defeat-readers placement",
         "impl/recovery": "recover-from-records",
         "impl/resolution": "rule-believed?",
         "impl/settle": """

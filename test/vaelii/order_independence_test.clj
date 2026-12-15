@@ -25,6 +25,7 @@
             [vaelii.impl.nat :as nat]
             [vaelii.impl.nat-read :as nat-read]
             [vaelii.impl.protocols :as p]
+            [vaelii.impl.quality :as quality]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.taxonomy :as tax]
@@ -3699,7 +3700,7 @@
   [kb]
   (let [m {:strength :monotonic}]
     (wo-setup! kb)
-    (v/assert kb '(arity woFn 2) 'CxUniverse m)
+    (v/assert kb '(arity woRel 2) 'CxUniverse m)
     (doseq [r tx-rules] (v/assert kb r 'CxWoA m))))
 
 (defn- tx-op-moving
@@ -3720,9 +3721,9 @@
         4  [:retract '(wo_kb WoB) 'CxWoA]
         5  [:except '(wo_kc WoB) 'CxWoAA 'CxWoA]
         6  [:assert '(set/forwardRule (implies (irreflexive woSelf) (genlCx CxWoAA CxWoB))) 'CxUniverse m]
-        7  [:assert '(set/forwardRule (implies (functional woFn) (genlCx CxWoAA CxWoB))) 'CxUniverse m]
-        8  [:assert '(functional woFn) 'CxUniverse m]
-        9  [:retract '(functional woFn) 'CxUniverse]
+        7  [:assert '(set/forwardRule (implies (functional woRel) (genlCx CxWoAA CxWoB))) 'CxUniverse m]
+        8  [:assert '(functional woRel) 'CxUniverse m]
+        9  [:retract '(functional woRel) 'CxUniverse]
         10 [:except '(irreflexive woSelf) 'CxUniverse 'CxWoAA]
         11 [:assert '(woBreedOf wo_ke wo_ka) 'CxWoA {}]
         12 [:assert '(not (woBreedOf wo_ke wo_ka)) (nth '[CxWoB CxWoA] (.nextInt rng 2)) m]
@@ -4031,3 +4032,62 @@
                          :asked (mapv #(v/ask? kb % 'CxUniverse) [(list 'rjgadget K) '(rjgadget (RjFn RjX))])})]
     (retractions-read-as-never-stated stated read ordering-sample))
   (tu/clear-kb! (tu/test-kb)))
+
+(deftest unmentioned-reads-the-stored-vocabulary-in-any-arrival-order
+  "`:unmentioned` answers from the stored vocabulary, so the contexts it names do not
+  depend on which fact arrived first.  The list is sorted by name, and the scan bound is
+  the posting count, so the answer at the boundary is one value whichever position the
+  visible posting arrived in.  At exactly the bound every order scans every posting and
+  finds the visible one; one past it every order answers `:unscanned`, even where the
+  visible posting arrived first."
+  (tu/with-terms [linkOf Ann Bob CxLeft CxRight CxReader]
+    (let [goal    (list linkOf Ann Bob)
+          edges   [(list 'genlCx CxLeft 'CxUniverse)
+                   (list 'genlCx CxRight 'CxUniverse)
+                   (list 'genlCx CxReader 'CxUniverse)]
+          build   (fn []
+                    (let [kb (tu/fresh)]
+                      (doseq [e edges] (v/assert kb e 'CxUniverse))
+                      kb))
+          observe (fn [kb] (quality/unmentioned kb goal CxReader))]
+      (testing "two facts in two sibling contexts name both, sorted by name"
+        (let [outcome (one-outcome-under!
+                       "unmentioned contexts"
+                       [[#(v/assert % (list linkOf Ann Bob) CxLeft)]
+                        [#(v/assert % (list linkOf Bob Ann) CxRight)]]
+                       observe nil build)]
+          (is (= [{:predicate linkOf :stored-in [CxLeft CxRight]}] outcome))))
+      (testing "retracting one leaves the other's context, as a KB built without it reads"
+        (let [outcome (one-outcome-under!
+                       "unmentioned after a retraction"
+                       [[#(v/assert % (list linkOf Ann Bob) CxLeft)]
+                        [#(v/assert % (list linkOf Bob Ann) CxRight)
+                         #(v/retract! % (v/handle-of % (list linkOf Bob Ann) CxRight))]]
+                       observe nil build)]
+          (is (= [{:predicate linkOf :stored-in [CxLeft]}] outcome))
+          (let [kb (build)]
+            (v/assert kb (list linkOf Ann Bob) CxLeft)
+            (is (= outcome (observe kb)) "the KB that never held the retracted fact agrees"))))
+      (testing "the bound is the posting count, so the boundary answers one way"
+        (let [seen  (tu/fresh-term :individual "Seen")
+              chunk (fn [xs]
+                      (fn [kb]
+                        (v/assert-many kb (mapv (fn [f] (list linkOf f Ann)) xs) CxLeft)))
+              see   (fn [kb] (v/assert kb (list linkOf seen Ann) CxReader))
+              halves (fn [n]
+                       (let [xs (mapv (fn [i] (tu/fresh-term :individual (symbol (str "Filler" i))))
+                                      (range n))
+                             h  (quot n 2)]
+                         [[(chunk (subvec xs 0 h))] [(chunk (subvec xs h))]]))]
+          (testing "exactly the bound: the visible fact is found in every order"
+            (let [outcome (one-outcome-under!
+                           "unmentioned at the bound"
+                           (conj (halves (dec quality/unmentioned-scan-limit)) [see])
+                           observe nil build)]
+              (is (= [] outcome))))
+          (testing "one past the bound: every order answers :unscanned"
+            (let [outcome (one-outcome-under!
+                           "unmentioned past the bound"
+                           (conj (halves quality/unmentioned-scan-limit) [see])
+                           observe nil build)]
+              (is (= [{:predicate linkOf :stored-in :unscanned}] outcome)))))))))

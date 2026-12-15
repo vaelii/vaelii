@@ -112,9 +112,6 @@
     (let [handler (open-app kb)
           h (v/handle-of kb (list dog Muffet) CxAudit)]
       (testing "the live handle set crosses as a sorted vector"
-        ;; the store's own answer is a java.util.Set that is deliberately not an
-        ;; IPersistentSet at scale (docs/storage.md) and has no EDN print form; sorting
-        ;; it is also what makes two daemons over one store answer the same bytes
         (let [hs (ok-result handler :handles [])]
           (is (vector? hs))
           (is (= (sort hs) (seq hs)) "the handle set is sorted, so the bytes are stable")
@@ -147,8 +144,6 @@
     (v/assert kb (list 'genlCx CxKbLess 'CxUniverse) 'CxUniverse)
     (let [handler (open-app kb)]
       (testing "the op table is data, because two generators read it"
-        ;; a closure cannot be asked whether its first vaelii.core parameter is the KB
-        ;; the daemon supplies or an argument the caller sends
         (is (= #{:levels :calculi :readable-sentence :sentence-of :quality-report}
                serve/kbless-ops))
         (is (every? serve/ops serve/kbless-ops)))
@@ -186,10 +181,6 @@
 ;; ---- the anytime pair ---------------------------------------------------
 
 (tu/deftest-kb the-anytime-reads-cross-without-their-continuation
-  ;; `:resume` is a function over an unrealized lazy tail or a DFS goal stack.  Left in
-  ;; the reply it prints as `#object[…]`, which the client's reader refuses — and the
-  ;; documented `(when (:resume r) …)` loop would read every partial as complete if the
-  ;; key were simply dropped, so what replaces it is a boolean.
   (tu/with-terms [dog Rex Fido Muffet CxAnytime]
     (v/assert kb (list 'genlCx CxAnytime 'CxUniverse) 'CxUniverse)
     (doseq [t [Rex Fido Muffet]] (v/assert kb (list dog t) CxAnytime))
@@ -216,9 +207,6 @@
 ;; ---- abduction, and provenance ------------------------------------------
 
 (tu/deftest-kb abduction-is-served-with-the-writes
-  ;; A hypothesis is minted through the whole assert pipeline into a scratch context, so
-  ;; the op holds the daemon's single writer for its run — and an abduction whose result
-  ;; is ignored leaves the KB as it found it.
   (tu/with-terms [wabGoal wabPremise N CxAbduce]
     (v/assert kb (list 'genlCx CxAbduce 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'abducible_predicate wabPremise) CxAbduce)

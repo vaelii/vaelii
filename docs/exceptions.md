@@ -346,7 +346,13 @@ arrival, quadratic over a load. Each posts a **marker** instead, with its own te
   that answer moves with the network as a whole: every arrival that moves the calculus
   re-decides every firing of such a rule
   ([why not a baseline](defenses.md#a-composed-exception-keeps-every-firing-not-a-network-baseline)).
-  `lein perf`'s `qcn-arrival-over-composed-exceptions` bounds the cost.
+  A **`::entailment-support`** marker adds the firings whose justification cites one of
+  the handles it names. A replacing source (`:replacing-sources`) removes a constraint
+  rather than narrowing it, and the handles the constraint rested on reach the firings
+  that used it however distant the antecedent is
+  (`recheck/support-candidates`; [qcn.md](qcn.md#a-network-can-have-a-second-reader)).
+  `lein perf`'s `qcn-arrival-over-composed-exceptions` and
+  `qcn-time-point-arrival-over-standing-firings` bound the cost.
 - **`{::preserving s}`.** A claim moves only a goal whose product holds its tuple, so every
   argument of such a goal is an argument of the claim or a term one of them licenses. A
   fact on a relation moves only a goal whose reach crosses it, and a walk from the goal's
@@ -363,7 +369,9 @@ arrival, quadratic over a load. Each posts a **marker** instead, with its own te
 Neither marker narrows what the pass re-chains or which refusals it re-asks: a marked rule
 takes both as an `:all` one does. The entailment test costs the governing networks'
 satisfiability per settle, with nothing per firing, and `lein perf`'s
-`qcn-arrival-over-standing-firings` bounds an arrival over standing firings. The
+`qcn-arrival-over-standing-firings` bounds an arrival over standing firings. The support
+walk reads the named handles' dependents, or the rule's firings, whichever is smaller, and
+`qcn-time-point-arrival-over-standing-firings` bounds a replacing source's arrival. The
 preservation test still reads one record per firing, and the chainer's full re-join of
 those rules a sentence can license (`inherit/rejoin-rules`) is linear in the claims beside it.
 

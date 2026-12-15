@@ -159,8 +159,8 @@
 
    {:name :retraction
     :build retraction
-    ;; one per retraction: the record the teardown is about
-    :fetches {:sentex 100}}
+    ;; one per retraction: the record the teardown is about, and the digest the fold subtracts
+    :fetches {:sentex 200}}
 
    {:name :rule-fired
     :build rule-fired

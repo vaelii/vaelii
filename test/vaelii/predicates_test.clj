@@ -166,7 +166,7 @@
   ;; The term marks `associative`, `idempotent`, `meetFunctionOf` and `distinctInArgAndRest`
   ;; reach through the same sweep, over the rows applying the function below the literal.
   ;; `not_assertible` reaches through the `:out` forced set (`checks/forced-out?`).
-  (is (= (into '#{genl genlCx disjoint disjoint_metatype sibling_disjoint
+  (is (= (into '#{genl genlCx disjoint diachronicallyDisjoint disjoint_metatype sibling_disjoint
                   covering separating partition
                   arity arityMin arg argArg genlArg interArg interArgEqual arg1 arg2 arg3 arg4 arg5
                   commutative commutativeInArgs commutativeInArgAndRest

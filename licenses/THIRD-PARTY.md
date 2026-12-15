@@ -64,18 +64,18 @@ The proportional face, used for English written for a reader — a paragraph, a 
 `comment` string off the KB. A typeface drawn for legibility at a glance, which is what a
 page of unfamiliar vocabulary needs.
 
-## Hasklig
+## Vaelii Mono
 
 | | |
 |---|---|
-| File | `resources/public/font/Hasklig-Regular.woff2` |
-| Licence | SIL Open Font License 1.1 — full text in `resources/public/font/license/Hasklig-License.md` |
-| Upstream | <https://github.com/i-tu/Hasklig> (Ian Tuomi) |
-| Copyright | © 2010–2019 Adobe (<http://www.adobe.com/>), with Reserved Font Name 'Source' |
+| File | `resources/public/font/VaeliiMono-Regular.woff2` |
+| Licence | SIL Open Font License 1.1 — full text in `resources/public/font/license/VaeliiMono-License.md` |
+| Upstream | The project's own face, derived from [Hasklig](https://github.com/i-tu/Hasklig) (Ian Tuomi), itself Adobe's Source Code Pro with programming ligatures added |
+| Copyright | © 2010–2019 Adobe (<http://www.adobe.com/>), with Reserved Font Name 'Source'; modifications © 2026 Vaelii LLC (<https://vaelii.com>), with Reserved Font Name 'Vaelii' |
 
 The monospace face, used for every piece of formal content — sentences, terms,
-handles, index keys, query inputs. Hasklig is Adobe's Source Code Pro with
-programming ligatures added.
+handles, index keys, query inputs. It carries the handle badge's shapes as private-use
+glyphs (U+E100–U+E10F), four of them in a COLR/CPAL palette pair selected by the theme.
 
 Only the regular cut of each family is vendored; the browser synthesizes the heavier
 weights (`resources/public/vaelii.css`).

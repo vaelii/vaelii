@@ -233,8 +233,8 @@
 
   A premise the engine ships at a higher strength is an `:add` alone; at a lower strength
   it is a `:remove` and an `:add`.  A rule held backward and shipped forward is an `:add`
-  alone, which raises the one record in place; held forward and shipped backward it is a
-  `:remove` and an `:add`.  `shipped` defaults to a fresh `(premises)`."
+  alone unless the shipped strength is the lower one; that, and a rule held forward and
+  shipped backward, is a `:remove` and an `:add`.  `shipped` defaults to a fresh `(premises)`."
   ([kb] (plan kb (premises)))
   ([kb shipped]
    (let [shipped (map #(update % :form canonical-form) shipped)
@@ -256,16 +256,20 @@
          wanted  (filter #(present (:file %)) shipped)
          ;; a default premise of one record, shipped known-true: the `:add` raises it.
          ;; An exceptWhen is two records, and is restated whole.
-         forward (into #{} (keep (fn [{:keys [context form]}]
-                                   (when (backward-form form)
-                                     [context (undirected (first (text/peel-form form)))])))
-                       wanted)
+         forward-strength (into {} (keep (fn [{:keys [context form]}]
+                                           (when (backward-form form)
+                                             (let [[s o] (text/peel-form form)]
+                                               [[context (undirected s)] (:strength o)]))))
+                                wanted)
          raised? (fn [{:keys [context form handles]}]
                    (let [[s o] (text/peel-form form)]
                      (or (and (= 1 (count handles)) (nil? o)
                               (contains? ours [context (list sx/strength-wrapper form)]))
-                         ;; a rule held backward and shipped forward
-                         (and (backward? s) (contains? forward [context (undirected s)])))))]
+                         ;; a rule held backward and shipped forward at no lower a strength
+                         (and (backward? s)
+                              (let [k [context (undirected s)]]
+                                (and (contains? forward-strength k)
+                                     (or (nil? o) (get forward-strength k))))))))]
      {:add    (into []
                     (comp (remove (fn [{:keys [context form]}]
                                     (if (and (exact context) (not (edge? form)))

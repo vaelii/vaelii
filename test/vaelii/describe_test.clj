@@ -18,6 +18,8 @@
   every context-scoped vocabulary would look global."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.checks :as checks]
+            [vaelii.impl.decide.argument :as argument]
             [vaelii.test-util :as tu]
             [vaelii.world :as world]))
 
@@ -100,12 +102,16 @@
 
 (tu/deftest-kb a-subsumption-is-answered-twice-as-the-closure-and-as-the-edge
   ;; `:genls` / `:specs` are the closures a membership check is against; `:genls-direct` /
-  ;; `:specs-direct` are its single `genl` steps, stated or installed by a cover declaration.  The closure restates one
-  ;; fact as many — `thing` reaches 110,128 subtypes on the OpenCyc import — and it is
-  ;; reflexive where the edge reading is not.
+  ;; `:specs-direct` are its single `genl` steps: stated, installed by a cover, separating
+  ;; or partition declaration, or minted by an argument declaration with the entailment on.
+  ;; The closure restates one fact as many, and it is reflexive where the edge reading is not.
   (let [d (v/describe tu/*kb* 'dog '?ctx)]
-    (testing "the edge is what was declared"
-      (is (= #{'mammal} (set (:terms (:genls-direct d)))))
+    (testing "the edge is what the KB stores"
+      (is (= (if (and argument/*assertive-arg-types?*
+                      (not checks/*prune-subsumed-mints?*))
+               #{'mammal 'organism 'tangible}
+               #{'mammal})
+             (set (:terms (:genls-direct d)))))
       (is (true? (:exact? (:genls-direct d)))))
     (testing "the closure reaches past it, and holds the term itself"
       (is (contains? (set (:terms (:genls d))) 'animal) "reached, not declared")
@@ -120,8 +126,7 @@
   ;; Two readings of one separation, because they answer different questions.  `:disjoint`
   ;; is every type the separation reaches, which is what a membership check is against;
   ;; `:disjoint-maximal` is the types it was declared between, which is what a reader
-  ;; asking "what is this not" can hold in their head.  One collection in the OpenCyc
-  ;; import is disjoint from 79,638 types and separated from 43 of them.
+  ;; asking "what is this not" can hold in their head.
   (tu/with-terms [left_type right_type]
     (v/assert kb (list 'genl left_type 'thing) 'CxUniverse {:chain? false})
     (v/assert kb (list 'genl right_type 'thing) 'CxUniverse {:chain? false})
@@ -141,9 +146,8 @@
         (is (every? (set (:terms (:disjoint d))) (:terms (:disjoint-maximal d))))))
     (testing "past the sort budget the closure is bounded on a sum and says so, and the
              maximal reading — which walks no closure — is unaffected"
-      ;; 43 partners spanning 290,000 subtypes took 1.5 s of union to produce a list
-      ;; nobody can read: past `describe-sortable` the union is built no further, and the
-      ;; sum of the closure sizes (free, every closure being a cached set) is the bound
+      ;; past `describe-sortable` the union is built no further, and the sum of the
+      ;; closure sizes (free, every closure being a cached set) is the bound
       (with-redefs-fn {(ns-resolve 'vaelii.core 'describe-sortable) 100}
         #(let [d (v/describe kb left_type 'CxUniverse)]
            (is (= 50 (count (:terms (:disjoint d)))) "capped")
@@ -562,9 +566,9 @@
   (let [d (v/describe kb 'Muffet N)]
     (testing "an individual, by the spelling and by the taxonomy alike"
       (is (= :individual (:role d))))
-    (testing "the types asserted of it — not their supertypes"
+    (testing "the types stored of it — not the closure's supertypes"
       (is (contains? (set (:types d)) 'dog))
-      (is (not (contains? (set (:types d)) 'animal))))
+      (is (not (contains? (set (:types d)) 'thing))))
     (testing "the predicates it appears under, with a count each"
       (let [rows (:rows (:predicates d))
             n    (into {} (map (juxt :predicate :count)) rows)]
@@ -629,6 +633,28 @@
       (is (true? (:exact? (:specs d))))
       (is (true? (:sorted? (:specs d)))))))
 
+(tu/deftest-kb a-walk-or-scan-bound-says-the-count-is-not-exact
+  ;; `:exact?` is false where the walk, not the list length, stopped the read:
+  ;; `predicates-for-type` probes only `:limit` supertypes, and `mention-counts` reads
+  ;; `describe-scan` sentexes off the term index.
+  (tu/with-terms [dog animal pet organism parentOf Rex]
+    (doseq [s [(list 'genl dog animal) (list 'genl animal pet)
+               (list 'genl pet organism) (list 'genl organism 'thing)]]
+      (v/assert kb s 'CxUniverse {:chain? false}))
+    (v/assert kb (list 'arg parentOf 1 animal) 'CxUniverse {:chain? false})
+    (testing "the supertype walk stops at :limit and says the total is a bound"
+      (let [line (:predicates-for-type (v/describe kb dog 'CxUniverse {:limit 2}))]
+        (is (false? (:exact? line)))
+        (is (= 2 (count (:rows line))))
+        (is (< (count (:rows line)) (:total line)))))
+    (testing "the mention scan stops at describe-scan and says the total is a bound"
+      (doseq [i (range 3)]
+        (v/assert kb (list 'rel Rex i) 'CxUniverse {:chain? false}))
+      (with-redefs-fn {(ns-resolve 'vaelii.core 'describe-scan) 2}
+        #(let [line (:predicates (v/describe kb Rex 'CxUniverse))]
+           (is (false? (:exact? line)))
+           (is (= [{:predicate 'rel :count 2}] (:rows line))))))))
+
 (tu/deftest-kb an-option-nothing-reads-is-refused-rather-than-dropped
   ;; The silent failure a key set exists to stop: `{:limt 3}` would answer the default
   ;; fifty under a map that looks exactly like the one asked for.
@@ -638,9 +664,8 @@
   (is (= v/describe-opt-keys #{:limit})))
 
 (tu/deftest-kb a-limit-that-is-not-a-positive-integer-is-refused-rather-than-cast
-  ;; `{:limit "5"}` reached `take` and threw a bare ClassCastException — a 500 over the
-  ;; daemon, where `find-terms`' `:limit` is a typed refusal — and `{:limit 0}` answered
-  ;; every list empty under a `:total` that read like an answer.
+  ;; A string would reach `take` as a cast error, and zero would answer every list empty
+  ;; under a `:total` of 0.
   (doseq [bad ["5" 0 -3 1.5]]
     (let [e (is (thrown? clojure.lang.ExceptionInfo (v/describe kb 'dog W {:limit bad}))
                 (pr-str bad))]
@@ -659,8 +684,7 @@
 ;; ---- what the browser renders is what this answers ----------------------
 
 (tu/deftest-kb the-default-limit-is-the-one-the-term-page-lists-with
-  ;; The term page reads `describe`'s truncated lists straight through and applies no cap of its
-  ;; own, so the two agreeing is not a coincidence to be preserved by hand: the page
-  ;; shows exactly what this answered, `:total` and all.
+  ;; The term page reads `describe`'s truncated lists straight through and applies no cap
+  ;; of its own, so the page shows exactly what this answered, `:total` and all.
   (is (= 50 v/default-describe-limit))
   (is (= 50 (count (:terms (:specs (v/describe kb 'thing W)))))))

@@ -287,7 +287,8 @@ qualitative or sign network that one stored `(contradicts …)` names. In a calc
 network it is an unsatisfiable component. In the point network it is a strongly connected
 part holding a strict ordering. In the metric network it is a strongly connected part of
 one stated component holding a negative cycle, the epoch edges of the component's own
-instants included ([stp.md](stp.md#an-unsatisfiable-network-is-a-stored-contradiction)).
+instants included. A pair of facts whose dimension keys differ and which share an instant
+is a region too ([stp.md](stp.md#an-unsatisfiable-network-is-a-stored-contradiction)).
 In a sign reading it is the
 linked quantities that leave one quantity no sign. The settle places one per region. See
 [qcn.md](qcn.md#support-what-an-entailed-relation-rests-on).
@@ -323,8 +324,8 @@ index is keyed by a digest, so a digest finds no sentex. See
 
 **Context** ![kb](../.github/badges/cat-kb.svg): The theory a sentex holds
 in — every sentex is in exactly one. Contexts form a `genlCx` hierarchy: a
-sub-context *sees* its supers. Names start with `Cx`, then CapitalCamelCase. See
-[contexts.md](contexts.md).
+sub-context *sees* its supers. Names start with `Cx`, then CapitalCamelCase,
+underscores and hyphens allowed. See [contexts.md](contexts.md).
 
 **`context` (ontology type)** ![kb](../.github/badges/cat-kb.svg): The collection of contexts, below `logical` and so below `nowhere_never`, and disjoint from `expression`: a context is what an expression names. The theory a sentex holds in is the knowledge-stratum sense, **Context**. See [taxonomy.md](taxonomy.md).
 
@@ -417,10 +418,11 @@ dilemma. See [nmtms.md](nmtms.md#a-defeat-dependency-cycle).
 
 **Deferred literal** ![inference](../.github/badges/cat-inference.svg): A literal
 whose position is operational, not logical, so canonicalization holds it in the
-author's order: the twenty-three `sentex/deferred-predicates` (`evaluate`, `lessThan`,
+author's order: the thirty-two `sentex/deferred-predicates` (`evaluate`, `lessThan`,
 `greaterThan`, `matchesPattern`, `different`,
-`unknown`, the six value kinds, the six quantity comparisons and the five aggregation
-operators) and a recursive rule's recursive literal. See
+`unknown`, the six value kinds, the six quantity comparisons, the five aggregation
+operators, the four structure relations and the five structure predicates) and a
+recursive rule's recursive literal. See
 [canonicalization.md](canonicalization.md).
 
 **`defnNecessary` / `defnSufficient` / `defnIff`** ![kb](../.github/badges/cat-kb.svg):
@@ -930,9 +932,10 @@ re-canonicalized rather than textually substituted. See [equality.md](equality.m
 ## N
 
 **Naming invariants** ![kb](../.github/badges/cat-kb.svg): The role conventions —
-predicates camelCase at arity 2 and above, individuals CapitalCamelCase, types snake_case
-(unary predicates) and senses, contexts `Cx`-prefixed CapitalCamelCase, lexemes in the
-`lex` namespace. `assert` rejects a bad name under the `:strict` policy. See
+predicates camelCase at arity 2 and above, individuals CapitalCamelCase with underscores
+and hyphens allowed, types snake_case (unary predicates) and senses, contexts
+`Cx`-prefixed CapitalCamelCase with underscores and hyphens allowed, lexemes in the `lex`
+namespace. `assert` rejects a bad name under the `:strict` policy. See
 [naming.md](naming.md).
 
 **NAT** ![kb](../.github/badges/cat-kb.svg): A non-atomic term `(F a…)` — a
@@ -1608,6 +1611,13 @@ failure prover — `(unknown S)` holds iff `S` is not derivable over the level-6
 prover list. A conjunctive `S` is **joined**, so its conjuncts may share a
 quantifier's variable. Ground/closed only and never stored. See [naf.md](naf.md).
 
+**Unmentioned** ![inference](../.github/badges/cat-inference.svg): A predicate a goal
+names that no stored sentex and no registry prover mentions. `query-status`, `why-not`'s
+sentence arity and the first step of `ask-within` / `prove-within` report one under
+`:unmentioned`, with `:stored-in` the contexts that store it out of the reader's view or
+`nil` when the KB names it nowhere. The test is of stored vocabulary, not belief. See
+[troubleshooting.md](troubleshooting.md#a-query-answers-nothing).
+
 **`unrepresented_term`** ![kb](../.github/badges/cat-kb.svg): An `expression` with no further decomposition — a string, a number, a keyword, a boolean, or a character, the five partitioning it. See [taxonomy.md](taxonomy.md).
 
 **Upper layer** ![kb](../.github/badges/cat-kb.svg): The upper ontology: every file
@@ -1659,12 +1669,11 @@ and report: the two that say bounded work did not cover everything —
 a settle, over merges a `genlCx` edge's ancestor set did not reach; and
 `:genl-edge-revival-truncated`, over merges a revived `genl` edge's subtree walk did not
 reach; a `:non-confluent` pair of equations; and the provers' own —
-`:aggregate` for an extent that will not reduce, `:metric-temporal-mixed-dimensions` for
-constraints of two dimensions, and `:qualitative-inconsistency`,
+`:aggregate` for an extent that will not reduce, and `:qualitative-inconsistency`,
 `:metric-temporal-inconsistency` and `:sign-inconsistency` for a conflicted region, whose
 `:sentence` is the `(contradicts …)` placed over it. An entry about a term, a pair or a
-budget carries no `:sentence` or `:context`, and a mixed-dimension report or a
-`:post-join-ambiguous` carries a `:context` with no `:sentence`. Every kind, with the
+budget carries no `:sentence` or `:context`, and a `:post-join-ambiguous` entry carries a
+`:context` with no `:sentence`. Every kind, with the
 `:detail` keys each carries, is listed in the set of tables in `core/violations`'
 docstring, which `violation_kinds_test` checks against the sources. See [inference.md](inference.md),
 [nmtms.md](nmtms.md).

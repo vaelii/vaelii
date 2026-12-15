@@ -27,19 +27,37 @@
 ;; ---- the networks ---------------------------------------------------------
 
 (def ^:private ground-functors
-  "The functors of the support a region rests on without naming it as a member: the edges
-  a network read passes through and the unit table a measure converts through."
-  (into '#{genl genlCx} provers/unit-table-predicates))
+  "The functors of the support a region rests on without naming it as a member.  They are
+  the edges a network read passes through, the unit table a measure converts through, and
+  the `arg` declarations and `temporal` membership a symbol thing's extent rests on."
+  (into '#{genl genlCx arg temporal} provers/unit-table-predicates))
 
 (defn- with-pairs
   "`detail` with the pairs unsatisfiable as written, when there are any."
   [detail pairs]
   (cond-> detail (seq pairs) (assoc :pairs (nm/by-print-key pairs))))
 
+(defn- point-own-region?
+  "Does the point region name a fact of the point calculus — an instant predicate or a
+  `time_point` membership — rather than only the Allen facts' endpoint narrowing?  A
+  region over only the narrowing belongs to the Allen network."
+  [kb r]
+  (boolean
+   (some (fn [h]
+           (let [s (p/get-sentex (:records kb) h)]
+             (when-let [f (some-> s :sentence sx/underlying-body nm/functor)]
+               (or (contains? pt/instant-denotation f)
+                   (= 'time_point f)))))
+         (:members r))))
+
 (defn- calculus-network
   "The network of the calculus `calc`: the point algebra's regions are strongly connected
   components (`pt/unsatisfiable-regions`), every other calculus's are connected
-  components (`qkb/unsatisfiable-regions`)."
+  components (`qkb/unsatisfiable-regions`).  The point network's defeat verdict searches
+  the shortest strict cycle through a weaker member (`pt/defeat-cycles`); every other
+  network places its region's verdict whole unless the region's strictly stronger facts
+  are unsatisfiable alone (`qkb/stronger-unsat?`).  A point region that names no fact of
+  the point calculus is the Allen facts' endpoint narrowing, and the Allen network owns it."
   [calc]
   (let [nm (:name calc)]
     {:name      nm
@@ -47,8 +65,15 @@
      :triggers  (:trigger-predicates calc)
      :own       (:predicates calc)
      :node?     (:node? calc)
+     :defeat-cycles (when (= :point nm) pt/defeat-cycles)
+     :stronger-unsat? (when (not= :point nm)
+                        (fn [kb f class-of forced? _sentence-of]
+                          (qkb/stronger-unsat? calc kb (:context f) (:region f)
+                                               class-of forced?)))
      :regions   (if (= :point nm)
-                  pt/unsatisfiable-regions
+                  (fn [kb ctx touched]
+                    (filterv #(point-own-region? kb %)
+                             (pt/unsatisfiable-regions kb ctx touched)))
                   #(qkb/unsatisfiable-regions calc %1 %2 %3))
      :entry     (fn [r ctx]
                   {:calculus nm
@@ -70,15 +95,17 @@
    :triggers  (into stp/network-predicates provers/unit-table-predicates)
    :seeds     stp/region-seeds
    :regions   stp/unsatisfiable-regions
+   :stronger-unsat? (fn [_kb f class-of forced? sentence-of]
+                      (stp/stronger-unsat? (:region f) class-of forced? sentence-of))
    :entry     (fn [r ctx]
                 {:detail (cond-> (with-pairs
                                    {:message (str "the temporalDistance constraints visible from "
-                                                  ctx " cannot all be satisfied, so no metric"
-                                                  " temporal goal is answered there")
-                                    :unit    (:unit r)
+                                                  ctx " cannot all be satisfied")
                                     :nodes   (nm/by-print-key (:nodes r))}
                                    (:pairs r))
-                           (seq (:cycle r)) (assoc :cycle (nm/by-print-key (:cycle r))))})})
+                           (:unit r) (assoc :unit (:unit r))
+                           (seq (:cycle r)) (assoc :cycle (nm/by-print-key (:cycle r)))
+                           (seq (:dimensions r)) (assoc :dimensions (:dimensions r)))})})
 
 (def ^:private sign-network
   {:name      :sign
@@ -86,6 +113,8 @@
    :triggers  sign/sign-sources
    :own       #{}
    :regions   (fn [kb ctx _] (sign/unsatisfiable-regions kb ctx))
+   :stronger-unsat? (fn [_kb f class-of forced? sentence-of]
+                      (sign/stronger-unsat? (:region f) class-of forced? sentence-of))
    :entry     (fn [r ctx]
                 {:detail {:message    (str "the sign facts visible from " ctx " cannot all be"
                                            " satisfied, so no sign goal is answered there")
@@ -188,12 +217,15 @@
 
 (defn- regions-at
   "Every region `(:regions net)` reads at `ctx` over `nodes` (nil for every component), as
-  `[members {:net :context :region :grounds}]`."
+  `[members {:net :context :region :grounds}]`.  The read takes the network reading
+  (`tax/*network-belief*`): a member a placed defeat hides from belief stays in the
+  network, so a region does not dissolve under its own verdict."
   [kb net ctx nodes]
-  (for [r ((:regions net) kb ctx (when-not (= ::all nodes) nodes))
-        :let [[ms gs] (split-support kb (:members r))]
-        :when (seq ms)]
-    [ms {:net net :context ctx :region r :grounds gs}]))
+  (binding [tax/*network-belief* true]
+    (for [r ((:regions net) kb ctx (when-not (= ::all nodes) nodes))
+          :let [[ms gs] (split-support kb (:members r))]
+          :when (seq ms)]
+      [ms {:net net :context ctx :region r :grounds gs}])))
 
 (defn- members-key
   "The content key of the handle set `hs`: the sentences of its members in content order."
@@ -233,20 +265,56 @@
                                      (if (or (= ::all acc) (= ::all n)) ::all (into acc n))))
                        #{} bs)]))))
 
+(defn- defeat-readers
+  "`[class-of forced? sentence-of]` over `kb`'s TMS labels and forced-monotonic reading."
+  [kb]
+  (let [tms    (reasoning/tms kb)
+        recs   (:records kb)
+        tax    (reasoning/taxonomy kb)
+        global (decide/global-reading tax)]
+    [(fn [h] (or (jtms/defeat-class tms h) :default))
+     (fn [h] (boolean (when-let [s (some-> (p/get-sentex recs h) :sentence)]
+                        (decide/forced-literal? kb s global))))
+     (fn [h] (some-> (p/get-sentex recs h) :sentence))]))
+
+(defn- defeat-nogoods
+  "The member sets of the conflicts the region `f` of `net` gives a defeat verdict over
+  (`(:defeat-cycles net)`), each through a weaker member over the region's strictly
+  stronger facts, the region's grounds read beside its members.  Empty for a network with
+  no cycle search."
+  [kb net f members]
+  (if-let [cycles (:defeat-cycles net)]
+    (let [[class-of forced? sentence-of] (defeat-readers kb)]
+      (into [] (map :members)
+            (cycles kb (:context f) (:region f) members (:grounds f)
+                    class-of forced? sentence-of)))
+    []))
+
+(defn- mixed-source?
+  "Does the region's unsatisfiability come from a metric problem refused for spanning more
+  than one dimension?  The mixed pair family decides that conflict (`stp/unsatisfiable-regions`),
+  so the region places no verdict of its own."
+  [region]
+  (boolean (some #(and (= :metric (:source %)) (seq (:dimensions %))) (:sources region))))
+
 (defn place-moved!
-  "Place the conflicted regions of the networks the settle moved, and drop each region
-  placement that no longer holds.  `region` is a delay of the relabelled handles, forced
-  only when a network is registered, and `extra` the members no relabel recorded; the
-  members `region/take-left!` returns are read as moved too.  A region is placed with no
-  verdict (`chain/place-nogood!`), and a member set another family places is left to it.
-  A placement whose members make no region at any context that sees them all is dropped
-  (`chain/unplace-nogood!`).  Each placement created files its ledger entry.  Returns true
-  when it placed or dropped a placement.  See docs/qcn.md."
+  "Place the conflicted regions the settle moved, and drop each placement no longer read.
+  `region` is a delay of the relabelled handles, forced only when a network is registered;
+  `extra` the members no relabel recorded.  A region places its verdict
+  (`chain/place-nogood!`), except one with a cycle search, one of a single member, and one
+  whose unsatisfiability comes from a metric problem refused for spanning more than one
+  dimension.  A region whose strictly stronger facts are unsatisfiable alone places no
+  verdict (`:stronger-unsat?`).  A placement no region reads is dropped
+  (`chain/unplace-nogood!`).  Returns `{:placed :dropped}`; see docs/qcn.md."
   [kb region extra]
   (let [left (region/take-left! kb)
         nets (checked-networks kb)]
     (when (seq nets)
-      (let [gov    (memoize #(governing kb %))
+      (let [[class-of forced? sentence-of] (defeat-readers kb)
+            strong-alone? (fn [net f]
+                            (when-let [f? (:stronger-unsat? net)]
+                              (f? kb f class-of forced? sentence-of)))
+            gov    (memoize #(governing kb %))
             again  (volatile! #{})
             moved  (-> (set @region) (into extra) (into left))
             ts     (tasks kb nets gov moved again)
@@ -254,21 +322,52 @@
                                                 ts (tasks kb nets gov @again (volatile! #{})))
                        ts)
             order  (fn [[net g]] [(:name net) (nm/print-key g)])
-            found  (reduce (fn [m [ms f]] (if (contains? m ms) m (assoc m ms f)))
-                           {} (for [[k nodes] (sort-by (comp order key) ts)
-                                    hit (regions-at kb (first k) (second k) nodes)]
-                                hit))
-            mine   (into {} (remove (fn [[ms]] (foreign? kb ms))) found)
+            ;; One conflict can be read through more than one network: the Allen network
+            ;; names the point clash as its source, and the point network places the
+            ;; defeat.  Keep each network's region, so the cycles of a region another
+            ;; network's region covers are still searched.
+            regions (for [[k nodes] (sort-by (comp order key) ts)
+                          hit (regions-at kb (first k) (second k) nodes)]
+                      hit)
+            found   (reduce (fn [m [ms f]]
+                              (let [k [ms (:name (:net f))]]
+                                (if (contains? m k) m (assoc m k [ms f]))))
+                            {} regions)
+            ordered (sort-by (fn [[_ f]] [(:name (:net f)) (nm/print-key (:context f))])
+                             (vals found))
+            mine    (reduce (fn [m [ms f]]
+                              (if (or (contains? m ms) (foreign? kb ms)) m (assoc m ms f)))
+                            {} ordered)
+            cycles  (into {}
+                          (for [[ms f] (nm/sort-by-content-key #(members-key kb (first %)) ordered)
+                                cs    (defeat-nogoods kb (:net f) f ms)
+                                :when (not (foreign? kb cs))]
+                            [cs (assoc f :cycle? true)]))
+            kept   (into (set (keys mine)) (keys cycles))
+            entries (concat (for [[ms f] mine]
+                              [ms (assoc f :region? true :cycle? (contains? cycles ms))])
+                            (for [[cs f] cycles :when (not (contains? mine cs))]
+                              [cs (assoc f :region? false :cycle? true)]))
             made   (into []
-                         (mapcat (fn [[ms {:keys [grounds] :as f}]]
-                                   (let [hs (chain/place-nogood! kb ms grounds nil {:verdict? false})]
-                                     (doseq [h hs] (file-entry! kb f h))
+                         (mapcat (fn [[ms {:keys [grounds net region? cycle?] :as f}]]
+                                   (let [opts (when (and (not cycle?)
+                                                         (or (:defeat-cycles net)
+                                                             (= 1 (count ms))
+                                                             (mixed-source? (:region f))
+                                                             (strong-alone? net f)))
+                                                {:verdict? false})
+                                         hs   (chain/place-nogood! kb ms grounds nil opts)]
+                                     (when region?
+                                       (doseq [h hs
+                                               :when (= 'contradicts
+                                                        (nm/functor (:sentence (p/get-sentex (:records kb) h))))]
+                                         (file-entry! kb f h)))
                                      hs)))
-                         (nm/sort-by-content-key #(members-key kb (key %)) mine))
+                         (nm/sort-by-content-key #(members-key kb (first %)) entries))
             scope  (-> #{} (into (filter #(p/get-sentex (:records kb) %)) moved)
-                       (into @again) (into (mapcat key) found))
+                       (into @again) (into (mapcat (comp first key)) found))
             stale  (into #{} (comp (mapcat #(chain/placed-member-sets kb %))
-                                   (remove #(contains? found %))
+                                   (remove #(contains? kept %))
                                    (remove #(foreign? kb %)))
                          scope)
             seen   (set (keys ts))
@@ -278,7 +377,7 @@
                                                     (covering-tasks kb nets gov ms)))))
                          (nm/sort-by-content-key #(members-key kb %) stale))]
         (doseq [ms gone] (chain/unplace-nogood! kb ms))
-        (boolean (or (seq made) (seq gone)))))))
+        {:placed made :dropped gone}))))
 
 ;; ---- reading the stored placements -----------------------------------------
 

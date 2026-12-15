@@ -226,7 +226,7 @@
         "and the partner goal reaches it through the existing delegation")))
 
 (tu/deftest-kb an-alternating-inverse-chain-is-walked-end-to-end
-  ;; Five hops, spelling alternating between the predicate and its partner, so a fix
+  ;; Five hops, spelling alternating between the predicate and its partner, so a walk
   ;; that crosses one partner hop and stops cannot pass.
   (tu/with-terms [beforeEv afterEv]
     (let [ev (fn [i] (tu/fresh-term :individual (str "Ev" i)))

@@ -72,6 +72,7 @@
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reasoning-image :as ri]
             [vaelii.impl.recovery :as recovery]
+            [vaelii.impl.summary :as summary]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.impl.wiring :as wiring])
   (:import [vaelii.impl.disk.record_store DiskRecordStore]))
@@ -147,7 +148,8 @@
                            (f/fsync-file! (str (io/file dir ri/dir-name nm))))
             watermark    (inc (long (p/next-id inner)))]
         ;; every record below the watermark is on disk before the seal says it is
-        (when (instance? DiskRecordStore inner) (drs/fsync inner))
+        (let [disk (summary/unwrap inner)]
+          (when (instance? DiskRecordStore disk) (drs/fsync disk)))
         (f/write-nippy-atomic! (seal-path dir)
                                {:format       format-version
                                 :generation   gen

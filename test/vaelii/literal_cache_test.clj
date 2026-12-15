@@ -2,9 +2,9 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.literal-cache-test
   "The cache key's canonicalizer (`literal-cache/canonicalize`) and the translation back
-  (`rename-bindings`).  Two spellings of one question must converge to one key, and a
-  literal that repeats a variable must **not** converge with one that does not — the
-  distinction `res/goal-key` deliberately does not draw."
+  (`rename-bindings`): two spellings of one question converge to one key, and a literal
+  that repeats a variable does not converge with one that does not.  docs/inference.md,
+  \"The literal cache\"."
   (:require [clojure.test :refer [deftest is testing]]
             [vaelii.impl.literal-cache :as lc]
             [vaelii.impl.resolution :as res]))
@@ -29,13 +29,10 @@
     (is (= '(P ?0 ?0) (canon '(P ?x ?x))))
     (is (= '(P ?0 ?1) (canon '(P ?x ?y)))))
   (testing "goal-key collapses exactly the distinction this must keep"
-    ;; the trap the canonicalizer exists to avoid: goal-key is a sound loop guard and
-    ;; an unsound cache key, because (P ?x ?y)'s answers include pairs (P ?x ?x) excludes
     (is (= (res/goal-key '(P ?x ?x)) (res/goal-key '(P ?x ?y))))))
 
 (deftest anonymous-variables-are-ordinary-variables
-  ;; `unify` binds `_` and chases it — (P _ _) fails against (P A B) — so the cache key
-  ;; must share it, unlike the index key (`sentex/alpha-rename`) which makes each fresh
+  ;; `unify` binds `_` and chases it, so the key treats it as an ordinary variable
   (testing "unify treats a repeated _ as one variable"
     (is (nil? (res/unify '(P _ _) '(P A B))))
     (is (some? (res/unify '(P _ _) '(P A A)))))

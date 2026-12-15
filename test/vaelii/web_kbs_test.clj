@@ -29,10 +29,11 @@
 (use-fixtures :each
   (fn [f]
     (catalog/reset-registry!)
-    (let [kb (doto (tu/empty-kb) tu/load-core!)]
+    (let [kb   (doto (tu/empty-kb) tu/load-core!)
+          root (tu/tmpdir "vaelii-web-dump-")]
       (catalog/register! "base" "Base KB" kb {:source (catalog/source "core")})
-      (binding [tu/*kb* kb, *app* (web/app (catalog/holder kb))]
-        (try (f) (finally (catalog/reset-registry!) (tu/clear-kb! kb)))))))
+      (binding [tu/*kb* kb, *app* (web/app (catalog/holder kb)), starter/*dump-root* root]
+        (try (f) (finally (catalog/reset-registry!) (tu/clear-kb! kb) (tu/rm-rf! root)))))))
 
 (defn- GET [uri & [qs]]
   (*app* (cond-> {:request-method :get :uri uri} qs (assoc :query-string qs))))
@@ -141,25 +142,36 @@
              [(catalog/released? kb1) (p/get-sentex (:records kb1) h) (catalog/active)
               (identical? kb2 (:kb (catalog/entry "starter")))])))))
 
-(deftest the-starter-dump-property-restores-the-starter-and-its-absence-loads-it
-  (tu/with-tmp
-    (fn [root]
-      (let [loads (atom 0)
-            where {:backend :memory :space [::dump-property]}]
-        (with-redefs [starter/load-into           (fn [kb]
-                                                    (swap! loads inc)
-                                                    (v/assert kb '(genl starter_probe thing)
-                                                              'CxUniverse))
-                      starter/edited-since-start? (constantly false)]
-          (web/fresh-starter-kb! where)
-          (is (= [1 0] [@loads (count (.list (io/file root)))]) "unset reads and writes no dump")
-          (System/setProperty "vaelii.starter.dump" (str root))
-          (try
-            (web/fresh-starter-kb! where)
-            (let [kb (web/fresh-starter-kb! where)]
-              (is (= 2 @loads) "the first start writes the dump and the second reads it")
-              (is (v/handle-of kb '(genl starter_probe thing) 'CxUniverse)))
-            (finally (System/clearProperty "vaelii.starter.dump"))))))))
+(deftest a-memory-starter-caches-its-dump-and-the-property-names-another-root
+  (let [loads (atom 0)
+        where {:backend :memory :space [::dump-property]}]
+    (with-redefs [starter/load-into           (fn [kb]
+                                                (swap! loads inc)
+                                                (v/assert kb '(genl starter_probe thing)
+                                                          'CxUniverse))
+                  starter/edited-since-start? (constantly false)]
+      (testing "a KB with no durable store caches under the default root"
+        (tu/with-tmp
+          (fn [root]
+            (binding [starter/*dump-root* root]
+              (web/fresh-starter-kb! where)
+              (is (= [1 1] [@loads (count (.list (io/file root)))])
+                  "the first start loads the starter and writes the dump")
+              (is (v/handle-of (web/fresh-starter-kb! where)
+                               '(genl starter_probe thing) 'CxUniverse))
+              (is (= 1 @loads) "the second start restores from the dump")))))
+      (testing "the property names another root, which caches the same way"
+        (tu/with-tmp
+          (fn [root]
+            (System/setProperty "vaelii.starter.dump" (str root))
+            (try
+              (web/fresh-starter-kb! where)
+              (is (= 2 @loads) "a new root has no dump, so the starter loads")
+              (is (= 1 (count (.list (io/file root)))))
+              (is (v/handle-of (web/fresh-starter-kb! where)
+                               '(genl starter_probe thing) 'CxUniverse))
+              (is (= 2 @loads) "the property's dump is restored")
+              (finally (System/clearProperty "vaelii.starter.dump")))))))))
 
 (deftest a-dev-repl-refused-by-a-job-writing-the-starter-leaves-the-running-server
   (with-redefs [starter/load-into    (fn [kb] (v/assert kb '(genl starter_probe thing) 'CxUniverse))

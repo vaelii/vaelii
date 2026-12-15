@@ -78,31 +78,31 @@
 
 (defn- rename-reading
   "`[refusal rows]` after asserting each `[context sentence]` of `prems` in order, with
-  fresh terms for the roles `pRel rRel A C X Y Z Fn CxA CxB W`, and renaming by `smap`:
+  fresh terms for the roles `pRel rRel A C X Y Z PairFn CxA CxB W`, and renaming by `smap`:
   the `:type` the rename throws, or nil, and the stored sentexes naming a term of `prems`
   as `[context sentence premise?]`.  A term reads back as its role, and the constant
-  minted for `(Fn a)` as `(Mint (Fn a))`."
+  minted for `(PairFn a)` as `(Mint (PairFn a))`."
   [kb prems smap]
-  (tu/with-terms [pRel rRel A C X Y Z Fn CxA CxB]
-    (let [terms (zipmap '[pRel rRel A C X Y Z Fn CxA CxB W]
-                        [pRel rRel A C X Y Z Fn CxA CxB (symbol "nat" (name (tu/tmp-ind "Wq")))])
+  (tu/with-terms [pRel rRel A C X Y Z PairFn CxA CxB]
+    (let [terms (zipmap '[pRel rRel A C X Y Z PairFn CxA CxB W]
+                        [pRel rRel A C X Y Z PairFn CxA CxB (symbol "nat" (name (tu/tmp-ind "Wq")))])
           real  #(walk/postwalk-replace terms %)
           back  (into (zipmap (vals terms) (keys terms))
                       (for [a '[X Y Z]]
-                        [(nat/constant-for "nat" (real (list 'Fn a))) (list 'Mint (list 'Fn a))]))]
+                        [(nat/constant-for "nat" (real (list 'PairFn a))) (list 'Mint (list 'PairFn a))]))]
       (doseq [[c s] prems] (v/assert kb (real s) (real c)))
       [(when smap (:type (refusal #(v/rename-terms! kb (real smap)))))
        (into #{} (map #(walk/postwalk-replace back [(:context %) (v/sentence-of %) (some? (:strength %))]))
              (mapcat #(v/find-sentexes kb %) (vals terms)))])))
 
 (def ^:private writer-spelled-rows
-  ;; `W` is a writer-spelled constant: a premise maps it to `(Fn Y)`, whose minted name is
+  ;; `W` is a writer-spelled constant: a premise maps it to `(PairFn Y)`, whose minted name is
   ;; another, and a use names it.  The second scenario states the map in `CxA` and the uses
   ;; in `CxB`, neither of which sees the other, and a rename of `Y` is refused.
-  (let [universe '[[CxUniverse (reifiable_function Fn)] [CxUniverse (pRel A (Fn X))]
-                   [CxUniverse (natFormula W (Fn Y))] [CxUniverse (rRel C W)]]
-        sibling  '[[CxUniverse (reifiable_function Fn)] [CxB (pRel A (Fn X))]
-                   [CxA (natFormula W (Fn Y))] [CxB (rRel C W)]]]
+  (let [universe '[[CxUniverse (reifiable_function PairFn)] [CxUniverse (pRel A (PairFn X))]
+                   [CxUniverse (natFormula W (PairFn Y))] [CxUniverse (rRel C W)]]
+        sibling  '[[CxUniverse (reifiable_function PairFn)] [CxB (pRel A (PairFn X))]
+                   [CxA (natFormula W (PairFn Y))] [CxB (rRel C W)]]]
     [[universe '{X Z} nil] [universe '{Y Z} nil]
      [sibling '{X Z} nil] [sibling '{Y Z} :nat-map-outside-universe]]))
 
@@ -126,10 +126,10 @@
   (renames-read-as-written kb #(vector (first %) (nth % 12) (peek %))))
 
 (tu/deftest-kb each-term-operation-reaching-a-map-outside-cxuniverse-is-refused
-  (tu/with-terms [rRel C Y Z Fn CxA CxB]
+  (tu/with-terms [rRel C Y Z PairFn CxA CxB]
     (let [w  (symbol "nat" (name (tu/tmp-ind "Wq")))
-          _  (v/assert kb (list 'reifiable_function Fn) 'CxUniverse)
-          hm (v/assert kb (list 'natFormula w (list Fn Y)) CxA)]
+          _  (v/assert kb (list 'reifiable_function PairFn) 'CxUniverse)
+          hm (v/assert kb (list 'natFormula w (list PairFn Y)) CxA)]
       (v/assert kb (list rRel C w) CxB)
       (v/assert kb (list rRel C Z) CxB)
       (doseq [[op mapping] [[:rename {Y (tu/tmp-ind "Renamed")}] [:merge {Y Z}]

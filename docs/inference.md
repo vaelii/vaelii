@@ -26,24 +26,15 @@ them). Rules must be **range-restricted**: every
 consequent variable appears in an antecedent, so a fired consequent is ground.
 
 A rule is polycanonicalized when what it says is not about one rule, and there are
-**two causes**. A rule that concludes a **conjunction** splits into one rule per
-conjunct (`rules/expand-consequent`): `(implies A (and C1 C2))` is stored as
-`(implies A C1)` and `(implies A C2)`. A rule whose antecedent **disjoins**
-distributes into one rule per alternative (`rules/expand-antecedent`):
-`(implies (or A B) C)` is stored as `(implies A C)` and `(implies B C)`, DNF over a
-nested `and`. Both keep any virtual wrapper (default / forward / backward / inert),
-both re-attach an `exceptWhen` per expansion, and together they store the **product** —
-`(implies (or A B) (and C1 C2))` is four rules. `assert` and `assert-rule` do the
-expansion and return the **vector** of handles whenever it produced more than one (a
-single handle otherwise), which is the author's record of the whole rule: retracting one
-handle retracts that expansion, and retracting the rule means retracting them all. See
-[canonicalization.md](canonicalization.md).
+**two causes**: a conjunctive consequent splits per conjunct (`rules/expand-consequent`)
+and a disjunctive antecedent distributes per alternative (`rules/expand-antecedent`), the
+product alternatives-outermost. `assert` and `assert-rule` return the **vector** of
+handles whenever the expansion produced more than one. See
+[canonicalization.md](canonicalization.md#polycanonicalization-one-rule-written-several-stored).
 
-A rule that concludes a **rule** is a *generator*, and its firing stores the rule it
-concludes rather than a fact — the one place range restriction is asked one level in,
-since the generated rule's own variables are unbound on purpose. The rule it generates may
-generate one in turn, at any depth, and a variable an enclosing level fills may head a
-literal. See [generators.md](generators.md).
+A rule that concludes a **rule** is a *generator*: its firing stores the rule it
+concludes rather than a fact, and range restriction is asked one level in. See
+[generators.md](generators.md).
 
 ## Rule direction (virtual predicates)
 
@@ -98,22 +89,15 @@ a rule outright, so the two cannot be confused in a stored KB.
 
 `assert-rule` also accepts `{:direction :forward|:backward|:inert|:both}` (default
 `:backward`; a generator defaults to `:forward`) — and so does `assert`, as the
-programmatic spelling of the `set/*Rule` wrappers. `:forward` and `:both` are one class,
-forward + backward; `{:direction :forward}` and `set/forwardRule` are the same. The record
-holds the engines the direction names (`:engines`, `#{:forward :backward}` for both),
-never the keyword ([storage.md](storage.md#the-sentex-records--literalsentex-and-rulesentex)).
+programmatic spelling of the `set/*Rule` wrappers. The record holds the engines the
+direction names (`:engines`), never the keyword
+([storage.md](storage.md#the-sentex-records--literalsentex-and-rulesentex)).
 
 Re-asserting an α-equivalent rule dedups to the one stored handle, and its
 `:engines` / `:defeasible` / `:strength` slots resolve from **content**, not arrival
-order: the union of the engines of the spellings seen (`join-engines`), strict
-over defeasible, and the stronger class ([canonicalization.md](canonicalization.md)). A
-rule asserted `set/forwardRule` after a bare spelling therefore forward-chains, and one
-asserted strict after `set/defaultRule` ties with a monotonic rival — the same two
-assertions reaching the same beliefs whichever arrived first, which is what
-[nmtms.md](nmtms.md) requires. The resolution reaches the justifications already
-recorded (`restrength-informant`), so conclusions derived under the earlier spelling
-carry the resolved class too. To *remove* a direction or defeasibility a rule has
-acquired, retract it and re-assert the narrower spelling.
+order, reaching the justifications already recorded. To *remove* a direction or
+defeasibility a rule has acquired, retract it and re-assert the narrower spelling.
+[canonicalization.md](canonicalization.md#rule-wrappers-become-fields).
 
 ### A lazy-forward rule
 
@@ -476,9 +460,9 @@ placement context sees the matched fact, and a justification holding its own con
 among its antecedents never brings that conclusion IN and confers no class above the
 fact's. `derive-conclusion` drops the conclusion before placement, and `fire-rules-for`
 skips the join when the trigger binding alone fixes the conclusion to the arriving
-datum. The starter and the test-world, with `(intersection nowhere_never aspatial
-atemporal)` and `(intersection spatiotemporal spatial temporal)` asserted in `core.txt`, store
-5,306 justifications this way against 8,983, with the same sentexes and the same belief
+datum. The drop leaves the sentexes and the belief the same; what it saves on the
+starter and the test-world is
+[measured](defenses.md#a-firing-that-restates-an-antecedent-places-nothing)
 (`starter_test/no-stored-justification-holds-its-own-conclusion-among-its-antecedents`).
 The comparison is on the substituted sentence, so a symmetric conclusion spelled as the
 matched fact's mirror is not dropped.
@@ -559,12 +543,21 @@ the same write with a larger bound or none stores what it would have stored.
   settles are already applied and stay; a second call over the same `:seeds` runs the
   steps again ([storage.md](storage.md#editing-the-records-of-a-kb-without-belief)).
 
-A bound limits a call's new work only. A rollback, and a settle that closes a call after the
-bound ended its run, run unbounded (`chain/call-unbounded`). A rollback's settle re-chains
-what the rolled-back write had swept, and any re-chain still owed to a write the call keeps
-(an earlier sentence of `assert-many`). A closing settle re-chains what the writes the call
-keeps are owed. Either settle stopped part-way would leave a store that matches neither the
-state before the call nor the state after it.
+A bound limits a call's new work only. A write's rollback, and a settle that closes a call
+after the bound ended its run, run unbounded (`chain/call-unbounded`). A rollback's settle
+re-chains what the rolled-back write had swept, and any re-chain still owed to a write the
+call keeps (an earlier sentence of `assert-many`). A closing settle re-chains what the
+writes the call keeps are owed. Either settle stopped part-way would leave a store that
+matches neither the state before the call nor the state after it.
+
+**A preview's rollback is the exception.** `preview` runs its rollback's settle under the
+batch's `:max-derivations` and the caller's `:rollback-max-ms`, because that settle can
+re-derive the cascade the batch set off rather than undo it
+([preview.md](preview.md#cost)). The audit and the record removal run outside the bound,
+so a cut rollback holds no record the batch wrote. A cut answers `:rollback-truncated`
+with `:bounded? true`, and the re-checks the settle did not finish wait on the queue for
+the next settle. A rollback that throws while putting the batch back refuses the preview
+(`:rollback-failed`).
 
 A logged write that the bound interrupted marks the operation log unusable, as a
 shutdown-stopped write does, and a logged frame holds the call without its bound
@@ -817,8 +810,10 @@ the reference paths instead. Each is a pure cost decision that computes exactly 
 reference computes, which is what `chain_fast_paths_test` compares (`jtms_locality_test`
 for the reach answers) and what `vaelii.bench.pyramid`'s `-ref` modes measure. `handle_cache_test` is the regression test for the handle cache — its transparency, its
 three invalidation cases, and a join pyramid checked for exactly one justification per
-distinct witness. The two switches are independent, and the W4 fixpoint is
-content-identical under all four settings of the pair.
+distinct witness. The two switches are independent — `chain/*suppress-duplicate-firings*`
+and `observe/*chain-fast-paths*` — and the W4 fixpoint is content-identical under all
+four settings of the pair (`vaelii.bench.pyramid`'s composable `-nosup` and `-ref`
+flags).
 
 ## Predicate subsumption in matching
 
@@ -883,10 +878,10 @@ asserts hardest: `(not (dog Muffet))` does **not** satisfy `(not (animal ?x))`, 
 non-dog may be any other animal. Polarity does not cross either, in either direction. The
 up set is bounded by the hierarchy's depth where the down set is a whole subtree, so the
 negative fan is the cheaper of the two per pattern; the cost lands on the other side
-instead, in which rules an arriving negation reaches. A negation triggers the `[:not q]`
-keys for the specs `q` of its body's predicate, and `rules/trigger-keys` intersects that
-closure with the antecedent keys some stored rule reads, from the smaller side
-([indexing.md §3](indexing.md#3-the-rule-index)).
+instead, in which rules an arriving negation reaches. The key is the body's predicate
+rather than `not`
+([why](defenses.md#a-negated-antecedent-is-keyed-by-its-bodys-predicate-not-under-not),
+[indexing.md §3](indexing.md#3-the-rule-index)).
 
 **The two things a subsumption match owes beyond the match reverse with it.** A firing
 that climbed an edge names a witness for the path it climbed, and under a negation that
@@ -1545,6 +1540,11 @@ Four things about the structure of it:
 `defeated_goals_test` asserts it on both engines, and `ask` needs none of it — level 6
 expands no rule and reads belief.
 
+The same answer-level filter drops a conclusion the argument declarations hold inert. The
+conviction the forward chainer places the conclusion under is asked at the same moment,
+with the same two mechanisms, and an answer it holds is not produced
+([argtypes.md](argtypes.md#an-argument-that-fails-its-declared-type-is-held-inert)).
+
 Both engines find a goal's candidate rules through `res/concluding-rule-handles` —
 the consequent index over the goal functor's spec closure, narrowed by the goal's argument
 heads, plus the variable-consequent catch-all. A goal whose **functor is a variable**, `(?p Tom ?y)`, names no bucket and
@@ -1762,16 +1762,15 @@ Three things it does differently, each because a node has no rule frame to hide 
   across the whole conjunction. A rule is numbered **past** the node's variables before
   anything is unified, which makes the two namespaces disjoint by construction — a stored
   rule is spelled the same way, so without that step every rule would collide with every
-  node and with every other rule. The path-structured chainer threads one namespace down
-  a whole derivation and so needs `res/freshen-rule` to rename instances apart; this one
-  does not, and does not use it.
+  node and with every other rule. The alternative, one namespace threaded down a
+  derivation, and what canonical numbering buys, is
+  [defenses.md](defenses.md#the-node-engine-canonicalizes-each-node-rather-than-threading-one-namespace).
 - **A guard is asked at the node's own solve**, which is the moment the argument is
   complete. `prove` reaches that moment by pushing a marker behind the antecedents; a
   node is already there.
 - **Rewriting runs left to right and never backwards.** A conjunction is commutative, so
   rewriting literals 1-then-2 and 2-then-1 reach the same node by two routes; without a
-  canonical order the frontier carries every interleaving. On a two-literal ancestor
-  query that is 241 nodes against 49.
+  canonical order the frontier carries every interleaving.
 
 **Depth is per literal**, not per node: each conjunct carries its own remaining budget,
 decremented only for the one actually rewritten, so the conjunct expanded first cannot
@@ -1790,8 +1789,8 @@ collapse, and the test asserts that bound.
 
 **A residual that asks its own goal again builds no child** (`restates-goal?`). An
 `intersection` generates a rule whose consequent is a spec of each of its antecedents, so
-`(acausal ?x) ∧ (event ?x) ⇒ (acausal_event ?x)` answers the goal `(acausal X)` through
-`subsuming-unify` and splices `(acausal X)` back into the child. The same holds for a
+`(event ?x) ∧ (spatial ?x) ⇒ (spatial_event ?x)` answers the goal `(spatial X)` through
+`subsuming-unify` and splices `(spatial X)` back into the child. The same holds for a
 residual literal that asks a spec of the goal over the goal's arguments: `(closed_expression
 X)` in place of `(expression X)`. Such a child is dropped when the restating residual
 literal lands at a depth no larger than the goal's, the collapse raised no carried
@@ -1799,15 +1798,9 @@ literal's depth, and the child's rewrite start lies at or right of the parent's.
 of that child derives the goal within the depth the parent gave it, and the shallowest such
 derivation reaches the answer through a sibling, because its top rewrite does not ask the
 goal again. A carried literal equal to the goal does not count: a conjunction holding two
-copies of one goal would drop the rewrite of each. On the starter, the open
-`(acausal ?x)` query in `CxWell` with one recursive `believes` rule expands 37 and 844
-nodes at depths 1 and 2 without the drop, and over 180,000 in 90 s at depth 3 without
-finishing. With it the query expands 10, 19, 28 and 37 nodes at depths 1 to 4 and
-returns the same 582 answers. The ground goal `(intangible Foo1)` expands 41 and 910
-nodes at depths 1 and 2 without the drop and does not finish depth 3 in 60 s; with it,
-9 at every depth.
-`inference_test`'s `a-residual-that-asks-its-own-goal-again-builds-no-node` asserts one node
-per depth at depth 8, where building those children expands 19,531.
+copies of one goal would drop the rewrite of each. `inference_test`'s
+`a-residual-that-asks-its-own-goal-again-builds-no-node` asserts one node per depth at
+depth 8.
 
 **An interrupted thread stops the search between two expansions.** `step!` reads the
 thread's interrupt flag before it pops a node and throws `InterruptedException`, leaving
@@ -1858,30 +1851,14 @@ an answer goes with it.
 
 ### What it provides, and what it costs
 
-Measured against the DFS on the same KB. The node counts are exact — they are a function
-of the rule graph, below — and the times are one box's, rounded, since what they carry is
-which column wins and by how much:
-
-| shape | nodes | `prove` | node engine |
-|---|---|---|---|
-| kinship DAG, 16 leaves, open | 7 | ~4.8 ms | **~2 ms** |
-| kinship DAG, 64 leaves, open | 7 | ~14 ms | **~2.5 ms** |
-| same-generation, open | 9 | ~17 ms | **~6 ms** |
-| kinship DAG, head bound | 7 | **~0.3 ms** | ~0.8 ms |
-| two-literal conjunction | 49 | **~9 ms** | ~29 ms |
-
 The residual stays **symbolic** — `(anc ?y ?z)` is rewritten once, not re-asked per
 binding of `?y` — so the node count is a function of the rule graph and the depth bound
-and not of the data: the same seven nodes answer 16 leaves and 64. Each node's
-conjunction is then one planned join rather than a tuple-at-a-time walk, which is where
-the 2-6x on an open query comes from. A **bound** query loses, because the rewrite
-ignores what the caller already knows and computes the relation before filtering it; a
-conjunctive query loses further, having more ways to be rewritten.
-
-The claimed-key set, notably, contributes almost nothing on these shapes: it fires on a
-rule diamond and nowhere else, because a symbolic residual never creates the duplicate
-that dedup exists to remove. Both economies are real; only one of them is the mechanism
-the design is usually justified by.
+and not of the data. Each node's conjunction is one planned join rather than a
+tuple-at-a-time walk, which is where the engine's advantage on an open query comes from.
+A **bound** query loses, because the rewrite ignores what the caller already knows and
+computes the relation before filtering it, and a conjunctive query loses further. The
+measurement, and why the engine is a second chainer rather than the DFS replaced, is
+[defenses.md](defenses.md#the-node-engine-is-a-second-chainer-not-the-dfs-replaced).
 
 ### Which node pops next is a policy (`vaelii.impl.tactics`)
 
@@ -2013,9 +1990,9 @@ argument for the frontier order being a policy.
 `:ground-first` is the best tactician on both first-answer columns and second only to
 `:breadth-first` on both fifty-answer columns, and is therefore the default.
 
-The **backchain estimate earns its overhead** where a query has many answers: it cuts
-nodes-to-50 by 3.4×, because without it a rule-only predicate costs zero and the frontier
-chases the literal that can least afford it. On ttfa it buys fewer nodes but not much
+The **backchain estimate cuts nodes-to-50 by 3.4×** where a query has many answers:
+without it a rule-only predicate costs zero and the frontier chases the literal that can
+least afford it. On ttfa it buys fewer nodes but not much
 time — with one answer to find there is nothing to amortize a sub-search per node over,
 and its own cost lands on the critical path.
 
@@ -2131,9 +2108,9 @@ Under `thereExists` the missed pair loses an answer, as at the top. Under `unkno
 closure would refuse. Every arm records into `:unenumerated`, so each case reads
 `:incomplete`. An arm reached inside `UnknownProver`'s or `exception-holds?`'s evaluation
 records into `:unenumerated-in-guards` as well, which names the predicates whose missed
-pairs can have admitted an answer. A `thereExists` nested under an `unknown` records there
-too, and under a second negation the missed pair loses an answer instead
-(`query_status_test`, the three `an-open-transitive-goal-…` tests).
+pairs can have admitted an answer. A `thereExists` under an `unknown` is one of those, and
+the three `an-open-transitive-goal-…` tests in `query_status_test` cover the plain, the
+`unknown` and the `exceptWhen` case.
 
 ## The literal cache (`vaelii.impl.literal-cache`)
 
@@ -2144,19 +2121,18 @@ for the shared literal once per path through the diamond. So `matches-visible` a
 are cached per KB, keyed by the literal itself.
 
 **The key** is `[canonical-literal context hierarchical? arg-root? structural?
-belief-blind?]`. Canonical means
+belief-blind? time-filter unscoped-own? search network-belief]`. Canonical means
 α-renamed to `?0 ?1 …` in first-occurrence order, **repetition-preserving**, with a map
 back to the caller's names — so `(P ?x)` and `(P ?y)` share an entry while `(P ?x ?x)`
-and `(P ?x ?y)` do not. Neither existing renaming would do: `res/goal-key` collapses
-every variable to `?`, which is conservative enough for a loop guard and unsound here
-(the second goal's answers include pairs the first excludes), and `sentex/alpha-rename`
-builds an *index* key, where each `_` is a fresh wildcard — but `unify` binds `_` and
-chases it, so `(P _ _)` fails against `(P A B)` exactly as `(P ?x ?x)` does. All three
-retrieval-strategy vars are in the key rather than assumed away, so a cache cannot make
-`retrieval_completeness_test` or `structural_index_test`'s differential oracle compare
-one path's answers against themselves. `res/*belief-blind*` rides the key for a sharper
-version of the same reason: a `CxEverything` read and an ordinary one ask the same
-literal at the same context and must never be served each other's answers.
+and `(P ?x ?y)` do not
+([why neither existing renaming is the key](defenses.md#the-literal-caches-key-is-a-canonical-literal-not-a-goal-key)).
+All three retrieval-strategy vars are in the key rather than assumed away, so a cache
+cannot make `retrieval_completeness_test` or `structural_index_test`'s differential
+oracle compare one path's answers against themselves. `res/*belief-blind*` rides the key
+for a sharper version of the same reason: a `CxEverything` read and an ordinary one ask
+the same literal at the same context and must never be served each other's answers.
+`*time-filter*`, `exc/*unscoped-own*`, `tax/*search*` and `tax/*network-belief*` ride it
+for that reason too.
 
 Answers are stored in canonical space and renamed on the way out — **values as well as
 keys**, since a literal whose two variables unify carries a canonical name in the value
@@ -2190,9 +2166,8 @@ bug if broken:
   cannot leave a prefix behind for a later unbounded ask to be served as the whole
   extent. See [anytime.md](anytime.md).
 
-**One clock-keyed layer, no per-query twin.** A per-query memo *of retrieval* would be
-redundant: a query performs no mutation, so the clock cannot move while one runs, and
-every repeat such a memo would catch this cache already serves under an unmoved clock.
+**One clock-keyed layer, no per-query twin**
+([why](defenses.md#the-literal-cache-caches-visible-matches-not-solutions)).
 
 ## Sharing a subgoal across branches
 
@@ -2223,12 +2198,8 @@ latency table above reports.
 
 
 **Why retrieval is cached differently.** `matches-visible` answers survive the query, in
-a clock-keyed per-KB cache; rule expansions do not, and are memoized only per query.
-The asymmetry is not arbitrary — `solve-goal` results are tier-dependent (`ask-capped`
-drops provers above a cost tier), so an answer outliving its query would have to carry
-the tier that produced it. `matches-visible`
-carries neither, and reads nothing through `observe/cached`, so a held-values scope cannot
-hand it a reading the clock has left.
+a clock-keyed per-KB cache; rule expansions do not, and are memoized only per query
+([why](defenses.md#the-literal-cache-caches-visible-matches-not-solutions)).
 
 `literal-cache/*enabled*` is the toggle — a cost decision that must never change the
 answer set, the same claim `plan/*enabled*` makes and the same way it is checked: the
@@ -2737,8 +2708,8 @@ closure grows, nothing put that trigger back:
 
 `(responsibleFor A1 E2)` needs `(does A1 E0)` joined to the closure pair `(causes E0
 E2)`. Assert the `does` before the second link and its firing has already run against a
-shorter closure; assert it after and the join reaches the whole of it. Twelve of the
-twenty-four orderings derived it and twelve did not.
+shorter closure; assert it after and the join reaches the whole of it
+([why](defenses.md#a-transitive-closure-seeds-the-partner-triggers-not-the-links)).
 
 `subsumption-seeds` states the principle for the taxonomy — *firing the rules keyed on the
 arriving predicate is not the same thing as re-firing the rules the arrival just
@@ -2810,7 +2781,7 @@ Each of these datums re-joins the rules it moved, in full and not at a trigger p
 | a preservation declaration, a positive claim on a preserved predicate, or a move of its reach | an antecedent on a preserved `P` whose claims for a goal the datum can move (`inherit/rejoin-channels`); a datum that moves denials alone is re-checked and re-joins nothing | `inherit/rejoin-rules` |
 | a `(result F t)` or `(resultArg F n)` declaration, or a `(genl s t)` edge | an antecedent `(k (F a…))` over `F` with `k` at or above `t`, over `F` at any `k`, or with `k` at or above `t` | `result-type-rejoin-rules` |
 
-`bfn` is the functor of the sentence's underlying body, so a believed `(not (causes B C))`
+The functor read is the sentence's underlying body's, so a believed `(not (causes B C))`
 reaches `transitive-rejoin-rules` too. Each arm is bounded by the rules with an antecedent
 on the predicate involved, and answers by a symbol compare for every other datum. Without
 the re-join the same sentences derive a conclusion or not depending on which of them came
@@ -2830,12 +2801,14 @@ taxonomy generation (`chain/*closure-rejoins*`). A join from bound starts runs a
 ## Deferred antecedents in a forward join
 
 A **deferred** (evaluable) literal is computed, not stored. `sentex/deferred-predicates`
-is the set, twenty-three members: `evaluate`, `lessThan`, `greaterThan`, `matchesPattern`,
+is the set, thirty-two members: `evaluate`, `lessThan`, `greaterThan`, `matchesPattern`,
 `different`, `unknown`, the six value kinds
 (`integer`, `string`, `number`, `boolean`, `keyword`, `character`), the six measure
 comparisons (`sameQuantity`, `quantityLessThan`, `quantityGreaterThan`,
-`quantityLessThanOrEqual`, `quantityGreaterThanOrEqual`, `measuresAgree`) and the five
-aggregates (`agg/count` / `sum` / `min` / `max` / `avg`). A forward join
+`quantityLessThanOrEqual`, `quantityGreaterThanOrEqual`, `measuresAgree`), the five
+aggregates (`agg/count` / `sum` / `min` / `max` / `avg`), the four structure relations
+(`elementOf`, `cardinalityOf`, `multiplicityOf`, `valueAt`) and the five structure
+predicates (`listOf`, `multisetOf`, `setOf`, `mapOf`, `entryOf`). A forward join
 that ran *every* antecedent through `res/match-pattern` would look a deferred one up
 as a fact nobody ever asserts, find nothing, and kill the join — silently, since an
 empty join is indistinguishable from a rule with nothing to fire on. The backward
@@ -2889,9 +2862,9 @@ registry rather than growing a second evaluator that could drift from it:
   no generator can — `?b` occurring *only* inside `(lessThan ?a ?b)`, say — is refused
   at assert (`:naf-not-closed`, naming the unbound variables), and a literal that reaches
   the join unbound anyway **throws** an `ex-info` naming the goal and the unbound
-  variables. Reporting either as an empty join instead would present a comparison that
-  was never run as one that failed, which is the exact failure mode the throw exists to
-  remove. (`evaluate`'s
+  variables. The throw keeps a comparison that was never run distinct from one that failed
+  ([why](defenses.md#a-deferred-literal-with-an-unbound-input-throws-not-joins-empty)).
+  (`evaluate`'s
   first argument is its *output*, so it is exempt; every other argument is an input.)
 
 A deferred literal at the *trigger* position is computed like any other and the
@@ -2976,10 +2949,13 @@ antecedents already get ([qcn.md](qcn.md), [inherit.md](inherit.md)):
   queues the same rules for the next settle (`special/computed-reading-rules`). A rule
   whose computed antecedents only provers not reading the datum's predicate answer is
   neither re-joined nor re-checked: a `length` fact moves no `quantityGreaterThan` answer.
-  The settle solves each computed antecedent again under the firing's bindings, and
-  `chain/computed-withdrawn?` withdraws a firing whose answer the prover no longer gives
-  and no believed stored fact states. The settle then re-joins the rule, which derives the
-  wider answer a departed source had narrowed.
+  The settle solves each computed antecedent's open literal again in the firing's
+  context and compares the answer the firing bound against that literal's answer set.
+  `chain/computed-withdrawn?` withdraws a firing whose answer is not among them and no
+  believed stored fact states. The answer set is read once per settle pass
+  (`chain/*computed-answer-memo*`), so a pass costs the literal's extent once rather than
+  once per firing. The settle then re-joins the rule, which derives the wider answer a
+  departed source had narrowed.
 
 **`ExpressionKindProver` reads two sources no functor names.** Under a quoted
 application's symbol head R it reads a membership `(T R)`, T any type at or below
@@ -3204,10 +3180,19 @@ variable that shares a name with a quoted variable is therefore never bound to i
 `Quote` followed by X; a caller holding `(rest literal)` calls it instead of `unify`.
 
 `Quasiquote` is not read as a constant, because a firing binds its `Unquote` holes
-(`vaelii.impl.quasiquote`). A stored rule's `?var0 ?var1 …` numbering
-(`sx/canonicalize-rule`) renames the variables inside a quoted form as well as outside
-it, so a quoted variable in a rule matches under its `?varN` spelling and not under the
-author's.
+(`vaelii.impl.quasiquote`). Reduction of a ground `(Quasiquote T)` strips its `Unquote`
+holes to the expression `E` and reifies `(Quote E)`; `Quote` is a reifiable quoting
+function, so `E` reifies to an opaque constant that mention-opacity holds apart from its
+referents' merges. `E` is the content, so `nat/reify-or-mint-nat` dedups two firings on
+one binding to one constant. An open template — the one that lives in a rule consequent
+until the antecedent binds its holes — stays structural and is never minted, and range
+restriction already refuses a hole no antecedent binds. The reducer is a no-op unless the
+KB declares `(unreifiable_function Quasiquote)`; `ensure-quasiquote-functions` asserts
+that mark beside `(reifiable_function Quote)`, and reduction mints through the reify
+pass, so the marks precede the constructions they reduce. A stored rule's `?var0 ?var1 …`
+numbering (`sx/canonicalize-rule`) renames the variables inside a quoted form as well as
+outside it, so a quoted variable in a rule matches under its `?varN` spelling and not
+under the author's.
 
 `quote_test/a-quoted-variable-matches-only-the-same-quoted-variable` and
 `resolution_test/a-quoted-form-is-a-constant-to-unify-and-substitute` assert these.
@@ -3221,7 +3206,7 @@ author's.
 | `applicable?` | can it answer this goal? |
 | `est-bindings` | ~how many solution bindings |
 | `cost` | a qualitative first-answer cost **tier** (see below) |
-| `completeness` | 0..100; **100 = the sole complete method** for this goal |
+| `completeness` | 0..100; **100 = my answers subsume every prover reading the same sources** |
 | `solve` | the solutions (raw binding maps) |
 
 The engine filters to applicable provers; if one may run *alone* it runs it, and
@@ -3235,13 +3220,10 @@ engine then asks the question no single prover can: is there a source that **non
 them reads (`provers/shadowing-channels`)? If the channel set is non-empty, nobody runs
 alone whatever they claimed, and the cheapest claimant is chosen by `est-bindings` only
 once it is empty — each claimant's estimate taken **once** and carried, since a `sort-by`
-keyfn is re-evaluated on every comparison and an estimate here is a real count over the
-taxonomy rather than a constant. Putting the guard in the engine rather than in each
-prover is what makes it hold — a new channel is one edit instead of one per claimant, and
-a prover registered through `add-prover` is guarded without its author knowing the
-mechanism exists. It is safe in one direction only, and that is the safe one: it can move
-a goal from one prover to the union and never the reverse, and the union includes the
-claimant.
+keyfn is re-evaluated on every comparison. The guard can move a goal from one prover to
+the union and never the reverse, and the union includes the claimant. Why the guard lives
+in the engine rather than in each prover is
+[defenses.md](defenses.md#completeness-is-a-claim-about-a-provers-sources-not-about-a-predicate).
 
 `cost` is a tier keyword, not a millisecond count — one question, is the answer something
 you **look up**, **compute**, or **search for**: `:lookup` < `:compute` < `:search`
@@ -3303,50 +3285,27 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   that would conclude a further edge), and `SymmetricProver` / `InverseProver` /
   `ReflexiveProver` (swapped/derived matches; 50, they augment facts). `ReflexiveProver`
   answers `(P a a)` only for a term `P`'s `arg` and `argAndRest` declarations admit at
-  both positions (`resolution/arg-admits-fn`, the admission a calculus asks of a typed
-  predicate, read through `res/arg-constraints-at`): a term holding a type disjoint from a
-  declared one is refused, and a term holding no type is admitted. The symmetric
-  mirror **delegates** rather than reading storage: `(pred b a)` goes back through the
-  registry minus `SymmetricProver` itself, so the mirror of a claim that is *preserved,
-  inherited or computed* is an answer, where a raw read finds nothing stored to swap.
-  The delegated list also drops the fact prover when every predicate in the goal's
-  matching fan is symmetric at the reader: the fact read of `(pred a b)` already probed
-  both orders of each, so a symmetric goal reads the store once. A sub-predicate that is
-  not symmetric there (`parentOf` under `kinOf`) keeps the mirror's fact
-  read, since its stored `(q b a)` answers `(pred b a)` and not `(pred a b)`.
-  `InverseProver` does the same with a partner spelling, and the two compose.
-  `*mirror-depth*` bounds the re-entry at two levels — the mirror of a mirror is the
-  original goal, and a mutual `symmetric`/`inverse` pair would ping between the delegates
-  — and past the bound the mirror falls back to the raw stored read, the stored swap alone
-  that the delegation extends. What counts as one
-  hop of the closure walk — believed matches, sub-predicates, the symmetric mirror and a
-  declared inverse's spelling, and not a rule conclusion — is
-  [taxonomy.md](taxonomy.md), "The step relation"; an open-argument ask's reach is held
-  per KB under the change clock, which is the same page's "What is cached". A cached
-  answer is this **prover's**, not the registry's, which is what keeps it clear of the
-  tier and scope dependence that stops `solve-goal` answers being cached at all
-  (`vaelii.impl.literal-cache`): drop the prover and the entry is never consulted.
+  both positions. A ground reifiable application is read through its function's visible
+  `result` types, so an application whose result type is disjoint from the declared one is
+  refused. The symmetric mirror **delegates** rather than reading storage:
+  `(pred b a)` goes back through the registry minus `SymmetricProver` itself, so the
+  mirror of a claim that is preserved, inherited or computed is an answer. `InverseProver`
+  does the same with a partner spelling, and the two compose; `*mirror-depth*` bounds the
+  re-entry at two levels. The step relation and the closure cache are
+  [taxonomy.md](taxonomy.md), "The step relation" and "What is cached".
 - **TransitiveInArgProver** — `(transitiveInArg P n R)` / `transitiveInArgInverse` goals,
   answered by walking the `R`-reachability from a ground argument. `:compute`, **60**.
   Its declaration is also the `:preserving` shadowing channel, since it licenses a claim
   about a tuple that appears in no stored fact, no rule conclusion and no constraint
   network. See [inherit.md](inherit.md).
 - **The algebraic predicate types are not a prover.** Each mark — `symmetric`,
-  `transitive`, `asymmetric`, `reflexive`, `functional` — is a single predicate that does
-  both jobs: it maintains its taxonomy property (canonicalization, the generic provers)
+  `transitive`, `asymmetric`, `reflexive`, `functional` — maintains its taxonomy property
   **and**, through `(genl symmetric binary_predicate)` in `core.txt`, is a queryable
-  `binary_predicate` type. There is no derived `…Predicate` twin. So `(symmetric ?p)` is
-  answered by ordinary retrieval of the stored mark (the `FactProver`), scoped to the
-  asking vantage like every read; `isa? siblingOf symmetric` and `isa? siblingOf
-  binary_predicate` follow the genl closure from that same stored membership. The shipped
-  marks are `decontextualized_predicate`s lifted into CxUniverse, so on a real KB every
-  context sees them. On a bare KB the engine lifts `symmetric` into CxUniverse itself, as
-  it does every permuting mark ([contexts.md](contexts.md#where-a-relation-property-is-read-from)),
-  while `transitive`, `asymmetric`, `reflexive` and `functional` stay in their declaring
-  context and the read is scoped there. `genl` / `genlCx` are the exception the taxonomy names `closure-relations`:
-  `(transitive genl)` is stored and queryable but held out of the `:transitive` property
-  machinery, so it never routes them to the generic closure prover
-  ([taxonomy.md](taxonomy.md)).
+  `binary_predicate` type; there is no derived `…Predicate` twin. `(symmetric ?p)` is
+  ordinary retrieval of the stored mark, scoped to the asking vantage. Where the marks are
+  read from is
+  [contexts.md](contexts.md#where-a-relation-property-is-read-from), and `genl` / `genlCx`
+  are the `closure-relations` exception ([taxonomy.md](taxonomy.md)).
 - **EvaluateProver** — `(evaluate ?result <expr>)` binds `?result` to the value of a
   symbolic arithmetic expression, computed by a safe whitelist evaluator
   (`+ - * / mod quot rem inc dec min max abs expt`), **not** `eval`. Nested
@@ -3579,9 +3538,9 @@ it too**: `chain/deferred-antecedent?` reads the KB's registered evaluatable fun
 such an antecedent through the registry exactly as it computes a built-in
 `vaelii.impl.sentex/deferred-predicates` literal, with `provers/evaluatable-est-override`
 placing it after its binders — so a wrapped fn does hold a stored JTMS justification, and
-`ask` agrees with `query` on a forward rule with an evaluatable antecedent. One path does
-not reach it, by the engine's design rather than the wrapper's: the DFS `prove`, whose
-leaf is the stored facts and not the registry.
+`ask` agrees with `query` on a forward rule with an evaluatable antecedent. `prove`
+reaches it too: `core/prove` passes the same registry leaf (`registry-leaf`) to the DFS,
+so the antecedent is answered by the wrapped fn.
 
 **The RCC-8 prover** (`vaelii.impl.space/spatial-prover`) is the worked example of that
 extension point: qualitative spatial reasoning over the generic constraint-network engine in
@@ -3598,82 +3557,35 @@ not another reasoner. `core/add-reasoner` names them. See [qcn.md](qcn.md),
 
 ## Resource-bounded / anytime inference (`vaelii.impl.budget`)
 
-Because `ask` (and the level stack, and the node engine's result stream) are lazy, a
-**budget** is the
-consumer-side act of realizing the answer stream under a bound and reporting
-whether it ran dry or was cut short — with the unrealized tail as a free
-continuation. `ask-within` / `prove-within` return a partial-result contract
-(`:results` / `:status` `:complete`/`:timeout`/`:capped` / `:resume`), and `resume`
-continues it. The budget carries `:max-ms` (wall-clock, checked between
-solutions), `:max-results`, `:max-cost` (a `cost`-tier ceiling — run only the cheap
-tiers under pressure), and, for `prove-within`, `:max-depth` (rule-expansion depth) and
-`:max-term-growth` (the DFS's other termination guard, whose absence is
-`res/default-max-term-growth` rather than no ceiling). `prove` is the one eager engine,
-made resumable by returning its
-unfinished DFS goal stack (`res/prove-from`). Full design: [anytime.md](anytime.md).
+`ask-within` and `prove-within` realize a lazy answer stream under a budget and return a
+partial result whose `:resume` continues it.  The budget keys, the partial-result
+contract, the work meter and where each read binds the collector are
+[anytime.md](anytime.md).
 
 ## JTMS → NMTMS
 
-A node is IN if it is a premise or has a *valid* justification (all antecedents
-IN), computed as a least fixpoint. Belief is a **relabelling**, recomputed from the
-current justifications rather than accumulated, so it is order-independent. A
-contradiction takes nothing OUT of the network: the settle places a `defeat` of the loser
-that a read applies at and below the nogood's vantage, whether the defeater arrives before
-or after, and removing the defeater gives the loser back. The relabel is *scoped to the affected region* with the rest of the graph
-held fixed, and the whole-graph `jtms/relabel` has no engine caller: `recover` composes
-the region relabels its own rebuild runs (`recovery/rebuild-tms`), because a region relabel
-over the affected closure equals a global one. What `relabel` is for is the differential
-oracle ([nmtms.md](nmtms.md)). This is the non-monotonic upgrade — assumption strengths and
-the soft-contradiction layer at the readers are documented in [nmtms.md](nmtms.md).
-
-**Retraction is dependency-directed** (relabel-then-sweep):
-
-1. **mark** — suspects = the consequence-closure of the retracted datum.
-2. **relabel** — drop the premise and recompute labels; a suspect still derivable
-   via another witness (a surviving justification) stays IN.
-3. **sweep** — a suspect that ends OUT with no valid support and is *not merely
-   defeated* is solely supported by the retraction; it and its non-premise
-   justifications are returned for the caller to delete from the record store and both
-   indexes (and to reverse their taxonomy / rule-index effects). A defeated datum
-   keeps its support and is retained for revival.
-
-Matching is **belief-sensitive**: a stored-but-OUT sentex (a defeated default) does
-not match (`res/raw-match`, `core/sentexes-matching`, `core/types-of` filter by `jtms/in?`),
-so a disbelieved default can stay in the store for revival without polluting
-reasoning. Raw introspection still sees everything.
+Belief is a **relabelling** computed from the current justifications, so it is
+order-independent.  A contradiction places a `defeat` at the loser's vantage, and
+retraction is dependency-directed relabel-then-sweep.  The defeat classes, the
+soft-contradiction layer and the full mechanism are [nmtms.md](nmtms.md).
 
 ## Negation and defeasible defaults
 
-- **Explicit negation.** `(not S)` is an ordinary sentex. Asserting `S` when
-  `(not S)` is believed (or vice versa) is **not** rejected — it is a *soft,
-  prioritized contradiction* resolved at settle time (see below).
-- **Defeasible rules.** Wrapping a rule as `(set/defaultRule <implies>)` marks it a
-  default: it forward-chains from the **same agenda** as every other rule, triggered
-  by the facts that arrive, and confers `:default` justification strength instead of a
-  bare rule's `:monotonic`. A default conclusion is placed *unconditionally*; whether
-  it survives is decided afterwards by the non-monotonic layer. One agenda derives the
-  same set a two-phase scheme would; see [Forward chaining](#forward-chaining) and
-  [why there is no separate defaults phase](defenses.md#there-is-no-separate-defaults-phase).
-- **Non-monotonic settle.** After chaining (and after every assert / retract /
-  `recover`), `settle` relabels belief and resolves contradictions on one axis,
-  defeat-class: the strictly weaker member is defeated, an irreducible known-true
-  clash is reported in `(conflicts kb)`, and a **default/default tie is not
-  decided at all** — both sides stay believed and the pair is reported by
-  `(contradictions kb)`. The edge solver has no caller on this path; what it
-  arbitrates is a contested `assumptionRule` program ([solving.md](solving.md)).
-  Because
-  belief is *recomputed* from the current facts, a default conclusion is withdrawn
-  when its negation **arrives later** and revived when that negation is retracted.
-  Full details: [nmtms.md](nmtms.md).
+`(not S)` is an ordinary sentex, and asserting `S` beside a believed `(not S)` is a soft
+contradiction resolved at settle time rather than a refusal.  `(set/defaultRule
+<implies>)` marks a rule a default: it forward-chains from the same agenda as every other
+rule and confers `:default` strength, and whether its conclusion survives is decided by
+the non-monotonic layer afterwards.  The forward agenda is
+[Forward chaining](#forward-chaining); the settle, the defeat classes and the reporting
+reads are [nmtms.md](nmtms.md).
 
 ## Where the machinery stops
 
 - **A justification has no OUT-list.** Its record is `[id informant antecedents
   consequence bindings strength]`, and `jtms/valid?` asks only that every antecedent and
-  the rule be IN and the justification not be blocked. Negation as failure reaches a rule antecedent by a different road — `chain/guard-solution-placements`
-  evaluates an `unknown` antecedent at firing time, and the re-check index brings the rule
-  back when a later fact would change the answer. A firing a blocker of either class blocks
-  is stored with a guard `defeat` resting on the blocker, and carries no OUT antecedent. See [naf.md](naf.md).
+  the rule be IN and the justification not be blocked.  A firing a blocker of either
+  class blocks is stored with a guard `defeat` resting on the blocker, and carries no
+  OUT antecedent.  See [naf.md](naf.md).
 - **A relabel is scoped to the affected region, and that region is the full forward
   closure.** Inside it the fixpoints are semi-naive worklists, so only nodes whose
   inputs move are retouched; the region itself is not narrowed below the closure.

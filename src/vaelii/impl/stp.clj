@@ -8,7 +8,6 @@
   onto Allen's intervals through `startOf` / `endOf` for `vaelii.impl.interval` and
   `vaelii.impl.duration`.  See docs/stp.md."
   (:require [clojure.set :as set]
-            [taoensso.trove :as trove]
             [vaelii.impl.caches :as caches]
             [vaelii.impl.datetime :as dt]
             [vaelii.impl.graph :as graph]
@@ -18,10 +17,10 @@
             [vaelii.impl.qcn :as qcn]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
+            [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.timepoint :as tp]
             [vaelii.impl.types.prover :as prover-types]
-            [vaelii.impl.types.reasoning :as reasoning]
-            [vaelii.impl.violations :as violations])
+            [vaelii.impl.types.reasoning :as reasoning])
   (:import [java.time ZoneOffset]))
 
 ;; =========================================================================
@@ -555,28 +554,13 @@
       (let [b (provers/round-magnitude (* factor (.getTotalSeconds ZoneOffset/MAX)))]
         [sk local utc (- b) b sup]))))
 
-(defn- report-mixed-dimensions!
-  "File `:metric-temporal-mixed-dimensions` in the violations ledger and log it at :warn."
-  [kb context dims]
-  (let [entry {:violation :metric-temporal-mixed-dimensions
-               :context   context
-               :sentence  nil
-               :detail    {:message    (str "the temporalDistance constraints visible from "
-                                            context " span more than one dimension, so no"
-                                            " metric temporal goal is answered there")
-                           ;; a dimension may be a NAT; a unit is a symbol (`measure?`), so it
-                           ;; takes the scalar key
-                           :dimensions (nm/by-print-key (map first dims))
-                           :units      (into [] (sort-by nm/name-key (map second dims)))}}]
-    (trove/log! {:level :warn :id ::metric-temporal-mixed-dimensions :data entry})
-    (violations/report-without-run kb entry)))
-
 (defn- build-problem
   "The stated constraints, each `placed` between two nodes, as `{:dimension :unit :net
-  :support}`, nil when none, or `{:mixed dims :handles #{handle} :instants #{instant}}`
+  :support :rows}`, nil when none, or `{:mixed dims :handles #{handle} :instants #{instant}}`
   when they span more than one dimension; with `instant-constraints` and `epoch-bound` when
   they span `Second`'s or none.  `:support` is `{[p q] → #{handle}}`, both directions of each pair;
-  `:handles` is every stated constraint's support, `:instants` every instant one names."
+  `:rows` the stated constraints the network was narrowed from; `:handles` is every stated
+  constraint's support, `:instants` every instant one names."
   [kb context]
   (let [[sk :as unit] (second-key kb context)
         stated        (into [] (keep #(placed unit %)) (stated-constraints kb context))
@@ -595,28 +579,26 @@
                                              (update-in [:support [p q]] (fnil into #{}) sup)
                                              (update-in [:support [q p]] (fnil into #{}) sup)))
                                        {:net {} :support {}} stated)]
-                           {:dimension dim :unit unit :net net :support support})
+                           {:dimension dim :unit unit :net net :support support
+                            :rows stated})
       :else              {:mixed    dims
                           :handles  (into #{} (mapcat peek) stated)
                           :instants (into #{} (mapcat (fn [[_ p q]] [p q])) stated)})))
 
 (defn- problem-or-refusal
-  "`build-problem`'s answer for `context`, the refusal `{:mixed dims :handles}` included,
-  and the refusal reported once per KB and context.  Resident on the KB's `:qcn` atom,
-  keyed by the change clock and on the tolerance the magnitudes are snapped to."
+  "`build-problem`'s answer for `context`, the refusal `{:mixed dims :handles}` included.
+  Resident on the KB's `:qcn` atom, keyed by the change clock, the tolerance the magnitudes
+  are snapped to and the reading (`tax/*network-belief*`), since the region placement reads
+  the network at its label."
   [kb context]
-  (let [prob (observe/cached (:clock kb) (reasoning/qcn kb) [::problem context provers/*quantity-tolerance*]
-                             (fn [_stale] (build-problem kb context)))]
-    (when-let [dims (:mixed prob)]
-      (when (observe/newly-seen? (reasoning/qcn kb) [::reported-mixed context] dims)
-        (report-mixed-dimensions! kb context dims)))
-    prob))
+  (observe/cached (:clock kb) (reasoning/qcn kb)
+                  [::problem context provers/*quantity-tolerance* tax/*network-belief*]
+                  (fn [_stale] (build-problem kb context))))
 
 (defn problem
   "Every `temporalDistance` and calendar `includesInstant` believed at
-  `context`, as
-  `{:dimension :unit :net :support}`.  nil when nothing is stated, and nil — reported once
-  per KB and context — when the constraints span more than one dimension."
+  `context`, as `{:dimension :unit :net :support :rows}`.  nil when nothing is stated, and
+  nil when the constraints span more than one dimension."
   [kb context]
   (let [prob (problem-or-refusal kb context)]
     (when-not (:mixed prob) prob)))
@@ -725,43 +707,76 @@
                    rows))
         terms  (into #{seed} (comp (mapcat (fn [[_ p q]] [p q])) (filter sx/plain-symbol?)) stated)
         rows   (into [] (keep #(placed unit %)) stated)]
-    {:terms terms
-     :rows  (if (every? #(= sk (first %)) rows)
-              (into rows (mapcat #(instant-constraints kb context unit %)) (sort-by nm/name-key terms))
-              rows)}))
+    {:terms  terms
+     :stated stated
+     :rows   (if (every? #(= sk (first %)) rows)
+               (into rows (mapcat #(instant-constraints kb context unit %)) (sort-by nm/name-key terms))
+               rows)}))
 
 (defn- moment-rows
   "The constraints between the calendar moment `seed` and another calendar moment visible
-  from `context`, each `placed` with `unit` and read as a component of its own."
+  from `context`, each `placed` with `unit` and read as a component of its own.  When the
+  moment's constraints span more than one dimension, one further component holds them
+  unplaced (`:stated`), so `mixed-pair-regions` reads their pairs."
   [kb context unit seed]
-  (into []
-        (comp (remove (fn [[_ p q]] (or (sx/plain-symbol? p) (sx/plain-symbol? q))))
-              (keep #(placed unit %))
-              (map (fn [row] {:terms #{} :rows [row]})))
-        (distinct (mapcat #(stated-constraints kb context [% seed]) [1 2]))))
+  (let [stated (into [] (distinct) (mapcat #(stated-constraints kb context [% seed]) [1 2]))]
+    (into (if (< 1 (count (into #{} (map first) stated)))
+            [{:terms #{} :rows [] :stated stated}]
+            [])
+          (comp (remove (fn [[_ p q]] (or (sx/plain-symbol? p) (sx/plain-symbol? q))))
+                (keep #(placed unit %))
+                (map (fn [row] {:terms #{} :rows [row] :stated [row]})))
+          stated)))
+
+(defn- mixed-pair-regions
+  "The mixed-dimension regions of the stated constraints `rows`: one region per pair whose
+  dimension keys differ and which share an instant or a calendar moment.  `:nodes` names
+  the shared terms, `:dimensions` the two `[dimension base-unit]` keys, and `:members` the
+  pair's support."
+  [rows]
+  (let [rows (vec rows)]
+    (into []
+          (keep (fn [[[k1 p1 q1 _ _ s1] [k2 p2 q2 _ _ s2]]]
+                  (let [shared (into #{} (filter #{p2 q2}) [p1 q1])]
+                    (when (seq shared)
+                      {:nodes      shared
+                       :dimensions (nm/by-print-key [k1 k2])
+                       :members    (into s1 s2)}))))
+          (for [i (range (count rows))
+                j (range (inc i) (count rows))
+                :when (not= (first (rows i)) (first (rows j)))]
+            [(rows i) (rows j)]))))
 
 (defn- rows-regions
-  "The regions of the network the stated constraints `rows` make, `[]` when they span more
-  than one dimension."
+  "The regions of the network the stated constraints `rows` make, judged in each dimension
+  key they span.  A component whose facts span two dimensions has one network per
+  dimension, so a negative cycle among one dimension's facts is placed beside the mixed
+  pair's region (`mixed-pair-regions`).  Each region carries the `:rows` its network was
+  narrowed from."
   [rows]
-  (let [dims (into #{} (map first) rows)]
-    (if (= 1 (count dims))
-      (let [{:keys [net support]}
-            (reduce (fn [state [_ p q lo hi sup]]
-                      (-> state
-                          (update :net narrow p q lo hi)
-                          (update-in [:support [p q]] (fnil into #{}) sup)
-                          (update-in [:support [q p]] (fnil into #{}) sup)))
-                    {:net {} :support {}} rows)]
-        (net-regions net support (second (first dims)) nil))
-      [])))
+  (into []
+        (mapcat (fn [[_ dim-rows]]
+                  (let [{:keys [net support]}
+                        (reduce (fn [state [_ p q lo hi sup]]
+                                  (-> state
+                                      (update :net narrow p q lo hi)
+                                      (update-in [:support [p q]] (fnil into #{}) sup)
+                                      (update-in [:support [q p]] (fnil into #{}) sup)))
+                                {:net {} :support {}} dim-rows)]
+                    (map (fn [r]
+                           (assoc r :rows (filterv (fn [[_ p q]]
+                                                     (and (contains? (:nodes r) p)
+                                                          (contains? (:nodes r) q)))
+                                                   dim-rows)))
+                         (net-regions net support (second (first dim-rows)) nil)))))
+        (nm/sort-by-content-key first (group-by first rows))))
 
 (defn- two-frame-regions
   "The regions of the stated components visible from `context` dated in both frames, read
   together over `problem` with the two epoch nodes and the bound between them: a cycle
   through both epochs can cross two such components.  `[]` when `problem` is nil."
   [kb context]
-  (if-let [{:keys [net support unit]} (problem kb context)]
+  (if-let [{:keys [net support unit rows]} (problem kb context)]
     (let [ep?    epoch-frames
           adj    (reduce-kv (fn [m [p q] _] (if (or (ep? p) (ep? q)) m (update m p (fnil conj []) q)))
                             {} net)
@@ -778,8 +793,36 @@
           sub    (into {} (filter (fn [[[p q]]] (and (contains? group p) (contains? group q)
                                                      (not (and (= p q) (ep? p))))))
                        net)]
-      (net-regions sub support unit nil))
+      (map (fn [r]
+             (assoc r :rows (filterv (fn [[_ p q]] (and (contains? group p) (contains? group q)))
+                                     rows)))
+           (net-regions sub support unit nil)))
     []))
+
+(defn- row-fact
+  "The handle of the fact the stated constraint `row` rests on as its own: the supporter
+  whose sentence is a `temporalDistance` or an `includesInstant`.  nil for a row no stored
+  fact states (`epoch-bound`)."
+  [sentence-of row]
+  (some (fn [h]
+          (let [s (sentence-of h)]
+            (when (and (seq? s) (contains? network-predicates (nm/functor s))) h)))
+        (peek row)))
+
+(defn stronger-unsat?
+  "Is the metric region `region` unsatisfiable from its strictly stronger members alone?
+  A member is strictly stronger when its class is `:monotonic` or it is forced-monotonic
+  (`class-of`, `forced?`).  Each row of the region rests on one network fact (`row-fact`)
+  and the unit-table rows it converted through; a row whose fact is not strictly stronger
+  is dropped, and the rows left are closed.  A row no fact states is kept.  nil for a
+  region carrying no rows."
+  [region class-of forced? sentence-of]
+  (when-let [rows (seq (:rows region))]
+    (let [strong? (fn [h] (or (= :monotonic (class-of h)) (forced? h)))
+          kept    (filterv (fn [row] (if-let [f (row-fact sentence-of row)] (strong? f) true))
+                           rows)
+          net     (reduce (fn [net [_ p q lo hi _]] (narrow net p q lo hi)) {} kept)]
+      (and (seq kept) (= :inconsistent (close net (nodes net)))))))
 
 (defn region-seeds
   "The metric terms the fact `body` names that `unsatisfiable-regions` starts from: a
@@ -794,12 +837,13 @@
 
 (defn unsatisfiable-regions
   "The conflicted regions of the metric network visible from `context`, each `{:nodes
-  #{instant} :pairs #{[p q]} :cycle #{instant} :unit unit :members #{handle}}`, `:members`
-  the support of its pairs.  A region is a strongly connected part of the distance graph
-  holding a negative cycle, or one node whose own constraint excludes zero.  It is read in
-  the stated component of a term of `touched` (every one when nil): `component-rows`,
-  `moment-rows`, and `two-frame-regions` for the components dated in both frames.  See
-  docs/stp.md."
+  #{instant} :pairs #{[p q]} :cycle #{instant} :unit unit :members #{handle} :rows […]}`,
+  `:members` the support of its pairs, `:rows` its stated constraints.  A region is a
+  strongly connected part of the distance graph holding a negative cycle, one node whose
+  own constraint excludes zero, or a pair of stated constraints whose dimension keys differ
+  and which share an instant (`mixed-pair-regions`).  It is read in the stated component
+  of a term of `touched` (every one when nil): `component-rows`, `moment-rows`, and
+  `two-frame-regions` for the components dated in both frames.  See docs/stp.md."
   [kb context touched]
   (let [unit  (second-key kb context)
         seeds (or touched
@@ -816,7 +860,8 @@
         two?  (fn [{:keys [rows]}]
                 (= 2 (count (into #{} (comp (mapcat (fn [[_ p q]] [p q])) (keep epoch-frames)) rows))))
         {two true one false} (group-by two? comps)]
-    (cond-> (into [] (mapcat (comp rows-regions :rows)) one)
+    (cond-> (into (into [] (mapcat (comp rows-regions :rows)) one)
+                  (mapcat (comp mixed-pair-regions :stated)) comps)
       (seq two) (into (two-frame-regions kb context)))))
 
 ;; ---- what a derived bound rests on ---------------------------------------
@@ -1047,7 +1092,7 @@
         (if mixed
           (unsatisfiable-narrowing (bounded-by ends instants) handles
                                    {:source     :metric
-                                    :dimensions (nm/by-print-key (map first mixed))
+                                    :dimensions (nm/by-print-key mixed)
                                     :support    handles})
           (let [closed (closure kb context prob)]
             (cond

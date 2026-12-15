@@ -28,9 +28,11 @@
             [vaelii.impl.overlay.mount :as mount]
             [vaelii.impl.overlay.rebase :as rebase]
             [vaelii.impl.overlay.store :as ostore]
+            [vaelii.impl.profile :as prof]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.sentex :as sx]
+            [vaelii.impl.summary :as summary]
             [vaelii.kv-backend-test :as kvt]
             [vaelii.round-trip-test :as rtt]
             [vaelii.test-util :as tu])
@@ -169,6 +171,20 @@
           (is (= :base-is-overlay (:type (ex-data e))))
           (is (re-find #"resolve to one store" (ex-message e))))
         (finally (disk/close-dir! dir) (tu/rm-rf! dir)))))
+  (testing "the same directory with a memory index half, refused on the records half"
+    (let [dir  (tu/tmpdir "vaelii-overlay-")  ; the base's :records is the summary wrapper
+          spec {:backend :disk-log :dir dir :recover? false}]
+      (try
+        (let [b (v/open-kb spec)
+              e (try (v/open-kb {:backend :overlay :base-stores {:records (:records b) :index (:index b)
+                                                                 :clock (:clock b)}
+                                 :overlay {:backend :disk-memory :dir dir}
+                                 :recover? false})
+                     nil
+                     (catch clojure.lang.ExceptionInfo e e))]
+          (is (= :base-is-overlay (:type (ex-data e))))
+          (is (re-find #"records half" (ex-message e))))
+        (finally (disk/close-dir! dir) (tu/rm-rf! dir)))))
   (testing "an open :memory base handed over as :base-stores, its own half the same space"
     ;; each memory open is a new store instance over the space's one state atom
     (let [spec {:backend :memory :space [::selffork-stores] :recover? false}
@@ -261,9 +277,7 @@
 
 (deftest two-forks-naming-the-default-storage-stay-independent
   ;; `{:backend :memory}` — the docstring's own spelling of the default — is not a
-  ;; remount: fork opts naming neither a `:space` nor a `:dir` take a fresh fork
-  ;; space, where they once landed on the shared process default (space 0) and two
-  ;; such forks saw each other's writes
+  ;; remount: fork opts naming neither a `:space` nor a `:dir` take a fresh fork space
   (let [base (fresh-base 12)
         f1   (v/fork base {:backend :memory})
         f2   (v/fork base {:backend :memory})]
@@ -275,9 +289,7 @@
 
 (deftest a-dense-overlay-half-projects-its-entries
   ;; the merged projection reads its pairs with `first`: the tiered backend's
-  ;; kv-entries yields plain vectors where the map-backed ones yield MapEntrys, so a
-  ;; fork whose own index is `:dense` threw ClassCastException on any walk of the
-  ;; merged contents — an export of such a fork died before its first frame
+  ;; kv-entries yields plain vectors where the map-backed ones yield `MapEntry`s
   (let [base (fresh-base 10)
         f    (v/fork base {:index :dense})]
     (v/assert f '(dog Rex) 'CxOverlay {:strength :monotonic})
@@ -985,19 +997,22 @@
 
 (defn- reopen-over-each!
   "For each of `orders`, the load order of a changed base: write `fork-writes!` in a durable
-  fork of `named-base`, then reopen it over that base (`same-as-a-fresh-fork`)."
-  [orders]
-  (doseq [items orders]
-    (let [dir  (tu/tmpdir "vaelii-overlay-")
-          base (base-in named-base [])]
-      (try
-        (let [f      (fork-writes! (v/fork base {:backend :disk-log :dir dir}))
-              minted (minted-content f base)]
-          (v/close! f)
-          (disk/close-dir! dir)
-          (let [b (base-in items [dir])]
-            (try (same-as-a-fresh-fork b dir minted) (finally (v/clear! b)))))
-        (finally (disk/close-dir! dir) (tu/rm-rf! dir) (v/clear! base))))))
+  fork of `named-base`, run `between` on it before it closes, then reopen it over that base
+  (`same-as-a-fresh-fork`)."
+  ([orders] (reopen-over-each! orders (constantly nil)))
+  ([orders between]
+   (doseq [items orders]
+     (let [dir  (tu/tmpdir "vaelii-overlay-")
+           base (base-in named-base [])]
+       (try
+         (let [f      (fork-writes! (v/fork base {:backend :disk-log :dir dir}))
+               minted (minted-content f base)]
+           (between f)
+           (v/close! f)
+           (disk/close-dir! dir)
+           (let [b (base-in items [dir])]
+             (try (same-as-a-fresh-fork b dir minted) (finally (v/clear! b)))))
+         (finally (disk/close-dir! dir) (tu/rm-rf! dir) (v/clear! base)))))))
 
 (deftest a-durable-fork-reopens-over-a-base-that-gained-records-in-the-middle-of-its-load-order
   (let [[head tail] (split-at 4 named-base)
@@ -1021,21 +1036,90 @@
   (let [kept (remove #{'(dog Bo) [:default '(likes Ann Bob)]} named-base)]
     (reopen-over-each! [(reverse kept) (concat (rest kept) [(first kept)])])))
 
-(deftest a-reindexed-fork-is-refused-over-a-base-changed-below-its-end
+(deftest a-reindexed-fork-reopens-over-a-base-changed-below-its-end
+  ;; `reindex` leaves the fork's index wholly its own: it holds a copy of the base's
+  ;; postings at the handles they had then.  The reopen's catch-up posts the merged records
+  ;; over that copy, and aligns no difference of the fork's index half.
+  (reopen-over-each! [(reverse named-base)
+                      (let [[head tail] (split-at 3 named-base)] (concat tail head))]
+                     v/reindex))
+
+(deftest a-mount-over-an-unchanged-base-reads-no-base-record
   (let [dir  (tu/tmpdir "vaelii-overlay-")
         base (base-in named-base [])]
     (try
-      (let [f (fork-writes! (v/fork base {:backend :disk-log :dir dir}))]
-        (v/reindex f)
+      (let [f (v/fork base {:backend :disk-log :dir dir})]
+        (v/assert f '(cat Tom) 'CxOverlay {:strength :monotonic})  ; no base rule reads cat
         (v/close! f))
       (disk/close-dir! dir)
-      (let [turned (base-in (reverse named-base) [dir])]
+      (let [b (base-in named-base [dir])]
         (try
-          (is (= :fork-base-overlap
-                 (:type (ex-data (try (v/fork turned {:backend :disk-log :dir dir}) nil
-                                      (catch clojure.lang.ExceptionInfo e e))))))
-          (finally (v/clear! turned))))
+          (prof/start)
+          (let [f (v/open-kb {:records :overlay :index :overlay
+                              :base-stores {:records (:records b) :index (:index b)
+                                            :clock (:clock b)}
+                              :overlay {:backend :disk-log :dir dir}
+                              :recover? false})]
+            (is (zero? (reduce + 0 (vals (:fetches (prof/stop)))))
+                "the mount read no base record")
+            (is (some? (v/handle-of f '(cat Tom) 'CxOverlay)))
+            (v/close! f))
+          (let [backend (summary/family-backend (:index b))]
+            (p/kv-delete backend [:base-summary :end])  ; no summary: the walk is the fallback
+            (p/kv-delete backend [:base-summary :count]))
+          (let [f (v/fork b {:backend :disk-log :dir dir})]
+            (is (some? (v/handle-of f '(cat Tom) 'CxOverlay)))
+            (v/close! f))
+          (finally (v/clear! b))))
       (finally (disk/close-dir! dir) (tu/rm-rf! dir) (v/clear! base)))))
+
+(deftest the-stored-summary-is-a-function-of-the-records
+  (doseq [order [[0 1 2] [2 1 0] [1 2 0]]]          ; each order retracts the second fact
+    (tu/with-terms [gsd_dog gsd_cat gsdOwnerOf A B]
+      (let [base  (doto (v/open-kb {:backend :memory :space [::summary (gensym)]
+                                    :recover? false})
+                    (v/clear!))
+            facts [(list gsd_dog A) (list gsd_cat B) (list gsdOwnerOf A B)]
+            agree (fn []
+                    (let [stored (summary/stored (:index base))
+                          walked (summary/walk (:records base))]
+                      (is (= (:blocks walked) (:blocks stored))
+                          "the family's sums are the walk's")
+                      (is (= (:count stored)
+                             (+ (cap/count-sentexes (:records base))
+                                (cap/count-justifications (:records base))))
+                          "the family counted every record")))]
+        (try
+          (doseq [i order] (v/assert base (nth facts i) 'CxOverlay {:strength :monotonic}))
+          (agree)
+          (v/retract! base (v/handle-of base (nth facts 1) 'CxOverlay))
+          (agree)
+          (finally (v/clear! base)))))))
+
+(deftest a-mount-over-a-sparse-base-probes-no-handle-without-a-record
+  (let [index   {:backend (mem/memory-kv-backend {:space [::sparse-index (gensym)]})}
+        base    (summary/wrap (mem/memory-record-store {:space [::sparse-base (gensym)]})
+                              index :memory)
+        meta    (mem/memory-kv-backend {:space [::sparse-meta (gensym)]})
+        overlay (mem/memory-record-store {:space [::sparse-overlay (gensym)]})]
+    (p/put-sentex base {:sentence '(dog Muffet) :context 'CxOverlay})
+    (p/put-sentex base {:sentence '(dog Fido) :context 'CxOverlay})
+    (p/put-sentex base {:sentence '(dog Rex) :context 'CxOverlay})
+    (let [f (ostore/overlay-record-store overlay base meta false nil true index)]
+      (p/put-sentex f {:sentence '(cat Tom) :context 'CxOverlay}))
+    (p/put-sentex base {:id 2000 :sentence '(dog Ace) :context 'CxOverlay})
+    (let [reads (atom #{})
+          recs  #_{:clj-kondo/ignore [:missing-protocol-method]}
+          (reify p/RecordStore
+            (get-sentex [_ id] (swap! reads conj id) (p/get-sentex base id))
+            (get-justification [_ id] (swap! reads conj id) (p/get-justification base id))
+            (sentex-ids [_] (p/sentex-ids base))
+            (justification-ids [_] (p/justification-ids base))
+            (next-id [_] (p/next-id base)))
+          f     (ostore/overlay-record-store overlay recs meta false nil true index)]
+      (is (= [2000] (:arrivals (ostore/follow-owed f))) "the one record the base gained")
+      (is (<= (count @reads) (+ (cap/count-sentexes base) (cap/count-justifications base)))
+          "no handle without a record is probed"))))
 
 (deftest a-fork-holding-digests-names-its-base-handles-at-its-first-accepted-mount
   ;; the bookkeeping is rewritten to hold digests for the handles its sets list, alone

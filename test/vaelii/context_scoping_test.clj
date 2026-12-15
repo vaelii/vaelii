@@ -747,3 +747,16 @@
         (is (= :not-well-formed (:type (ex-data e))))))
     (testing "while an ordinary vector goal still joins"
       (is (seq (v/prove kb [(list shapeP21 '?x)] CxA))))))
+
+(tu/deftest-kb an-unmentioned-predicate-names-the-sibling-context-that-stores-it
+  "\"Mentioned\" is scoped like every other read: a predicate stored only in a sibling is
+  named with the context that holds it, and the sibling itself sees it as mentioned."
+  (tu/with-terms [parentOf Ann Bob CxA CxOther]
+    (siblings! kb CxA CxOther)
+    (v/assert kb (list parentOf Ann Bob) CxOther)
+    (testing "a context that does not see the fact is told where it is stored"
+      (is (= [{:predicate parentOf :stored-in [CxOther]}]
+             (:unmentioned (v/query-status kb (list parentOf Ann Bob) CxA {:max-depth 0})))))
+    (testing "the context that stores it reports nothing"
+      (is (not (contains? (v/query-status kb (list parentOf Ann Bob) CxOther {:max-depth 0})
+                          :unmentioned))))))

@@ -592,15 +592,19 @@
 
 (defn- regions-in-order
   "Assert a row's facts in `order`: the regions placed are `expected` of the whole set, and
-  each fact retracted leaves `expected` of the rest until it is asserted again."
+  each fact retracted leaves `expected` of the rest until it is asserted again.  The row
+  runs under the constraint-only reading: with the entailment on, each symbol instant mints
+  a (time_point …) membership the point region then holds as a member.  The row asserts the
+  region, not the reading."
   [kb order [facts expected]]
-  (run! #(v/assert kb (nth facts %) C) order)
-  (is (= (expected (set facts)) (regions-of kb facts)) (str order))
-  (doseq [f facts]
-    (v/retract! kb (v/handle-of kb f C))
-    (is (= (expected (disj (set facts) f)) (regions-of kb facts)) (str order " without " f))
-    (v/assert kb f C)
-    (is (= (expected (set facts)) (regions-of kb facts)) (str order " with " f " again"))))
+  (tu/without-entailing
+   (run! #(v/assert kb (nth facts %) C) order)
+   (is (= (expected (set facts)) (regions-of kb facts)) (str order))
+   (doseq [f facts]
+     (v/retract! kb (v/handle-of kb f C))
+     (is (= (expected (disj (set facts) f)) (regions-of kb facts)) (str order " without " f))
+     (v/assert kb f C)
+     (is (= (expected (set facts)) (regions-of kb facts)) (str order " with " f " again")))))
 
 (defn- region-rows
   "Per network, a three-fact cycle no model satisfies and a fact joining a fourth node to
@@ -631,6 +635,61 @@
   (doseq [order (tu/permutations [0 1 2 3])
           [nm row] (region-rows)]
     (testing (name nm) (regions-in-order kb order row))))
+
+(tu/deftest-kb a-default-fact-beside-a-stronger-cycle-is-not-defeated
+  (tu/with-terms [A B]
+    (let [s1 (list 'before A B)
+          s2 (list 'after A B)
+          w  (list 'overlaps A B)]
+      (doseq [pos (range 3)]
+        (v/clear-violations! kb)
+        (let [order (vec (concat (take pos [s1 s2]) [w] (drop pos [s1 s2])))]
+          (run! #(v/assert kb % C {:strength (if (= % w) :default :monotonic)}) order)
+          (let [hs (mapv #(v/handle-of kb % C) [s1 s2 w])
+                ds (filterv #(v/believed? kb (:id %)) (v/sentexes-with-functor kb 'defeat))]
+            (is (empty? ds) (str order))
+            (is (every? #(v/believed? kb %) hs) (str order))
+            (is (= 1 (count (tu/contradictions-naming kb hs))) (str order)))
+          (run! #(v/retract! kb (v/handle-of kb % C)) [s1 s2 w]))))))
+
+(defn- check-lifted-default-region
+  "Assert `order` of the five sentences, then check the region: the strong facts alone are
+  a cycle, so no verdict is placed, every sentence stays believed, and one contradiction is
+  filed.  Retract them again."
+  [kb [_ _ _ d g :as all] order]
+  (run! #(v/assert kb % C {:strength (if (or (= % d) (= % g)) :default :monotonic)}) order)
+  (let [hs (mapv #(v/handle-of kb % C) all)
+        ds (filterv #(v/believed? kb (:id %)) (v/sentexes-with-functor kb 'defeat))]
+    (is (empty? ds) (str order))
+    (is (every? #(v/believed? kb %) hs) (str order))
+    (is (v/believed? kb (v/handle-of kb d C)) (str order))
+    (is (= 1 (count (tu/contradictions-naming kb hs))) (str order)))
+  (run! #(v/retract! kb (v/handle-of kb % C)) all))
+
+(tu/deftest-kb a-default-genl-edge-does-not-weaken-the-strong-fact-it-lifts
+  (tu/with-terms [A B D]
+    (let [s1 (list 'immediatelyBefore A B)
+          s2 (list 'before B D)
+          s3 (list 'before D A)
+          d  (list 'before A B)
+          g  (list 'genl 'immediatelyBefore 'before)]
+      (doseq [order [[g s1 s2 s3 d] [d s3 s2 s1 g]]]
+        (v/clear-violations! kb)
+        (check-lifted-default-region kb [s1 s2 s3 d g] order)))))
+
+(tu/deftest-kb ^:slow a-default-genl-edge-does-not-weaken-the-strong-fact-it-lifts-in-every-arrival-position
+  (tu/with-terms [A B D]
+    (let [s1 (list 'immediatelyBefore A B)
+          s2 (list 'before B D)
+          s3 (list 'before D A)
+          d  (list 'before A B)
+          g  (list 'genl 'immediatelyBefore 'before)]
+      (doseq [pos (range 4)
+              dpos (range 5)]
+        (v/clear-violations! kb)
+        (let [with-g (vec (concat (take pos [s1 s2 s3]) [g] (drop pos [s1 s2 s3])))
+              order  (vec (concat (take dpos with-g) [d] (drop dpos with-g)))]
+          (check-lifted-default-region kb [s1 s2 s3 d g] order))))))
 
 (tu/deftest-kb try-assert-refuses-a-write-that-makes-a-network-unsatisfiable
   (tu/with-terms [A B D E]

@@ -20,6 +20,7 @@
 ;;     :violations       [ …violations shape… ]
 ;;     :contradictions   [ …contradictions shape… ]
 ;;     :bounded?         bool
+;;     :rollback-truncated bool
 ;;     :owed-releases    n
 ;;     :release-path     :deferred | :swept}
 ```
@@ -70,6 +71,9 @@ the drop ([inference.md](inference.md)), and the covered justification and any s
 alone supports stay at their handles. The drop keeps its conclusion believed, so the answer
 reports no removal for the covered justification
 (`preview_test/a-preview-whose-settle-makes-a-tagged-rule-s-drop-leaves-the-kb-byte-identical`).
+The placement sync's drop of a placement its routes no longer give is off as well
+(`chain/*drop-stale-placements?*`). A placement whose supporter the batch suspends stays
+stored and goes OUT. The rollback's settle keeps it at its handle or drops it.
 
 The **rollback** settles with the sweep back on. That settle collects a conclusion the
 preview's own removals brought into being: removing a blocker releases an exception,
@@ -182,14 +186,6 @@ back before the rollback's settle, which makes each drop the queue owes: a drop 
 owed at a conclusion it found is not made there
 (`preview_test/a-preview-keeps-a-justification-an-ended-except-left-beside-its-cover`).
 
-The calculi's report markers (`observe/newly-seen?`) go back with the ledger
-(`observe/restore-seen!`). A calculus files an unsatisfiable network once per KB and
-context, and the marker records that it did, so a marker the batch left would keep the next
-write that makes the same network from filing its entry
-(`qcn_chain_test/an-assert-after-a-refused-try-assert-or-a-preview-of-it-files-the-unsatisfiable-entry`).
-The markers go back whole, a reader thread's included, so a network a reader reported while
-the batch ran can be reported a second time.
-
 A constraint entry records the `genl` and `genlCx` generations it was decided under, and
 `settle` re-asks an entry whose generations moved. A declaration waiting on a type bound
 to another length is read only when that type's own bindings move, which no edge does, so
@@ -207,6 +203,9 @@ Not restored:
 - **the handle counter**. A preview mints handles and they are not reissued, so a
   number a caller holds never names a second sentex.
 - **the `chain-stats` / `settle-stats` counters**, which record work that ran.
+- **belief a cut rollback's settle did not restore.** A settle the bound stops answers
+  `:rollback-truncated`; the re-checks it did not finish wait on the queue, and the next
+  settle runs them. Until then a conclusion the batch had blocked can read OUT.
 
 On the `:disk` backend the record log is append-only, so a preview writes frames and then
 deletes what they held: the live record set is back at baseline and the log is longer, as
@@ -226,7 +225,9 @@ that throws after writing). The two entry points differ in **when** they roll ba
 | a `:remove` | `jtms/suspend-premise`, restored | suspended and settled, restored by a rollback; then a real teardown, never reached by one |
 | `settle`'s sweep | off for the batch | on, as for any write |
 | a tagged rule's drop | owed for the batch | owed for the adds, made in the committed phase |
+| the placement sync's stale drops | off for the batch | on, as for any write |
 | the change feed | off for the whole preview | off for the rollback; the batch's own event is never delivered |
+| the rollback's settle | under the batch's `:max-derivations` and `:rollback-max-ms`; `:rollback-truncated` reports a cut | unbounded, so the write is put back whole |
 
 A swept record comes back only as new content at a new handle, so `edit!` asks every
 removal for its refusal (`teardown-refusal`, the function `retract!` throws from) before
@@ -280,6 +281,16 @@ A batch whose conclusions cascade costs what the cascade costs; `:max-depth` and
 `:max-derivations` bound the chaining, and `:max-results` caps each half of the answer but
 not the walk, since every datum in the region gets an entry. `:bounded?` is true when any
 of the three cut the answer.
+
+**The rollback's settle runs under a bound too.** It re-chains what the batch's own
+records released, and on a batch whose forward settle hit `:max-derivations` that re-chain
+can re-derive the cascade rather than undo it. The settle therefore runs under the batch's
+`:max-derivations` and the caller's `:rollback-max-ms`, a wall clock with none by default.
+The audit and the record removal run outside the bound, so a cut rollback still holds no
+record the batch wrote. A cut answers `:rollback-truncated` with `:bounded? true` and puts
+the re-checks it did not finish back on the queue for a later settle. A rollback that
+throws while putting the batch back refuses the preview (`:rollback-failed`) rather than
+answering over a store holding part of the batch.
 
 ## The other direction: what a write did mean
 

@@ -152,8 +152,9 @@ The functional check (`checks/functional-problems`) reads the agreement at the w
 context, so `try-assert` stores an agreeing filler. The settle reads it at each placement
 context of the pair's nogood: a placement where the two agree is excluded
 (`tuple/routes`' `:excluded-at`), so nothing is placed and both facts stay believed. A
-unit-table row that is stored, retracted or relabelled re-places the pairs naming its
-unit (`chain/unit-row-members`), so the table may arrive after the facts
+unit-table row that is stored or relabelled re-places the pairs naming its unit
+(`chain/unit-row-members`), and one retracted queues them (`special/note-unit-row-left!`),
+so the table may arrive after the facts
 (`quantity_test/a-unit-row-arriving-or-leaving-moves-a-functional-measure-clash`).
 
 A reader below the placement context that declares a unit a second, different way reads

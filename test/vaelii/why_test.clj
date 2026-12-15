@@ -279,7 +279,7 @@
       (is (nil? (provers/candidate-rules kb nil CxWhyCand))))
     (testing "and the entry point has no second copy of the filter chain"
       ;; Two definitions of "which rules could conclude this" is two things to keep in
-      ;; step, and they had already drifted on exactly the case above.
+      ;; step; the case above is where they drift.
       (is (nil? (re-find #"\(defn-? +candidate-rules" (slurp "src/vaelii/core.clj")))
           "vaelii.core reads its candidates through provers/candidate-rules"))))
 

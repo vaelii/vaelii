@@ -54,7 +54,7 @@ An entry names the alternative, says what the KB states instead, and gives the r
 
 **Instead:** no `ability` type. The second argument of `able` and `abilityType` is an event kind: flying and travelling are kinds of event.
 
-**Why:** an ability is an ability to take part in a kind of event, and the event vocabulary already carries the structure abilities need. `(genl flying travelling)` makes "can fly implies can travel" fall out of the event hierarchy with no parallel ability hierarchy to keep in step, and travelling being a `causal_event` is stated once, for the events and the abilities together.
+**Why:** an ability is an ability to take part in a kind of event, and the event vocabulary already carries the structure abilities need. `(genl flying travelling)` makes "can fly implies can travel" fall out of the event hierarchy with no parallel ability hierarchy to keep in step. `(genl travelling event)` is stated once, for the events and the abilities together, and makes travelling `causal`.
 
 
 ### An event's doer is a thing

@@ -13,12 +13,12 @@ consults belief, the stored content or the KB's naming policy.
 
 | Role | Convention | Regex (on the symbol name) | Examples |
 |------|-----------|----------------------------|----------|
-| predicate | camelCase, lowercase-initial, no `_`, **arity 2+** | `[a-z][a-zA-Z0-9]*` | `parentOf`, `genlCx`, `arg` |
-| individual | CapitalCamelCase | `[A-Z][A-Za-z0-9]*` (not a context) | `Muffet`, `Tom` |
-| function | an individual's spelling ending in `Fn` | `[A-Z][A-Za-z0-9]*Fn` (not a context) | `StartFn`, `QuantityFn` |
+| predicate | camelCase, lowercase-initial, no `_`, not ending in `Fn`, **arity 2+** | `[a-z][a-zA-Z0-9]*` | `parentOf`, `genlCx`, `arg` |
+| individual | CapitalCamelCase, underscores and hyphens allowed | `[A-Z][A-Za-z0-9_-]*` (not a context) | `Muffet`, `South-Pole` |
+| function | an individual's spelling ending in `Fn` | `[A-Z][A-Za-z0-9_-]*Fn` (not a context) | `StartFn`, `Quantity_Fn` |
 | type | snake_case, a **unary** predicate | `[a-z][a-z0-9_]*` | `dog`, `physical_object` |
 | **sense** | a type, plus the disambiguator saying *which* sense | `[a-z._][…]*-[a-z0-9][…]*` | `abrasive-grit`, `abandonment-romantic` |
-| context | `Cx` prefix, then CapitalCamelCase; or the `cx` **namespace** | `Cx[A-Z][A-Za-z0-9]*`, or `(namespace x)` = `"cx"` | `CxUniverse`, `CxWell`, a reified context ([context-nat.md](context-nat.md)) |
+| context | `Cx` prefix, then CapitalCamelCase with underscores and hyphens allowed; or the `cx` **namespace** | `Cx[A-Z][A-Za-z0-9_-]*`, or `(namespace x)` = `"cx"` | `CxUniverse`, `CxStory-Time`, a reified context ([context-nat.md](context-nat.md)) |
 | **lexeme** | the `lex` **namespace**; the name is not ours to spell | `(namespace x)` = `"lex"` | `lex/fool's_gold` |
 
 ## Notes
@@ -43,9 +43,10 @@ consults belief, the stored content or the KB's naming policy.
   them apart like any other pair. No check compares a sense's word half against the types
   already stored ([What this does not check](#what-this-does-not-check)). Write types
   snake_case and mint a sense only where a word needs disambiguating, and the two
-  spellings never meet. A relation spelled kebab-case is refused at arity 2,
-  `(lives-in ?x cold_place)` exactly as `lives_in`; a unary `(has-black-feathers Tweety)`
-  passes.
+  spellings never meet. The dash is the sense separator only in a lowercase name; an
+  uppercase name may carry one (`South-Pole`). A relation spelled kebab-case is refused
+  at arity 2, `(lives-in ?x cold_place)` exactly as `lives_in`; a unary
+  `(has-black-feathers Tweety)` passes.
 - **A lexeme is a surface form**: what a model or a person wrote, before anything decided
   what it means. Its text is unconstrained (apostrophes, dots, dashes, digits), so a
   namespace marks it: a marker written into the name would collide with the word, as
@@ -66,6 +67,11 @@ consults belief, the stored content or the KB's naming policy.
   `StartFn`, and `function-spelled?` is read only where a position names a relation that
   may be a function, the commutativity marks
   ([taxonomy.md](taxonomy.md#well-formedness-vaeliiimplwff)).
+- **The `Cx` prefix and the `Fn` suffix are markers.** A name starting with `Cx` names a
+  context. A name ending in `Fn` names a function. A name carrying a marker without
+  matching its pattern names no role: `Cx_foo`, `Cxstory`, `fooFn` and the bare `Fn` are
+  refused as arguments, not read as individuals. A context name ending in `Fn`
+  (`CxTimeFn`) is a context.
 - **Accessors.** `functor`, `args`, `arity` destructure a sentence.
 
 ## Enforcement: every literal, and the arity biconditional

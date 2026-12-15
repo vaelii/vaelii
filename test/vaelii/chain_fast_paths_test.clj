@@ -1,22 +1,13 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.chain-fast-paths-test
-  "The placement fast paths against their reference paths (`observe/*chain-fast-paths*`).
-
-  Forward chaining leans on three fast paths — the justification dedup index
-  (`jtms/*dedup-cache*`), the `ensure-node` no-op skip, and the single-context
-  placement answer in `taxonomy/maximal-common-descendant-contexts` — and each claims
-  to compute exactly what its reference path computes.  This asserts that claim the way
-  `arg_root_retrieval_test` asserts retrieval: the same knowledge chained under both
-  bindings must reach the identical fixpoint, compared on **content** (sentence,
-  context, strength, belief; a justification's consequence, informant and
-  antecedents as content), never on handles.
-
-  The load is a miniature join pyramid shaped to exercise what the fast paths skip:
-  a conclusion re-derived through several witnesses (the dedup index's case), firings
-  whose ingredients sit in one context (the placement fast exit) and firings that
-  span two (the general path beside it), and placements at more than one depth (the
-  `ensure-node` skip)."
+  "The placement fast paths against their reference paths (`observe/*chain-fast-paths*`):
+  the same knowledge chained under both bindings reaches the identical fixpoint,
+  compared on content, never on handles.  This covers three of the switch's four paths;
+  the reach memo's answers are `jtms_locality_test`'s.  The load is a miniature join
+  pyramid that exercises a conclusion re-derived through several witnesses, firings
+  whose ingredients sit in one context and in two, and placements at more than one
+  depth.  See docs/inference.md, \"What a run pays per witness\"."
   (:require [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]
             [vaelii.impl.jtms :as jtms]
@@ -94,11 +85,9 @@
             "ra(X,Y) is justified once per witness, never more")))))
 
 ;; ---- the authority memo across a canonicalization move ------------------
-;; A bulk run arms `kb/*chain-authoritative-functors*`: for a functor the store held
-;; nothing under, a handle-cache miss is taken as proof of absence and the trie walk
-;; skipped.  The cache empties whenever the cache key moves — here a rule concluding
-;; `(symmetric P)` moves it mid-fixpoint — and the memo must follow it, or every
-;; conclusion stored before the move is stored again after it.
+;; A rule concluding `(symmetric P)` moves the handle cache's key mid-fixpoint, so the
+;; authority memo must follow it, or every conclusion stored before the move is stored
+;; again after it.
 
 (deftest the-authority-memo-follows-the-handle-cache-across-a-cache-key-move
   (tu/with-terms [linkOf edgeOf markOf pairOf A B CxLinks]

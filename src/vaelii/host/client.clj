@@ -2,31 +2,11 @@
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.host.client
   "A thin EDN-over-HTTP client for the vaelii daemon (`vaelii.host.serve`).  Runs no
-  engine: it POSTs `{:op :args}` and reads the result back, over JDK `java.net.http`
-  (no dependency — JDK 21 ships it).
-
-  Every call threads an **explicit connection handle** as its first argument —
-  `(query conn '(dog ?x) 'Ctx)` — the network mirror of `vaelii.core`'s explicit-`kb`
-  API.  A `conn` from `client` holds a reusable `HttpClient`; no socket opens until a
-  call.  A daemon reply of `{:ok false}` becomes an `ex-info` carrying the daemon's
-  `:error`, `:type` and `:status`, so a remote naming/disjointness refusal surfaces like
-  a local one and the coarse client-fault/server-fault split the status carries is
-  readable without writing the request by hand.
-
-  **The bearer token rides on the request the daemon requires it on**: the `conn`
-  carries it (`VAELII_API_TOKEN` unless `:token` says otherwise) and every call sets one
-  more header on the builder it was already using.  No dependency, no client state, and
-  the `conn` is still a map you can read.
-
-  **One wrapper per op, and they are generated** (`vaelii.regen-client`, `lein
-  regen-client`).  The daemon's op table is the single source — an op is a `vaelii.core`
-  fn with the KB supplied — so a wrapper here is that fn's own spelling, bare or
-  `!`-marked exactly as `vaelii.core` spells it, at its own arities with `kb` replaced by
-  `conn`.  It is generated at *build* time rather than macroexpanded from `serve/ops`,
-  because requiring the table would pull the engine, jetty and reitit onto the classpath
-  of a namespace whose whole point is not needing them.  `client_surface_test` compares
-  this file against what the generator would write now, so an op added to the daemon
-  fails the suite until the wrapper is written."
+  engine: it POSTs `{:op :args}` and reads the result back, over JDK `java.net.http`.
+  Every call threads an explicit connection handle first, and the wrappers between the two
+  markers below are generated from the daemon's op table — `lein regen-client`, and
+  `client_surface_test` reds when an op has no wrapper.  See docs/operations.md,
+  \"Client\"."
   (:refer-clojure :exclude [assert isa?])
   (:require [clojure.edn :as edn]
             [vaelii.host.guard :as guard]
@@ -46,13 +26,9 @@
 
 (defn client
   "A connection handle to a daemon at `host`:`port` (opts: `:timeout-ms`, default
-  30000).  Holds a reusable `HttpClient`; no network happens until a call.
-
-  `:token` is the bearer token every call presents.  Omitted, it is `VAELII_API_TOKEN`
-  (`guard/api-token`), the variable the daemon reads; an explicit nil sends no
-  `Authorization` header, which is what an open daemon wants.  `:digests? true` asks
-  every reply to carry each sentex's content `:digest` (docs/operations.md, \"Daemon\").
-  Another key, or a non-map `opts`, is refused (`:unknown-option`)."
+  30000; `:token`; `:digests?`).  Holds a reusable `HttpClient`; no network happens until a
+  call.  Another key, or a non-map `opts`, is refused (`:unknown-option`)
+  (docs/operations.md, \"Client\")."
   ([host port] (client host port {}))
   ([host port {:keys [timeout-ms] :or {timeout-ms 30000} :as opts}]
    (opts/check! opts client-opt-keys "client"
@@ -72,17 +48,13 @@
   call on the builder each call already makes — the whole of what carrying a credential
   costs this client.
 
-  **The refusal never quotes the token.**  `VAELII_API_TOKEN` is the token byte for byte
-  and untrimmed (`guard/api-token`), so a value carrying a trailing newline or a control
-  character — a secret read out of a file, or injected by a process manager that kept the
-  line ending — reaches the JDK, which **quotes a rejected header value verbatim** in the
-  `IllegalArgumentException` it raises.  That exception travels: into the log of whatever
-  process holds the `conn`, and out of every call this client makes.  So the throw is
-  replaced by one that names the variable and never the value.
-
-  `:unknown-option` is the type, the same one `guard/max-body-bytes` throws for a
-  `VAELII_*` variable holding a value this build cannot use — the token is a `conn`
-  option (`client-opt-keys`), and this is that option outside its domain."
+  **The refusal never quotes the token.**  `VAELII_API_TOKEN` is read byte for byte and
+  untrimmed (`guard/api-token`), so a value carrying a trailing newline or a control
+  character reaches the JDK, which **quotes a rejected header value verbatim** in the
+  `IllegalArgumentException` it raises — and that exception travels into the log of
+  whatever process holds the `conn`.  So the throw is replaced by one that names the
+  variable and never the value.  `:unknown-option` is the type, as
+  `guard/max-body-bytes`' is for a `VAELII_*` variable this build cannot use."
   ^HttpRequest$Builder [^HttpRequest$Builder rb conn]
   (when-let [token (:token conn)]
     (try
@@ -96,20 +68,10 @@
 
 (defn- read-reply
   "Parse a daemon reply body, or refuse it typed.  `status` is the HTTP status it came
-  back under, and it is carried on the refusal.
-
-  The daemon answers EDN; anything else on the wire came from something that is not the
-  daemon — a proxy's HTML error page, a truncated body — and reading it raised a bare
-  `RuntimeException` with no `:type`, or handed back `nil`, which then read as
-  `{:ok nil}` and threw \"vaelii daemon: \" with no message and no type.  `Throwable`,
-  because a deeply nested reply overflows the reader's stack.
-
-  **The status is on the refusal because it is what names the thing that answered.**  A
-  proxy's 502 and a daemon that answered 200 with a truncated body are one `:bad-reply`
-  to a caller reading the body alone.  They have different causes — a hop between the
-  caller and the daemon in the first, the daemon in the second — and the status is the
-  only field that separates them, since this is the one reply the `:type` vocabulary
-  does not reach: it came from something other than a daemon."
+  back under, and the refusal carries it: a proxy's 502 and a daemon that answered 200
+  with a truncated body are one `:bad-reply` to a caller reading the body alone, and the
+  status is the only field that separates them (docs/operations.md, \"Client\").
+  `Throwable`, because a deeply nested reply overflows the reader's stack."
   [^String body status]
   (let [form (try (edn/read-string body)
                   (catch Throwable t
@@ -142,17 +104,11 @@
 (defn call
   "POST `{:op op :args args}` and return the `:result`, or throw `ex-info` on an
   `{:ok false}` reply.  The low-level entry the convenience fns wrap; use it for an op
-  with no wrapper yet.
-
-  `opts` is `{:timeout-ms n}` for this call alone, which only the long `:poll` needs —
-  everything else answers inside the `conn`'s own timeout.
-
-  **The refusal carries `:status`**, the HTTP status the daemon answered under.  A
-  caller discriminates on `:type` — that is the one vocabulary `docs/operations.md`
-  promises — and the status is the coarse split under it: the caller's mistake at 4xx,
-  the daemon's fault at 5xx.  Without it that split is a fact only a caller writing its
-  own HTTP could read, and a `:type` outside the daemon's request-refusal types
-  reaches this client looking exactly like one inside it."
+  with no wrapper yet.  `opts` is `{:timeout-ms n}` for this call alone, which only the
+  long `:poll` needs.  The refusal carries `:status` beside the daemon's `:type`, since
+  the status is the coarse client-fault/server-fault split and a `:type` outside the
+  daemon's request-refusal types reaches this client looking exactly like one inside it
+  (docs/operations.md, \"Client\")."
   ([conn op args] (call conn op args nil))
   ([conn op args {:keys [timeout-ms]}]
    (let [body           (cond-> {:op op :args (vec args)} (:digests? conn) (assoc :digests? true))
@@ -173,9 +129,9 @@
 
 (defn health
   "The daemon's liveness reply, `{:ok true}` — a GET, so it needs no op, and the one
-  route a daemon answers without the token (`serve/open-routes`).  The header is sent
-  when the `conn` holds one all the same: a probe that authenticates where it can is no
-  worse off, and this way one code path builds every request."
+  route a daemon answers without the token (`serve/open-routes`, docs/operations.md).  The
+  header is sent when the `conn` holds one all the same: this way one code path builds
+  every request."
   [conn]
   (let [^HttpClient http (:http conn)
         ^HttpRequest$Builder rb (HttpRequest/newBuilder (URI/create (str (:base-url conn) "/health")))]
@@ -189,10 +145,6 @@
       (read-reply (.body resp) (.statusCode resp)))))
 
 ;; ---- the vaelii.core surface, conn-first --------------------------------
-;; Each threads `conn` and forwards the same args the in-process fn takes.  A sentex
-;; result comes back as a plain map (the daemon projects the record), a solution as a
-;; binding map — the same shapes `vaelii.core` returns.
-;;
 ;; Nothing between the two markers below is hand-written.
 
 ;; ---- generated: one wrapper per daemon op, from serve/ops ---------------
@@ -791,6 +743,11 @@
   [conn handle]
   (call conn :provenance [handle]))
 
+(defn ^:daemon-op provers
+  "Every prover registered on `kb`, in registry order."
+  [conn]
+  (call conn :provers []))
+
 (defn ^:daemon-op qualitative-network
   "The constraint network `calculus` computes over everything **believed at** `context`:
   every pair of terms its predicates relate, tightened by path consistency."
@@ -1102,10 +1059,9 @@
 ;; ---- the two deprecated spellings ---------------------------------------
 
 (defn ^:deprecated assert!
-  "Deprecated spelling of `assert`, which is what `vaelii.core` calls it.  Identical in
-  every other respect.  `!` means *irreversible* here (`docs/api.md`) and an assertion is
-  neither — `retract!` takes it back — so the wrapper carrying one said the opposite of
-  what the entry point does."
+  "Deprecated spelling of `assert`, which is what `vaelii.core` calls it, kept because a
+  caller outside this repo may hold it.  Identical in every other respect: `!` means
+  *irreversible* (`docs/api.md`) and an assertion is neither, `retract!` taking it back."
   ([conn sentence] (assert conn sentence))
   ([conn sentence context] (assert conn sentence context))
   ([conn sentence context opts] (assert conn sentence context opts)))
@@ -1121,38 +1077,30 @@
    (assert-rule conn antecedents consequent context opts)))
 
 ;; ---- the change feed, held open with a cursor ----------------------------
-;; `core/watch` takes a callback and a callback does not cross an EDN wire, so what a
-;; remote caller holds is a subscription the daemon keeps and reads forward with a
-;; cursor.  Three calls, the same `{:op :args}` envelope as everything above, and no
-;; second wire format — docs/feed.md, "Across the wire".
+;; Four calls over the same `{:op :args}` envelope as everything above, and no second wire
+;; format: docs/feed.md, "Across the wire".
 
 (def ^:private max-wait-ms
-  "The longest the daemon parks a long poll, whatever `:wait-ms` asks for.
-
-  Mirrored here rather than required from `vaelii.host.subscribe`, which would pull the
-  whole engine onto the classpath of a client whose whole point is not needing it.  A
-  mirrored constant is a constant that drifts, so `client_test` asserts the two agree —
-  the coupling is checked rather than assumed."
+  "The longest the daemon parks a long poll, whatever `:wait-ms` asks for.  Mirrored here
+  rather than required from `vaelii.host.subscribe`, which would pull the whole engine
+  onto the classpath of a client whose whole point is not needing it, so `serve_test`
+  asserts the two agree."
   30000)
 
 (defn watch
-  "Open a change-feed subscription — `{:token t :cursor 0 :max-events n}`.  With no
-  goal it is every belief change; with one it is the standing query `core/watch` takes,
-  refused identically (`:not-watchable`) when the goal is not answerable from a moved
-  region."
+  "Open a change-feed subscription — `{:token t :cursor 0 :max-events n}`.  With no goal
+  it is every belief change; with one it is the standing query `core/watch` takes, refused
+  identically (`:not-watchable`) when the goal is not answerable from a moved region
+  (docs/operations.md, \"Client\")."
   ([conn] (call conn :watch []))
   ([conn goal context] (call conn :watch [goal context])))
 
 (defn poll
   "Read a subscription forward from `cursor` — `{:events [...] :cursor n :lagged k}`.
-
   `opts` is `{:wait-ms n}`, the long poll: the daemon holds the request open that long
-  waiting for the first event.  The read timeout is extended to cover it, which is the
-  whole of what a long poll costs this client — no second protocol, no held socket of
-  its own, and nothing about the reply changes.
-
+  waiting for the first event, and the read timeout is extended to cover it.
   **`:lagged` is on every reply and is the one field a caller must read**: non-zero, the
-  ring dropped that many events before this poll reached them."
+  ring dropped that many events before this poll reached them (docs/operations.md)."
   ([conn token cursor] (poll conn token cursor nil))
   ([conn token cursor opts]
    (let [w (:wait-ms opts 0)]

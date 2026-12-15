@@ -219,19 +219,42 @@
     (filter #(contains? firings %) blocked)
     (filter #(contains? blocked %) firings)))
 
+(defn- support-candidates
+  "The members of `firings` of rule `rsx` resting on one of `support`, the handles a
+  `::entailment-support` marker names: those among the handles' dependents, or those whose
+  justification cites one, whichever walk is smaller."
+  [kb rsx firings support]
+  (let [tms (reasoning/tms kb)
+        rh  (:id rsx)
+        deps-n (reduce + 0 (map #(jtms/dependent-count tms %) support))]
+    (if (< deps-n (count firings))
+      (into #{}
+            (comp (mapcat #(jtms/dependents tms %))
+                  (filter #(when-let [j (jtms/justification tms %)]
+                             (= rh (:informant j)))))
+            support)
+      (filter (fn [jid]
+                (when-let [j (jtms/justification tms jid)]
+                  (some #(contains? support %) (:antecedents j))))
+              firings))))
+
 (defn- entailment-candidates
   "The firings of rule `rsx` whose `chain/entailment-withdrawn?` answer an `::entailment`
   marker can have moved: the blocked ones, which a satisfiable network releases, and the
   rest only while some network the rule joins on is unsatisfiable
   (`chain/entailment-withdrawable?`) — or all of them when a block literal is on a
-  predicate a calculus answers, whose answer moves with the whole network."
-  [kb rsx firings block-lits blocked]
+  predicate a calculus answers.  A `::entailment-support` marker adds the firings resting
+  on one of the handles it names (`support-candidates`), the constraint a replacing source
+  removed."
+  [kb rsx firings block-lits blocked supports]
   (if (or (chain/entailment-withdrawable? kb rsx)
           (some #(let [b (peel-negation %)]
                    (and (sequential? b) (chain/answered-by-calculus? kb (nm/functor b))))
                 block-lits))
     firings
-    (blocked-firings @blocked firings)))
+    (let [support (into #{} cat supports)]
+      (cond-> (into #{} (blocked-firings @blocked firings))
+        (seq support) (into (support-candidates kb rsx firings support))))))
 
 (defn- preserving-candidates
   "The firings of rule `rsx` a `{::preserving s}` marker can have moved: those binding an
@@ -350,8 +373,10 @@
                                          @firings))
                                (when-let [eq (special/different-moved-terms kb rsx sens)]
                                  (firings-naming kb @firings eq))
-                               (when (some #{::special/entailment} marks)
-                                 (entailment-candidates kb rsx @firings block-lits blocked))
+                               (when (or (some #{::special/entailment} marks)
+                                         (some ::special/entailment-support marks))
+                                 (entailment-candidates kb rsx @firings block-lits blocked
+                                                        (keep ::special/entailment-support marks)))
                                ;; a computed answer moves with every source the prover
                                ;; reads, which no argument of the firing names
                                (when (some #{::special/computed} marks) @firings)
@@ -379,12 +404,13 @@
   ([kb _queued cands]
    (let [tms   (reasoning/tms kb)
          held  (into #{} (remove cands) (jtms/blocked tms))]
-     (with-open [r (progress/start ::exception-blocked "settle: decide the exceptions again" (count cands))]
-       (into held
-             (filter (fn [jid]
-                       (when-let [j (p/get-justification (:records kb) jid)]
-                         (chain/justification-excepted? kb j))))
-             (progress/each r cands))))))
+     (binding [chain/*computed-answer-memo* (volatile! {})]
+       (with-open [r (progress/start ::exception-blocked "settle: decide the exceptions again" (count cands))]
+         (into held
+               (filter (fn [jid]
+                         (when-let [j (p/get-justification (:records kb) jid)]
+                           (chain/justification-excepted? kb j))))
+               (progress/each r cands)))))))
 
 (defn released-refusals
   "The recorded refusals the queued triggers may have released: `{:free [[rule-handle

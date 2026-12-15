@@ -27,6 +27,7 @@
             [vaelii.impl.reasoning-image :as ri]
             [vaelii.impl.solve :as solve]
             [vaelii.impl.special :as special]
+            [vaelii.impl.summary :as summary]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.impl.types.solve :as solve-types]
@@ -688,14 +689,14 @@
         (let [kb   (open dir)
               _    (content! kb)
               recs (:records kb)
-              fp   (drs/reasoning-fingerprint recs)]
+              fp   (drs/reasoning-fingerprint (summary/unwrap recs))]
           (try
             (is (= (count (p/justification-ids recs)) (get-in fp [:justifications :count])))
             (testing "a justification stored over unchanged sentexes moves the fingerprint"
               (let [[a c] (take 2 (sort (p/sentex-ids recs)))]
                 (p/put-justification recs (jtms/->just (p/next-id recs) 'rule [a] c {} :default))
-                (is (= (:sentexes fp) (:sentexes (drs/reasoning-fingerprint recs))))
-                (is (not= (:justifications fp) (:justifications (drs/reasoning-fingerprint recs))))))
+                (is (= (:sentexes fp) (:sentexes (drs/reasoning-fingerprint (summary/unwrap recs)))))
+                (is (not= (:justifications fp) (:justifications (drs/reasoning-fingerprint (summary/unwrap recs)))))))
             (finally (v/close! kb))))
         (finally (tu/rm-rf! dir))))))
 
@@ -717,7 +718,7 @@
             (v/assert kb '(genl cat mammal) 'CxUniverse)
             (v/assert kb '(cat Tiddle) 'CxUniverse)
             (let [imaged (:records (ri/read-manifest (io/file dir "reasoning")))
-                  now    (drs/reasoning-fingerprint (:records kb))]
+                  now    (drs/reasoning-fingerprint (summary/unwrap (:records kb)))]
               (is (= (strip imaged) (strip now)) "the new records refill the old slots")
               (is (not= imaged now) "the epoch separates the two record sets"))
             (let [kb2 (open dir)]

@@ -60,7 +60,7 @@ context is not walked ([A read with no reader](nmtms.md#a-read-with-no-reader)).
 
 `relation` is the common parent of `predicate` and `function`: both can be applied to
 arguments, while only predicates hold or fail and only functions denote values. Arity
-policy and the exact `arity` table are therefore relation-wide.
+policy and the exact `(arity R n)` declaration are therefore relation-wide.
 
 `fixed_arity` and `variable_arity` partition `relation` into two policies, with predicate
 and function specializations for each. Unsuffixed `unary`, `binary`, `ternary`,
@@ -110,9 +110,10 @@ classes and `arityMin` are forced-monotonic
 whatever strength it was written at, and a firing concluding one from an antecedent or a
 matched literal that is not forced-monotonic is held void. The minted `(arity R 2)` → `(binary R)` rule reads a forced-monotonic antecedent, so its
 firings stand. Every reader of an arity reads the exact-class membership beside the
-`(arity P n)` table: the inert-tuple test, the argument-position check, `describe`, the
+`(arity P n)` binding: the inert-tuple test, the argument-position check, `describe`, the
 prover answering `admitsArgnum` and the integrity pass through `arity/relation-length`
-([Arity](#arity)), and `kb/relation?` behind `disjointness-audit`. The conclusion is
+([Arity](#arity)), and `kb/relation?` behind `disjointness-audit` through
+`arity/declared-length`. The conclusion is
 **relation-wide** and has to be:
 `arity` covers functions, so a rule concluding `(binary_predicate R)` from `(arity R 2)`
 would make every shipped binary function a predicate and clash with `(disjoint predicate
@@ -951,6 +952,18 @@ of disjoint types are disjoint): the first three entries below, and `partition` 
 entries, `orthogonal` and `siblingDisjointException`, separate nothing:
 
 - `(disjoint TypeA TypeB)` — an explicit pair.
+- `(diachronicallyDisjoint TypeA TypeB)` — an explicit pair separated only while the two
+  memberships hold at once. It fills an index of its own (`:diachronic-index`), and
+  `disjoint?` reads none of it: `caterpillar` and `butterfly` are stated
+  `diachronicallyDisjoint` and not `disjoint` (`ontology_test` asserts both). The
+  membership family places the pair's nogood only at a context where the two
+  memberships' contexts cover times that meet (`nat/times-meet?`, `meet-pieces`).
+  `checks/disjoint-problems` asks the same of a write. A membership in a slice the other
+  does not meet is no clash. `(genl disjoint diachronicallyDisjoint)` holds, so a
+  `disjoint` pair clashes wherever both memberships hold and reads no time. A
+  `diachronicallyDisjoint` declaration is cached (`:diachronic-index`, reference-counted
+  on its sentex) and scoped like `disjoint`: the declaring context must be visible from
+  the placement. [time.md](time.md#reading-a-fact-through-its-contexts-time)
 - `(disjoint_metatype Metatype)` — a metatype whose member types (`(Metatype T)`
   facts) are pairwise disjoint. Membership is **recorded, not materialized**: the
   metatype and its members are cached (`:metatype-members`, reference-counted on the
@@ -1525,7 +1538,9 @@ of `uninterrupted` and `time`, and `time_point` and `time_interval` partition it
 `situation` is partitioned into `fluent` and `happening`. `uninterrupted_situation` is the
 intersection of `uninterrupted` and `situation`, and `static_situation` and `event`
 partition it. `static_situation` is the intersection of `uninterrupted` and `fluent`, and
-`event` the intersection of `uninterrupted` and `happening`.
+`event` the intersection of `uninterrupted` and `happening`. `situation` is below
+`causal`: an event changes the state of what realizes it, and a static situation causes
+what it enables, so every situation, every event included, can be a cause.
 
 `spatiotemporal` is by definition the intersection of `physical` and `temporal`. `core.txt`
 places `spatiotemporal` and `nowhere_never` by `genl` edges, not by `intersection`. A
@@ -1734,9 +1749,10 @@ and is a defeasible ground of the membership nogood, as a type `genl` edge is.
   two predicates bound to one argument is a `:negates-unary` conflict, since `disjoint` is
   the declaration for two types. Both are placed in the declaration's context and rest on
   the bindings stating the lengths (`arity/negates-clash`, `chain/sync-negates-lengths!`).
-- `(arity P n)` — the declared arity, cached in the `:arity` table `tax/declared-arity`
-  reads for `kb/relation?`. The arity check and `kb/relation-arity` read the binding family
-  (`arity/relation-length`, [Arity](#arity)).
+- `(arity P n)` — the declared arity, one of the binding family's exact bindings.
+  `kb/relation?` reads it through `arity/declared-length`, scoped to the reader's context;
+  the arity check and `kb/relation-arity` read the family through `arity/relation-length`
+  ([Arity](#arity)).
 - `(functional P)` — a *constraint*: two believed tuples `(P a b)` and `(P a c)` with
   `b` distinct from `c` collide (`checks/functional-clashes`). A collision of two symbols
   whose members are both `:monotonic` derives `(equals b c)` and merges
@@ -1895,9 +1911,10 @@ context is [contexts.md](contexts.md#where-a-relation-property-is-read-from)'s t
   the `:functional-in-arg` table), so an entry point that reads only one does not report a
   KB as declaring nothing. `special/equate-under-context-edge`, which has no probe
   predicate, reads `functional-in-arg-predicates`.
-- **`declared-arity`** is nil when the visible declarations give two different arities.
-  Uniqueness is asked of what the reader sees, so a declaration a reader cannot see does
-  not suppress the one it can. **`arg-declaration-props`** marks the subject of an argument
+- **`arity/declared-length`** is nil when the visible declarations give two different
+  arities. Uniqueness is asked of what the reader sees, so a declaration a reader cannot
+  see does not suppress the one it can; the read keeps the `(arity P n)` bindings that are
+  IN and visible from the reader's context. **`arg-declaration-props`** marks the subject of an argument
   constraint, so the check asks a set membership per super-predicate instead of an
   argument-root probe per assert; the set is global, and scoped retrieval decides which
   declarations speak for a reader.

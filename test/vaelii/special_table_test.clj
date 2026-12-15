@@ -108,6 +108,7 @@
   '[[genl                             [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [genlCx                           [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [disjoint                         [:integrate :disintegrate :rebuild :wff]       nil                        true]
+    [diachronicallyDisjoint           [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [disjoint_metatype                 [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [sibling_disjoint                  [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [orthogonal                       [:wff]                                         nil                        false]
@@ -128,7 +129,6 @@
     [irreflexive                      [:integrate :disintegrate :rebuild :wff]       :irreflexive               true]
     [anti_symmetric                    [:integrate :disintegrate :rebuild :wff]       :anti-symmetric            true]
     [anti_transitive                   [:integrate :disintegrate :rebuild :wff]       :anti-transitive           true]
-    [arity                            [:integrate :disintegrate :rebuild]            nil                        true]
     [functionalInArg                  [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [commutativeInArgAndRest          [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [commutativeInArgs                [:integrate :disintegrate :rebuild :wff]       nil                        true]
@@ -254,14 +254,23 @@
                 :cached #"declared uncached but its arms have a cache triple"]
                ["checked, and the :wff arm removed"
                 (fn [f _] (contains? pr/checked f)) #(dissoc % :wff)
-                :checked #"declared checked but its arms have no :wff arm"]
-               ["unchecked, and a :wff arm added"
-                (fn [f _] (not (contains? pr/checked f))) #(assoc % :wff arm)
-                :checked #"declared unchecked but its arms have a :wff arm"]]]
+                :checked #"declared checked but its arms have no :wff arm"]]]
         (testing label
           (let [[m named? msg] (refusal pick change)]
             (is (= [mismatch true] [m named?]))
-            (is (re-find words (str msg))))))))
+            (is (re-find words (str msg))))))
+      (testing "unchecked, and a :wff arm added"
+        (let [f       (some (fn [[f spec]] (when (:wff spec) f)) special/entries)
+              entries (mapv (fn [[g spec]] [g (if (= g f) (assoc spec :wff arm) spec)])
+                            special/entries)]
+          (with-redefs [pr/checked (disj pr/checked f)]
+            (let [data (try (special/check-declarations entries)
+                            (catch clojure.lang.ExceptionInfo e
+                              [(:mismatch (ex-data e)) (= f (:functor (ex-data e)))
+                               (ex-message e)]))]
+              (is (= [:checked true] (take 2 data)))
+              (is (re-find #"declared unchecked but its arms have a :wff arm"
+                           (str (nth data 2))))))))))
   (testing "the live table passes, which namespace load already proved"
     (is (= special/entries (special/check-declarations special/entries)))))
 

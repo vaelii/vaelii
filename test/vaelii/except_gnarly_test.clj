@@ -7,6 +7,7 @@
   cached behaviour behind each interpreted functor."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.special :as special]
             [vaelii.impl.taxonomy :as tax]
@@ -946,19 +947,19 @@
           (is (v/has-prop? kb :anti-symmetric subsumes)))))))
 
 (tu/deftest-kb an-except-hides-a-arity-sentex-until-retracted
-  ;; arity: the declared arity is cached and checked on every assertion.
+  ;; arity: the declared length is read from the stored binding on every assertion.
   (tu/with-terms [myRel CxAr]
     (v/assert kb (list 'genlCx CxAr 'CxWell) 'CxUniverse {:strength :monotonic})
     (let [arh (v/assert kb (list 'arity myRel 2) CxAr {:strength :monotonic})]
       (testing "arity declaration is active"
-        (is (= 2 (tax/declared-arity (reasoning/taxonomy kb) myRel))))
+        (is (= 2 (arity/declared-length kb myRel nil))))
       (let [eh (v/assert kb (list 'except (sx/sentex-handle arh)) CxAr {:strength :monotonic})]
         (testing "the arity sentex is hidden from query"
           (is (empty? (v/sentexes-matching kb (list 'arity myRel 2) CxAr))))
         (testing "retract except — arity sentex returns"
           (v/retract! kb eh)
           (is (seq (v/sentexes-matching kb (list 'arity myRel 2) CxAr)))
-          (is (= 2 (tax/declared-arity (reasoning/taxonomy kb) myRel))))))))
+          (is (= 2 (arity/declared-length kb myRel nil))))))))
 
 (tu/deftest-kb an-except-hides-a-inverse-sentex-until-retracted
   ;; inverse: the inverse relation.

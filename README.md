@@ -28,14 +28,14 @@ with forward/backward inference and JTMS truth maintenance.
 
 ## Quick start
 
-As a dependency — Leiningen `[com.vaelii/vaelii "0.36.0"]`, or deps.edn
-`com.vaelii/vaelii {:mvn/version "0.36.0"}` — from [Clojars](https://clojars.org/com.vaelii/vaelii).
+As a dependency — Leiningen `[com.vaelii/vaelii "0.37.0"]`, or deps.edn
+`com.vaelii/vaelii {:mvn/version "0.37.0"}` — from [Clojars](https://clojars.org/com.vaelii/vaelii).
 To work on it instead:
 
 ```sh
 lein deps
-lein test          # integration tests
-lein repl          # loads namespace vaelii.core
+lein repl          # loads namespace vaelii.core; paste the example below
+lein browser       # the starter ontology in a browser at http://localhost:3000
 ```
 
 Conventions: predicates are `camelCase`, individuals `CapitalCamelCase`, types
@@ -201,6 +201,10 @@ for the [CLA](legal/ICLA.md). Security reports go through
 Server Side Public License, version 1 ([LICENSE](LICENSE)).
 
 Copyright © 2026 Vaelii LLC and the Vaelii contributors.
+
+The font, Vaelii Mono, is a separate project in the `vaelii-mono` repository
+under the SIL Open Font License 1.1. No font software is under the SSPL, and no
+engine code is in the font repository.
 
 The SSPL is source-available rather than OSI-approved. The project intends to move to
 an OSI-approved license; the contributor license agreement is what makes that possible

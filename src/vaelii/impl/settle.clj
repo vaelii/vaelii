@@ -887,8 +887,11 @@
                            (filterv #(and (contains? after %) (not (contains? before %))) moved)))))
     ;; the regions the settle moved are placed before the feed event that carries them
     ;; (docs/qcn.md); a placement relabels, so the published set reads the region again
-    (let [moved? (and (not *rebuilding?*) (regions/place-moved! kb region @extra))
+    (let [{:keys [placed dropped]} (when-not *rebuilding?* (regions/place-moved! kb region @extra))
+          moved? (boolean (or (seq placed) (seq dropped)))
           region (if moved? (delay (jtms/touched (reasoning/tms kb))) region)]
+      (when (seq placed)
+        (post-defeat-moves! kb (delay #{}) placed (volatile! #{})))
       ;; the published set is built only when a sink is bound or a listener registered
       (let [sink    *touched-sink*
             in-sink *touched-in-sink*
@@ -1254,6 +1257,12 @@
   that answers idle too often fails the suite (docs/nmtms.md)."
   false)
 
+(def ^:dynamic *rechain-queued?*
+  "True in a settle round `settle` runs after a region placement queued a re-check.  A
+  pass with queued re-checks then applies, where an ordinary pass that leaves the blocked
+  set as it was converges without re-chaining them."
+  false)
+
 (defn- pass-state
   "The settle's state across its passes, fresh.  `:asked` records each question in each
   direction (`subsumed-blocks`, `released-subsumed`), the merges asked, the mints
@@ -1299,12 +1308,12 @@
 (defn- settle*
   "Relabel, find the inherited clashes, and re-evaluate the `exceptWhen` exceptions the
   triggers queued, to a joint fixpoint of at most `max-settle-passes` passes.  A pass
-  that leaves the blocked set as it was (`set-blocked` replaces), queues, revives and
-  releases nothing, and leaves the arity family no refresh owed (`arity/moved?`) ends the
-  loop, unless the argument holds owe a queued read (`argument/owes-read?`).  Every other
-  pass counts in `settle-stats`' `:iterations`.  A settle that owes
-  nothing up front (`owes-nothing-up-front?`) runs no pass.  Returns the spellings
-  superseded since the last settle (`settle-finish`)."
+  that leaves the blocked set as it was, queues, revives and releases nothing, leaves no
+  refresh owed (`arity/moved?`) and no nogood placement queued (`chain/placement-queued?`)
+  and leaves the argument holds no queued read (`argument/owes-read?`) ends the loop.
+  Every other pass counts in `settle-stats`' `:iterations`.  A settle that owes nothing
+  up front (`owes-nothing-up-front?`) runs no pass.  Returns the spellings superseded
+  since the last settle (`settle-finish`)."
   [kb]
   ;; one `settle-phases` record per settle, filed by `finish-settle` at each return
   (phases/begin-settle!)
@@ -1337,11 +1346,15 @@
                 arity? (and (not *rebuilding?*)
                             (or (arity/moved? (reasoning/taxonomy kb) @(reasoning/nogood-candidates kb))
                                 (argument/owes-read? kb)))]
-            (if (and (not arity?) (empty? (:queued w)) (empty? (:blocked (:wdrawn w))) (owes-nothing? w owed))
+            (if (and (not arity?) (empty? (:queued w)) (empty? (:blocked (:wdrawn w)))
+                     (owes-nothing? w owed)
+                     (or *rebuilding?* (not (chain/placement-queued? kb))))
               (finish-settle kb pass moved (moved? moved) (:dmoves w))
               (let [w (block-work kb w)]
                 (if (and (not arity?) (= (:new w) (:was w))
-                         (owes-nothing? w (into owed [:forced :aggs :free :over :gmoved :sep])))
+                         (not (and *rechain-queued?* (seq (:queued w))))
+                         (owes-nothing? w (into owed [:forced :aggs :free :over :gmoved :sep]))
+                         (or *rebuilding?* (not (chain/placement-queued? kb))))
                   (finish-settle kb pass moved (moved? moved) (:dmoves w))   ; unproductive pass: converged
                   (do (apply-pass! kb w asked)
                       (if (< pass max-settle-passes)
@@ -1486,10 +1499,10 @@
 
 (defn settle
   "Settle belief (`settle*`) under a belief hold, re-settle while an un-merge gives
-  spellings back or a merge retires spellings that fired (at most `max-unmerge-rounds`
-  rounds), then deliver the moved region to the feed listeners, outside the relabel so a
-  listener's write starts a fresh settle.  Returns nil.  The rounds: docs/nmtms.md,
-  \"The other half: a spelling an un-merge gives back\"."
+  spellings back, a merge retires spellings that fired, or a region placement queued a
+  re-check (at most `max-unmerge-rounds` rounds), then deliver the moved region to the
+  feed listeners.  Returns nil.  The rounds: docs/nmtms.md, \"The other half: a spelling
+  an un-merge gives back\"."
   [kb]
   (binding [special/*release-withheld?* (and special/*release-withheld?*
                                              (not (special/take-first-deferral! kb)))
@@ -1505,12 +1518,13 @@
                 observe/*write-record*   (write-record kb)
                 observe/*route-gain-sink* (special/route-gain-sink kb)]
         (try
-          (loop [round 1, dropped? false]
+          (loop [round 1, dropped? false, rechain? false]
             (let [seeds   (volatile! #{})
                   ;; a dropped firing relabelled its region outside a settle, so the next
                   ;; settle reconciles the caches with it before discovery reads them
                   ;; a later round's region is what the drop moved, not the whole store
                   retired (binding [*unmerged-sink*       seeds
+                                    *rechain-queued?*    rechain?
                                     *relabelled-before?* (or *relabelled-before?* dropped?)
                                     discovery/*whole-store-region?* (and discovery/*whole-store-region?*
                                                                          (= 1 round))]
@@ -1520,6 +1534,7 @@
                   dropped (withdraw-retired-firings! kb retired)]
               (cond
                 (and (empty? back) (empty? valued) (not dropped)
+                     (empty? @(reasoning/recheck kb))
                      (not (and *sweep?* (chain/queued-values? kb)))) nil
                 (>= round max-unmerge-rounds)
                 (trove/log! {:level :warn :id ::unmerge-fixpoint
@@ -1536,7 +1551,8 @@
                           (rechain-seeds
                            kb (into back (lost-derivation-seeds
                                           kb (special/lost-descended-derivations kb back false)))))
-                        (recur (inc round) dropped)))))
+                        (recur (inc round) dropped
+                               (boolean (seq @(reasoning/recheck kb))))))))
           (finally
             (publish-belief! held))))
       (feed/deliver! kb)

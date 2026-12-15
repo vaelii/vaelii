@@ -49,8 +49,8 @@
 ;; ---- building blocks ----------------------------------------------------
 
 (s/def ::kb map?)                          ; a KB record satisfies map?
-;; A context is a Cx-prefixed CapitalCamelCase symbol, the open `?ctx` variable the read
-;; paths default to — or a **context application** `(CxTimeFn CxMonad (DatetimeFn "2000"))`,
+;; A context is a Cx-prefixed CapitalCamelCase symbol, underscores allowed; the open `?ctx`
+;; variable the read paths default to — or a **context application** `(CxTimeFn CxMonad (DatetimeFn "2000"))`,
 ;; which the entry points reify to its `cx/` constant before anything downstream reads it
 ;; (docs/context-nat.md).  The spec admits the *shape*; whether the application is ground, and
 ;; on a read whether a `(result CxTimeFn context)` is believed, is the entry point's own `:shape`

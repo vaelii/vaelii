@@ -81,7 +81,7 @@
   (testing "assert would refuse it: an argument no naming convention reads"
     (tu/with-terms [wabGoal wabPremise CxTheory]
       (wabd! kb wabGoal wabPremise CxTheory)
-      (let [misnamed 'Baby_Penguin
+      (let [misnamed 'baby_Penguin
             r        (v/abduce kb (list wabGoal misnamed) CxTheory)]
         (is (= :naming (try (v/assert kb (list wabPremise misnamed) CxTheory) nil
                             (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))

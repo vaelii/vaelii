@@ -13,6 +13,8 @@
   (:require [clojure.set :as set]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.checks :as checks]
+            [vaelii.impl.decide.argument :as argument]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.kb :as kb]
             [vaelii.impl.nat :as nat]
@@ -624,6 +626,9 @@
      :lost   (into {} (map (fn [h] [h (get named h)])) (take 8 lost))}))
 
 (deftest recover-keeps-the-handles-of-the-rows-over-a-quoted-term
+  "The constant's rows withdraw the expression mint they make redundant when the argument
+  entailment and subsumed-mint pruning are on.  The recover keeps the handles of whichever
+  state the readings leave."
   (tu/with-cleared-kb [kb #(tu/load-core! (tu/isolated-fresh))]
     (tu/with-terms [Muffet Fluffet cycl_expression cycl_constant]
       (let [quoted (list Quote '(genl container hollow))
@@ -634,11 +639,15 @@
         (declare-quote! kb Quote cycl_expression cycl_constant)
         (v/assert kb (list cycl_constant (list Quote Muffet))  'CxUniverse)
         (v/assert kb (list cycl_constant (list Quote Fluffet)) 'CxUniverse)
-        (testing "the rows moved onto a constant withdraw the expression mint they make redundant"
+        (testing "the rows moved onto a constant withdraw the expression mint only with the entailment and pruning on"
           (doseq [q [quoted (list Quote Muffet) (list Quote Fluffet)]
                   :let [k (nat-read/dedup-constant kb q)]]
             (is (symbol? k) (pr-str q))
-            (is (not-any? #(= (list 'expression k) (:sentence %)) (kb/find-sentexes kb k))
+            (is (= (and (= q quoted)
+                        argument/*assertive-arg-types?*
+                        (not checks/*prune-subsumed-mints?*))
+                   (boolean (some #(= (list 'expression k) (:sentence %))
+                                  (kb/find-sentexes kb k))))
                 (pr-str q))))
         (let [sxs   (tu/sentex-ids kb)
               js    (tu/justification-ids kb)

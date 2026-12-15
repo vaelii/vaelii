@@ -9,40 +9,28 @@
 
 (def ask-budget-keys
   "Every bound `ask-within` reads: the wall clock, the result cap, and the qualitative
-  prover-cost ceiling.  **Not `:max-depth` / `:max-term-growth`**, which bound rule
-  expansion `ask` does not do — the same split `vaelii.core/ask-opt-keys` makes for `ask`."
+  prover-cost ceiling.  Not `:max-depth` / `:max-term-growth`, which bound rule expansion
+  `ask` does not do."
   #{:max-ms :max-results :max-cost})
 
 (def prove-budget-keys
   "Every bound `prove-within` reads: the wall clock, the result cap, and the two guards on
-  rule expansion.  **Not `:max-cost`**, an `ask` concept `prove` ignores — the same split
-  `vaelii.core/prove-opt-keys` makes for `prove`."
+  rule expansion.  Not `:max-cost`, an `ask` concept `prove` ignores."
   #{:max-ms :max-results :max-depth :max-term-growth})
 
 (def budget-keys
-  "Every bound a budget may carry — the **union** of what `ask-within` and `prove-within`
-  each read.  `resume` continues either, so it holds a partial to this union rather than to
-  one entry point's half; `check-budget!` defaults to it, and the two entry points pass
-  their own narrower key set instead.  Public for the reason `vaelii.core/assert-opt-keys`
-  is: it is the answer to \"is this a real bound?\"."
+  "Every bound a budget may carry — the union of what `ask-within` and `prove-within` each
+  read.  `resume` continues either, so it holds a partial to this union; `check-budget!`
+  defaults to it.  Public because it is the answer to \"is this a real bound?\"."
   (into ask-budget-keys prove-budget-keys))
 
 (defn check-budget!
   "Refuse a budget key nothing reads, a value outside a bound's domain, and a non-nil
-  non-map budget (`:unknown-option` all three).  A budget is a map of *optional* bounds,
-  so a misspelt key is not missing — the run is simply unbounded: `{:max-mss 100}`
-  realizes the whole stream, which on an infinite source never returns, and is in any case
-  the opposite of what was asked.  And a bound holding a value it cannot mean — a string
-  `:max-ms`, a zero `:max-results` — reaches arithmetic and throws bare, where every
-  sibling refusal is typed; `check-values!` catches it here (`opts/bound-domains`).
-  (A `:max-cost` value outside the tiers is checked separately, `:unknown-option` at
-  `vaelii.impl.provers/cost-capped-provers`, which `ask-capped` reads the registry
-  through — it is not a numeric bound, so it has no row in `bound-domains`.)
-
-  `opt-keys` defaults to the union `budget-keys` — what `resume`, `collect` and the two
-  drivers hold a budget to, since a `resume` continues either entry point.  `ask-within`
-  and `prove-within` pass their own narrower key set and subject, so a caller who names
-  `:max-depth` at `ask-within` is told it is not a bound `ask` reads."
+  non-map budget (`:unknown-option` all three).  A misspelt key would otherwise run
+  unbounded in silence, and a value a bound cannot mean would reach arithmetic and throw
+  bare.  `opt-keys` defaults to the union `budget-keys`; `ask-within` and `prove-within`
+  pass their own narrower key sets.  A `:max-cost` outside the tiers is checked at
+  `vaelii.impl.provers/cost-capped-provers`."
   ([budget] (check-budget! budget budget-keys "budget"))
   ([budget opt-keys subject]
    (opts/check! budget opt-keys subject
@@ -129,19 +117,9 @@
   (interruptible *deadline* #(seq xs)))
 
 (defn prove-bounds
-  "A budget as the DFS prover's `bounds` map (`res/prove-from`) — the deadline the
-  wall-clock bound resolves to, plus the caps it reads under their own names.
-
-  One translation, and it lives beside `budget-keys` on purpose: the key set and the
-  map that honours it are two halves of one claim, and a bound listed there but not
-  built here is accepted and then ignored — precisely what `check-budget!` refuses a
-  misspelt key to prevent.  `:max-cost` is absent because it bounds `ask`'s prover tiers
-  rather than a search, and the node-engine arm of
-  `prove-within` takes the budget itself rather than this map.
-
-  A bound the caller did not name reads nil, which `prove-from` takes as unbounded —
-  except `:max-term-growth`, whose absence is `res/default-max-term-growth` rather than
-  no ceiling, since it is a termination guard and not a budget the caller may drop."
+  "A budget as the DFS prover's `bounds` map (`res/prove-from`): the deadline plus the
+  caps under their own names.  `:max-cost` is absent (it bounds `ask`'s tiers), and
+  `:max-term-growth` reads nil as `res/default-max-term-growth`, not no ceiling."
   [budget]
   {:deadline        (deadline budget)
    :max-results     (:max-results budget)
@@ -154,11 +132,8 @@
   (/ (double (- (long (now)) (long start-nanos))) 1e6))
 
 (defn from-batch
-  "Assemble the partial-result contract from a completed step.  `resume-fn` is a
-  1-arg (budget -> partial result) continuation; it is dropped when `status` is
-  `:complete` (nothing remains to continue).  Both engines — the lazy `collect`
-  and the eager `prove-within` — build their answer through here, so the two
-  return the identical shape."
+  "Assemble the partial-result contract from a completed step.  `resume-fn` is dropped
+  when `status` is `:complete`.  Both `collect` and `prove-within` build through here."
   [results status start-nanos resume-fn]
   {:results    results
    :status     status
@@ -210,34 +185,17 @@
               :else    (recur (rest s) (inc n) (conj! acc (first s)) false))))))))
 
 (defn collect
-  "Realize the lazy seq `xs` under `budget`, returning the partial-result contract.
+  "Realize the lazy seq `xs` under `budget`, returning the partial-result contract
+  (docs/anytime.md).
 
-  Both bounds are checked *before* pulling the next element, so `:max-results` n pulls
-  the source n times and a passed deadline stops without over-reading; the element
-  under the cursor is never lost — it stays the head of the captured tail, so
-  `resume` re-pulls it.  A `nil` / `{}` budget realizes the whole seq (`:complete`).
+  Both bounds are checked before pulling the next element, so `:max-results` n pulls the
+  source n times and a passed deadline stops without over-reading.  `rest`, not `next`,
+  so a cap of n does not realize n+1.  `restart` lets a walk inside one pull stop at the
+  deadline: the continuation rebuilds the stream, drops the answers already returned, and
+  runs its first pull without the deadline.
 
-  `restart`, a 0-arg fn building `xs` afresh, lets a walk inside one pull stop at the
-  deadline too: the pulls run with `*deadline*` bound, and a pull a walk interrupts
-  (`check-deadline!`) answers `:timeout`.  An interrupted lazy seq cannot be re-pulled (a
-  `LazySeq` whose nested realization threw reads as empty afterwards), so the
-  continuation rebuilds the stream with `restart`, drops the answers already returned,
-  and runs its first pull without the deadline.  Each resume therefore gets past the
-  interrupted walk, and a resume loop under a fixed budget terminates.
-
-  `rest`, not `next`: `next` realizes one element *ahead* to decide whether a tail
-  exists, so a cap of n would pull n+1 from the source.  `rest` defers that, and the
-  cap check sits above the `empty?` that would force it — so an unbounded source is
-  bounded without reading past the cap.
-
-  **How many elements that realizes is the source's business, not this loop's.**  n pulls
-  realize exactly n elements of an **unchunked** seq, which is what every seq the engine
-  hands here is — a `lazy-seq`/`cons` chain out of the solvers and the index, asserted by
-  `laziness_test/a-capped-ask-pays-for-the-cap-and-not-for-a-chunk`.  A *chunked* source —
-  anything built by `map`/`filter` over a vector or a range — realizes its whole 32-element
-  chunk on the first pull whatever the cap says, and no cap check above it can prevent
-  that.  So the promise a caller may rely on is the one about the source: n pulls, and
-  the tail resumable from where they stopped."
+  n pulls realize n elements of an **unchunked** seq; a chunked source realizes its whole
+  chunk on the first pull whatever the cap says."
   ([xs budget] (collect* xs budget nil [] false))
   ([xs budget restart] (collect* xs budget restart [] false)))
 

@@ -1,11 +1,8 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.feed-test
-  "The change feed: an application told that belief moved, instead of asking again.
-
-  Every claim here is about the *extension point*, not about inference — the engine already
-  computes what a listener receives and used to discard it, so what these tests hold are
-  the four things a feed can get wrong.
+  "The change feed's extension point: what an event means, in four themes.  Each test's
+  name states its claim.  See docs/feed.md.
 
   * **Altitude.**  A listener hears about *belief*, not storage.  So a defeat and a
     revival both arrive, a re-asserted sentex is not news, and a `preview` — which
@@ -18,11 +15,7 @@
     starts a fresh settle and gets its own event — and one that throws loses its own
     event and nothing else, since the settle it is hearing about is already committed.
   * **Honesty about what it cannot answer.**  A goal whose truth is a function of
-    something outside the moved region is refused rather than watched for nothing.
-
-  House rules as everywhere: gensym'd temporaries through `tu/with-terms`, engine
-  vocabulary (`genl`, `genlCx`, `set/defaultRule`, `exceptWhen`) literal, and the
-  neutral fixture asserts the KB is restored."
+    something outside the moved region is refused rather than watched for nothing."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [taoensso.trove :as trove]
             [vaelii.core :as v]
@@ -84,8 +77,6 @@
         (is (= [(list dog Muffet)] (:antecedents (:justification c))))))))
 
 (tu/deftest-kb a-firing-an-exceptWhen-rule-makes-on-its-arrival-arrives-with-it
-  ;; The assert stores the rule and then its exception, and each store settles: the
-  ;; firing the first settle places is believed when the second one reads it.
   (tu/with-terms [bird penguin flies Opus]
     (let [rule (list 'exceptWhen (list penguin '?x)
                      (list 'set/forwardRule (list 'implies (list bird '?x) (list flies '?x))))]
@@ -134,8 +125,6 @@
       (is (= a (run [Bo Mo Abe Zed]))))))
 
 (tu/deftest-kb the-feed-and-the-consequence-report-are-the-same-answer
-  ;; Two mechanisms, one answer.  If they diverged an application would have no way to
-  ;; tell which one was the KB's.
   (tu/with-terms [dog barks Muffet]
     (let [[seen f] (recorder)]
       (v/assert kb (vr/rule-sentence [(list dog '?x)] (list barks '?x)) 'CxUniverse {:direction :forward})
@@ -183,8 +172,6 @@
         (v/retract! kb h)))))
 
 (tu/deftest-kb a-rebuild-fires-nothing
-  ;; `recover` relabels everything, so a feed through one would hand a reconnecting
-  ;; application the whole KB as newly believed.
   (tu/with-terms [dog barks Muffet]
     (v/assert kb (vr/rule-sentence [(list dog '?x)] (list barks '?x)) 'CxUniverse {:direction :forward})
     (v/assert kb (list dog Muffet) 'CxUniverse)
@@ -195,9 +182,6 @@
       (is (v/ask? kb (list barks Muffet) 'CxUniverse) "the rebuild did happen"))))
 
 (tu/deftest-kb a-teardown-that-re-derives-what-it-swept-is-still-one-event
-  ;; The exception's evidence leaves, so the block lifts, so the conclusion is
-  ;; re-derived — two settles.  Delivered per settle, that would be a removal followed
-  ;; by an addition of content whose net belief never moved.
   (tu/with-terms [dog barks sick Muffet]
     (v/assert kb (list 'exceptWhen [(list sick '?x)]
                        (list 'set/defaultRule
@@ -225,8 +209,6 @@
       (is (v/ask? kb (list dog Muffet) 'CxUniverse) "the rebuild did happen"))))
 
 (tu/deftest-kb an-inert-sentex-arrives-nowhere
-  ;; `assert-inert` stores without making a TMS datum, so there is no label to move and
-  ;; nothing for a feed to be about.  The sharpest case of "belief, not storage".
   (tu/with-terms [dog Muffet]
     (let [[seen f] (recorder)]
       (v/watch kb f)
@@ -260,10 +242,6 @@
       (is (= [(list barks Muffet)] (added @seen))))))
 
 (tu/deftest-kb a-batch-that-throws-reports-nothing-then-or-later
-  ;; `edit!` is all-or-nothing, so a batch that throws leaves no belief to report — not
-  ;; at the time and not at the next settle either.  The rollback runs with the feed off,
-  ;; so it accumulates no region of its own, and the one event this entry point delivers has
-  ;; nothing to hand anybody.
   (tu/with-terms [dog Muffet cat Tom]
     (let [[seen f] (recorder)]
       (v/watch kb f)
@@ -277,11 +255,9 @@
           "and it reports its own news, never the rolled-back batch's"))))
 
 (tu/deftest-kb an-equality-merge-agrees-with-the-consequence-report
-  ;; The contract is that a feed event and `edit-with-consequences` are the same answer,
-  ;; and a merge is where that is tested: the displaced spelling loses belief with
-  ;; no relabel to record it, and both read the supersession moves the settle publishes
-  ;; (`special/take-supersession-moves!`), which name a spelling the assert path's
-  ;; reconcile displaced with the entry it had before.
+  ;; A merge is where the two answers are hardest to make agree: the displaced spelling
+  ;; loses belief with no relabel to record it, and both read the supersession moves the
+  ;; settle publishes (`special/take-supersession-moves!`).
   (tu/with-terms [dog Pref Dep CxName]
     (v/assert kb (list dog Pref) CxName)
     (let [[seen f] (recorder)]
@@ -365,8 +341,6 @@
       (is (= [] @seen) "and the feed said nothing about either"))))
 
 (tu/deftest-kb an-unwatch-off-the-writers-thread-can-see-one-more-event
-  ;; docs/feed.md: delivery reads the registry once per event, so an event whose delivery
-  ;; read it before the `unwatch` still reaches the listener, once, after `unwatch` returns.
   (tu/with-terms [dog Muffet Rex]
     (let [entered  (promise)
           release  (promise)
@@ -386,8 +360,6 @@
         (is (= 1 (count @seen)) "and nothing after it")))))
 
 (tu/deftest-kb a-listener-that-asserts-is-delivered-its-own-event
-  ;; Listeners run *after* the settle, so a write from one is an ordinary write: it
-  ;; settles, and the delivery loop picks its region up in the next round.
   (tu/with-terms [dog pet Muffet]
     (let [[seen _] (recorder)
           wrote?   (atom false)]
@@ -402,10 +374,6 @@
       (is (v/ask? kb (list pet Muffet) 'CxUniverse)))))
 
 (tu/deftest-kb a-listeners-own-writes-are-not-the-batchs-consequences
-  ;; A listener's `assert` settles, and that settle would fold its region into whatever
-  ;; sink the *original* caller bound — so an `edit-with-consequences` would report the
-  ;; listener's assertions as consequences of the batch.  The sinks are closed for the
-  ;; duration of delivery, which is what this asserts.
   (tu/with-terms [dog Muffet sideEffect Yes]
     (let [wrote? (atom false)]
       (v/watch kb (fn [_] (when (compare-and-set! wrote? false true)
@@ -418,9 +386,7 @@
             "and the listener's write did happen")))))
 
 (tu/deftest-kb a-listener-that-writes-on-every-event-terminates-at-the-bound
-  ;; The listener's bug, not the engine's — but the engine must report it rather than
-  ;; hang the writer.  Unwatched inside the test, or the fixture's teardown retractions
-  ;; would feed it again.
+  ;; Unwatched inside the test, or the fixture's teardown retractions feed it again.
   (tu/with-terms [dog Muffet]
     (let [rounds (atom 0)
           token  (atom nil)]
@@ -435,8 +401,6 @@
       (is (v/ask? kb (list dog Muffet) 'CxUniverse) "and the KB is usable after"))))
 
 (tu/deftest-kb a-listener-may-unwatch-itself-mid-delivery
-  ;; The registry is read once per event, so a listener editing it cannot make the
-  ;; delivery loop skip or repeat one of its neighbours.
   (tu/with-terms [dog Muffet Rex]
     (let [[seen f] (recorder)
           also    (atom 0)
@@ -451,10 +415,8 @@
       (is (= 2 @also)))))
 
 (tu/deftest-kb a-standing-query-does-not-render-what-it-did-not-match
-  ;; The cost claim in the other direction from `lein perf`: the entries are the
-  ;; expensive half of an event (a supporting justification and a `why-not` apiece), so
-  ;; they are a `delay` a goal listener never forces.  Counted at the renderer, because
-  ;; that is the only place the difference is observable.
+  ;; Counted at the renderer, because that is the only place the `delay` over the
+  ;; entries is observable.
   (tu/with-terms [dog cat Muffet Tom]
     (let [calls (atom 0)
           real  @#'v/preview-added-entry]
@@ -472,10 +434,8 @@
           (v/unwatch kb token))))))
 
 (tu/deftest-kb listeners-belong-to-one-kb
-  ;; The renderer behind the extension point is installed once per process (`observe`'s pattern), so
-  ;; the thing that must be per-KB is the registry.  Two live KBs, and neither hears the
-  ;; other.  The second one is on the **isolated** pair: a `tu/fresh` here would clear the
-  ;; scratch space out from under the `:each` fixture holding the first.
+  ;; The second KB is on the **isolated** pair: a `tu/fresh` here would clear the scratch
+  ;; space out from under the `:each` fixture holding the first.
   (tu/with-cleared-kb [other tu/isolated-fresh]
     (tu/with-terms [dog Muffet Rex]
       (let [[here hf]  (recorder)
@@ -490,9 +450,6 @@
         (is (= [{:token 0}] (v/watchers other)))))))
 
 (deftest a-fork-starts-with-no-listeners-and-tells-its-base-nothing
-  ;; A fork is a new KB over the base's stores, so its registry is its own — and taking
-  ;; one is a `recover` over the merged contents, which is silent for the usual reason.
-  ;;
   ;; Its own base rather than the fixture's, following `overlay_test`: a fork needs an
   ;; index written over the `KvBackend` protocol, so forking whatever `VAELII_TEST_BACKEND`
   ;; chose would throw on the two columnar pairs — and the claim here is about the
@@ -524,11 +481,6 @@
       (is (= 1 (count @seen)) "nothing arrived after the token was dropped"))))
 
 (tu/deftest-kb exactly-one-of-several-concurrent-unwatches-of-one-token-says-true
-  ;; The boolean is the whole answer `unwatch` gives, and a caller uses it to decide
-  ;; whether IT was the one that closed the subscription — so two callers both told true
-  ;; is two callers each believing they own a teardown that happened once.  Read-then-swap
-  ;; makes that routine under any real concurrency: both see the listener, both remove it,
-  ;; both answer true.  One `swap-vals!` reads the answer off the CAS that did the removal.
   (let [rounds 60
         racers 8]
     (dotimes [_ rounds]
@@ -739,11 +691,6 @@
          (finally (feed/install-dispatch! prior)))))
 
 (deftest a-delivery-that-throws-rides-with-the-refusal-rather-than-replacing-it
-  ;; `with-one-event` delivers on the failure path too, so a half-applied batch still
-  ;; reports the belief it moved.  What the caller must not lose is *why the batch
-  ;; failed* — it asked to write and was told no, and that is the news.  Out of a
-  ;; `finally` a throwing delivery would be the only thing it ever saw.
-  ;;
   ;; A bare feed rather than a KB: nothing here is about inference, and the renderer has
   ;; to throw somewhere `notify-listener!`'s own guard does not already catch it.
   (let [fake {:feed (feed/create-feed)}]
@@ -762,9 +709,7 @@
               "and the delivery's failure rides with it, where a reader finds both"))))))
 
 (deftest a-delivery-that-throws-on-the-way-out-still-throws
-  ;; The other direction, so the change above cannot be read as "the failure path
-  ;; swallows": a body that returns and a renderer that throws is a throw, exactly as
-  ;; the `finally` spelling gave.
+  ;; The other direction: a body that returns and a renderer that throws is a throw.
   (let [fake {:feed (feed/create-feed)}]
     (feed/register! fake {:f (fn [_] nil)})
     (with-throwing-dispatch
@@ -779,10 +724,8 @@
       (is (= :answered (feed/with-one-event fake :answered))))))
 
 (tu/deftest-kb a-standing-query-with-a-variable-functor-fires
-  ;; A goal whose functor is a variable — `(?p Muffet)` — is answered by any stored
-  ;; unary fact about Muffet.  `sentexes-matching` and `ask` answer it, so a watch must
-  ;; too; the unary match arm read `specs` of the variable (reflexive, holding no
-  ;; concrete functor) and left it silently unfired.
+  ;; A goal whose functor is a variable — `(?p Muffet)` — is answered by any stored unary
+  ;; fact about Muffet.  `sentexes-matching` and `ask` answer it, so a watch must too.
   (tu/with-terms [dog Muffet]
     (let [[seen f] (recorder)]
       (v/watch kb (list '?p Muffet) 'CxUniverse f)

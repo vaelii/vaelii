@@ -76,11 +76,8 @@
 ;;; ── one op stream, two targets ─────────────────────────────────────────
 
 (tu/deftest-kb the-same-batch-is-the-same-event-in-process-and-on-the-wire
-  ;; The contract, and the reason the wire feed is a transport rather than a second
-  ;; feature: one settle files one region, `dispatch-feed!` renders it once, and both
-  ;; listeners are handed that one answer.  What this can still catch is the transport —
-  ;; a sentence arriving as a vector, a record reaching a client that cannot read it, a
-  ;; lazy seq realized after the reply closed.
+  ;; What this can catch is the transport: a sentence arriving as a vector, a record
+  ;; reaching a client that cannot read it, a lazy seq realized after the reply closed.
   (tu/with-terms [dog animal barks Muffet CxWireFeed]
     (let [handler  (open-app kb)
           [seen f] (recorder)]
@@ -136,9 +133,6 @@
             (is (= 2 (:cursor next-poll)))))))))
 
 (tu/deftest-kb a-standing-query-filters-the-wire-feed-and-carries-its-bindings
-  ;; The wire subscription is `core/watch`'s standing query with a cursor bolted on, so
-  ;; what has to hold is that the filter survives the trip: an unrelated write is
-  ;; silence, and a matching one arrives with the solution that matched.
   (tu/with-terms [dog animal cat Muffet Tom CxWireFeed]
     (let [handler (open-app kb)]
       (v/assert kb (list 'genl dog animal) CxWireFeed)
@@ -158,10 +152,6 @@
 ;;; ── falling behind, and being told ─────────────────────────────────────
 
 (tu/deftest-kb a-subscriber-the-ring-outran-is-told-how-much-it-missed
-  ;; The decision the feature stands on.  A bounded ring is what keeps a subscriber that
-  ;; stops reading from growing the daemon's heap; a bounded ring that drops silently is
-  ;; worse than no feed at all, because the caller believes it is current and has no way
-  ;; to find out otherwise.
   (tu/with-terms [dog CxWireFeed]
     (let [handler (open-app kb)]
       (with-redefs [sub/max-events 3]
@@ -231,10 +221,6 @@
           (is (= :not-watchable (:type r)))
           (is (= 400 (:status r)))))
       (testing "and so is the mirror image: a context with no goal to scope"
-        ;; The whole-feed subscription is not scoped — `core/watch`'s no-goal arity takes
-        ;; no context at all — so a context arriving alone would register an unscoped
-        ;; listener while the registry stored the context and `:watchers` reported it
-        ;; back, the daemon naming a scope it is not applying.
         (let [r (post handler :watch [nil CxWireFeed])]
           (is (= :not-watchable (:type r)))
           (is (= 400 (:status r)))
@@ -273,10 +259,6 @@
         (is (= 1 (count (:events (ok! (post handler :poll [token 0]))))))))))
 
 (tu/deftest-kb the-daemon-refuses-to-hold-more-subscriptions-than-its-ceiling
-  ;; Nothing authenticates `POST /op` on the loopback default, so a subscription is heap
-  ;; a stranger can allocate.  The ceiling is what bounds that, and it refuses the new
-  ;; one rather than evicting an old one: a subscription dropped without being told is
-  ;; the silent gap this whole feature exists to refuse.
   (let [handler (open-app kb)]
     (with-redefs [sub/max-subscriptions 3]
       (dotimes [_ 3] (ok! (post handler :watch [])))
@@ -308,10 +290,7 @@
 ;;; ── the wait, and the monitor ──────────────────────────────────────────
 
 (tu/deftest-kb a-write-completes-while-a-long-poll-is-parked
-  ;; The constraint the whole design turns on.  `serve` serializes ops behind one
-  ;; monitor, so a poll that waited inside it would block every writer for the length of
-  ;; its wait — a feature about liveness turned into a global stall.  Two things are
-  ;; asserted, and they are different claims: the write *returns* while the poll is still
+  ;; Two claims, and they are different: the write *returns* while the poll is still
   ;; parked, and the poll then wakes with what the write moved rather than timing out.
   (tu/with-terms [dog Muffet CxWireFeed]
     (let [handler  (open-app kb)
@@ -358,9 +337,6 @@
           (is (< (- (System/currentTimeMillis) t0) 5000)))))))
 
 (tu/deftest-kb dropping-a-subscription-wakes-the-poll-parked-on-it
-  ;; A parked reader whose feed is dropped must learn that rather than sitting out its
-  ;; wait and then being told nothing happened — which is the silent-stop failure again,
-  ;; wearing a timeout.
   (let [handler (open-app kb)
         {:keys [token]} (ok! (post handler :watch []))
         answered (promise)
@@ -379,11 +355,9 @@
 ;;; ── what the wire must not become a way to observe ─────────────────────
 
 (tu/deftest-kb preview-recover-and-reindex-deliver-nothing-over-the-wire-either
-  ;; The in-process feed is off for all three (docs/feed.md), and the wire subscription
-  ;; is an ordinary listener, so it inherits that — this is the test that says the
-  ;; inheritance is real rather than assumed.  A preview through a feed would send a
-  ;; change and then its exact reverse; a recover would hand a reconnecting client the
-  ;; whole KB as newly believed.
+  ;; The wire subscription is an ordinary listener, so it inherits the in-process feed's
+  ;; three silences; this is the test that says the inheritance is real rather than
+  ;; assumed.
   (tu/with-terms [dog Muffet Rex CxWireFeed]
     (let [handler (open-app kb)]
       (v/assert kb (list dog Muffet) CxWireFeed)
@@ -400,9 +374,6 @@
               "and nothing was dropped either — there was nothing to drop"))))))
 
 (tu/deftest-kb two-handlers-over-one-kb-are-two-daemons
-  ;; The registry is per handler, beside the monitor, and this is what that means: a
-  ;; token means nothing to the daemon that did not issue it.  Answered rather than
-  ;; refused, it would hand one caller another's feed.
   (tu/with-terms [dog Muffet CxWireFeed]
     (let [a (open-app kb)
           b (open-app kb)
@@ -427,9 +398,8 @@
     (is (empty? (filter serve/ops (keys serve/feed-ops))))))
 
 (tu/deftest-kb ^:slow the-client-drives-the-feed-over-a-socket
-  ;; The one full loop: `vaelii.client`'s three wrappers against a real daemon, which is
-  ;; what proves the long poll's read timeout is extended to cover the wait — a claim the
-  ;; in-process handler cannot make, because there is no socket to time out.
+  ;; The one full loop, and the only claim the in-process handler cannot make: the client
+  ;; extends its read timeout to cover the wait, which needs a socket to time out.
   (tu/with-terms [dog animal Muffet Rex CxWireFeed]
     (let [^Server server (serve/start kb {:port 0 :token nil})]
       (try
@@ -470,10 +440,8 @@
         (finally (.stop server))))))
 
 (tu/deftest-kb the-listing-in-feed-md-is-the-listing-the-daemon-answers
-  ;; docs/feed.md prints a five-line transcript of the wire feed, and the last line is
-  ;; what `watchers` answers *after* the `unwatch` above it.  It listed the token that
-  ;; line had just dropped, with a `:pending` the reap could not produce and neither of
-  ;; the two fields a standing query's row carries.
+  ;; The transcript docs/feed.md prints, line for line: the last line is what `watchers`
+  ;; answers *after* the `unwatch` above it.
   (tu/with-terms [dog animal Muffet Rex Fido CxWell]
     (let [^Server server (serve/start kb {:port 0 :token nil})]
       (try
@@ -495,12 +463,6 @@
         (finally (.stop server))))))
 
 ;; ---- what a parked poll costs the daemon --------------------------------
-;;
-;; Moving the wait outside `serve`'s monitor keeps a parked poll from blocking the
-;; *writer*.  It does nothing about the *threads*: a parked poll holds one HTTP worker
-;; for the length of its wait, and a daemon with more of them parked than its pool has
-;; threads answers nothing at all until one times out.  Two separate ceilings, and the
-;; second one had no bound.
 
 (tu/deftest-kb a-poll-that-would-wait-is-refused-when-the-daemon-is-out-of-permits
   (let [handler (open-app kb)
@@ -541,11 +503,6 @@
         (is (zero? (:parked @reg)) "and the permit came back")))))
 
 (tu/deftest-kb an-interrupted-park-answers-and-puts-the-interrupt-back
-  ;; A parked poll holds a server thread, so it is precisely what a container shutting
-  ;; down interrupts.  `.wait` clears the flag on its way out, so letting the
-  ;; `InterruptedException` travel would answer a 500 — a reader's feed reads as having
-  ;; failed when it has not — and would lose the interrupt for whoever owns the thread.
-  ;; It ends the park the way the deadline does: answer what is there, flag restored.
   (let [reg    (sub/registry)
         token  (:token (sub/watch reg kb nil nil))
         result (promise)
@@ -572,10 +529,9 @@
     (sub/unwatch reg token)))
 
 (tu/deftest-kb a-wait-value-no-long-holds-is-a-refusal-and-not-a-fault
-  ;; Every one of these is a well-formed request with a bad option *value*.  Answered
-  ;; 500 they would read as a backend fault at every reverse proxy between the caller and
-  ;; the daemon; `##NaN` was worse than that, coercing to 0 so the long poll silently
-  ;; became one that never waits.
+  ;; Every one of these is a well-formed request with a bad option *value*.  Answered 500
+  ;; they would read as a backend fault at every reverse proxy between the caller and the
+  ;; daemon.
   (let [handler (open-app kb)
         token   (:token (ok! (post handler :watch [])))]
     (doseq [[what v] [["larger than a long" 1e300]
@@ -589,11 +545,6 @@
           (is (= :unknown-option (:type r))))))))
 
 (tu/deftest-kb a-subscription-dropped-mid-registration-leaves-no-listener-and-no-zombie
-  ;; `watch` files its registry entry before registering the listener, so an event fired
-  ;; between the two has somewhere to go.  The race window that opens is the other way round:
-  ;; if the entry goes while `core/watch` is in flight, an unguarded `assoc-in` at the
-  ;; end **recreates** it with nothing in it but `:watch-token` — and `reap` runs at the
-  ;; head of every feed op, so the next one on this daemon reads `(- at nil)` and throws.
   (let [reg  (sub/registry)
         real v/watch
         before (count (v/watchers kb))]
