@@ -53,18 +53,24 @@
     (when each (alter-meta! n assoc ::t/each-fixtures each))
     sym))
 
+(defn- pass!
+  "A synthetic test var's body: reports one pass, as a passing `is` would, without an
+  assertion that cannot fail (vacuous_assertion_test)."
+  []
+  (t/do-report {:type :pass}))
+
 (defn- suite!
   "Two namespaces of every outcome: a pass, a timed pass, a failure, an exception, a
   skip, and a pass that an `:each` fixture fails after its body."
   []
   [(make-ns! 'vaelii.ns-counts-test.a
-             {"passes"  #(is true)
-              "sleeps"  #(do (Thread/sleep 30) (is true))
+             {"passes"  pass!
+              "sleeps"  #(do (Thread/sleep 30) (pass!))
               "fails"   #(is (= 1 2))
               "throws"  #(throw (ex-info "boom" {}))
               "skips"   #(tu/with-requirement false "not here" (is false))})
    (make-ns! 'vaelii.ns-counts-test.b
-             {"after"   #(is true)}
+             {"after"   pass!}
              :each [(fn [f] (f) (is false "the fixture's check, after the body"))])])
 
 (defn- fields [line] (str/split line #"\t"))
@@ -108,7 +114,7 @@
     (is (empty? (:lines (run false #(apply t/run-tests nss)))) "nothing is printed without it")))
 
 (deftest a-once-fixture-failing-before-any-test-is-a-fixtures-line
-  (let [n     (make-ns! 'vaelii.ns-counts-test.c {"never" #(is true)})
+  (let [n     (make-ns! 'vaelii.ns-counts-test.c {"never" pass!})
         lines (:lines (run true
                            (fn []
                              ;; lein's catch around `test-ns`: the fixture's exception
@@ -124,7 +130,7 @@
            lines))))
 
 (deftest a-once-fixture-throwing-after-the-tests-is-a-fixtures-line
-  (let [n     (make-ns! 'vaelii.ns-counts-test.d {"ran" #(is true)})
+  (let [n     (make-ns! 'vaelii.ns-counts-test.d {"ran" pass!})
         v     (ns-resolve n 'ran)
         lines (:lines (run true
                            (fn []
