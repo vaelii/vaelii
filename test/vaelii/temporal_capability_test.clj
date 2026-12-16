@@ -797,7 +797,7 @@
   Answers `{:orders #{read …} :retracted {key [never retracted]}}`: the distinct `(read)`
   answers over the orders, and per premise the answer of the KB that never stated it
   beside the answer after its retraction.  Each run starts from a KB holding none of them
-  and no map of `k`'s expression `E`."
+  and no map of `k`'s expression `E`; a nil `k` clears no map."
   [kb premises k E read]
   (let [ks       (vec (keys premises))
         asserted (atom [])
@@ -805,7 +805,7 @@
                    (doseq [h (reverse (flatten @asserted))]
                      (when (integer? h) (try (v/retract! kb h) (catch Throwable _))))
                    (reset! asserted [])
-                   (when-let [h (v/handle-of kb (list 'natFormula k E) U)]
+                   (when-let [h (and k (v/handle-of kb (list 'natFormula k E) U))]
                      (try (v/retract! kb h) (catch Throwable _))))
         state!   (fn [order] (clear!) (reset! asserted (mapv #((premises %)) order)))
         answer   (fn [order] (state! order) (let [a (read)] (clear!) a))]
@@ -821,6 +821,57 @@
   "The contexts holding a believed `(type k)`."
   [kb type k]
   (set (map :context (v/sentexes-matching kb (list type k) '?ctx))))
+
+(tu/deftest-kb a-result-type-of-a-non-reifiable-application-reads-the-values-existence
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (let [E    (list FirstbornChildFn Albert)
+          read (fn [] {:monad    {:1890 (verdict kb (list 'human E) (slice '(DatetimeFn "1890")))
+                                  :1903 (verdict kb (list 'human E) (slice '(DatetimeFn "1903")))}
+                       :universe {:1890 (verdict kb (list 'human E) (slice U '(DatetimeFn "1890")))
+                                  :1903 (verdict kb (list 'human E) (slice U '(DatetimeFn "1903")))}})
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(do (v/assert kb (list 'unary_function FirstbornChildFn) U M)
+                           (v/assert kb (list 'arg FirstbornChildFn 1 'human) U M)
+                           (v/assert kb (list 'result FirstbornChildFn 'human) U M))
+               :bound #(v/assert kb (list 'birthDate E '(MonthFn 1902 1)) U M)
+               :app   #(v/assert kb (list 'person E) U M)}
+           nil E read)]
+      (testing "the written application reads unknown before the bound and true after in both monads"
+        (is (= #{{:monad    {:1890 :unknown :1903 :true}
+                  :universe {:1890 :unknown :1903 :true}}}
+               orders)))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted]
+          (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-bound-in-a-deployment-context-filters-the-result-type-prover-for-a-reader-that-sees-it
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxTra CxDesk CxForge q]
+    (doseq [c [CxTra CxDesk CxForge]] (v/assert kb (list 'context c) U))
+    (v/assert kb (list 'genlCx CxDesk CxTra) U M)
+    (v/assert kb (list 'genlCx CxForge CxTra) U M)
+    (v/assert kb (list 'unary_function FirstbornChildFn) U M)
+    (v/assert kb (list 'arg FirstbornChildFn 1 'human) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxTra M)
+    (let [E (list FirstbornChildFn Albert)]
+      (v/assert kb (list 'startDate E '(MonthFn 2024 1)) CxDesk M)
+      (testing "a reader that sees the deployment bound hides the type before the start and keeps it after"
+        (is (= :unknown (verdict kb (list 'human E) (slice CxDesk '(MonthFn 2023 6)))))
+        (is (= :true (verdict kb (list 'human E) (slice CxDesk '(MonthFn 2024 6))))))
+      (testing "a sibling reader that does not see the bound keeps the type before the start"
+        (is (= :true (verdict kb (list 'human E) (slice CxForge '(MonthFn 2023 6))))))
+      (testing "a result type declared eternal is not bounded by existence"
+        (v/assert kb (list 'unary_predicate q) U M)
+        (v/assert kb (list 'time_invariant_relation q) U M)
+        (v/assert kb (list 'disjoint q 'sempiternal) U M)
+        (v/assert kb (list 'eternal_predicate q) U M)
+        (v/assert kb (list 'result FirstbornChildFn q) CxTra M)
+        (is (= :true (verdict kb (list q E) (slice CxDesk '(MonthFn 2023 6))))))
+      (testing "a result on a non-reifiable function with no bound answers its type"
+        (is (= :true (verdict kb (list 'time_interval (list 'DatetimeFn "2020"))
+                              (slice CxDesk '(MonthFn 2023 6)))))))))
 
 (tu/deftest-kb a-result-membership-is-placed-the-same-whichever-context-writes-the-application-first
   (tu/with-terms [Albert FirstbornChildFn CxA CxB]

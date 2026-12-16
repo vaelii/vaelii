@@ -46,6 +46,21 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [time.md](docs/time.md#reading-a-membership-through-the-values-existence)
   *Migration:* none.
 
+### Fix: inference
+
+- **A result type of a structural application answers only where the value exists.** A
+  `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible
+  existence factors at the query context's time when `k` is existence-bounded there. The
+  minimal case with a non-reifiable `FirstbornChildFn` reads
+  `(human (FirstbornChildFn Albert))` unknown in a 1890 slice and true in a 1903 slice,
+  in `CxMonad` and `CxUniverse` slices. A result on a non-reifiable function with no
+  bound and an eternal result type still answer. A bound in a deployment context filters
+  the reader that sees it and not a sibling reader.
+  ([#317](https://github.com/vaelii/vaelii/issues/317))
+  [inference.md](docs/inference.md#a-type-an-applications-function-declares),
+  [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
+  *Migration:* none.
+
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
 | Area | Change |

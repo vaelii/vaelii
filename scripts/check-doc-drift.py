@@ -1786,6 +1786,10 @@ E16_GLOBAL_ALLOW = {
     ("src/vaelii/impl/chain.clj", "transitive-rejoin-rules"),
     ("src/vaelii/impl/chain.clj", "reflexive-rejoin-rules"),
     ("src/vaelii/impl/chain.clj", "type-rule-reader"),
+    # A departed existence statement has no reader context, and any rule may place in a
+    # context that sees it, so the candidate rules are read in every context; each firing
+    # checks existence at its own placement context.
+    ("src/vaelii/impl/chain.clj", "result-type-rejoin-handles"),
     ("src/vaelii/impl/chain.clj", "closure-rejoin-rules"),
     ("src/vaelii/impl/chain.clj", "lazy-table"),
     ("src/vaelii/impl/kb.clj", "stores-engine-rule?"),
@@ -1990,6 +1994,9 @@ E17_ALLOW = {
     ("src/vaelii/impl/chain.clj", "declared-functions"),
     ("src/vaelii/impl/chain.clj", "result-type-uppers"),
     ("src/vaelii/impl/chain.clj", "result-type-seeds"),
+    # The candidate rules a departed bound or classification can move: the statement has no
+    # reader context and each firing checks existence at its own placement context.
+    ("src/vaelii/impl/chain.clj", "result-type-rejoin-handles"),
     ("src/vaelii/impl/chain.clj", "closure-rejoins"),
     ("src/vaelii/impl/chain.clj", "solve-separation"),
     ("src/vaelii/impl/chain.clj", "separated-from"),
@@ -2509,7 +2516,7 @@ E24_ALLOW = {
     "maintains the network or what is stored from it, which follow support: a reader filters what it derives": {
         "core": "forward-chain",
         "impl/chain": """
-            arrival-admit delta-facts drop-outranked-firings! fire-rule-over-pairs fire-rules-for:4
+            arrival-admit delta-facts drop-outranked-firings! fire-rule-over-pairs fire-rules-for:3
             guard-owed? inheritance-withdrawn? key-supporters lazy-antecedent-rules mentioned-applications
             place-fact-conclusion process-datum reask! reask-raised! refusal-live?
             reified-plan rejoin-in-full rejoin-lazy-readers-over-types

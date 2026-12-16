@@ -1350,6 +1350,21 @@ A mention is a use as `named_application` reads one: the payload of a `natFormul
 `rewriteOf` fact, a quoting function's arguments and a modal attitude's payload are
 syntax, so none of them is a mention.
 
+The prover and the join both read the value's existence when the type `k` is
+existence-bounded at the asking context (`existence/existence-bounded-positions`). The
+answer then requires the context's time to overlap the value's existence factors visible
+from that context (`existence/existence-visible?`, [time.md](time.md#reading-a-membership-through-the-values-existence)).
+No visible bound is no restriction (`Forever`), a KB storing no existence mark answers
+as before, and a type that is eternal or not existence-bounded is unaffected. The prover
+reads the query context's time through `res/read-times`, so an unwritten slice answers
+by the read hint. In the forward join the rule's context is the goal context; each
+placement context is also checked (`place-conseq`). A bound arriving after a firing drops
+the justifications the bound blocks at their conclusion context
+(`chain/drop-blocked-result-type-firings!`), and a bound or classification departing
+re-joins the rules `chain/result-type-rejoin-handles` names in the settle pass. A
+`result` on a non-reifiable function with no visible bound keeps answering its type, and
+nothing is minted on `result`.
+
 Three arrivals start the joins no trigger reaches (`chain/result-type-seeds`), each
 binding `?x` to an application with its mentions as the candidates the settle reads:
 

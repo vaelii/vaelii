@@ -372,8 +372,13 @@ the `genl` edges visible from the asking context. `(time_point (InstantFn 2026 1
 0))` holds by `(result InstantFn time_point)`, so a backward rule with a `(time_point ?w)`
 antecedent fires for an `InstantFn` term
 (`nat_test/a-goal-reads-the-result-type-of-an-application-that-is-never-minted`). The
-answer is not complete (50): a function that declares no result is open-world. A forward
-rule's type antecedent reads the declaration too, over the applications the KB mentions
+answer is not complete (50): a function that declares no result is open-world. When the
+result type is existence-bounded at the asking context, the prover also requires the
+context's time to overlap the application's visible existence factors
+(`existence/existence-visible?`, [time.md](time.md#reading-a-membership-through-the-values-existence)).
+No visible bound is no restriction, and a type that is eternal or not existence-bounded
+is unaffected. A forward rule's type antecedent reads the declaration and the same
+existence check, over the applications the KB mentions
 ([inference.md](inference.md#a-type-an-applications-function-declares)).
 
 ```clojure
