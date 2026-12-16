@@ -126,6 +126,7 @@ src/vaelii/impl/
   jtms.clj          the reference network (one atom, one persistent map) behind Tms: Justification (+strength; a rule informant is an implicit antecedent, `rests-on`); non-monotonic relabel; defeat; block; supersede; retract; sweep; and the public façade over the protocol
   journal.clj       the handle journal of a persistent map: the handles each update of the candidate index, or each flat-cache key the taxonomy's `:cache-moves` moves, which a reader reads since its last position instead of the whole index ([nmtms.md](nmtms.md#the-candidate-journal))
   resolution.clj    unify (occurs-checked) / type-aware match / matches-visible (belief-filtered) / prove (+ prove-from: bounded, resumable, and the *dead-end* sink abduction listens on)
+  existence.clj     the existence-bounded classification of a predicate, a value's existence factors, the time meet, and the read filter a stored membership passes at the reader ([time.md](time.md#reading-a-membership-through-the-values-existence))
   except.clj        the `except` set a read asks: which handles a believed `except` hides from a reading context, with the meta-except cascade, read over the unfiltered ancestor set; and the read walk that applies the placed `defeat`s and `except`s at a reader ([exceptions.md](exceptions.md), [nmtms.md](nmtms.md#a-nogood-placed-as-a-conclusion))
   decide.clj        the nogood families: the family registry that runs every family's rows as one candidate index (`:nogood-candidates`), the candidates by context, the verdict a placement reads, and the reads at a reader that exempt a placement ([nmtms.md](nmtms.md#the-nogood-families))
   decide/tuple.clj  the self and converse family (`irreflexive`, `anti_symmetric`) and the tuple-mark family (`functional`, `functionalInArg`, `anti_transitive`, `asymmetric`), found from a stored tuple's own arguments, sharing the converse pairs
@@ -176,6 +177,7 @@ src/vaelii/impl/
   point.clj         the point algebra over it: 3 base + 3 derived relations between instants, prefixed (`instantBefore`) because before/after are Allen's; its nodes include a thing's six point terms and calendar moments, and `includesInstant` is read off it
   timepoint.clj     the six point terms of a temporal thing (StartFn … LatestEndFn), and the point network's two readings: the order the terms fix among themselves — a thing's points around its start and end, calendar moments by their fields — as its node-set narrowing, and a symbol thing's moment equalities and extent as its KB-reading one
   point_order.clj   the order over time points the slice ordering reads: the ≤ and < links stated facts and the point terms give, and a walk from both ends deciding one comparison, with calendar moments compared by their fields and no link; `TightestStartBoundProver`, the opt-in `tightestStartBoundOf` reader over it
+  interval_signature.clj  the Allen interval relations as endpoint orderings, their predicate denotations and the four endpoint pairs an interval pair is decided by — pure data required by `stp` and `point-order`, read through `stp`'s aliases by `point`, `interval`, `calendar` and `duration` ([stp.md](stp.md))
   scenario.clj      one consistent base relation per pair, by fewest-possibilities-first backtracking — generic over every calculus, lazy (the count is exponential), deterministic (every tie breaks on content)
   duration.clj      the quantitative half: totalDuration / overlapDuration computed over stored (length I M) facts, on [lo hi] bounds, rendered as a point or an interval measure
   stp.clj           metric time, and NOT a relation algebra: bounds lo ≤ t(j)−t(i) ≤ hi closed by all-pairs shortest paths, unsatisfiable on a negative cycle; startOf/endOf bridge the numbers onto Allen's intervals — the narrowing `interval` reads, carrying the constraints behind each pair — and sharpen an overlap into a figure
@@ -259,7 +261,7 @@ resources/
 
 ## Not glossed above
 
-The map covers 171 of the 198 namespaces under `src/`. The other 27 are listed here by
+The map covers 173 of the 200 namespaces under `src/`. The other 27 are listed here by
 name rather than left out, and the two lists together are every one of them — `lein
 lint`'s **E18** fails on a file in neither and on a count that disagrees with them, so
 the number above stays a measurement. Named here: the engine's write path (`integrate`,

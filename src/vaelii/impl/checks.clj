@@ -25,6 +25,7 @@
             [vaelii.impl.decide.tuple :as tuple]
             [vaelii.impl.disk.durability :as dur]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.io.thaw :as safe]
             [vaelii.impl.jtms :as jtms]
@@ -3654,74 +3655,37 @@
   [[:arity length-declaration-conflict]
    [:irreflexive self-tuple-declaration-conflict]])
 
-(defn- stores-below?
-  "Does the store hold a positive fact whose functor is `f` or a predicate below it?  One
-  count read per predicate, up to the first that holds one.  The read is unscoped: a
-  presence check answers for every context, and the derivation behind it reads scoped."
-  [kb f]
-  (let [idx (:index kb)]
-    (boolean (some #(reads/stores-any? idx %) (tax/specs-global (reasoning/taxonomy kb) f)))))
+(def existence-marks-stored?
+  "`existence/existence-marks-stored?`: can a predicate be non-eternal?"
+  existence/existence-marks-stored?)
 
-(defn existence-marks-stored?
-  "Can a predicate be non-eternal: does the store hold a membership in
-  `time_invariant_relation` or a type below it, an `existenceBoundedInArg`, or a
-  `time_varying_relation`?  Given `arity`, the first two read the mark a relation of that
-  many arguments uses; `time_varying_relation` applies to any arity."
-  ([kb] (or (existence-marks-stored? kb 1) (existence-marks-stored? kb 2)))
-  ([kb arity]
-   (or (stores-below? kb (if (= 1 arity) 'time_invariant_relation 'existenceBoundedInArg))
-       (stores-below? kb 'time_varying_relation))))
+(def existence-checked?
+  "`existence/existence-checked?`: can the existence checks apply to `sentence` in `context`?"
+  existence/existence-checked?)
 
-(defn existence-checked?
-  "Can the existence checks apply to `sentence` in `context`: is it a positive literal
-  stated outside CxUniverse, and does the store hold the mark its arity reads
-  (`existence-marks-stored?`)?  The presence check in front of the existence defeat and
-  the time-slice inference, so a KB that marks nothing reads one count per fact."
-  [kb sentence context]
-  (boolean (and (seq? sentence) (symbol? (first sentence)) (not (sx/negation? sentence))
-                (not (tax/root-context? context))
-                (existence-marks-stored? kb (count (nm/args sentence))))))
-
-(defn existence-bounded-positions
-  "The argument positions of `pred` whose argument's existence bounds a tuple of it, read
-  from `context`. A unary predicate answers `#{1}` when it is `time_invariant_relation`
-  (directly or through `genl`), is not `eternal_predicate`, and is disjoint from
-  `sempiternal`; its bound is the member's `timeOf`. Any other relation answers the
-  positions `(existenceBoundedInArg pred n)` declares. Empty when neither holds, and for
-  a predicate that is not a symbol. Every mark is read through the contexts `context`
-  sees, so a mark stated in a context it does not see bounds none of its tuples.
-  `cached?` false fills no literal-cache entry, for a caller reading inside a write."
-  ([kb pred context] (existence-bounded-positions kb pred context true))
-  ([kb pred context cached?]
-   (when (symbol? pred)
-     (if (seq (res/matches-visible kb (list 'unary_predicate pred) context cached?))
-       (if (and (seq (res/matches-visible kb (list 'time_invariant_relation pred) context cached?))
-                (not (seq (res/matches-visible kb (list 'eternal_predicate pred) context cached?)))
-                (tax/disjoint? (reasoning/taxonomy kb) pred 'sempiternal context))
-         #{1}
-         #{})
-       (into #{}
-             (keep (fn [[_ b]] (let [n (get b '?n)] (when (integer? n) n))))
-             (res/matches-visible kb (list 'existenceBoundedInArg pred '?n) context cached?))))))
+(def existence-bounded-positions
+  "`existence/existence-bounded-positions`: the argument positions of `pred` whose
+  argument's existence bounds a tuple of it, read from `context`."
+  existence/existence-bounded-positions)
 
 (defn- existence-bound-handles
   "The handles of the believed facts that state `value`'s existence in `context`
-  (`nat/existence-bound-facts`), each of which a violation rests on."
+  (`existence/existence-bound-facts`), each of which a violation rests on."
   [kb value context]
-  (into [] (map first) (nat/existence-bound-facts kb value context false)))
+  (into [] (map first) (existence/existence-bound-facts kb value context false)))
 
 (defn- time-outside-existence?
   "True when some moment of the time `t` provably falls outside the value's existence
-  `factors` (`nat/existence-factors`), read through the point order.  The meet of `t` and
-  the factors (`nat/meet-pieces`) gives the moments they share: an empty meet is no
+  `factors` (`existence/existence-factors`), read through the point order.  The meet of `t` and
+  the factors (`existence/meet-pieces`) gives the moments they share: an empty meet is no
   moment, and a piece of the meet that is not a piece of `t` is a factor `t` extends
   beyond.  A meet the order does not place (a `TimeIntersectionFn`) and a value with no
   factor prove nothing, so the fact is not defeated on them.  So a named interval, an
-  `IntervalAfterFn`/`IntervalBeforeFn` and an intermittent time are compared as the
-  placement compares them."
+  `IntervalAfterFn`/`IntervalBeforeFn` and an intermittent time are compared as
+  `existence/existence-visible?` compares them."
   [kb t factors context]
-  (let [meet (nat/meet-pieces kb (cons t factors) context)
-        t-ps (set (nat/meet-pieces kb [t] context))]
+  (let [meet (existence/meet-pieces kb (cons t factors) context)
+        t-ps (set (existence/meet-pieces kb [t] context))]
     (boolean
      (or (empty? meet)
          (some #(and (not (t-ps %))
@@ -3756,7 +3720,7 @@
   [kb sentence context]
   (when (and (seq? sentence) (not (sx/negation? sentence)) (symbol? (first sentence))
              (not (tax/root-context? context))
-             (or (stores-below? kb 'cxTimeOf) (provers/slice-parts kb context false)))
+             (or (existence/stores-below? kb 'cxTimeOf) (provers/slice-parts kb context false)))
     (let [{:keys [stated] :as parts} (provers/context-time-parts kb context context false)
           map-time (:map parts)
           bounded  (cond-> (vec stated) map-time (conj map-time))
@@ -3786,7 +3750,7 @@
             (seq positions)
             (some (fn [n]
                     (when-let [value (nth args (dec n) nil)]
-                      (let [factors  (nat/existence-factors kb value context)
+                      (let [factors  (existence/existence-factors kb value context)
                             outside  (when (seq times) ; read beside one another: differing times are a contradiction
                                        (some #(when (time-outside-existence? kb % factors context) %)
                                              times))]

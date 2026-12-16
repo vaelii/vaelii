@@ -200,7 +200,7 @@
   #{:functional :argument-constraint})
 
 (def existence-bound-predicates
-  "The predicates whose facts bound a value's existence (`nat/existence-bound-facts`).
+  "The predicates whose facts bound a value's existence (`existence/existence-bound-facts`).
   `taxonomy` reads this list and `existence-marks` to classify a statement by its functor
   (`tax/statement-kind`); the two lists live here because `nat` and `checks` require
   `taxonomy` and it cannot require them back."

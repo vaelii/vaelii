@@ -3128,7 +3128,9 @@
 (defn note-departure!
   "Queue `sentex`, leaving the store, when it is a `genlCx` edge, whose `[sub super]` the
   context-move drain reads (`drain-context-moves!`), or a record that can have subsumed a
-  mint (`subsumer-shaped?`) with pruning on, for `withheld-releases`.  Called from
+  mint (`subsumer-shaped?`) with pruning on, for `withheld-releases`.  An existence
+  bound or predicate classification (`tax/statement-kind` `:value` or `:predicate`) goes
+  to `:existence-departed` for the settle's result-type re-join.  Called from
   `integrate/sentex-removed!`, the one place a record leaves."
   [kb sentex]
   (let [s (sx/sentence-of sentex)]
@@ -3136,7 +3138,18 @@
               (and argument/*assertive-arg-types?* checks/*prune-subsumed-mints?*
                    (subsumer-shaped? s)))
       (swap! (reasoning/mint-queues kb) update :departed (fnil conj [])
-             (assoc (select-keys sentex [:id :context]) :sentence s)))))
+             (assoc (select-keys sentex [:id :context]) :sentence s)))
+    (when (and (seq? s)
+               (contains? #{:value :predicate}
+                          (tax/statement-kind (reasoning/taxonomy kb) (first s))))
+      (swap! (reasoning/mint-queues kb) update :existence-departed (fnil conj []) s))))
+
+(defn take-existence-departures!
+  "The existence-bound sentences `note-departure!` queued since the last call, and the
+  queue emptied."
+  [kb]
+  (let [[old] (swap-vals! (reasoning/mint-queues kb) dissoc :existence-departed)]
+    (:existence-departed old)))
 
 (defn drain-departures!
   "The records `note-departure!` queued since the last drain, and the queue emptied."
