@@ -846,6 +846,18 @@
         (doseq [[kk [never after]] retracted]
           (is (= never after) (str kk " retracted")))))))
 
+(tu/deftest-kb the-issue-minimal-case-reads-unknown-before-the-birth-and-true-after
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'unary_function FirstbornChildFn) U)
+    (v/assert kb (list 'arg FirstbornChildFn 1 'human) U)
+    (v/assert kb (list 'result FirstbornChildFn 'human) U)
+    (let [E (list FirstbornChildFn Albert)]
+      (v/assert kb (list 'birthDate E '(MonthFn 1902 1)) U)
+      (testing "the issue's minimal case reads unknown before the birth and true after"
+        (is (= :unknown (verdict kb (list 'human E) (slice '(DatetimeFn "1890")))))
+        (is (= :true (verdict kb (list 'human E) (slice '(DatetimeFn "1903")))))))))
+
 (tu/deftest-kb a-bound-in-a-deployment-context-filters-the-result-type-prover-for-a-reader-that-sees-it
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn CxTra CxDesk CxForge q]
