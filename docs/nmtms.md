@@ -1310,6 +1310,10 @@ Rounds are bounded by `max-unmerge-rounds` (8); two is the structure of every re
 and reaching the eighth is logged as a bug rather than looping. Two other designs, moving
 the reconcile into the settle loop and a re-enter signal from `settle-finish`, cost more
 elsewhere: [why](defenses.md#an-un-merge-re-seeds-through-a-second-channel).
+A third round runs for a re-check queued after a converged `settle*`, such as the one a
+defeat placed in `settle-finish` posts for its target (`settle/post-defeat-moves!`). A
+pass loop that gave up at `max-settle-passes` leaves its queued rules in the re-check atom
+for the next settle rather than starting a round.
 
 The same rounds carry the opposite flip. `settle-finish` returns the spellings superseded
 since the last settle, and `settle` drops each rule firing that names one of them as an

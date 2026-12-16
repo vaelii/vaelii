@@ -12,6 +12,16 @@ call; 0.8.0 through 0.13.0 keep a subset. The full entry prose for a
 released version is in this file's git history, at the tag of the release that shipped
 it — `git show v0.16.0:CHANGELOG.md`.
 
+## Unreleased
+
+### Fix: performance
+
+- **A write whose exception re-check does not converge runs one settle round.** When the
+  pass loop reaches `max-settle-passes`, the rules it queued stay in the re-check atom;
+  `settle` starts another round for that queue only after a converged `settle*`. A round
+  for the re-check a region placement's defeat posts still runs.
+  [nmtms.md](docs/nmtms.md#the-other-half-a-spelling-an-un-merge-gives-back)
+
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
 | Area | Change |

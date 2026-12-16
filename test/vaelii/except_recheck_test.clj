@@ -12,6 +12,8 @@
             [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]
             [vaelii.impl.provers :as provers]
+            [vaelii.impl.settle :as settle]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
 
 (def ^:private ctx 'CxRecheckCost)
@@ -868,4 +870,18 @@
       (is (thrown-with-msg?
            clojure.lang.ExceptionInfo #"not stratified"
            (v/assert kb '(implies (cseen ?x) (cskip ?x)) ctx {:direction :forward}))))))
+
+(deftest a-settle-that-gave-up-runs-no-more-rounds-for-its-recheck-queue
+  (testing "the stub settle* answers non-convergence with a re-check left queued"
+    (tu/with-cleared-kb [kb tu/isolated-fresh]
+      (let [calls (atom 0)]
+        (reset! (reasoning/recheck kb) {0 :all})
+        (try
+          (with-redefs-fn {#'settle/settle*
+                           (fn [_kb]
+                             (swap! calls inc)
+                             {:retired [] :converged? false})}
+            #(settle/settle kb))
+          (is (= 1 @calls) "settle* ran once")
+          (finally (reset! (reasoning/recheck kb) {})))))))
 

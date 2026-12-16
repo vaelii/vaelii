@@ -1312,8 +1312,8 @@
   refresh owed (`arity/moved?`) and no nogood placement queued (`chain/placement-queued?`)
   and leaves the argument holds no queued read (`argument/owes-read?`) ends the loop.
   Every other pass counts in `settle-stats`' `:iterations`.  A settle that owes nothing
-  up front (`owes-nothing-up-front?`) runs no pass.  Returns the spellings superseded
-  since the last settle (`settle-finish`)."
+  up front (`owes-nothing-up-front?`) runs no pass.  Returns `{:retired spellings
+  :converged? bool}`: the spellings `settle-finish` superseded, and whether the loop converged."
   [kb]
   ;; one `settle-phases` record per settle, filed by `finish-settle` at each return
   (phases/begin-settle!)
@@ -1335,7 +1335,8 @@
       (if (owes-nothing-up-front? kb region)
         (do (when *check-skip?* (check-skip! kb region))
             (dur/check-abort!)
-            (finish-settle kb 1 0 false {:gone #{} :back #{}}))
+            {:retired    (finish-settle kb 1 0 false {:gone #{} :back #{}})
+             :converged? true})
         (loop [pass 1, moved 0, reseeded #{}, region region]
           ;; a pass boundary is a point a shutdown can stop a write at
           (dur/check-abort!)
@@ -1349,13 +1350,15 @@
             (if (and (not arity?) (empty? (:queued w)) (empty? (:blocked (:wdrawn w)))
                      (owes-nothing? w owed)
                      (or *rebuilding?* (not (chain/placement-queued? kb))))
-              (finish-settle kb pass moved (moved? moved) (:dmoves w))
+              {:retired    (finish-settle kb pass moved (moved? moved) (:dmoves w))
+               :converged? true}
               (let [w (block-work kb w)]
                 (if (and (not arity?) (= (:new w) (:was w))
                          (not (and *rechain-queued?* (seq (:queued w))))
                          (owes-nothing? w (into owed [:forced :aggs :free :over :gmoved :sep]))
                          (or *rebuilding?* (not (chain/placement-queued? kb))))
-                  (finish-settle kb pass moved (moved? moved) (:dmoves w))   ; unproductive pass: converged
+                  {:retired    (finish-settle kb pass moved (moved? moved) (:dmoves w)) ; unproductive pass: converged
+                   :converged? true}
                   (do (apply-pass! kb w asked)
                       (if (< pass max-settle-passes)
                         (recur (inc pass) (inc moved)
@@ -1365,7 +1368,8 @@
                                          :msg  (str "exception re-check did not converge in "
                                                     max-settle-passes " passes; giving up")
                                          :data {:passes pass :blocked (count (:new w))}})
-                            (finish-settle kb pass (inc moved) (moved? (inc moved)) nil)))))))))))))
+                            {:retired    (finish-settle kb pass (inc moved) (moved? (inc moved)) nil)
+                             :converged? false}))))))))))))
 
 (def ^:private max-unmerge-rounds
   "How many times `settle` re-seeds an un-merge and settles again before it logs
@@ -1499,10 +1503,10 @@
 
 (defn settle
   "Settle belief (`settle*`) under a belief hold, re-settle while an un-merge gives
-  spellings back, a merge retires spellings that fired, or a region placement queued a
-  re-check (at most `max-unmerge-rounds` rounds), then deliver the moved region to the
-  feed listeners.  Returns nil.  The rounds: docs/nmtms.md, \"The other half: a spelling
-  an un-merge gives back\"."
+  spellings back, a merge retires spellings that fired, or a converged `settle*` left a
+  re-check queued (at most `max-unmerge-rounds` rounds), then deliver the moved region to
+  the feed listeners.  Returns nil.  The rounds: docs/nmtms.md, \"The other half: a
+  spelling an un-merge gives back\"."
   [kb]
   (binding [special/*release-withheld?* (and special/*release-withheld?*
                                              (not (special/take-first-deferral! kb)))
@@ -1523,18 +1527,19 @@
                   ;; a dropped firing relabelled its region outside a settle, so the next
                   ;; settle reconciles the caches with it before discovery reads them
                   ;; a later round's region is what the drop moved, not the whole store
-                  retired (binding [*unmerged-sink*       seeds
-                                    *rechain-queued?*    rechain?
-                                    *relabelled-before?* (or *relabelled-before?* dropped?)
-                                    discovery/*whole-store-region?* (and discovery/*whole-store-region?*
-                                                                         (= 1 round))]
-                            (settle* kb))
+                  {:keys [retired converged?]}
+                  (binding [*unmerged-sink*       seeds
+                            *rechain-queued?*    rechain?
+                            *relabelled-before?* (or *relabelled-before?* dropped?)
+                            discovery/*whole-store-region?* (and discovery/*whole-store-region?*
+                                                                 (= 1 round))]
+                    (settle* kb))
                   [respelled valued] (respelled-seeds kb)
                   back    (into (vec @seeds) respelled)
                   dropped (withdraw-retired-firings! kb retired)]
               (cond
                 (and (empty? back) (empty? valued) (not dropped)
-                     (empty? @(reasoning/recheck kb))
+                     (or (not converged?) (empty? @(reasoning/recheck kb)))
                      (not (and *sweep?* (chain/queued-values? kb)))) nil
                 (>= round max-unmerge-rounds)
                 (trove/log! {:level :warn :id ::unmerge-fixpoint
@@ -1552,7 +1557,7 @@
                            kb (into back (lost-derivation-seeds
                                           kb (special/lost-descended-derivations kb back false)))))
                         (recur (inc round) dropped
-                               (boolean (seq @(reasoning/recheck kb))))))))
+                               (and converged? (boolean (seq @(reasoning/recheck kb)))))))))
           (finally
             (publish-belief! held))))
       (feed/deliver! kb)
