@@ -135,7 +135,7 @@ T1 and T2 are named separately because Q's two arguments can have different type
 ## meaning, not name
 *Comments state the meaning, not the term again*
 **specPrinciple:** references in seeAlso
-A comment that restates the term's name adds nothing. Say what membership or the relation *means*, with examples, including the hard ones.
+A comment that restates the term's name adds nothing. Say what membership or the relation *means*, and give examples, including the hard ones, as the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings).
 
 ## no natural-language reading
 *A modelling choice never rests on how a natural language reads*
@@ -154,7 +154,7 @@ When you're about to assert a constraint (especially `disjoint`), first check wh
 
 **Example:** a type X with only a social genl needs a hand-written `(disjoint X Y)`. If X also has a true physical genl P, and `(disjoint P Y)` holds upstream, the disjointness derives and the hand-written line is redundant. The gap is the missing genl, not the missing constraint.
 
-Classify before you constrain loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
+Classify before you constrain covers `genl` and the declarations like `genl`, `disjoint` among them. It loses to **no silent side effects** for `arg` and the declarations like `arg`: arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
 
 **Audit:** for every `disjoint` and every arg constraint, walk both terms up their genl chains. An explicit `disjoint` that a better classification entails is a smell. Where a better classification entails an arg constraint, add the missing genl and keep the arg constraint.
 
@@ -167,7 +167,7 @@ Merging is infeasible when the encodings put some dimension (time, modality, pro
 
 This is about vocabulary. Instance-level duplication can be fine for a good reason, e.g. two sources asserting the same fact, kept separately for provenance.
 
-DRY loses to **no silent side effects** when the two conflict: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
+DRY loses to **no silent side effects** for `arg` and the declarations like `arg`: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
 
 ## state it once
 *Don't state what the KB already derives*
@@ -178,16 +178,18 @@ Two exceptions, each marked with a comment saying which one applies:
 - **Implementation:** the engine needs the fact stated, for example because it reads the fact directly and doesn't derive it, or because it must hold in a context that can't see the facts it follows from.
 - **Documentation:** stating it makes the KB easier to read or browse, for example the parent edges an intersection implies.
 
-The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, with examples, and leaves the structure to the assertions.
+The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, and leaves the examples to the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings) and the structure to the assertions.
 
 State it once loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where the predicate's `genl` edges derive them.
 
-**Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
+**Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or, for an arg constraint, keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
 
 ## no silent side effects
 *Make an edit's consequences explicit*
 **overridesPrinciple:** DRY, state it once, classify before you constrain
 When a constraint should hold however another part of the KB is later edited, state it directly on the term it constrains, even if the KB derives it today. A derived constraint changes whenever a fact it follows from changes, and the edit that changes it does not mention it. A stated constraint changes only through an edit that names it.
+
+**Scope:** this principle covers `arg` and the declarations like it, which state what a predicate's positions accept. It does not cover `genl` and the declarations like `genl`, `disjoint` among them: a `genl` or `disjoint` the KB derives follows **classify before you constrain** and is dropped.
 
 **Example:** state arg constraints on every predicate of arity 2 and up. A predicate inherits arg constraints through its `genl` edges, so an edit to those edges would change which arguments the predicate accepts. Stated on the predicate, its arg constraints stay the same when its `genl` edges change.
 
@@ -405,9 +407,11 @@ A pointer to another term belongs in `seeAlso` (one-way) or `termsRelated` (a sy
 ## OE over code over text
 *Prefer representation over code over prose*
 **specPrinciple:** represent the definition, state the comment, references in seeAlso, state the expected data first
-Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
+Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB. In general, the more logical a form is, the better, and the more freeform its text, the worse.
 
-**Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it.
+**Example:** a term's examples climb the same ladder. An example in a `comment` ("such as a process") is the worst form: nothing marks it as an example. A `positiveExampleComment` is better, because it states that the string is an example, of which term, and of which kind. A `positiveExample` is better still, because `curation_test` proves its quoted sentence in the example's own context. A rule that concludes the membership is best.
+
+**Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it. For each example a PR adds to a comment ("such as", "for example", "e.g."), state it as a general fact or rule where the KB can (a `genl` edge, a rule). Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings.
 
 ## represent the definition
 *State a new term's definition as rules, not only in its comment*

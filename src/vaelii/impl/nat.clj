@@ -7,12 +7,11 @@
   `E → K` lookups are `nat-read`'s.  Stores through `wiring/assert-sentence`.  See
   docs/nat.md."
   (:require [vaelii.impl.datetime :as dt]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.kb :as kb]
             [vaelii.impl.naming :as nm]
             [vaelii.impl.nat-read :as nat-read]
-            [vaelii.impl.point-order :as po]
-            [vaelii.impl.predicates :as pr]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.reads :as reads]
@@ -166,58 +165,6 @@
             {}
             (kb/sentexes-matching kb (list pred head '?t) '?ctx))))
 
-(defn existence-bound-facts
-  "`[handle kind term]` of each believed fact bounding the existence of `value` visible
-  from `context`: `:start` for a `startDate` (a `birthDate` through its `genl` edge), `:end`
-  for an `endDate`, and `:time` for a `timeOf`, `term` ground.  Only a premise states a
-  `timeOf`: the rule that a time is its own time concludes one for a value that is itself
-  a time, and that conclusion bounds no existence.  `cached?` false fills no literal-cache
-  entry.  The result placement and `checks/existence-violation` both read this."
-  ([kb value context] (existence-bound-facts kb value context true))
-  ([kb value context cached?]
-   (let [tms  (reasoning/tms kb)
-         read (fn [pred kind premise?]
-                (for [[h b] (res/matches-visible kb (list pred value '?t) context cached?)
-                      :let  [t (get b '?t)]
-                      :when (and (sx/ground-term? t) (or (not premise?) (jtms/premise? tms h)))]
-                  [h kind t]))]
-     (vec (concat (read 'startDate :start false) (read 'endDate :end false)
-                  (read 'timeOf :time true))))))
-
-(defn existence-factors
-  "The times bounding `k`'s existence read from `context` (`existence-bound-facts`), in
-  content order: each stated `timeOf`, an `(IntervalAfterFn (StartFn s))` from each start
-  and an `(IntervalBeforeFn (EndFn e))` to each end.  A start bounds at its term's start
-  and an end at its term's end.  The result placement and `checks/existence-violation`
-  both read this."
-  [kb k context]
-  (->> (existence-bound-facts kb k context)
-       (map (fn [[_ kind t]]
-              (case kind
-                :start (list 'IntervalAfterFn (list 'StartFn t))
-                :end   (list 'IntervalBeforeFn (list 'EndFn t))
-                :time  t)))
-       (remove #{'Forever})
-       distinct
-       (nm/sort-by-content-key identity)))
-
-(defn existence-predicate?
-  "Is `pred` one `existence-bound-facts` reads, `startDate`, `endDate` or `timeOf`, or below
-  one through the `genl` edges visible from `context`?"
-  [kb pred context]
-  (and (symbol? pred)
-       (boolean (some #(or (= pred %) (tax/genl? (reasoning/taxonomy kb) pred % context))
-                      pr/existence-bound-predicates))))
-
-(defn bounded-values
-  "The object constants a believed `startDate`, `endDate` or `timeOf` in any context bounds
-  at the time `t`: the values whose existence `t` enters."
-  [kb t]
-  (into #{} (comp (mapcat #(res/matches-visible kb (list % '?k t) '?ctx))
-                  (keep #(get (nth % 1) '?k))
-                  (filter nat-read/reified-object-symbol?))
-        pr/existence-bound-predicates))
-
 (defn result-functions-below
   "The functions of the `(result F T)` declarations stored in the context `c` or a context
   below it: those whose view a `genlCx` edge from `c` moves.  None for CxUniverse, which no
@@ -229,104 +176,6 @@
          (keep #(some-> (p/get-sentex (:records kb) %) :sentence second))
          (filter symbol?)
          distinct)))
-
-(defn- part-terms
-  "The stated parts of the time `t` visible from `context`, as ground terms other than
-  `t` itself, in content order.  A piece of an intermittent time is stated with `partOf`
-  or its sub-relation `subtimeOf`.  Only a premise is a piece: a `partOf` the relation's
-  transitivity or a rule derives is a part of a piece, not the piece."
-  [kb t context]
-  (let [tms (reasoning/tms kb)]
-    (->> (res/matches-visible kb (list 'partOf '?p t) context)
-         (filter (fn [[h _]] (jtms/premise? tms h)))
-         (keep #(get (nth % 1) '?p))
-         (filter sx/ground-term?)
-         (remove #{t})
-         distinct
-         (nm/sort-by-content-key identity))))
-
-(defn- intermittent-time?
-  "Is `t` believed an `intermittent_time` visible from `context`?"
-  [kb t context]
-  (and (symbol? t)
-       (pos? (reads/stored-count-with-functor (:index kb) 'intermittent_time))
-       (seq (res/matches-visible kb (list 'intermittent_time t) context))))
-
-(defn- at-or-before?
-  "Does the point order show the node `p` before `q` (`strict?`) or at or before it
-  (`po/path`), reading the facts `context` sees?"
-  [kb strict? p q context]
-  (binding [po/*context* context]
-    (some? (po/path kb strict? p q))))
-
-(defn- time-within?
-  "Do the start and end points of the time `a` lie inside a reading of the time `b`
-  under `subintervalOf`?  Reads the bounds `context` sees."
-  [kb a b context]
-  (boolean
-   (some (fn [[as ae]]
-           (some (fn [[bs be]]
-                   (and (not= as ae) (not= bs be)
-                        (at-or-before? kb false bs as context)
-                        (at-or-before? kb false ae be context)))
-                 (po/readings b)))
-         (po/readings a))))
-
-(defn- time-before?
-  "Does every moment of a reading of the time `a` lie before a reading of the time `b`
-  starts?  An extent ends at or before the start, a moment strictly before it.  Reads the
-  bounds `context` sees."
-  [kb a b context]
-  (boolean
-   (some (fn [[as ae]]
-           (some (fn [[bs _]] (at-or-before? kb (= as ae) ae bs context)) (po/readings b)))
-         (po/readings a))))
-
-(defn- intersect-times
-  "The meet of the times `a` and `b` read from `context`: the narrower when one lies
-  within the other, nil when the calendar or the point order shows that they share no
-  time, else `(TimeIntersectionFn a b)` in content order.  The narrower term is a piece
-  the producer orders against the slices; a meet of two overlapping pieces is not."
-  [kb a b context]
-  (cond
-    (= 'Forever a) b
-    (= 'Forever b) a
-    (= a b) a
-    (or (dt/disjoint? a b) (time-before? kb a b context) (time-before? kb b a context)) nil
-    :else
-    (let [ab (time-within? kb a b context)
-          ba (time-within? kb b a context)]
-      (cond
-        (and ab ba) (first (nm/sort-by-content-key identity [a b]))
-        ab a
-        ba b
-        :else (apply list 'TimeIntersectionFn (nm/sort-by-content-key identity [a b]))))))
-
-(defn meet-pieces
-  "The unbroken pieces of the meet of the times `factors`, read from `context`: the
-  pairwise meet of the factors' pieces (`intersect-times`), with no piece where two share
-  no time.  A `TimeIntersectionFn` factor gives the meet of its arguments' pieces.  An
-  `intermittent_time` gives its stated parts (`part-terms`), each decomposed in turn, or
-  itself when it states none.  Any other time is one piece.  `[Forever]` for no factor.
-  No piece means the factors share no moment.  The result placement and
-  `checks/existence-violation` both read this."
-  [kb factors context]
-  (letfn [(pieces [t]
-            (cond
-              (and (seq? t) (= 'TimeIntersectionFn (first t))) (meet (rest t))
-              (intermittent-time? kb t context)
-              (if-let [parts (seq (part-terms kb t context))]
-                (vec (distinct (mapcat pieces parts)))
-                [t])
-              :else [t]))
-          (meet [ts]
-            (reduce (fn [acc t]
-                      (vec (distinct (for [a acc, b (pieces t)
-                                           :let  [m (intersect-times kb a b context)]
-                                           :when m]
-                                       m))))
-                    ['Forever] ts))]
-    (po/with-memo (meet factors))))
 
 (defn times-meet?
   "Do the times the contexts `a` and `b` cover share a moment, as the reader `context`
@@ -342,7 +191,7 @@
      (some (fn [ta]
              (some (fn [tb]
                      (binding [res/*time-filter* false]
-                       (seq (meet-pieces kb [ta tb] context))))
+                       (seq (existence/meet-pieces kb [ta tb] context))))
                    (times b)))
            (times a)))))
 
@@ -355,22 +204,18 @@
                 (seq (res/matches-visible kb (list 'time_varying_relation type) context)))))
 
 (defn- result-placements
-  "The contexts a `(result F T)` declaration stated in `context` places `k`'s membership
-  in.  For an existence-bounded `T`, each is one unbroken piece (`meet-pieces`) of the
-  meet of `context`'s times and `k`'s existence (`existence-factors`), both read from
-  `context`.  For a time-varying `T`, the membership is bounded by the state `T` names,
-  not by `k`'s existence, so only `context`'s times place it and a `Forever` placement is
+  "The contexts a `(result F T)` declaration stated in `context` places a membership in.
+  Each is one unbroken piece (`existence/meet-pieces`) of `context`'s times, read from
+  `context`.  The value's existence is not part of the placement; a read checks it
+  (`existence/existence-visible?`).  For a time-varying `T`, the membership is bounded
+  by the state `T` names, not by the value's existence, so a `Forever` placement is
   dropped: a time-varying fact is not placed at all times.  A piece is placed as
-  `(CxTimeFn monad piece)`, or in the monad of `context` itself when it is `Forever`.  None
-  when the meet is empty."
-  [kb k context type]
+  `(CxTimeFn monad piece)`, or in the monad of `context` itself when it is `Forever`.
+  None when the meet is empty."
+  [kb context type]
   (let [monad   (provers/monad-of kb context)
         varying (time-variant? kb type context)
-        pieces  (meet-pieces kb (if varying
-                                  (provers/cx-time-of kb context context)
-                                  (concat (provers/cx-time-of kb context context)
-                                          (existence-factors kb k context)))
-                             context)]
+        pieces  (existence/meet-pieces kb (provers/cx-time-of kb context context) context)]
     (mapv #(if (= 'Forever %) monad (list 'CxTimeFn monad %))
           (if varying (remove #{'Forever} pieces) pieces))))
 
@@ -846,7 +691,7 @@
         rows  (reduce-kv (fn [m t by-ctx]
                            (reduce-kv (fn [m c ds]
                                         (reduce #(add %1 ['result (list t k) %2] ds)
-                                                m (result-placements kb k c t)))
+                                                m (result-placements kb c t)))
                                       m by-ctx))
                          {} (declarations kb 'result head))]
     (reduce-kv (fn [m t by-ctx]
@@ -1105,7 +950,7 @@
       (let [{:keys [shown terms]} @edge-joins]
         (collisions-among kb (formula-rows-joined kb shown terms))))))
 
-;; ---- re-placing the result types a declaration, a bound or a time moves ----
+;; ---- re-placing the result types a declaration or a time moves ----
 
 (defn re-place-result-types!
   "Reconcile the derived result types of the object constant `k` with the declarations and

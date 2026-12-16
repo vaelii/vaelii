@@ -5,7 +5,7 @@
 - **Assumes:** you know argument constraints from [argtypes.md](../argtypes.md) and the naming rules from [naming.md](../naming.md).
 
 - **Scope:** each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects.
-- **Principles:** 26: P12, P18, P19, P32, P47, P51, D04, D06, B01, B02, B07, B08, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
+- **Principles:** 28: P12, P18, P19, P32, P47, P51, D04, D06, B01, B02, B07, B08, B13, B14, A1, A2, A3, A4, A5, A6, N1, N3, N5, Y2, Y7, Y8, Y10, Y11.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -26,13 +26,15 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L85–93.
 
 ### P18: no silent side effects
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; rule R6 ([README.md](README.md#rules)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L187–198; rule R6 ([README.md](README.md#rules)).
 
 > *Make an edit's consequences explicit*
 >
 > **overridesPrinciple:** DRY, state it once, classify before you constrain
 >
 > When a constraint should hold however another part of the KB is later edited, state it directly on the term it constrains, even if the KB derives it today. A derived constraint changes whenever a fact it follows from changes, and the edit that changes it does not mention it. A stated constraint changes only through an edit that names it.
+>
+> **Scope:** this principle covers `arg` and the declarations like it, which state what a predicate's positions accept. It does not cover `genl` and the declarations like `genl`, `disjoint` among them: a `genl` or `disjoint` the KB derives follows **classify before you constrain** and is dropped.
 >
 > **Example:** state arg constraints on every predicate of arity 2 and up. A predicate inherits arg constraints through its `genl` edges, so an edit to those edges would change which arguments the predicate accepts. Stated on the predicate, its arg constraints stay the same when its `genl` edges change.
 >
@@ -133,6 +135,18 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > arg derives; a write is never refused. A test asserting an :arg-type / :arg-genl conviction must test the constraint-only reading (check), not the default.
+
+### B13: one test fixture per filler kind
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> When a relation's argument admits fillers of more than one kind, write one test fixture per kind. A kind is one the relation's comment names, where the kinds the comment names cover the argument's type. Otherwise a kind is a part of a partition of `thing` that the argument's type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. A kind is not each disjoint pair of types the argument admits. Assert each fixture's own kind, and assert that the KB does not derive the fixture into any other kind the argument admits. A test with fixtures of one kind passes whatever the argument constraint derives of the other kinds, so a constraint that derives the wrong kind goes unseen.
+
+### B14: a widened arg type states what the relation means for each filler kind
+
+Source: [README.md](README.md#principles-with-no-upstream-chapter).
+
+> An arg-constraint change that widens a position's type lists each kind of filler the new type admits, and says in one sentence what the relation means for each kind. A kind is one the relation's comment names, where the kinds the comment names cover the new type. Otherwise a kind is a part of a partition of `thing` that the new type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. A sentence that names nothing specific to its kind, or that would be true of any filler, does not count as a per-kind statement. If the sentences state different kinds of fact (P51), the fix is a role relation or two relations, not a wider type. The rule applies to every widening, because a widening's motive, such as clearing a clash or passing a test, often goes unstated. A derived-type clash on a fixture is a finding about meaning, not a typing nuisance. A wider type that clears the clash can leave one relation stating two kinds of fact.
 
 ### A1: argtypes.md: Relation-wide declarations; a unary predicate carries no `arg` declaration
 
@@ -313,6 +327,8 @@ L2435–2438:
 12. Before flagging a block for lacking a metatype, check whether that metatype's own `genl` chain admits the term's arity. A metatype under `binary_predicate`, such as `instance_relation_predicate`, applies only to a predicate of arity 2 (P32). The block's omission of that metatype is correct for a predicate of another arity, and is not a finding.
 13. For each new relation, read what its comment, and the comments and code that use it, say follows when it holds: what counts as done, blocked, owed, permitted or achieved. Check whether that consequence depends on a participant who is neither an argument of the relation nor fixed by the context the relation is stated in, such as whose plan, whose obligation or whose view it is. Two such participants would then share one fact, and a fact one of them adopted would bind the other (vaelii `docs/oe-principles.md` L230–241, P31). The fix names the missing participant as an argument, with its arg constraint (P32), or states the relation in a context per participant.
 14. For each relation the diff adds or uses, name the kind of fact the relation's comment defines, then the kind each use states. A use of a second kind is a finding. The fix splits the relation into one relation per kind, each with its own comment and arg constraints (P51).
+15. For each arg-constraint change that widens a position's type, whatever its stated reason, list each kind of filler the new type admits. A kind is one the relation's comment names, where the kinds the comment names cover the new type. Otherwise a kind is a part of a partition of `thing` that the new type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. Find the diff's sentence saying what the relation means for each kind. A missing sentence is a finding. A sentence that names nothing specific to its kind, or that would be true of any filler, counts as missing. Sentences that state different kinds of fact are a finding, and the fix is a role relation or one relation per kind, not a wider type (B14, P51). A widening whose stated reason is a clash on a test fixture is a finding about the relation's meaning until each kind has its sentence.
+16. For each argument position the diff adds or widens, list the kinds of filler its type admits. A kind is one the relation's comment names, where the kinds the comment names cover the position's type. Otherwise a kind is a part of a partition of `thing` that the position's type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. Where the position admits more than one kind, read the tests that exercise the relation, including tests outside the diff. Check that the tests have one fixture per kind. Each fixture asserts its own kind, and its test checks that the KB does not derive the fixture into any other kind the position admits (B13).
 
 ## A finding contains
 
@@ -322,6 +338,7 @@ In this lens, the evidence is the missing or wrong declaration, and the declarat
 ## Regression cases
 
 The lens flags each Flag form and passes each Pass form.
+Each Flag and Pass form shows only the sentences under test, and the rest of each term's block is taken as complete.
 
 ### DC1: a function with no corresponding predicate
 
@@ -462,3 +479,31 @@ Pass:
 ```
 
 Each relation states one kind of fact, and each use states the kind its relation's comment defines.
+
+### DC7: an argument type widened to clear a clash on one fixture
+
+DC7 is a hypothetical diff against a KB that states `(arg agentHasTool 2 software_tool)`. In that KB, `agentHasTool`'s comment names software as the only kind of tool. The kinds that comment names do not cover `causal`, so the kinds of filler `causal` admits are counted by the partition into `tangible` and `intangible`. `machine` is `tangible` and `software_tool` is `intangible` (`abstract.txt`, `CxTra.txt`), and `(partition thing tangible intangible)` holds (`core.txt`). Under `(arg agentHasTool 2 software_tool)`, the fact `(agentHasTool PenguinT Jetpack)` derives `(software_tool Jetpack)`, which clashes with `(machine Jetpack)`.
+
+Flag: the diff replaces `(arg agentHasTool 2 software_tool)` with
+
+```clojure
+;; Position 2 takes causal, so the machine fixture in the jetpack test no longer clashes with software_tool.
+(arg agentHasTool 2 causal)
+```
+
+and the diff's tests assert `(machine Jetpack)` and `(agentHasTool PenguinT Jetpack)`, with no software-tool fixture.
+
+The comment gives the clash as the reason for the wider type. The comment does not say what having a tool means for a tangible filler or for an intangible one. With a machine fixture alone, no test shows whether a software tool and a machine fill position 2 in the same sense.
+
+Pass: the diff replaces `(arg agentHasTool 2 software_tool)` with
+
+```clojure
+;; Position 2 admits fillers on both sides of the partition of thing into tangible and intangible.
+;; For an intangible filler, such as software, (agentHasTool ?agent ?tool) means that ?agent can invoke ?tool.
+;; For a tangible filler, such as a machine, a hammer or a ridden animal, (agentHasTool ?agent ?tool) means that ?agent can wield, wear or ride ?tool.
+(arg agentHasTool 2 causal)
+```
+
+and the diff's tests have one fixture per kind. The machine fixture asserts `(machine Jetpack)` and `(agentHasTool PenguinT Jetpack)`, and checks that the KB does not conclude `(intangible Jetpack)`. The software-tool fixture asserts `(software_tool FetchTool)` and `(agentHasTool AgentA FetchTool)`, and checks that the KB does not conclude `(tangible FetchTool)`.
+
+Each sentence names a mode of use specific to its kind, so each counts as a per-kind statement. Both sentences state one kind of fact, that ?tool is available to ?agent, so one relation stands (P51).

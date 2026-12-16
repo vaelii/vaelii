@@ -722,6 +722,85 @@
         (testing (str order ": retracting the last mention withdraws it")
           (is (empty? (believed kb noted))))))))
 
+(defn- time-slice
+  "The `CxUniverse` time slice at `time`."
+  [time]
+  (list 'CxTimeFn C time))
+
+(tu/deftest-kb a-result-type-join-reads-the-values-existence-at-the-rules-time
+  (doseq [time ["1890" "1903"]]
+    (tu/with-terms [Albert FirstbornChildFn noted]
+      (let [E     (list FirstbornChildFn Albert)
+            ctx   (time-slice (list 'DatetimeFn time))
+            rule  (tu/fwd [(list 'human '?x)] (list noted '?x))
+            M     {:strength :monotonic}
+            premises {:decl  #(do (v/assert kb (list 'unary_function FirstbornChildFn) C M)
+                                  (v/assert kb (list 'arg FirstbornChildFn 1 'human) C M)
+                                  (v/assert kb (list 'result FirstbornChildFn 'human) C M))
+                      :bound #(v/assert kb (list 'birthDate E '(MonthFn 1902 1)) C M)
+                      :app   #(v/assert kb (list 'person E) C M)
+                      :rule  #(v/assert kb rule ctx M)}
+            read  #(hash-map :prover (:verdict (v/argue kb (list 'human E) ctx))
+                             :join (contains? (believed kb noted) (list noted E)))
+            want  (if (= "1890" time)
+                    {:prover :unknown :join false}
+                    {:prover :true :join true})]
+        (testing (str time " slice: the prover and the join agree in both arrival orders")
+          (let [orders [[:decl :bound :app :rule] [:decl :app :rule :bound]]]
+            (is (= (zipmap orders (repeat want))
+                   (into {}
+                         (for [order orders]
+                           (let [hs (mapv #((premises %)) order)]
+                             (try
+                               [order (read)]
+                               (finally
+                                 (doseq [h (reverse (flatten hs))]
+                                   (when (integer? h) (v/retract! kb h))))))))))))
+        (testing (str time " slice: retracting the bound leaves the answers the KB without it gives")
+          (let [hs      (mapv #((premises %)) [:decl :bound :app :rule])
+                bound-h (nth hs 1)]
+            (v/retract! kb bound-h)
+            (is (= {:prover :true :join true} (read)))
+            (doseq [h (reverse (flatten hs))]
+              (when (and (integer? h) (not= h bound-h))
+                (v/retract! kb h)))))))))
+
+(tu/deftest-kb a-bound-or-classification-arrival-and-retraction-rejoin-a-result-type-firing
+  (tu/with-terms [Albert FirstbornChildFn noted q]
+    (let [E     (list FirstbornChildFn Albert)
+          ctx   (time-slice (list 'DatetimeFn "1890"))
+          M     {:strength :monotonic}
+          rule  (tu/fwd [(list 'person '?y) (list 'human (list FirstbornChildFn '?y))] (list noted '?y))
+          base  (fn []
+                  (v/assert kb (list 'unary_function FirstbornChildFn) C M)
+                  (v/assert kb (list 'arg FirstbornChildFn 1 'human) C M)
+                  (v/assert kb (list 'result FirstbornChildFn 'human) C M)
+                  (v/assert kb (list 'person E) C M))
+          bound #(v/assert kb (list 'birthDate E '(MonthFn 1902 1)) C M)]
+      (testing "a written application antecedent stops firing when the bound arrives and fires again when it leaves"
+        (base)
+        (let [rh (v/assert kb rule ctx M)]
+          (is (= #{(list noted E)} (believed kb noted)))
+          (let [bh (bound)]
+            (is (empty? (believed kb noted)))
+            (v/retract! kb bh)
+            (is (= #{(list noted E)} (believed kb noted))))
+          (v/retract! kb rh)))
+      (testing "a classification arrival hides the firing, and its retraction restores it"
+        (let [rule2 (tu/fwd [(list q '?x)] (list noted '?x))]
+          (v/assert kb (list 'result FirstbornChildFn q) C M)
+          (v/assert kb (list 'unary_predicate q) C M)
+          (v/assert kb (list 'disjoint q 'sempiternal) C M)
+          (let [bh (bound)
+                rh (v/assert kb rule2 ctx M)]
+            (is (= #{(list noted E)} (believed kb noted)))
+            (let [mh (v/assert kb (list 'time_invariant_relation q) C M)]
+              (is (empty? (believed kb noted)))
+              (v/retract! kb mh)
+              (is (= #{(list noted E)} (believed kb noted))))
+            (v/retract! kb rh)
+            (v/retract! kb bh)))))))
+
 (defn- result-arg-readings
   "Assert `(resultArg PickFn 1)` (`:decl`), a fact using `(PickFn kind)` (`:mention`), `(genl
   kind place)` (`:genl`) and a rule from `(place ?x)` to `(noted ?x)` (`:rule`), the keys `ks`

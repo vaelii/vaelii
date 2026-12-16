@@ -214,7 +214,8 @@
     (v/assert kb (list 'penguin PenguinV) CxJet {:strength :monotonic})
     (v/assert kb (list 'agentHasTool PenguinV Jetpack) CxJet)
     (testing "the jetpack stays a machine: having it is not read as having software"
-      (is (not (v/isa? kb Jetpack 'software_tool CxJet))))
+      (is (not (v/isa? kb Jetpack 'software_tool CxJet)))
+      (is (not (v/isa? kb Jetpack 'computer_program CxJet))))
     (testing "and nothing about the penguins or the jetpack is left a dilemma or a clash"
       (is (empty? (filter #(some #{Jetpack PenguinT PenguinU PenguinV}
                                  (flatten (map :sentence (:sides %))))
@@ -230,6 +231,33 @@
     (testing "the control: the same kind of penguin without the jetpack still cannot"
       (is (not (tu/holds-ask (list 'able PenguinU 'flying) CxJet)))
       (is (tu/holds-ask (list 'not (list 'able PenguinU 'flying)) CxJet)))))
+
+(tu/deftest-kb software-penguin-flies-as-jetpack-penguin-does
+  (tu/with-terms [CxWing PenguinS PenguinW Wingware]
+    (v/assert kb (list 'genlCx CxWing 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxWing 'CxTra) 'CxUniverse)
+    (v/assert kb (list 'software_tool Wingware) CxWing)
+    (v/assert kb (list 'toolEnablesAbility Wingware 'flying) CxWing)
+    (v/assert kb (list 'penguin PenguinS) CxWing)
+    (v/assert kb (list 'penguin PenguinW) CxWing)
+    (v/assert kb (list 'agentHasTool PenguinS Wingware) CxWing)
+    (testing "the tool is a software tool and a computer program"
+      (is (v/isa? kb Wingware 'software_tool CxWing))
+      (is (v/isa? kb Wingware 'computer_program CxWing)))
+    (testing "having the tool concludes neither that it is tangible nor that it is running software"
+      (is (not (v/isa? kb Wingware 'tangible CxWing)))
+      (is (not (v/isa? kb Wingware 'running_software CxWing))))
+    (testing "nothing about the penguins or the program is left a dilemma or a clash"
+      (is (empty? (filter #(some #{Wingware PenguinS PenguinW}
+                                 (flatten (map :sentence (:sides %))))
+                          (concat (v/contradictions kb) (v/conflicts kb))))))
+    (testing "the penguin with the program can fly, and so can travel"
+      (is (tu/holds-ask (list 'able PenguinS 'flying) CxWing))
+      (is (not (tu/holds-ask (list 'not (list 'able PenguinS 'flying)) CxWing)))
+      (is (tu/holds-ask (list 'able PenguinS 'travelling) CxWing)))
+    (testing "the control: the same kind of penguin without the program still cannot"
+      (is (not (tu/holds-ask (list 'able PenguinW 'flying) CxWing)))
+      (is (tu/holds-ask (list 'not (list 'able PenguinW 'flying)) CxWing)))))
 
 (tu/deftest-kb a-life-stage-takes-a-kind-claim-of-its-own
   ;; One lineage, two stages: the adult flies and the larva does not.  Both stages are

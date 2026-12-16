@@ -14,6 +14,48 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Breaking: shipped ontology
+
+- **CxTra renames `computational_system` to `running_software`.** `running_software` is a
+  program running: an execution of a computer program in progress. Its genl edges, its
+  rigidity mark and its separations are unchanged. `resources/renames/unreleased.edn`
+  records the rename, so `upgrade --sync` rewrites a stored premise that names
+  `computational_system`.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* replace `computational_system` with `running_software`.
+  *Breaks:* `computational_system`
+
+- **A software tool is a program, and a tool position takes a `temporal` thing.**
+  `CxTra.txt` places `software_tool` below `computer_program` and no longer below
+  `running_software`, so a software tool and its specs read `acausal`. A run of a tool is
+  `running_software`, and an invocation is an event; both stay `causal`. Position 2 of
+  `agentHasTool` and position 1 of `toolEnablesAbility` declare `temporal` in place of
+  `causal`. A tangible tool and a program are both accepted there. A number is
+  atemporal, and is convicted there.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* a query that read `(causal ?tool)` of a software tool reads its run, a
+  `running_software` related to the tool by `runsProgram`.
+  *Breaks:* `software_tool`, `agentHasTool`, `toolEnablesAbility`
+
+### Additive: shipped ontology
+
+- **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
+  `temporal`: a work begins to exist when it is made and stops existing when every copy
+  and memory of it is lost. A `computer_program` is temporal too.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* none.
+
+- **CxTra states a program apart from a run of it, and relates a work to its copies and
+  performances.** `computer_program` is a `conceptual_work`, and so `acausal`.
+  `running_software` is placed below `spatiotemporal` as well. `(performanceOfWork ?performance
+  ?work)` relates a `causal` performance to the `conceptual_work` it enacts, and its
+  spec `(runsProgram ?run ?program)` relates a `running_software` to the
+  `computer_program` it executes. `(copyOfWork ?copy ?work)` specializes `carries` for a
+  carrier that holds the whole of a work and was produced from it. The three relations are
+  time-agnostic and not functional.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* none.
+
 ### Fix: performance
 
 - **A write whose exception re-check does not converge runs one settle round.** When the
@@ -21,6 +63,45 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `settle` starts another round for that queue only after a converged `settle*`. A round
   for the re-check a region placement's defeat posts still runs.
   [nmtms.md](docs/nmtms.md#the-other-half-a-spelling-an-un-merge-gives-back)
+
+### Fix: time
+
+- **A result membership is placed in the declaring context's time alone, and the value's
+  existence is checked at the read.** A slice whose time misses the value's existence
+  answers unknown while the stored row stays put. A bound stated in a deployment context
+  bounds the membership for a reader that sees it and not for a sibling reader that does
+  not. The default `(CxTimeFn CxMonad …)` slice gives the same answers as a `CxUniverse`
+  slice when the declaration and the bound are there, and a `:monotonic` membership is
+  filtered at the read.
+  [time.md](docs/time.md#reading-a-membership-through-the-values-existence),
+  [nat.md](docs/nat.md#an-application-as-a-sentences-predicate)
+  *Migration:* none.
+
+- **A pull request is existence-bounded: `(pull_request K)` reads unknown before `K`'s
+  `startDate` and true after, and the status partition derives no status before creation
+  under a closed extent.** `CxTra.txt` separates `digital_artifact` from `sempiternal`, so
+  `media_resource`, `image`, `video`, `forge_repository`, `pull_request` and
+  `discord_message` are existence-bounded at position 1. The membership the `result`
+  declaration and the argument-type entailment store in `CxTra` is filtered at the read,
+  and a sibling reader that does not see the bound is not restricted.
+  ([#317](https://github.com/vaelii/vaelii/issues/317))
+  [time.md](docs/time.md#reading-a-membership-through-the-values-existence)
+  *Migration:* none.
+
+### Fix: inference
+
+- **A result type of a structural application answers only where the value exists.** A
+  `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible
+  existence factors at the query context's time when `k` is existence-bounded there. The
+  minimal case with a non-reifiable `FirstbornChildFn` reads
+  `(human (FirstbornChildFn Albert))` unknown in a 1890 slice and true in a 1903 slice,
+  in `CxMonad` and `CxUniverse` slices. A result on a non-reifiable function with no
+  bound and an eternal result type still answer. A bound in a deployment context filters
+  the reader that sees it and not a sibling reader.
+  ([#317](https://github.com/vaelii/vaelii/issues/317))
+  [inference.md](docs/inference.md#a-type-an-applications-function-declares),
+  [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
+  *Migration:* none.
 
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 

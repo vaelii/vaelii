@@ -52,7 +52,7 @@ Rule R17:
 
 ### P16: DRY
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L161–170.
 
 > *One thing, one representation*
 >
@@ -64,11 +64,11 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130.
 >
 > This is about vocabulary. Instance-level duplication can be fine for a good reason, e.g. two sources asserting the same fact, kept separately for provenance.
 >
-> DRY loses to **no silent side effects** when the two conflict: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
+> DRY loses to **no silent side effects** for `arg` and the declarations like `arg`: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
 
 ### P17: state it once
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L172–185.
 
 > *Don't state what the KB already derives*
 >
@@ -80,11 +80,11 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
 > - **Implementation:** the engine needs the fact stated, for example because it reads the fact directly and doesn't derive it, or because it must hold in a context that can't see the facts it follows from.
 > - **Documentation:** stating it makes the KB easier to read or browse, for example the parent edges an intersection implies.
 >
-> The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, with examples, and leaves the structure to the assertions.
+> The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, and leaves the examples to the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings) and the structure to the assertions.
 >
 > State it once loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where the predicate's `genl` edges derive them.
 >
-> **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
+> **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or, for an arg constraint, keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
 
 ### P55: large rules are a smell
 
@@ -182,7 +182,7 @@ Flag:
 
 beside `(partition unary_predicate empty nonempty)`.
 
-Pass: a comment that says what membership in `empty` means, with an example, and leaves the partition to the assertion.
+Pass: a comment that says what membership in `empty` means, and leaves the example to an example line and the partition to the assertion.
 
 
 ### RD3: repeated antecedent predicates

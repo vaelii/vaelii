@@ -95,7 +95,11 @@ about storage:
   ([equality.md](equality.md));
 - the **time filter** (`res/time-visible-fn`) — a stored positive fact in a context with a
   bounded `cxTimeOf` is hidden at a reader whose time does not overlap that time
-  ([time.md](time.md#reading-a-fact-through-its-contexts-time)).
+  ([time.md](time.md#reading-a-fact-through-its-contexts-time));
+- the **existence filter** (`existence/read-filter`, attached by `res/with-existence-filter`)
+  — a stored positive fact whose predicate is existence-bounded at an argument position is
+  hidden at a reader whose time does not overlap that argument's existence
+  ([time.md](time.md#reading-a-membership-through-the-values-existence)).
 
 `sentexes-matching` returns the stored sentex records; level 2 wraps each in the uniform result
 map. Everything else is shared, so the two cannot drift — `levels_test` asserts it: the

@@ -7,14 +7,14 @@
 oe-review reviews an ontology-engineering (OE) change through nine lenses.
 Each lens is one reviewer holding one group of principles and asking that group's questions of the whole diff.
 The design follows a code review split into lenses, one reviewer per concern.
-The sources below hold 135 principle rows.
+The sources below hold 137 principle rows.
 Each row belongs to exactly one lens or to the not-a-lens list (see the coverage table).
 
 ## Why lenses
 
-One reviewer given every principle at once holds each rule as one line in a list of 135.
+One reviewer given every principle at once holds each rule as one line in a list of 137.
 A single rule, such as the rule against a time argument, is easy to skim past in a list that long.
-A lens holds between 7 and 26 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
+A lens holds between 7 and 28 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
 
 ## When it runs
 
@@ -63,7 +63,7 @@ A finding without a term, a sentence and evidence goes back to its lens.
 | [strength](lens-strength.md) | whether each fact, edge, default and rule guard is in its strongest true form, and whether a list of options leads with the strongest | 18 |
 | [separations](lens-separations.md) | disjoint, partition, covering, separating and orthogonal declarations, and what a change to them does to the pairs the KB rules out | 10 |
 | [redundancy](lens-redundancy.md) | one representation per thing, each fact stated once, and a search before every new term | 7 |
-| [declarations](lens-declarations.md) | each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects | 26 |
+| [declarations](lens-declarations.md) | each new term's definitional block: metatype, arity, spelling, argument constraints, corresponding predicates, and the data the KB expects | 28 |
 | [time-events](lens-time-events.md) | where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used | 12 |
 | [contexts](lens-contexts.md) | which context each fact, rule and term lives in, and whether a new context is needed | 12 |
 | [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 12 |
@@ -111,6 +111,8 @@ The lens that holds each one quotes the text below.
 - **B10.** Each member context states only what it alone sees; CxUniverse keeps only cross-member claims. Put property genls beside their args (e.g. CxLife).
 - **B11.** Prefer genl edges to intersections for placement: an intersection's membership rule fires on every term below it (#103 minted 459 nowhere_never memberships).
 - **B12.** Strongest form on genls too: vertebrate classes take vertebrate/invertebrate, not animal; drop disjoints the metatypes derive.
+- **B13.** When a relation's argument admits fillers of more than one kind, write one test fixture per kind. A kind is one the relation's comment names, where the kinds the comment names cover the argument's type. Otherwise a kind is a part of a partition of `thing` that the argument's type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. A kind is not each disjoint pair of types the argument admits. Assert each fixture's own kind, and assert that the KB does not derive the fixture into any other kind the argument admits. A test with fixtures of one kind passes whatever the argument constraint derives of the other kinds, so a constraint that derives the wrong kind goes unseen.
+- **B14.** An arg-constraint change that widens a position's type lists each kind of filler the new type admits, and says in one sentence what the relation means for each kind. A kind is one the relation's comment names, where the kinds the comment names cover the new type. Otherwise a kind is a part of a partition of `thing` that the new type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. A sentence that names nothing specific to its kind, or that would be true of any filler, does not count as a per-kind statement. If the sentences state different kinds of fact (P51), the fix is a role relation or two relations, not a wider type. The rule applies to every widening, because a widening's motive, such as clearing a clash or passing a test, often goes unstated. A derived-type clash on a fixture is a finding about meaning, not a typing nuisance. A wider type that clears the clash can leave one relation stating two kinds of fact.
 - **P19 builder rule.** **Never skip the predicate:** any function you declare (reifiable or not) ships with its `functionCorrespondingPredicate` and the predicate's own declarations, in the same commit. If the predicate's name or argument order is not given, write CONFLICT rather than invent it.
 - **D12. No `rigid` term for users to learn.**
   - **Alternative:** a `rigid` type for predicates whose instances hold for as long as they exist, in the sense of the OntoClean literature.
@@ -128,6 +130,7 @@ The lens that holds each one quotes the text below.
 - vaelii develop: `docs/oe-principles.md` for P50–P53, which no tag holds. Their line numbers are at the commit that adds these coverage rows.
 - vaelii develop: `docs/oe-principles.md` for P54 and P55, for the repeated-predicate trigger in P09, and for P34's closed-world example and `specPrinciple` line, which no tag holds. Their line numbers are at the commit that adds P54 and P55.
 - vaelii develop: `docs/oe-principles.md` for P56, which no tag holds. Its line numbers are at the commit that adds P56.
+- vaelii develop: `docs/oe-principles.md` for P13's example lines, P15's sentence on `arg` and the declarations like `arg`, P16's and P17's arg-scoped sentences, P18's Scope paragraph, and P44's general rule, Example and example Audit, which no tag holds. Their line numbers are at the commit that adds them.
 - Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
 Where two sources word one principle differently, the lens quotes the upstream text, and the coverage row lists every source.
@@ -138,7 +141,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 
 ## Coverage table
 
-135 principles: 123 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
+137 principles: 125 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
 
 | ID | Principle | Sources | Lens |
 |---|---|---|---|
@@ -154,12 +157,12 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P10 | If values want a hierarchy, they aren't individuals | vaelii v0.36.0 `docs/oe-principles.md` L71–75 | [kinds](lens-kinds.md) |
 | P11 | A union type or a disjunctive argument usually marks a needed refactor | vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 (this document) | [kinds](lens-kinds.md) |
 | P12 | Beware predicate genls between differently typed args | vaelii v0.36.0 `docs/oe-principles.md` L85–93 | [declarations](lens-declarations.md) |
-| P13 | Comments state the meaning, not the term again | vaelii v0.36.0 `docs/oe-principles.md` L95–98 | [rationale](lens-rationale.md) |
+| P13 | Comments state the meaning, not the term again | vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe-principles.md` L135–138 | [rationale](lens-rationale.md) |
 | P14 | A modelling choice never rests on how a natural language reads | vaelii v0.36.0 `docs/oe-principles.md` L100–106 | [kinds](lens-kinds.md) |
-| P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119 | [separations](lens-separations.md) |
-| P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130 | [redundancy](lens-redundancy.md) |
-| P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145 | [redundancy](lens-redundancy.md) |
-| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; rule R6 (this document) | [declarations](lens-declarations.md) |
+| P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119; vaelii develop `docs/oe-principles.md` L148–159 | [separations](lens-separations.md) |
+| P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L161–170 | [redundancy](lens-redundancy.md) |
+| P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L172–185 | [redundancy](lens-redundancy.md) |
+| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L187–198; rule R6 (this document) | [declarations](lens-declarations.md) |
 | P19 | Don't skip the predicate | vaelii v0.36.0 `docs/oe-principles.md` L158–160; this document | [declarations](lens-declarations.md) |
 | P20 | A predicate named for an ability splits into `able` and an activity | vaelii v0.36.0 `docs/oe-principles.md` L162–168 | [kinds](lens-kinds.md) |
 | P21 | Tighten genls by walking down | vaelii v0.36.0 `docs/oe-principles.md` L170–175 | [strength](lens-strength.md) |
@@ -183,7 +186,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P41 | Monotonic until a real fiction needs the overlap | vaelii v0.36.0 `docs/oe-principles.md` L304–315 | [strength](lens-strength.md) |
 | P42 | True and useful, not OE calligraphy | vaelii v0.36.0 `docs/oe-principles.md` L317–320 | [kinds](lens-kinds.md) |
 | P43 | References go in seeAlso/termsRelated, not comment prose | vaelii v0.36.0 `docs/oe-principles.md` L322–325 | [rationale](lens-rationale.md) |
-| P44 | Prefer representation over code over prose | vaelii v0.36.0 `docs/oe-principles.md` L327–332 | [rationale](lens-rationale.md) |
+| P44 | Prefer representation over code over prose | vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L407–414 | [rationale](lens-rationale.md) |
 | P45 | State a new term's definition as rules, not only in its comment | vaelii v0.36.0 `docs/oe-principles.md` L334–342 | [rationale](lens-rationale.md) |
 | P46 | If you think about something and decide not to do it, bank that decision | vaelii v0.36.0 `docs/oe-principles.md` L344–350 | [rationale](lens-rationale.md) |
 | P47 | Before adding instance data, state which data the KB expects | vaelii v0.36.0 `docs/oe-principles.md` L352–357 | [declarations](lens-declarations.md) |
@@ -226,6 +229,8 @@ A chapter section outside every row describes engine behaviour and states no rul
 | B08 | a conviction test asserts the constraint-only reading | this document | [declarations](lens-declarations.md) |
 | B11 | genl edges over intersections for placement | this document | [engine-boundary](lens-engine-boundary.md) |
 | B12 | strongest form on genls | this document | [strength](lens-strength.md) |
+| B13 | one test fixture per filler kind | this document | [declarations](lens-declarations.md) |
+| B14 | a widened arg type states what the relation means for each filler kind | this document | [declarations](lens-declarations.md) |
 | T1 | time.md: The interval algebra; the thirteen base relations; the composition table; the point algebra | vaelii v0.36.0 `docs/time.md` L42–196 | [time-events](lens-time-events.md) |
 | T2 | time.md: The points of a temporal thing | vaelii v0.36.0 `docs/time.md` L197–343 | [time-events](lens-time-events.md) |
 | T3 | time.md: The time a thing occupies | vaelii v0.36.0 `docs/time.md` L451–532 | [time-events](lens-time-events.md) |

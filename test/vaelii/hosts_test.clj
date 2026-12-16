@@ -1,7 +1,7 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.hosts-test
-  "The hosts vocabulary of CxTra: computers, the computational systems that run on them,
+  "The hosts vocabulary of CxTra: computers, the running software on them,
   and the clusters, networks and namespaces that group them.  `runsOn` is transitive and
   carries no other fact, and a host name is a string that equates nothing."
   (:require [clojure.test :refer [is testing use-fixtures]]
@@ -46,10 +46,10 @@
     (is (not (holds-genl k 'thing 'CxWell)) (str k " is not placed in CxWell"))))
 
 (tu/deftest-kb the-placements-and-the-separations
-  (testing "hardware is an electronic device and the rest are computational systems"
+  (testing "hardware is an electronic device and the rest are running software"
     (is (holds-genl 'computer 'electronic_device CPT))
     (doseq [k '[virtual_machine software_container software_service kubernetes_cluster]]
-      (is (holds-genl k 'computational_system CPT) (str k)))
+      (is (holds-genl k 'running_software CPT) (str k)))
     (is (holds-genl 'mcp_server 'software_service CPT))
     (is (holds-genl 'network 'intangible CPT))
     (is (holds-genl 'kubernetes_namespace 'intangible CPT)))
@@ -57,8 +57,8 @@
     (is (v/disjoint? kb 'virtual_machine 'software_container CPT))
     (is (v/disjoint? kb 'software_container 'software_service CPT))
     (is (v/disjoint? kb 'virtual_machine 'software_service CPT)))
-  (testing "hardware is not a computational system, and a person is not a computer"
-    (is (v/disjoint? kb 'computer 'computational_system CPT))
+  (testing "hardware is not running software, and a person is not a computer"
+    (is (v/disjoint? kb 'computer 'running_software CPT))
     (is (v/disjoint? kb 'person 'computer CPT))))
 
 (tu/deftest-kb runs-on-composes-and-carries-nothing-else
@@ -100,8 +100,8 @@
     ;; a node is the operating system install the node agent runs in, which runs on a
     ;; computer for a bare-metal node
     (v/assert kb (list 'computer Box) CxDesk)
-    (v/assert kb (list 'computational_system Ctl) CxDesk)
-    (v/assert kb (list 'computational_system Worker) CxDesk)
+    (v/assert kb (list 'running_software Ctl) CxDesk)
+    (v/assert kb (list 'running_software Worker) CxDesk)
     (v/assert kb (list 'runsOn Ctl Box) CxDesk)
     (v/assert kb (list 'controlPlaneNode Cluster Ctl) CxDesk)
     (v/assert kb (list 'workerNode Cluster Worker) CxDesk)
