@@ -513,6 +513,8 @@
 (tu/deftest-kb a-kind-knowing-the-arity-implies-is-left-out
   (is (= '[time_invariant_relation] (kinds-of kb 'predicateDisplayOrder 'CxUniverse))
       "unbounded_arity_predicate is the intersection of unbounded_arity and predicate")
+  (is (not-any? '#{fixed_arity_function} (kinds-of kb 'InstantFn 'CxUniverse))
+      "an inert rule states fixed_arity_function as the intersection of fixed_arity and function")
   (tu/with-terms [relQ kindT]
     (doseq [s [(list 'unary_predicate kindT) (list 'binary_predicate relQ)
                (list 'arg relQ 1 kindT) (list 'arg relQ 2 kindT)]]

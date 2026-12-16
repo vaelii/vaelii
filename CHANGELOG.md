@@ -133,6 +133,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [time.md](docs/time.md#membership-fluents)
   *Migration:* none.
 
+### Fix: browser
+
+- **A term page leaves out a kind that an inert intersection rule states.** `describe`
+  reads a believed rule that concludes a kind from exactly an `arity_type` and
+  `predicate`, `function` or `relation` as it reads an `intersection` fact, whatever the
+  rule's direction. `InstantFn` lists no `fixed_arity_function` kind, since the arity line
+  says the same.
+  [web.md](docs/web.md#a-term-page-lists-its-definitional-block) *Migration:* none.
+
 ### Fix: performance
 
 - **A write whose exception re-check does not converge runs one settle round.** When the

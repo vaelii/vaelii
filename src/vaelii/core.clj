@@ -5754,14 +5754,36 @@
     (cond-> {:term s :separation sep}
       (= :overlaps sep) (assoc :witness w :via v))))
 
+(defn- intersection-rule?
+  "Does a believed rule visible from `context` conclude `(k ?r)` from exactly `(K ?r)` and
+  `(A ?r)`, with `K` one of `predicate`, `function` and `relation` and `A` an
+  `arity_type`?  Such a rule states what an `intersection` fact states, whatever its
+  direction: `core.txt` states the arity-policy intersections as inert rules."
+  [kb k context]
+  (let [here? (here-fn kb context)]
+    (some (fn [{as :antecedent c :consequent :as rule}]
+            (and (here? rule) (believed? kb (:id rule))
+                 (seq? c) (= 2 (count c)) (= k (first c)) (sx/variable? (second c))
+                 (= 2 (count as))
+                 (every? #(and (seq? %) (= 2 (count %)) (symbol? (first %)) (= (second c) (second %))) as)
+                 (let [[kind & others] (sort-by #(if ('#{predicate function relation} %) 0 1)
+                                                (map first as))]
+                   (and ('#{predicate function relation} kind)
+                        (= 1 (count others))
+                        (isa? kb (first others) 'arity_type context)))))
+          (records-of kb (reads/as-stored-rules-by-consequent-in
+                          (:index kb) k
+                          (if (scoped-read? context) (context-up kb context) (set (contexts kb))))))))
+
 (defn- arity-class?
   "Does knowing a relation's arity imply its membership in `k`, read from the KB at
   `context`?  It does where `k` is an `arity_type`, where a `predicateTypeByArity` or
-  `functionTypeByArity` fact maps `k` to a length, and where an `intersection` fact makes
-  `k` an `arity_type` intersected with `predicate`, `function` or `relation`.  A `genl` edge
-  alone does not."
+  `functionTypeByArity` fact maps `k` to a length, and where an `intersection` fact or an
+  `intersection-rule?` rule makes `k` an `arity_type` intersected with `predicate`,
+  `function` or `relation`.  A `genl` edge alone does not."
   [kb k context]
   (or (isa? kb k 'arity_type context)
+      (intersection-rule? kb k context)
       (some (fn [{s :sentence}]
               (case (nm/functor s)
                 (predicateTypeByArity functionTypeByArity) true
