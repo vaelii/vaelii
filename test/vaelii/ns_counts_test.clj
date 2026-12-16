@@ -53,6 +53,15 @@
     (when each (alter-meta! n assoc ::t/each-fixtures each))
     sym))
 
+(def ^:private synthetic-nss
+  '[vaelii.ns-counts-test.a vaelii.ns-counts-test.b vaelii.ns-counts-test.c
+    vaelii.ns-counts-test.d])
+
+(t/use-fixtures :each
+  (fn [f]
+    (try (f)
+         (finally (run! remove-ns synthetic-nss)))))
+
 (defn- pass!
   "A synthetic test var's body: reports one pass, as a passing `is` would, without an
   assertion that cannot fail (vacuous_assertion_test)."
