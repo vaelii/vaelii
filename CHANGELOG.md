@@ -14,6 +14,48 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Breaking: shipped ontology
+
+- **CxTra renames `computational_system` to `running_software`.** `running_software` is a
+  program running: an execution of a computer program in progress. Its genl edges, its
+  rigidity mark and its separations are unchanged. `resources/renames/unreleased.edn`
+  records the rename, so `upgrade --sync` rewrites a stored premise that names
+  `computational_system`.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* replace `computational_system` with `running_software`.
+  *Breaks:* `computational_system`
+
+- **A software tool is a program, and a tool position takes a `temporal` thing.**
+  `CxTra.txt` places `software_tool` below `computer_program` and no longer below
+  `running_software`, so a software tool and its specs read `acausal`. A run of a tool is
+  `running_software`, and an invocation is an event; both stay `causal`. Position 2 of
+  `agentHasTool` and position 1 of `toolEnablesAbility` declare `temporal` in place of
+  `causal`. A tangible tool and a program are both accepted there. A number is
+  atemporal, and is convicted there.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* a query that read `(causal ?tool)` of a software tool reads its run, a
+  `running_software` related to the tool by `runsProgram`.
+  *Breaks:* `software_tool`, `agentHasTool`, `toolEnablesAbility`
+
+### Additive: shipped ontology
+
+- **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
+  `temporal`: a work begins to exist when it is made and stops existing when every copy
+  and memory of it is lost. A `computer_program` is temporal too.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* none.
+
+- **CxTra states a program apart from a run of it, and relates a work to its copies and
+  performances.** `computer_program` is a `conceptual_work`, and so `acausal`.
+  `running_software` is placed below `spatiotemporal` as well. `(performanceOfWork ?performance
+  ?work)` relates a `causal` performance to the `conceptual_work` it enacts, and its
+  spec `(runsProgram ?run ?program)` relates a `running_software` to the
+  `computer_program` it executes. `(copyOfWork ?copy ?work)` specializes `carries` for a
+  carrier that holds the whole of a work and was produced from it. The three relations are
+  time-agnostic and not functional.
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* none.
+
 ### Fix: performance
 
 - **A write whose exception re-check does not converge runs one settle round.** When the

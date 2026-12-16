@@ -28,7 +28,7 @@
   '[toolInvocationArg toolArgType toolArgComment])
 
 (def ^:private kinds
-  '[computational_system software_tool command_line_tool mcp_tool read_only_software_tool
+  '[running_software software_tool command_line_tool mcp_tool read_only_software_tool
     write_capable_software_tool information digital_artifact media_resource
     image video tool_invocation tool_receipt ip_address ipv4_address ipv6_address])
 
@@ -76,11 +76,12 @@
         (str k " carries no comment in CxUniverse"))
     (is (tu/holds-genl k 'thing CPT) (str k " reaches thing from the theory")))
   (testing "the placements"
-    (is (tu/holds-genl 'software_tool 'computational_system CPT))
-    (is (tu/holds-genl 'computational_system 'intangible CPT))
-    (is (tu/holds-genl 'computational_system 'causal CPT))
-    (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
-    (is (tu/holds-genl 'write_capable_software_tool 'causal CPT))
+    (is (tu/holds-genl 'software_tool 'computer_program CPT))
+    (is (not (tu/holds-genl 'software_tool 'running_software CPT)))
+    (is (tu/holds-genl 'running_software 'intangible CPT))
+    (is (tu/holds-genl 'running_software 'causal CPT))
+    (is (tu/holds-genl 'read_only_software_tool 'acausal CPT))
+    (is (tu/holds-genl 'write_capable_software_tool 'acausal CPT))
     (is (tu/holds-genl 'tool_receipt 'information CPT))
     (is (tu/holds-genl 'tool_receipt 'acausal CPT))
     (is (not (tu/holds-genl 'tool_receipt 'event CPT)))
@@ -89,8 +90,8 @@
     (is (tu/holds-genl 'ipv6_address 'ip_address CPT))
     (is (tu/holds-genl 'ip_address 'string CPT)))
   (testing "the separations"
-    (is (v/disjoint? kb 'computational_system 'event CPT))
-    (is (v/disjoint? kb 'computational_system 'expression CPT))
+    (is (v/disjoint? kb 'running_software 'event CPT))
+    (is (v/disjoint? kb 'running_software 'expression CPT))
     (is (v/disjoint? kb 'tool_receipt 'tool_invocation CPT))
     (is (v/disjoint? kb 'image 'video CPT))
     (is (v/disjoint? kb 'ipv4_address 'ipv6_address CPT))))
@@ -106,9 +107,10 @@
       (v/assert kb (list 'toolInvoked CallTwo Remove) CxDesk)
       (v/assert kb (list 'receipt CallOne Slip) CxDesk)
       (v/assert kb (list 'resourceUrl Clip "https://example.org/clip") CxDesk))
-    (testing "a read-only tool and a write-capable tool are both causal"
-      (is (v/isa? kb Grep 'causal CxDesk))
-      (is (v/isa? kb Remove 'causal CxDesk))
+    (testing "a read-only tool and a write-capable tool are both programs, and so acausal"
+      (is (v/isa? kb Grep 'computer_program CxDesk))
+      (is (v/isa? kb Grep 'acausal CxDesk))
+      (is (v/isa? kb Remove 'acausal CxDesk))
       (is (v/isa? kb Grep 'intangible CxDesk)))
     (testing "the first argument of toolInvoked is derived a tool_invocation"
       (doseq [call [CallOne CallTwo]]
@@ -157,7 +159,7 @@
     (testing "the kinds are the theory's, so no context that does not see it reads a placement"
       (doseq [ctx [CxElsewhere 'CxWell 'CxUniverse] k kinds]
         (is (not (tu/holds-genl k 'thing ctx)) (str k " in " ctx)))
-      (is (not (v/isa? kb Grep 'causal CxElsewhere))))
+      (is (not (v/isa? kb Grep 'acausal CxElsewhere))))
     (testing "the default audit, read from CxWell, sweeps none of the kinds"
       (let [swept (into #{} (mapcat (juxt :a :b)) (:pairs-data (v/disjointness-audit kb)))]
         (is (not-any? swept kinds))))))
@@ -227,7 +229,7 @@
                 {:strength :monotonic})
       (is (not (tu/holds-ask (list 'able Rover 'image_viewing) CxDesk))))))
 
-(tu/deftest-kb a-computational-system-is-causal-so-a-tool-confers-what-it-enables-on-a-seat
+(tu/deftest-kb running-software-is-causal-so-a-tool-confers-what-it-enables-on-a-seat
   (tu/with-terms [CxDesk CxOdd Viewer Pod Slip Note]
     (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
     (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
@@ -235,37 +237,107 @@
     (v/assert kb (list 'toolEnablesAbility Viewer 'image_viewing) CxDesk)
     (v/assert kb (list 'seat Pod) CxDesk)
     (v/assert kb (list 'agentHasTool Pod Viewer) CxDesk)
-    (testing "a computational system is causal, and so temporal without a stated edge"
-      (is (tu/holds-genl 'computational_system 'causal CPT))
-      (is (tu/holds-genl 'computational_system 'temporal CPT))
+    (testing "running software is causal, and so temporal without a stated edge"
+      (is (tu/holds-genl 'running_software 'causal CPT))
+      (is (tu/holds-genl 'running_software 'temporal CPT))
       (is (not-any? #(v/premise? kb (:id %))
-                    (v/sentexes-matching kb '(genl computational_system temporal) CPT))))
-    (testing "a read-only software tool is causal, since reading changes the reader's knowledge"
-      (is (tu/holds-genl 'read_only_software_tool 'causal CPT))
-      (is (not (tu/holds-genl 'read_only_software_tool 'acausal CPT)))
-      (is (tu/holds-ask (list 'causal Viewer) CxDesk))
-      (is (not (tu/holds-ask (list 'acausal Viewer) CxDesk))))
+                    (v/sentexes-matching kb '(genl running_software temporal) CPT))))
+    (testing "a read-only software tool is a program, and so acausal; the seat that has it is causal"
+      (is (tu/holds-genl 'read_only_software_tool 'acausal CPT))
+      (is (not (tu/holds-genl 'read_only_software_tool 'causal CPT)))
+      (is (tu/holds-ask (list 'acausal Viewer) CxDesk))
+      (is (not (tu/holds-ask (list 'causal Viewer) CxDesk))))
     (testing "a seat holding a tool can be the doer of the kind the tool enables"
       (is (tu/holds-ask (list 'causal Pod) CxDesk))
       (is (tu/holds-ask (list 'able Pod 'image_viewing) CxDesk)))
     (testing "no clash is reported"
       (is (empty? (filter #(some #{Viewer Pod} (flatten (map :sentence (:sides %))))
                           (concat (v/contradictions kb) (v/conflicts kb))))))
-    (testing "the tool position of both relations takes a causal thing"
-      (is (tu/holds-ask '(arg agentHasTool 2 causal) CPT))
-      (is (tu/holds-ask '(arg toolEnablesAbility 1 causal) CPT)))
-    (testing "an acausal thing in a tool position is convicted under the constraint-only reading"
+    (testing "the tool position of both relations takes a temporal thing"
+      (is (tu/holds-ask '(arg agentHasTool 2 temporal) CPT))
+      (is (tu/holds-ask '(arg toolEnablesAbility 1 temporal) CPT)))
+    (testing "an acausal program and a tangible tool are both well typed in a tool position"
       (v/assert kb (list 'genlCx CxOdd 'CxWell) 'CxUniverse)
       (v/assert kb (list 'genlCx CxOdd CPT) 'CxUniverse)
-      (v/assert kb (list 'information Slip) CxOdd)
       (v/assert kb (list 'seat Pod) CxOdd)
-      (is (= [:arg-type] (problem-types (list 'agentHasTool Pod Slip) CxOdd))
-          "a piece of information is acausal")
-      (is (= [:arg-type] (problem-types (list 'toolEnablesAbility Slip 'image_viewing) CxOdd))))
-    (testing "and under the default reading, the declaration concludes an acausal tool causal, which clashes"
-      (tu/with-entailing
-        (v/assert kb (list 'information Note) CxOdd)
-        (v/assert kb (list 'agentHasTool Pod Note) CxOdd)
-        (is (tu/holds-ask (list 'causal Note) CxOdd))
-        (is (seq (filter #(some #{Note} (flatten (map :sentence (:sides %))))
-                         (concat (v/contradictions kb) (v/conflicts kb)))))))))
+      (v/assert kb (list 'computer_program Slip) CxOdd)
+      (v/assert kb (list 'machine Note) CxOdd)
+      (is (empty? (problem-types (list 'agentHasTool Pod Slip) CxOdd)))
+      (is (empty? (problem-types (list 'agentHasTool Pod Note) CxOdd)))
+      (is (empty? (problem-types (list 'toolEnablesAbility Slip 'image_viewing) CxOdd))))))
+
+(tu/deftest-kb an-integer-in-a-tool-position-is-convicted
+  (tu/with-terms [CxDesk Pod]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'seat Pod) CxDesk)
+    (testing "an integer is atemporal, so in either tool position it is convicted under the constraint-only reading"
+      (is (= [:arg-type] (problem-types (list 'agentHasTool Pod 91) CxDesk)))
+      (is (= [:arg-type] (problem-types (list 'toolEnablesAbility 91 'image_viewing) CxDesk))))))
+
+(tu/deftest-kb running-software-is-spatiotemporal-and-causal
+  (testing "running software has a location in physical space and in time, and no mass"
+    (is (tu/holds-genl 'running_software 'spatiotemporal CPT))
+    (is (tu/holds-genl 'running_software 'spatial CPT))
+    (is (tu/holds-genl 'running_software 'intangible CPT)))
+  (testing "running software can be a cause"
+    (is (tu/holds-genl 'running_software 'causal CPT))))
+
+(tu/deftest-kb a-computer-program-is-an-acausal-conceptual-work
+  (is (= 1 (count (v/sentexes-matching kb '(comment computer_program ?c) CPT)))
+      "computer_program carries one comment in the theory")
+  (is (empty? (v/sentexes-matching kb '(comment computer_program ?c) 'CxUniverse)))
+  (testing "a program is a conceptual work, and so information and acausal"
+    (is (tu/holds-genl 'computer_program 'conceptual_work CPT))
+    (is (tu/holds-genl 'computer_program 'information CPT))
+    (is (tu/holds-genl 'computer_program 'acausal CPT)))
+  (testing "a program is not a run of it, derived from causal and acausal"
+    (is (v/disjoint? kb 'computer_program 'running_software CPT))
+    (is (empty? (v/sentexes-matching kb '(disjoint computer_program running_software) CPT))))
+  (testing "a program and a run of it are related once, not by seeAlso each way"
+    (is (seq (v/sentexes-matching kb '(termsRelated running_software computer_program) CPT)))
+    (is (empty? (v/sentexes-matching kb '(seeAlso running_software computer_program) CPT)))))
+
+(tu/deftest-kb runs-program-is-a-typed-spec-of-performance-of-work
+  (is (tu/holds-ask '(binary_predicate runsProgram) CPT))
+  (is (= 1 (count (v/sentexes-matching kb '(comment runsProgram ?c) CPT)))
+      "runsProgram carries one comment in the theory")
+  (testing "runsProgram specializes performanceOfWork and states both positions"
+    (is (tu/holds-genl 'runsProgram 'performanceOfWork CPT))
+    (is (tu/holds-ask '(arg runsProgram 1 running_software) CPT))
+    (is (tu/holds-ask '(arg runsProgram 2 computer_program) CPT)))
+  (tu/with-terms [CxDesk IndexerRun Indexer]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (tu/with-entailing
+      (v/assert kb (list 'running_software IndexerRun) CxDesk)
+      (v/assert kb (list 'computer_program Indexer) CxDesk))
+    (testing "a run of a program loads with no argument problem"
+      (is (empty? (problem-types (list 'runsProgram IndexerRun Indexer) CxDesk))))
+    (tu/with-entailing
+      (v/assert kb (list 'runsProgram IndexerRun Indexer) CxDesk))
+    (testing "a run of a program is a performance of the program"
+      (is (tu/holds-ask (list 'runsProgram IndexerRun Indexer) CxDesk))
+      (is (tu/holds-ask (list 'performanceOfWork IndexerRun Indexer) CxDesk)))
+    (testing "no clash is reported"
+      (is (empty? (filter #(some #{IndexerRun Indexer} (flatten (map :sentence (:sides %))))
+                          (concat (v/contradictions kb) (v/conflicts kb))))))))
+
+(tu/deftest-kb runs-program-convicts-a-wrongly-typed-argument-under-the-constraint-only-reading
+  (tu/with-terms [CxDesk IndexerRun Indexer Pebble Recital]
+    (v/assert kb (list 'genlCx CxDesk 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxDesk CPT) 'CxUniverse)
+    (v/assert kb (list 'running_software IndexerRun) CxDesk)
+    (v/assert kb (list 'computer_program Indexer) CxDesk)
+    (v/assert kb (list 'stone Pebble) CxDesk)
+    (v/assert kb (list 'event Recital) CxDesk)
+    (testing "position 1 takes running software"
+      (is (= [:arg-type] (problem-types (list 'runsProgram Indexer Indexer) CxDesk))
+          "a program is acausal and running software is causal")
+      (is (= [:arg-type] (problem-types (list 'runsProgram Recital Indexer) CxDesk))
+          "an event is not running software"))
+    (testing "position 2 takes a computer program"
+      (is (= [:arg-type] (problem-types (list 'runsProgram IndexerRun Pebble) CxDesk))
+          "a stone is tangible and a program is intangible")
+      (is (= [:arg-type] (problem-types (list 'runsProgram IndexerRun IndexerRun) CxDesk))
+          "a run is causal and a program is acausal"))))
