@@ -1944,7 +1944,7 @@ E17_ALLOW = {
     # The existence re-derivation's candidates and its presence check: a `genl` edge
     # stated in any context changes the subtypes some context reads, and each candidate
     # re-derives with reads scoped to its own context.
-    ("src/vaelii/impl/checks.clj", "stores-below?"),
+    ("src/vaelii/impl/existence.clj", "stores-below?"),
     ("src/vaelii/impl/special.clj", "stored-facts-of"),
     ("src/vaelii/impl/special.clj", "facts-under-move"),
     # A term merge restates the premises of every context, so a disjoint declaration in
@@ -2211,7 +2211,7 @@ E17_ALLOW = {
     ("src/vaelii/impl/integrate.clj", "permuting?"),
     ("src/vaelii/impl/integrate.clj", "recanonicalizing-subject"),
     ("src/vaelii/impl/integrate.clj", "rows-a-mention-spells"),
-    ("src/vaelii/impl/kb.clj", "permuting-literal?"),
+    ("src/vaelii/impl/resolution.clj", "permuting-literal?"),
     ("src/vaelii/impl/nat_read.clj", "reifiable-function?"),
     ("src/vaelii/impl/quasiquote.clj", "ensure-quasiquote-functions"),
     ("src/vaelii/impl/resolution.clj", "opaque-fn"),

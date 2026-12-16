@@ -121,7 +121,7 @@
 2	7	src/vaelii/impl/io/text.clj
 46	9	src/vaelii/impl/io/thaw.clj
 16	9	src/vaelii/impl/jtms_protocol.clj
-0	265	src/vaelii/impl/kb.clj
+0	257	src/vaelii/impl/kb.clj
 94	27	src/vaelii/impl/levels.clj
 19	11	src/vaelii/impl/logging.clj
 50	51	src/vaelii/impl/memory.clj

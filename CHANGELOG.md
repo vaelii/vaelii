@@ -22,6 +22,19 @@ it — `git show v0.16.0:CHANGELOG.md`.
   for the re-check a region placement's defeat posts still runs.
   [nmtms.md](docs/nmtms.md#the-other-half-a-spelling-an-un-merge-gives-back)
 
+### Fix: time
+
+- **A result membership is placed in the declaring context's time alone, and the value's
+  existence is checked at the read.** A slice whose time misses the value's existence
+  answers unknown while the stored row stays put. A bound stated in a deployment context
+  bounds the membership for a reader that sees it and not for a sibling reader that does
+  not. The default `(CxTimeFn CxMonad …)` slice gives the same answers as a `CxUniverse`
+  slice when the declaration and the bound are there, and a `:monotonic` membership is
+  filtered at the read.
+  [time.md](docs/time.md#reading-a-membership-through-the-values-existence),
+  [nat.md](docs/nat.md#an-application-as-a-sentences-predicate)
+  *Migration:* none.
+
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
 | Area | Change |
