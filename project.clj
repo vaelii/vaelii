@@ -255,8 +255,9 @@
                     ;; already maintains.  Installed here rather than from a test namespace so it
                     ;; is in place before the first one loads, and so the counting cannot
                     ;; depend on which namespace happened to require it.
-                    ;; `VAELII_TEST_VERDICTS` prints one pass/fail line per test the same
-                    ;; way, which `lein test-red` reads.  `VAELII_TEST_NS_REPEAT=n` runs
+                    ;; `VAELII_TEST_VERDICTS` prints one line per test the same way, with
+                    ;; its outcome and time, and one line once the run is over, which
+                    ;; `lein test-red` and test.yml's history job read.  `VAELII_TEST_NS_REPEAT=n` runs
                     ;; each namespace n times in the one JVM, for scripts/lib/ns-timings.sh's
                     ;; rerun.
                     ;; `vaelii.call-caps` counts the capped calls (`vaelii.impl.call-cap`)

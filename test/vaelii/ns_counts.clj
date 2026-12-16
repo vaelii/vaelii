@@ -25,16 +25,12 @@
   One line per namespace, tab-separated, prefixed `NSCOUNT` so it survives a grep out of
   a log that is otherwise full of ticks and timings.
 
-  `VAELII_TEST_VERDICTS` installs the per-test counterpart, `install-verdicts!`: one
-  `TESTVERDICT` line per test var, which `lein test-red` inverts (scripts/test-selector.sh)."
+  `VAELII_TEST_VERDICTS` installs the per-test counterpart, `install-verdicts!`, which `lein
+  test-red` (scripts/test-selector.sh) and CI's test history (scripts/ci-verdicts-junit.sh) read."
   (:require [clojure.test :as t]))
 
 (defn- assertions ^long [c]
   (+ (long (:pass c 0)) (long (:fail c 0)) (long (:error c 0))))
-
-(defn- failures ^long []
-  (let [c (when t/*report-counters* @t/*report-counters*)]
-    (+ (long (:fail c 0)) (long (:error c 0)))))
 
 (defn- emit!
   "Print through a writer over `System/out` rather than `*out*`: `lein test` rebinds the
@@ -61,27 +57,85 @@
                      (assertions (when t/*report-counters* @t/*report-counters*))))))
   :installed)
 
+(defonce ^:private skipped (atom #{}))
+
+(defn skip!
+  "Mark test var `v` skipped: its verdict reads `skip` unless it also failed.
+  `vaelii.test-util/with-requirement` calls it when the requirement is not met, since a
+  skipped body asserts nothing and would otherwise read `pass`.  Does nothing without a var."
+  [v]
+  (when (var? v) (swap! skipped conj v))
+  nil)
+
+(defn- tally
+  "`[failures errors]` in the counters ref `c`."
+  [c]
+  (let [m (when c @c)] [(long (:fail m 0)) (long (:error m 0))]))
+
+(defn- outcome
+  "The verdict for a change in the counters from `[f0 e0]` to `[f1 e1]`: an error
+  outranks a failure, and a skip counts only with neither."
+  [[f0 e0] [f1 e1] skip?]
+  (cond (> (long e1) (long e0)) "error"
+        (> (long f1) (long f0)) "fail"
+        skip?                   "skip"
+        :else                   "pass"))
+
+(defn- ms-since ^long [^long start]
+  (quot (- (System/nanoTime) start) 1000000))
+
 (defn install-verdicts!
-  "Wrap `clojure.test/report`'s `:begin-test-var` and `:end-test-ns` so each test var
-  prints `TESTVERDICT <ns/name> pass|fail`.  A var's tally runs from its
-  `:begin-test-var` to the next one or to its namespace's end, so a failure an `:each`
-  fixture reports after the body counts against the test it ran after."
+  "Make each test var print `TESTVERDICT <ns/name> <outcome> <ms>`, tab-separated, and the
+  run end with `TESTVERDICT-END <namespaces>` at clojure.test's `:summary`.  The outcome
+  is `error`, else `fail`, else `skip` (`skip!`), else `pass`, from the counters the var
+  began under, tallied to the next var or its namespace's end, so an `:each` fixture's
+  failure after the body counts against that test.  The time runs from `:begin-test-var`
+  to `:end-test-var`.  A failure no var carries, a `:once` fixture's, prints
+  `<ns>/fixtures` with 0 ms.  A run killed before the summary prints no `TESTVERDICT-END`."
   []
-  (let [begin  (get-method t/report :begin-test-var)
-        end-ns (get-method t/report :end-test-ns)
-        open   (atom nil)
-        close! (fn []
-                 (when-let [[v n] @open]
-                   (reset! open nil)
-                   (emit! (format "TESTVERDICT\t%s\t%s" v
-                                  (if (= n (failures)) "pass" "fail")))))]
+  (let [begin      (get-method t/report :begin-test-var)
+        end        (get-method t/report :end-test-var)
+        end-ns     (get-method t/report :end-test-ns)
+        summary    (get-method t/report :summary)
+        open       (atom nil)
+        var-in-ns? (atom false)
+        nss        (atom 0)
+        close!     (fn []
+                     (when-let [{:keys [v counters from start ms]} @open]
+                       (reset! open nil)
+                       (let [skip? (contains? @skipped v)]
+                         (swap! skipped disj v)
+                         (emit! (format "TESTVERDICT\t%s\t%s\t%d" (symbol v)
+                                        (outcome from (tally counters) skip?)
+                                        (long (or ms (ms-since start))))))))
+        fixtures!  (fn [ns counts]
+                     (emit! (format "TESTVERDICT\t%s/fixtures\t%s\t0" (ns-name ns)
+                                    (outcome [0 0] counts false))))]
     (defmethod t/report :begin-test-var [m]
       (close!)
       (when begin (begin m))
-      (reset! open [(symbol (:var m)) (failures)]))
+      (let [c (tally t/*report-counters*)]
+        (when-not @var-in-ns?
+          (reset! var-in-ns? true)
+          (when (not= [0 0] c) (fixtures! (:ns (meta (:var m))) c)))
+        (reset! open {:v (:var m) :counters t/*report-counters* :from c :start (System/nanoTime)})))
+    (defmethod t/report :end-test-var [m]
+      (when end (end m))
+      (when (= (:var m) (:v @open))
+        (swap! open #(assoc % :ms (ms-since (:start %))))))
     (defmethod t/report :end-test-ns [m]
+      (let [counters t/*report-counters*
+            last-c   (:counters @open)]
+        (close!)
+        (when (and (not (identical? counters last-c)) (not= [0 0] (tally counters)))
+          (fixtures! (:ns m) (tally counters)))
+        (reset! var-in-ns? false)
+        (swap! nss inc))
+      (when end-ns (end-ns m)))
+    (defmethod t/report :summary [m]
       (close!)
-      (when end-ns (end-ns m))))
+      (when summary (summary m))
+      (emit! (format "TESTVERDICT-END\t%d" @nss))))
   :installed)
 
 (defonce ^:private repeats (atom nil))

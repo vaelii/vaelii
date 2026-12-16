@@ -60,7 +60,8 @@
             [vaelii.impl.rules :as vr]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.special :as special]
-            [vaelii.impl.types.reasoning :as reasoning])
+            [vaelii.impl.types.reasoning :as reasoning]
+            [vaelii.ns-counts :as ns-counts])
   (:import [java.io File]
            [java.lang.management ManagementFactory ThreadInfo]
            [java.lang.ref SoftReference]
@@ -339,13 +340,16 @@
 
 (defmacro with-requirement
   "`body` when `ready?`; otherwise one `SKIP <test>: <why>` line on stdout, so a run that
-  could not assert a claim says so rather than passing with nothing asserted.
+  could not assert a claim says so rather than passing with nothing asserted, and the
+  test's `TESTVERDICT` line reads `skip` (`vaelii.ns-counts/skip!`).
 
     (tu/with-requirement asp? \"no ASP solver on this box\" …)"
   [ready? why & body]
   `(if ~ready?
      (do ~@body)
-     (println (str "SKIP " (some-> (first clojure.test/*testing-vars*) symbol) ": " ~why))))
+     (let [v# (first clojure.test/*testing-vars*)]
+       (ns-counts/skip! v#)
+       (println (str "SKIP " (some-> v# symbol) ": " ~why)))))
 
 (defmacro with-snapshot-platform
   "`body` where a `:snapshot` index can publish; otherwise a printed SKIP.  The platform
