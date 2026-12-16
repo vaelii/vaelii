@@ -26,6 +26,7 @@
             [vaelii.impl.discovery :as discovery]
             [vaelii.impl.disk.durability :as dur]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.integrate :as integrate]
             [vaelii.impl.jtms :as jtms]
@@ -287,6 +288,13 @@
                                 (not= 'Forever (nth c 2 nil))))
                    conjuncts))
     (set! *time-filter-active?* true)))
+
+(def ^:private ^:dynamic *join-context*
+  "The context the current forward join evaluates its antecedents at: the rule's context,
+  or the placement context a guard condition runs at.  `solve-result-type` reads the
+  value's existence there for a membership of an existence-bounded type.  CxUniverse by
+  default.  See docs/inference.md, \"A type an application's function declares\"."
+  sx/root-context)
 
 (def ^:dynamic *agenda-arrivals*
   "A mutable `{handle -> arrival}` map, the position at which each datum joined this
@@ -1612,13 +1620,25 @@
   (cond-> (update state ::owed (fnil conj #{}) a)
     (seq ms) (update-in [::witness a] (fnil into #{}) ms)))
 
+(defn- result-type-visible-at?
+  "Does the membership `(k a)` the result-type arm answers hold at `context`: is `a`'s
+  existence visible from `context` when `k` is existence-bounded there?  A type not
+  existence-bounded at `context`, a KB storing no existence mark, and an application with
+  no visible bound are unrestricted (`existence/existence-visible?`)."
+  [kb k a context]
+  (or (not (existence/existence-marks-stored? kb))
+      (empty? (existence/existence-bounded-positions kb k context))
+      (existence/existence-visible? kb a context (provers/cx-time-of kb context context))))
+
 (defn- solve-result-type
-  "Solve a `result-type-antecedent?` per join state from its function's declarations: one
-  solution per declaration whose type is the antecedent's or below it in the global `genl`
-  closure, resting on the declaration, a type below it going on `:matched` as a closure
-  link.  A written `(k ?x)` owes a mention (`owe-mention`) and, unbound, yields each
-  mentioned application a declaration types at or below `k`.  See docs/inference.md, \"A
-  type an application's function declares\"."
+  "Solve a `result-type-antecedent?` per join state from its function's declarations.
+  One solution is yielded per declaration whose type is the antecedent's or below it in
+  the global `genl` closure, resting on the declaration; a type below it goes on
+  `:matched` as a closure link.  An application whose existence is not visible at the
+  join's context answers nothing.  A written `(k ?x)` owes a mention (`owe-mention`);
+  unbound, it yields each mentioned application a declaration types at or below `k`.
+  The application and type answered go on `::result-values` for the placement check.
+  See docs/inference.md, \"A type an application's function declares\"."
   [kb ante states]
   (let [tx     (reasoning/taxonomy kb)
         ak     (rules/antecedent-key ante)
@@ -1626,16 +1646,19 @@
         var?   (sx/variable? v)
         k      (first ante)
         below? (fn [t] (or (= t k) (contains? (tax/genls-global tx t) k)))
+        ctx    *join-context*
         apps   (delay (mentioned-applications kb (declared-functions kb k)))]
     (for [{:keys [bindings matched] :as state} states
           :let  [x (second (res/substitute ante bindings))]
           [a ms] (cond (and (seq? x) (sx/ground-term? x)) [[x nil]]
                        (and var? (sx/variable? x))         (nm/sort-by-content-key key @apps))
+          :when (result-type-visible-at? kb k a ctx)
           [h t] (declared-result-types kb a)
           :when (below? t)]
-      (cond-> (extend-state state (if (sx/variable? x) {x a} {}) [h]
-                            (cond-> matched (not= t k) (conj [ak nil [t k]])))
-        var? (owe-mention a ms)))))
+      (-> (cond-> (extend-state state (if (sx/variable? x) {x a} {}) [h]
+                                (cond-> matched (not= t k) (conj [ak nil [t k]])))
+            var? (owe-mention a ms))
+          (update ::result-values (fnil conj #{}) [a k])))))
 
 (defn- result-type-est
   "The planner's estimate of a `result-type-antecedent?` `g` under the bound variables
@@ -2084,7 +2107,9 @@
                          (rewrite-query/head-reader-contexts kb (:handles row))))
                [[(res/unify g head) [] nil]]))
            :when b]
-       (let [body-state (extend-state state b (:handles row) (into matched (:matched row)) (:reading row))]
+       (let [body-state (cond-> (extend-state state b (:handles row) (into matched (:matched row)) (:reading row))
+                          (seq (::result-values row))
+                          (update ::result-values (fnil into #{}) (::result-values row)))]
          (if rewrite-head?
            (extend-state body-state {} sources (:matched body-state) reading)
            body-state))))))
@@ -2651,6 +2676,39 @@
                     (merge-with into acc r)))
                 nil jids))))
 
+(defn- drop-blocked-result-type-firings!
+  "Drop the stored justifications of the forward rule `rh` whose result-type antecedent
+  answers an application that is not visible at the justification's conclusion context.
+  A rule with no result-type antecedent, and a KB storing no existence mark, read
+  nothing.  The caller's re-join places the firings that hold."
+  [kb rh]
+  (let [rsx (p/get-sentex (:records kb) rh)]
+    (when (and rsx (rules/forward-sentex? rsx)
+               (existence/existence-marks-stored? kb)
+               (some #(result-type-antecedent? kb %) (:antecedent rsx)))
+      (let [tms  (reasoning/tms kb)
+            recs (:records kb)
+            antes (:antecedent rsx)
+            blocked? (fn [jid]
+                       (let [j   (p/get-justification recs jid)
+                             csx (when j (p/get-sentex recs (:consequence j)))]
+                         (and j csx
+                              (some (fn [ante]
+                                      (when (result-type-antecedent? kb ante)
+                                        (let [[k x] (res/substitute ante (:bindings j))]
+                                          (and (symbol? k) (seq? x) (sx/ground-term? x)
+                                               (not (result-type-visible-at?
+                                                     kb k x (:context csx)))))))
+                                    antes))))
+            jids (into []
+                       (comp (filter (fn [jid]
+                                       (let [j (p/get-justification recs jid)]
+                                         (and j (integer? (:informant j))
+                                              (= rh (:informant j))))))
+                             (filter blocked?))
+                       (jtms/dependents tms rh))]
+        (when (seq jids) (drop-justifications! kb jids))))))
+
 (def ^:dynamic *drop-stale-placements?*
   "Does the placement sync drop the justifications of the placements its routes no longer
   give (`place-justified-with`'s `gone`)?  False inside `core/preview`'s batch, which
@@ -3106,7 +3164,9 @@
         ctxs  (or (seq (special/reader-contexts-at kb pctx (apply list 'and goals))) [pctx])
         forms (distinct (for [c ctxs :let [norm (or (provers/condition-normalizer kb c) identity)]]
                           (mapv #(sx/canon (norm %)) goals)))]
-    (distinct (mapcat #(grant-supported kb (closed-extent-antecedents kb %) (solve-rule kb % bindings cpred))
+    (distinct (mapcat #(grant-supported kb (closed-extent-antecedents kb %)
+                                        (binding [*join-context* (or pctx sx/root-context)]
+                                          (solve-rule kb % bindings cpred)))
                       forms))))
 
 (defn- guard-conditions-of
@@ -5386,16 +5446,15 @@
     placements))
 
 (defn- place-conseq
-  "Place one ground conclusion literal `conseq` from a firing in each maximal context that sees
-  the rule and all antecedent facts, unless the rule's exception, a NAF antecedent or the
-  context's taxonomy (`unrestated-placements`) blocks it there.  Returns the new handles.  A
-  firing with no placement context is recorded as a dropped conclusion; one refused by a
-  re-checkable block condition is recorded as a refusal.  `links` are the firing's subsumptions
-  (`subsumption-links`), an ingredient of the placement (`placement-ingredients`), and join the
-  antecedent list with the `genlCx` supporters.  `strict` is the links a negated antecedent
-  climbed (`placements-over`).  `placed` is `[handles records]` of the antecedents the
-  placement reads (`placement-antecedents`); `handles` is all of them."
-  [kb rule conseq handles placed all-antes links strict depth max-depth bindings]
+  "Place one ground conclusion literal `conseq` from a firing in each maximal context that
+  sees the rule and all antecedent facts.  A rule's exception, a NAF antecedent, the
+  context's taxonomy (`unrestated-placements`), an antecedent fact's time
+  (`res/fact-time-visible?`) or a result-type application of `result-values` can block
+  the placement.  Returns the new handles; a firing with no placement context is a
+  dropped conclusion and one refused by a re-checkable block condition is a refusal.
+  `links` are the firing's subsumptions (`subsumption-links`), `strict` the links a negated
+  antecedent climbed, and `placed` `[handles records]` of the antecedents the placement reads (`placement-antecedents`); `handles` is all of them."
+  [kb rule conseq handles placed all-antes links strict depth max-depth bindings result-values]
   (let [[phs facts]          placed
         subs                 (when (seq links) (set links))
         fact-ctxs            (map :context facts)
@@ -5407,6 +5466,13 @@
                                (into [] (remove (fn [pctx]
                                                   (not-every? #(res/fact-time-visible? kb pctx %)
                                                               fact-ctxs)))
+                                     placements)
+                               placements)
+        placements           (if (and (seq placements) (seq result-values))
+                               (into [] (remove (fn [pctx]
+                                                  (not-every? (fn [[a k]]
+                                                                (result-type-visible-at? kb k a pctx))
+                                                              result-values)))
                                      placements)
                                placements)]
     (if (empty? placements)
@@ -5639,9 +5705,10 @@
   `max-depth`, or reached once `*stop*` is, places nothing and marks the run truncated; a firing
   past the term-nesting bound (`term-cut?`) is counted in `:term-cut`.  Each firing runs
   `heap-check!`."
-  [kb rule {:keys [bindings handles matched reading]} max-depth truncated]
+  [kb rule {:keys [bindings handles matched reading] :as state} max-depth truncated]
   (heap-check!)
   (let [bindings (canonicalize-bindings (:canonical-binds rule) bindings)
+        result-values (::result-values state)
         rule (cond-> rule (seq reading) (assoc :source-reading reading))
         tms   (reasoning/tms kb)
         depth (inc (long (reduce (fn [d h] (max (long d) (long (jtms/depth tms h)))) 0 handles)))]
@@ -5691,7 +5758,8 @@
                                   rule      (cond-> rule (some inherit/declaration-record? facts) (assoc :inherited? true :strength :default))
                                   place     #(reduce (fn [acc c]
                                                        (into acc (place-conseq kb rule c handles placed all-antes links
-                                                                               strict depth max-depth bindings)))
+                                                                               strict depth max-depth bindings
+                                                                               result-values)))
                                                      [] conjuncts)]
                               (if read (binding [*report-no-placement?* false] (place)) (place))))]
             ;; a firing is the finest unit of work, so a long datum reports from here, including a firing that placed nothing
@@ -7176,13 +7244,17 @@
   ([kb rule-handle max-depth truncated] (fire-rule kb rule-handle max-depth truncated nil))
   ([kb rule-handle max-depth truncated admit] (fire-rule kb rule-handle max-depth truncated admit nil))
   ([kb rule-handle max-depth truncated admit delta]
-   (let [{:keys [antecedents consequent] :as rule} (rule-fields kb rule-handle)]
-     (reduce (fn [nh state]
-               (into nh (:new (derive-conclusion kb rule state max-depth truncated))))
-             []
-             (strongest-first kb rule
-                              (planned-join kb (vec antecedents) {} (nm/functor consequent)
-                                            [{:bindings {} :handles [] :matched []}] admit *stop* delta))))))
+   (let [{:keys [antecedents consequent] :as rule} (rule-fields kb rule-handle)
+         placed (reduce (fn [nh state]
+                          (into nh (:new (derive-conclusion kb rule state max-depth truncated))))
+                        []
+                        (strongest-first kb rule
+                                         (binding [*join-context* (or (:context rule) sx/root-context)]
+                                           (planned-join kb (vec antecedents) {} (nm/functor consequent)
+                                                         [{:bindings {} :handles [] :matched []}]
+                                                         admit *stop* delta))))]
+     (drop-blocked-result-type-firings! kb rule-handle)
+     placed)))
 
 (defn- fire-rule-from
   "Re-join the rule at `rule-handle` once from each join state of `seeds`, its bindings
@@ -7190,16 +7262,20 @@
   a variable (a unifier) has each completed join's bindings resolved
   (`res/resolve-bindings`)."
   [kb rule-handle seeds max-depth truncated]
-  (let [{:keys [antecedents consequent] :as rule} (rule-fields kb rule-handle)]
-    (into []
-          (comp (mapcat (fn [{b0 :bindings :as seed}]
-                          (strongest-first kb rule
-                                           (cond->> (planned-join kb (vec antecedents) b0 (nm/functor consequent)
-                                                                  [seed] nil *stop*)
-                                             (some (comp seq sx/form-variables) (vals b0))
-                                             (map #(update % :bindings res/resolve-bindings))))))
-                (mapcat #(:new (derive-conclusion kb rule % max-depth truncated))))
-          seeds)))
+  (let [{:keys [antecedents consequent] :as rule} (rule-fields kb rule-handle)
+        ctx (or (:context rule) sx/root-context)
+        placed (into []
+                     (comp (mapcat (fn [{b0 :bindings :as seed}]
+                                     (strongest-first kb rule
+                                                      (binding [*join-context* ctx]
+                                                        (cond->> (planned-join kb (vec antecedents) b0 (nm/functor consequent)
+                                                                               [seed] nil *stop*)
+                                                          (some (comp seq sx/form-variables) (vals b0))
+                                                          (map #(update % :bindings res/resolve-bindings)))))))
+                           (mapcat #(:new (derive-conclusion kb rule % max-depth truncated))))
+                     seeds)]
+    (drop-blocked-result-type-firings! kb rule-handle)
+    placed))
 
 (defn- fire-rule-bound
   "Re-join the rule at `rule-handle` once per binding map of `b0s`, each join starting
@@ -7461,6 +7537,55 @@
                                             (constantly #{super}) type-rules))))
                            {}
                            (filter #(every? symbol? %) (tax/installed-edges fact))))))))
+
+(defn result-type-rejoin-handles
+  "The forward rule handles an existence statement `sentence` can move: the rules with a
+  result-type antecedent over an application the bound names, or over a type its
+  classification names.  The departure has no reader context, and any rule may place in a
+  context that sees the departed statement, so the candidate read spans every context;
+  each firing checks existence at its own context.  A sentence stating neither reads
+  nothing."
+  [kb sentence]
+  (let [tx     (reasoning/taxonomy kb)
+        idx    (:index kb)
+        kind   (when (seq? sentence) (tax/statement-kind tx (first sentence)))
+        pred   (when (and (seq? sentence) (= 'disjoint (first sentence))
+                          (= 3 (count sentence)) (some #{'sempiternal} (rest sentence)))
+                 (if (= 'sempiternal (second sentence)) (nth sentence 2) (second sentence)))
+        pred-rules
+        (fn [p]
+          (when (symbol? p)
+            (into #{}
+                  (comp (mapcat #(reads/as-stored-rules-by-antecedent-global idx %))
+                        (distinct)
+                        (filter (fn [rh]
+                                  (let [rsx (p/get-sentex (:records kb) rh)]
+                                    (and rsx (rules/forward-sentex? rsx)
+                                         (some #(result-type-antecedent? kb %)
+                                               (:antecedent rsx)))))))
+                  (cons p (tax/specs-global tx p)))))
+        bound-rules
+        (fn [v]
+          (when (and (seq? v) (sx/ground-term? v) (symbol? (first v)))
+            (let [type-rules (type-rule-reader kb)
+                  open       (keys (result-type-seeds kb nil sentence type-rules))
+                  declared   (into #{} (map second) (declared-result-types kb v))
+                  uppers     (into declared (mapcat #(tax/genls-global tx %) declared))
+                  written    (into #{}
+                                   (comp (mapcat #(reads/as-stored-rules-by-antecedent-global idx %))
+                                         (distinct)
+                                         (filter (fn [rh]
+                                                   (let [rsx (p/get-sentex (:records kb) rh)]
+                                                     (and rsx (rules/forward-sentex? rsx)
+                                                          (some #(written-application-antecedent? kb %)
+                                                                (:antecedent rsx)))))))
+                                   uppers)]
+              (into (set open) written))))]
+    (cond
+      pred             (pred-rules pred)
+      (= :value kind)  (bound-rules (second sentence))
+      (= :predicate kind) (pred-rules (second sentence))
+      :else            #{})))
 
 (defn- reflexive-rejoin-rules
   "The forward rules to re-join because the arriving datum is a `(reflexive P)` declaration
@@ -7730,20 +7855,27 @@
         lseeds   (when length?
                    (not-empty (length-seeds kb crhs fact (provers/support-answers-reading kb bfn fact))))
         rwrhs    (when-not only (special/rewrite-reading-rules kb bfn))
+        ;; ...and for a cached closure: an arriving `genl` / `genlCx` edge adds pairs a
+        ;; closure antecedent reaches through the edges already stored
+        [grhs gbound] (when-not only (closure-rejoins kb fact rsx-of))
+        live?    (when-not only (jtms/in? (reasoning/tms kb) datum))
+        drhs     (when live? (separation-denial-rejoins kb fact))
+        rtseeds  (when live? (result-type-seeds kb datum fact type-rules))
+        ekind    (when (and live? (seq? fact) (symbol? (first fact)))
+                   (tax/statement-kind (reasoning/taxonomy kb) (first fact)))
+        erhs     (when (and live? (or (= :value ekind) (= :predicate ekind)
+                                      (and (= 'disjoint (first fact)) (= 3 (count fact))
+                                           (some #{'sempiternal} (rest fact)))))
+                   (not-empty (into #{} (remove (set (keys rtseeds)))
+                                    (result-type-rejoin-handles kb fact))))
         ;; And once more for the walk rather than for the table: an arriving edge makes
         ;; pairs a `(transitive P)` antecedent reaches, which the trigger index does not
         ;; offer.  `(reflexive P)`, a result declaration and a `genl` edge add joins no fact holds.
         trhs     (when-not only
                    (not-empty (into #{} cat [(transitive-rejoin-rules kb fact bfn)
                                              (reflexive-rejoin-rules kb fact)
-                                             (result-type-rejoin-rules kb fact type-rules)])))
-        ;; ...and for a cached closure: an arriving `genl` / `genlCx` edge adds pairs a
-        ;; closure antecedent reaches through the edges already stored
-        [grhs gbound] (when-not only (closure-rejoins kb fact rsx-of))
-        drhs     (when (and (not only) (jtms/in? (reasoning/tms kb) datum))
-                   (separation-denial-rejoins kb fact))
-        rtseeds  (when (and (not only) (jtms/in? (reasoning/tms kb) datum))
-                   (result-type-seeds kb datum fact type-rules))
+                                             (result-type-rejoin-rules kb fact type-rules)
+                                             erhs])))
         joined   (cond->> rhs
                    qrhs (remove qrhs)
                    prhs (remove prhs)
@@ -7801,16 +7933,17 @@
                              (reduce (fn [nh4 state]
                                        (into nh4 (:new (derive-conclusion kb @rule state max-depth truncated))))
                                      nh3
-                                     (cond->> (complete-antecedents
-                                               kb antecedents i datum b0
-                                               ;; only the fact's own marks and its compounds' rearrange it
-                                               (let [lit (sx/read-literal (nth antecedents i))]
-                                                 (if (or mirror comps (next (res/nested-probes kb lit))
-                                                         (seq (res/mention-probes kb lit)))
-                                                   (read-marks kb lit b0 datum nil)
-                                                   [[]]))
-                                               cpred)
-                                       tagged? (strongest-first kb @rule)))))
+                                     (binding [*join-context* (or (:context rsx) sx/root-context)]
+                                       (cond->> (complete-antecedents
+                                                 kb antecedents i datum b0
+                                                 ;; only the fact's own marks and its compounds' rearrange it
+                                                 (let [lit (sx/read-literal (nth antecedents i))]
+                                                   (if (or mirror comps (next (res/nested-probes kb lit))
+                                                           (seq (res/mention-probes kb lit)))
+                                                     (read-marks kb lit b0 datum nil)
+                                                     [[]]))
+                                                 cpred)
+                                         tagged? (strongest-first kb @rule))))))
                          nh2
                          (trigger-bindings kb (nth antecedents i) fact mirror comps)))
                       nh
@@ -7877,8 +8010,10 @@
                   (res/unify (:consequent rsx) sentence))]
       (let [{:keys [antecedents consequent] :as rule} (rule-fields kb rh)
             vars  (vec (sx/form-variables antecedents))
-            join  #(planned-join kb (vec antecedents) % (nm/functor consequent)
-                                 [{:bindings % :handles [] :matched []}] nil *stop*)
+            ctx   (or (:context rule) sx/root-context)
+            join  #(binding [*join-context* ctx]
+                     (planned-join kb (vec antecedents) % (nm/functor consequent)
+                                   [{:bindings % :handles [] :matched []}] nil *stop*))
             full  (delay (if (and (seq vars) (open-join-matches? kb antecedents (nm/functor consequent)))
                            #{}
                            (into #{} (comp (remove (comp seq :matched)) (map #(select-keys (:bindings %) vars)))

@@ -9,13 +9,12 @@
   points\"."
   (:require [vaelii.impl.datetime :as dt]
             [vaelii.impl.graph :as graph]
-            [vaelii.impl.kb :as kb]
+            [vaelii.impl.interval-signature :as isig]
             [vaelii.impl.naming :as nm]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
-            [vaelii.impl.stp :as stp]
             [vaelii.impl.timepoint :as tp]
             [vaelii.impl.types.prover :as prover-types]))
 
@@ -49,7 +48,7 @@
 (def link-heads
   "The functors of every fact `sentence-links` reads a link from."
   (into (set (keys instant-heads))
-        (concat (keys bound-heads) inclusion-heads (keys stp/interval-denotation))))
+        (concat (keys bound-heads) inclusion-heads (keys isig/interval-denotation))))
 
 (def ^:private convex-links
   "An endpoint comparison's possible orderings, when convex, as `[from to strict?]` over
@@ -64,10 +63,10 @@
   "The links the interval fact `(P a b)` gives the start and end of `a` and `b`: each of
   the four endpoint comparisons whose union over P's denotation is convex."
   [[p a b]]
-  (let [den  (stp/interval-denotation p)
+  (let [den  (isig/interval-denotation p)
         ends #(vector (tp/point :start %) (tp/point :end %))]
-    (for [[k xy] (stp/endpoint-gaps (ends a) (ends b))
-          [i j s] (convex-links (into #{} (map #(get-in stp/endpoint-signature [% k])) den))]
+    (for [[k xy] (isig/endpoint-gaps (ends a) (ends b))
+          [i j s] (convex-links (into #{} (map #(get-in isig/endpoint-signature [% k])) den))]
       [(nth xy i) (nth xy j) s])))
 
 (defn sentence-links
@@ -80,7 +79,7 @@
         (instant-heads h)        (for [[lo hi s] (instant-heads h)] [(nth sentence lo) (nth sentence hi) s])
         (bound-heads h)          (let [pt (tp/point (bound-heads h) a)] [[pt b false] [b pt false]])
         (inclusion-heads h)      [[(tp/point :start a) b false] [b (tp/point :end a) true]]
-        (stp/interval-denotation h) (interval-fact-links sentence)))))
+        (isig/interval-denotation h) (interval-fact-links sentence)))))
 
 (def ^:dynamic *context*
   "nil, or the context whose visible facts the links read.  nil reads every context's
@@ -95,7 +94,7 @@
     (if-let [c *context*]
       (for [m (res/matches-visible kb pattern c)]
         (or (nth m 2 nil) (p/get-sentex (:records kb) (first m))))
-      (kb/sentexes-matching kb pattern '?ctx))))
+      (res/sentexes-matching kb pattern '?ctx))))
 
 (defn- stated-links
   "Each `[node strict? sentex]` one stated link from `n`: the nodes `n` lies at or before
@@ -111,7 +110,7 @@
                       (when (#{:start :end} which)
                         (concat (for [[h w] bound-heads :when (= w which)] (list h x '?o))
                                 (for [h inclusion-heads] (list h x '?o))
-                                (for [h (keys stp/interval-denotation), pat [(list h x '?o) (list h '?o x)]]
+                                (for [h (keys isig/interval-denotation), pat [(list h x '?o) (list h '?o x)]]
                                   pat))))]
     (distinct
      (for [pat reads
