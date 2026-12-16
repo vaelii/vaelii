@@ -26,8 +26,8 @@
   belief is a fact in a context, and an agent context is a context like any other.
 
   **Which predicates project is a KB property, not a hard-coded set.**  `believes` is
-  one of them, and `knows` / `desires` / `intends` are the same projection under a
-  different predicate; a predicate projects exactly when `(modal_predicate P)` is
+  one of them, and `knows` is the same projection under a different predicate.  A
+  predicate projects exactly when `(modal_predicate P)` is
   believed where the query is asked — read context-scoped through `has-prop? :modal`,
   the way `abducible_predicate` grants abduction.  So the table is open (assert the
   marker to add one) and it is a *policy of a context* rather than a global switch.
