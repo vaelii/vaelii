@@ -519,10 +519,17 @@ A unary predicate is **existence-bounded** when it is a `time_invariant_relation
 an `eternal_predicate`, and is disjoint from `sempiternal`. The bound is the member's
 `timeOf`. `organism.txt` separates `person` from `sempiternal`, since a person is spatial
 and neither tangible nor intangible, so the separation the tangible types inherit does not
-reach it. A relation of arity two or more states each position whose argument's existence
-bounds a tuple with `existenceBoundedInArg`; a symmetric relation states both positions.
-The state-bounded case is separate: `alive` and `marriedTo` are `time_varying_relation`,
-and their bound is the state's extent, not an argument's existence.
+reach it. `CxTra.txt` separates `digital_artifact` from `sempiternal` for the same
+reason: a digital artifact is information encoded as bits, which is intangible, so the
+separation the tangible types inherit does not reach it. A digital artifact exists from
+its creation to its deletion. Its kinds inherit the separation: `media_resource`,
+`image`, `video`, `forge_repository`, `pull_request` and `discord_message` are
+existence-bounded at position 1. `information`, `tool_receipt` and `conceptual_work` are
+not separated and stay unbounded. A relation of arity two or more states each position
+whose argument's existence bounds a tuple with `existenceBoundedInArg`; a symmetric
+relation states both positions. The state-bounded case is separate: `alive` and
+`marriedTo` are `time_varying_relation`, and their bound is the state's extent, not an
+argument's existence.
 
 A fact of an existence-bounded predicate in a context with a time is defeated when a
 stated time is `Forever`, or when some bounded time the context covers provably extends
@@ -757,6 +764,13 @@ relabels nothing and places no defeat. A `:monotonic` membership is filtered at 
 while the stated-fact derived defeat removes a `:default` fact only. The derived defeat
 stays for a fact in a context with a stated time; the read check covers a membership in a
 context that states no time and every derived membership.
+
+The read check filters a membership the argument-type entailment stores as it filters any
+other stored positive fact: `checks/arg-entailments` stores the membership its
+declaration entails in the context of the fact ([argtypes.md](argtypes.md)). In CxTra,
+`(pull_request K)` is stored both by the `result` declaration and by the argument-type
+entailment of `(arg pullRequestOf 3 pull_request)`, and both rows read unknown in a
+slice before `K`'s `startDate` that sees the bound.
 
 The default `(slice time)` is `(CxTimeFn CxMonad time)`. It reads the same as
 `(CxTimeFn CxUniverse time)` when the declaration and the bound are in CxUniverse. The

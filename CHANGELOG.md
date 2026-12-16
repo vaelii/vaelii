@@ -35,6 +35,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [nat.md](docs/nat.md#an-application-as-a-sentences-predicate)
   *Migration:* none.
 
+- **A pull request is existence-bounded: `(pull_request K)` reads unknown before `K`'s
+  `startDate` and true after, and the status partition derives no status before creation
+  under a closed extent.** `CxTra.txt` separates `digital_artifact` from `sempiternal`, so
+  `media_resource`, `image`, `video`, `forge_repository`, `pull_request` and
+  `discord_message` are existence-bounded at position 1. The membership the `result`
+  declaration and the argument-type entailment store in `CxTra` is filtered at the read,
+  and a sibling reader that does not see the bound is not restricted.
+  ([#317](https://github.com/vaelii/vaelii/issues/317))
+  [time.md](docs/time.md#reading-a-membership-through-the-values-existence)
+  *Migration:* none.
+
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
 | Area | Change |
