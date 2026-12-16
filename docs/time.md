@@ -510,21 +510,26 @@ bound X's existence to the interval from the start of the `startDate` to the end
 `endDate`, open at the end when no `endDate` is stated. No rule concludes `timeOf` from
 the two bounds, because `timeOf` is functional and no constructor names the interval
 between two instants.
-The existence check and the result placement
-([nat.md](nat.md#an-application-as-a-sentences-predicate)) read the bounds with one reader,
-`nat/existence-bound-facts`: each believed `startDate` and `endDate` visible from the
-reading context, a spec such as `birthDate` included, and each `timeOf` stated as a
-premise. The rule that a time is its own time concludes a `timeOf` for every time, and that
-conclusion bounds no existence.
+The existence checks read the bounds with one reader, `existence/existence-bound-facts`:
+each believed `startDate` and `endDate` visible from the reading context, a spec such as
+`birthDate` included, and each `timeOf` stated as a premise. The rule that a time is its
+own time concludes a `timeOf` for every time, and that conclusion bounds no existence.
 
 A unary predicate is **existence-bounded** when it is a `time_invariant_relation`, is not
 an `eternal_predicate`, and is disjoint from `sempiternal`. The bound is the member's
 `timeOf`. `organism.txt` separates `person` from `sempiternal`, since a person is spatial
 and neither tangible nor intangible, so the separation the tangible types inherit does not
-reach it. A relation of arity two or more states each position whose argument's existence
-bounds a tuple with `existenceBoundedInArg`; a symmetric relation states both positions.
-The state-bounded case is separate: `alive` and `marriedTo` are `time_varying_relation`,
-and their bound is the state's extent, not an argument's existence.
+reach it. `CxTra.txt` separates `digital_artifact` from `sempiternal` for the same
+reason: a digital artifact is information encoded as bits, which is intangible, so the
+separation the tangible types inherit does not reach it. A digital artifact exists from
+its creation to its deletion. Its kinds inherit the separation: `media_resource`,
+`image`, `video`, `forge_repository`, `pull_request` and `discord_message` are
+existence-bounded at position 1. `information`, `tool_receipt` and `conceptual_work` are
+not separated and stay unbounded. A relation of arity two or more states each position
+whose argument's existence bounds a tuple with `existenceBoundedInArg`; a symmetric
+relation states both positions. The state-bounded case is separate: `alive` and
+`marriedTo` are `time_varying_relation`, and their bound is the state's extent, not an
+argument's existence.
 
 A fact of an existence-bounded predicate in a context with a time is defeated when a
 stated time is `Forever`, or when some bounded time the context covers provably extends
@@ -737,10 +742,57 @@ and a second when the KB stores a `cxTimeOf`, then skips every read of it
 The times are read once per read. The reader that resolves a query context attaches `R`'s
 time to the read copy (`res/with-reader-times`), because an unwritten slice reifies to a
 `cx/` constant that holds no `natFormula` map to read it from. `matches-visible` reads
-each fact context's time once per literal. On a KB that states a context time, a read that
-hits the literal cache pays the filter nothing. A cache miss after a write pays about
-0.09 ms for a one-fact read against 0.05 ms with the filter off, and a whole `ask?` about
-0.12 ms against 0.09 ms. The read of `R`'s time costs about 0.03 ms per query.
+each fact context's time once per literal. The literal cache key carries the reader-times
+hint, since an unwritten slice of CxUniverse reads as `no-match` and two such slices
+differ only in the hint. On a KB that states a context time, a read that hits the literal
+cache pays the filter nothing. A cache miss after a write pays about 0.09 ms for a
+one-fact read against 0.05 ms with the filter off, and a whole `ask?` about 0.12 ms
+against 0.09 ms. The read of `R`'s time costs about 0.03 ms per query.
+
+### Reading a membership through the value's existence
+
+A stored positive fact whose predicate is existence-bounded at an argument position
+([above](#the-time-a-thing-occupies)) is visible at a reader `R` only where `R`'s time
+overlaps the existence factors of that argument's value visible from `R`. The positions
+come from `existence/existence-bounded-positions` read at `R`. The factors come from
+`existence/existence-factors` read at `R`; no visible bound is no restriction (`Forever`).
+The overlap is a non-empty `existence/meet-pieces` of `R`'s times and the factors, the
+meet the result placement uses ([nat.md](nat.md#an-application-as-a-sentences-predicate)).
+`res/matches-visible` applies the check after the time filter, to a positive stored fact
+only: a rule and a negation are not filtered. The check is a read: it stores nothing,
+relabels nothing and places no defeat. A `:monotonic` membership is filtered at the read,
+while the stated-fact derived defeat removes a `:default` fact only. The derived defeat
+stays for a fact in a context with a stated time; the read check covers a membership in a
+context that states no time and every derived membership.
+
+The read check filters a membership the argument-type entailment stores as it filters any
+other stored positive fact: `checks/arg-entailments` stores the membership its
+declaration entails in the context of the fact ([argtypes.md](argtypes.md)). In CxTra,
+`(pull_request K)` is stored both by the `result` declaration and by the argument-type
+entailment of `(arg pullRequestOf 3 pull_request)`, and both rows read unknown in a
+slice before `K`'s `startDate` that sees the bound.
+
+The default `(slice time)` is `(CxTimeFn CxMonad time)`. It reads the same as
+`(CxTimeFn CxUniverse time)` when the declaration and the bound are in CxUniverse. The
+monad limit stands: there is no implicit `genlMonad` edge to CxUniverse, and a slice sees
+the bound through its own context's ancestor set. A bound stated in a deployment context
+below the declaring context therefore bounds the membership for a reader that sees that
+context and not for a sibling reader that does not.
+
+The check is scoped to the cost of a read. `read-context` reads one count for the mark
+presence check on the shipped KB (`existence/existence-marks-stored?`), and reads `R`'s
+time once (`provers/cx-time-of`, about 0.005 ms). The filter `existence/read-filter` caches the
+classification of a predicate, the reader's time, each value's factors and each value's
+visibility per read; the literal cache caches the classification and factor matches across
+reads. A match whose predicate has no existence-bounded position pays the positive-fact
+test and one cached positions lookup, with no taxonomy lookup and no meet, which answers
+the per-match cost the design note's gotcha 7 names. A bounded value pays one
+`existence/meet-pieces` per distinct value per read: 70 `:predicate-extent` reads through
+the point order on the shipped KB, plus 6 `:trie-counts` for the `disjoint?` test of the
+classification. Measured on a loaded box (load average 8), a whole `ask?` of a one-fact
+membership costs about 0.25 ms with the filter against 0.24 ms without on a warm literal
+cache. On a cache miss the same read costs about 0.90 ms against 0.48 ms, where the first
+read pays the classification, the factor reads and the meet.
 
 ### A diachronically disjoint pair
 
@@ -748,7 +800,7 @@ hits the literal cache pays the filter nothing. A cache miss after a write pays 
 once. The membership family places the pair's nogood at a context `q` that sees both
 memberships and the declaration, and only where the two memberships' contexts cover times
 that meet (`nat/times-meet?`). Some time one covers meets some time the other covers
-under `meet-pieces`. A context that states no time covers `Forever`, which meets
+under `existence/meet-pieces`. A context that states no time covers `Forever`, which meets
 every time. A membership in a slice whose time the other does not meet is no clash, and
 a stated `genlCx` that lets one reader see both slices places none either.
 `checks/disjoint-problems` asks the same of a write: `assert` stores a membership whose

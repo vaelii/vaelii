@@ -3091,6 +3091,70 @@
         (without-unbelieved-spellings kb view-context sentence)
         (without-unread-mentions kb view-context sentence probes))))
 
+;; ---- the level-2 literal matcher ----------------------------------------
+
+(defn- permuting-literal?
+  "Does `sentence` reach `raw-match`'s arrangement fan — a symmetric literal, one whose
+  predicate declares a commuting group, or one `nested-probes` fans?
+  `stored-once-per-handle` builds its dedup set only when this answers true, so the reader
+  pays for it exactly where a fan can put one handle in the result twice.
+
+  Read unscoped, as `raw-match` reads it: the fan reaches every stored spelling, and
+  `without-unbelieved-spellings` hides the one a reader's belief rules out."
+  [kb sentence]
+  (let [tax (reasoning/taxonomy kb)
+        f   (when (sequential? sentence) (first sentence))]
+    (or (sx/symmetric-literal? sentence #(tax/has-prop? tax :symmetric %))
+        (boolean (and (symbol? f) (seq (tax/commuting-groups tax f))))
+        (boolean (next (nested-probes kb sentence))))))
+
+(defn- stored-once-per-handle
+  "The stored sentex of each match, one per handle, keeping the first.  A symmetric literal
+  with two variable arguments matches one stored fact twice and differently (`raw-match`),
+  and the sentexes reader reports it once.  Lazy, so a consumer taking fifty of a hundred
+  thousand pays for fifty.  Only a symmetric or commuting literal pays for the `seen` set;
+  `negation-arbitration` reads this twice per opposed body."
+  [symmetric? ms]
+  (if-not symmetric?
+    (map (fn [m] (nth m 2)) ms)
+    (letfn [(step [xs seen]
+              (lazy-seq
+               (when-let [s (seq xs)]
+                 (let [m (first s), h (nth m 0)]
+                   (if (contains? seen h)
+                     (step (rest s) seen)
+                     (cons (nth m 2) (step (rest s) (conj seen h))))))))]
+      (step ms #{}))))
+
+(defn sentexes-matching-as-stored
+  "Believed sentexes matching `sentence` as spelled, in `context`: `sentexes-matching`
+  without the equality goal rewrite.  For a caller iterating the engine's own storage:
+  `settle`'s walk over bodies stored in both polarities needs a superseded body to answer
+  nothing, where the rewrite would hand back the representative's sentexes.  Otherwise
+  `sentexes-matching`'s: literal, both symmetric orders, belief-sensitive, clear of the
+  `exceptWhen` metas."
+  ([kb sentence] (sentexes-matching-as-stored kb sentence '?ctx))
+  ([kb sentence context]
+   ;; This is the level-2 (`:local`) matcher: one literal context, no subtype fan-out, both symmetric
+   ;; orders, belief-filtered, clear of the exceptWhen metas.  Routing through `raw-match` shares
+   ;; `match-one`'s argument-root retrieval, so `(parentOf ?x Tom)` reads the node `[parentOf 2 Tom]`.
+   ;; `without-excepted` then drops what a visible `except` hides (docs/contexts.md).  The fetched record
+   ;; rides along as the third element.
+   (->> (raw-match kb sentence context)
+        (without-hidden-matches kb context sentence)
+        (stored-once-per-handle (permuting-literal? kb sentence)))))
+
+(defn sentexes-matching
+  "*Believed* sentexes matching `sentence` in `context` — the implementation behind
+  `vaelii.core/sentexes-matching`, which owns the user-facing docstring.  Literal (no subtype
+  expansion), belief-sensitive (a stored-but-disbelieved sentex is excluded)."
+  ([kb sentence] (sentexes-matching kb sentence '?ctx))
+  ([kb sentence context]
+   ;; a goal naming a term an equality merge has retired is rewritten to the class
+   ;; representative first — the retired spelling stays a usable *question* even
+   ;; though it is no longer a usable *answer* (docs/equality.md)
+   (sentexes-matching-as-stored kb (goal-normal-form kb sentence context) context)))
+
 (def ^:dynamic *time-filter*
   "When true, `matches-visible` keeps a stored positive fact only where the time its
   context covers overlaps the reader's time.  The filter is a read: it changes no JTMS
@@ -3099,14 +3163,23 @@
   filter.  docs/time.md, \"Reading a fact through its context's time\"."
   true)
 
+(def ^:dynamic *existence-filter*
+  "When true, `matches-visible` applies the existence filter a read entry point attached
+  with `with-existence-filter` to a stored positive fact.  The filter is a read: it
+  changes no JTMS label, stores nothing and places no defeat.  Bound false while the
+  filter reads the classification, the existence factors and the point-order links, so
+  those reads do not re-enter it.  docs/time.md, \"Reading a membership through the
+  value's existence\"."
+  true)
+
 (defn- context-times
   "The times the context `c` covers as the reader `reader` sees them, as ground terms in
   content order: the `cxTimeOf` answer the prover registry gives (`ContextPartsProver`
   reads the stated facts and a slice's `natFormula` map).  Empty when `c` states no time,
-  which hides no fact.  The read binds `*time-filter*` false so a `cxTimeOf` fact is not
-  filtered by the time it names."
+  which hides no fact.  The read binds the time filter and the existence filter off so a
+  `cxTimeOf` fact is not filtered by the time it names."
   [kb c reader]
-  (binding [*time-filter* false]
+  (binding [*time-filter* false *existence-filter* false]
     (->> (wiring/solve-goal kb (list 'cxTimeOf c '?t) reader)
          (keep #(get % '?t))
          (filter sx/ground-term?)
@@ -3172,12 +3245,17 @@
 
 (defn with-reader-times
   "`kb` carrying `times`, the times the read context `c` covers, as a read hint the time
-  filter reads once per read.  A read names an unwritten time slice by the `cx/` constant
-  the slice reifies to.  That constant holds no `natFormula` map, so the filter cannot
-  read its time from the store, and the caller that resolved the context still holds the
-  term."
+  filter and the existence filter read once per read.  A read names an unwritten time
+  slice by the `cx/` constant the slice reifies to.  That constant holds no `natFormula`
+  map, so the filters cannot read its time from the store, and the caller that resolved
+  the context still holds the term."
   [kb c times]
   (vary-meta kb assoc ::reader-times (assoc (::reader-times (meta kb)) c times)))
+
+(defn with-time-filter
+  "`kb` marked as a read copy the time filter applies to."
+  [kb]
+  (vary-meta kb assoc ::time-filter true))
 
 (defn- reader-times-of
   "The times the read context `c` covers, from the hint `with-reader-times` attached to
@@ -3186,12 +3264,27 @@
   (when-some [hints (::reader-times (meta kb))]
     (get hints c)))
 
+(defn read-times
+  "The times the read context `c` covers, as the reader `reader` reads them: the hint
+  `with-reader-times` attached for `c`, else `context-times`."
+  [kb c reader]
+  (if-some [hint (reader-times-of kb c)]
+    hint
+    (context-times kb c reader)))
+
+(defn with-existence-filter
+  "`kb` carrying `f`, the read-copy filter `matches-visible` applies to a stored positive
+  fact for the existence check (`existence/read-filter`).  The read entry points attach
+  it beside `with-reader-times`."
+  [kb f]
+  (vary-meta kb assoc ::existence-filter f))
+
 (defn- time-visible-fn
   "A `[handle bindings stored] -> boolean` that keeps a stored positive fact only where
   its context's time overlaps the reader's time (`times-overlap?`).  Nil when the filter
   cannot apply: the filter is bound off, the read is belief-blind, the reader is a
-  variable or nil, or the read carries no reader-time hint (`with-reader-times`).  A read
-  entry point resolves its context and attaches the hint; an internal read, such as a
+  variable or nil, or the read copy carries no time-filter marker (`with-time-filter`).
+  A read entry point resolves its context and marks the copy; an internal read, such as a
   write's checks, carries none and pays nothing.  A hint naming another context, as a
   joint read's vantage does, falls back to reading that context's time.  Each fact
   context's time is read once per call, and a `Forever` reader reads none."
@@ -3200,7 +3293,7 @@
              (not (belief-blind?))
              (some? view-context)
              (not (sx/variable? view-context))
-             (some? (::reader-times (meta kb))))
+             (::time-filter (meta kb)))
     (let [reader-times (if-some [hint (reader-times-of kb view-context)]
                          (delay hint)
                          (delay (context-times kb view-context view-context)))
@@ -3225,10 +3318,11 @@
   "The retrieval both of `matches-visible`'s arities perform.  It runs the chosen path
   over `sentence`, its `mention-probes` and its `fan-mention-probes`.  It then applies
   the visibility filters and an open functor's super-predicates
-  (`with-open-functor-supers`).  It then applies the time filter (`time-visible-fn`).  It
-  then adds the matches of the spelling that reads each copied value in place of its
-  constant (`copied-values`).  One definition, so a cached and an uncached read cannot
-  come to answer differently."
+  (`with-open-functor-supers`).  It then applies the time filter (`time-visible-fn`) and
+  the existence filter the read copy carries (`with-existence-filter`).  It then adds the
+  matches of the spelling that reads each copied value in place of its constant
+  (`copied-values`).  One definition, so a cached and an uncached read cannot come to
+  answer differently."
   [kb sentence view-context]
   (let [retrieve #(if *hierarchical-retrieval*
                     (matches-hierarchical kb % view-context)
@@ -3247,12 +3341,19 @@
         extra (into [] (distinct) (concat (mention-probes kb sentence)
                                           (fan-mention-probes kb sentence view-context)))
         time-visible? (time-visible-fn kb view-context)
+        existence-visible? (when (and *existence-filter*
+                                      (not (belief-blind?))
+                                      (some? view-context)
+                                      (not (sx/variable? view-context)))
+                             (when-let [f (::existence-filter (meta kb))]
+                               (f kb view-context)))
         own   (let [ms (->> (if (seq extra)
                               (nm/distinct-by (fn [[h b]] [h b]) (mapcat read (cons sentence extra)))
                               (read sentence))
                             (without-hidden-matches kb view-context sentence extra)
-                            (with-open-functor-supers kb sentence view-context))]
-                (if time-visible? (filter time-visible? ms) ms))]
+                            (with-open-functor-supers kb sentence view-context))
+                    ms (if time-visible? (filter time-visible? ms) ms)]
+                (if existence-visible? (filter existence-visible? ms) ms))]
     (let [copy-events (when *correspondence-read* (volatile! []))
           kv (if-let [outer *correspondence-read*]
                (binding [*correspondence-read* (fn [event]
@@ -3276,13 +3377,13 @@
 
 (defn matches-visible
   "Type-aware matches of `sentence` visible from `view-context`.  A variable context means
-  any context; a concrete one sees a fact iff the fact's context is in its genlCx
-  up-closure.  A positive literal is answered by `matches-hierarchical` unless
-  `*hierarchical-retrieval*` is false.  A sentex an `except` hides from `view-context` is
-  filtered out, and so is a stored positive fact whose context's time does not overlap
-  the reader's time (`time-visible-fn`).  `cached?` false neither consults nor fills the
-  literal cache.  A negation in a store holding no negative fact answers empty off one
-  count read.  docs/inference.md, Resolution reads."
+  any context; a concrete one sees a fact iff its context is in its genlCx up-closure.
+  A positive literal is answered by `matches-hierarchical` unless
+  `*hierarchical-retrieval*` is false.  An `except` hides its sentex from `view-context`.
+  A stored positive fact is filtered out where its context's time (`time-visible-fn`)
+  or an existence-bounded argument's existence (`with-existence-filter`) misses the
+  reader's time.  `cached?` false skips the literal cache; a negation in a store with no
+  negative fact answers empty off one count read.  docs/inference.md, Resolution reads."
   ([kb sentence view-context] (matches-visible kb sentence view-context true))
   ([kb sentence view-context cached?]
    (let [sentence (probe-spelling kb sentence)]
@@ -3302,8 +3403,13 @@
           (lc/lookup (:clock kb) (reasoning/matches kb)
                      [canonical view-context
                       *hierarchical-retrieval* *arg-root-retrieval* *structural-index*
-                      *belief-blind* *time-filter* exc/*unscoped-own* tax/*search*
-                      tax/*network-belief*]
+                      *belief-blind* *time-filter* *existence-filter*
+                      (some? (::time-filter (meta kb)))
+                      (some? (::existence-filter (meta kb)))
+                      ;; an unwritten slice of CxUniverse reads as `no-match`; the hint
+                      ;; is the only thing that tells two such slices' times apart
+                      (::reader-times (meta kb))
+                      exc/*unscoped-own* tax/*search* tax/*network-belief*]
                      #(visible-matches kb canonical view-context))))))))
 
 (defn corresponding-values

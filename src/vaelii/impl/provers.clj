@@ -18,6 +18,7 @@
             [vaelii.impl.decide.argument :as argument]
             [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.graph :as graph]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.jtms :as jtms]
@@ -1798,6 +1799,18 @@
 
 ;; ---- result types: what a function application is ------------------------------
 
+(defn- result-type-exists-at?
+  "Does the value `x` exist at `context` when `k` is an existence-bounded predicate there:
+  does `context`'s time overlap `x`'s existence factors visible from `context`?  A `k` not
+  existence-bounded at `context`, a KB storing no existence mark, and an application with
+  no visible bound are unrestricted.  The reader's times come from `res/read-times`, so a
+  slice nobody wrote into answers by its hint.  See docs/time.md, \"Reading a membership
+  through the value's existence\"."
+  [kb k x context]
+  (or (not (existence/existence-marks-stored? kb))
+      (empty? (existence/existence-bounded-positions kb k context))
+      (existence/existence-visible? kb x context (res/read-times kb context context))))
+
 (defn- result-type-goal?
   "Is `goal` `(k x)`, `k` a symbol and `x` a ground application of a named function, on
   a KB that declares a result type?"
@@ -1819,8 +1832,11 @@
   ;; is a contribution of none rather than a "no"
   (completeness [_ _ _ _] 50)
   (solve [_ kb [k x] context]
-    (let [tax (reasoning/taxonomy kb)]
-      (if (some #(tax/genl? tax % k context) (nat-read/visible-result-types kb x context)) [{}] []))))
+    (let [tax (reasoning/taxonomy kb)
+          ts  (nat-read/visible-result-types kb x context)]
+      (if (and (some #(tax/genl? tax % k context) ts)
+               (result-type-exists-at? kb k x context))
+        [{}] []))))
 
 ;; ---- argN: a position inside a written formula --------------------------------
 
