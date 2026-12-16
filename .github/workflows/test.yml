@@ -41,7 +41,14 @@ name: test
 # `strategy.job-total`. Both matrices have one dimension, so adding a value to
 # `shard:` is the whole of adding a shard.
 #
-# Hermetic: no external service and no network call.
+# EVERY TEST'S VERDICT IS KEPT. Each shard prints a line per test with its outcome
+# and time and uploads the lines; on a push to main or develop the `history` job
+# records them as greenshift test history at refs/greenshift/history, and
+# `history-publish` publishes it. The suite runs once per leg either way.
+#
+# The suite is hermetic: no external service and no network call. The two history
+# jobs download the pinned greenshift release, and `history-publish` pushes to this
+# repository's refs.
 #
 # Every `uses:` below is a commit SHA with the version in a trailing comment;
 # lint.yml's header says why a tag is not good enough here.
@@ -53,15 +60,23 @@ on:
     - cron: "0 8 * * 1"
   workflow_dispatch:
 
-# Least privilege: these jobs read the repo and run the suite. Nothing is
-# written back and no secret is read, so a fork's pull request runs the whole
-# thing — which is the point. `pull_request`, never `pull_request_target`.
+# Least privilege: these jobs read the repo and run the suite. No secret is read,
+# so a fork's pull request runs the whole thing — which is the point.
+# `pull_request`, never `pull_request_target`. Only `history-publish` writes, to
+# refs/greenshift/*, on a push, and it runs no code from the repository.
 permissions:
   contents: read
 
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The greenshift release the `history` and `history-publish` jobs install, pinned by
+# checksum, and the repository the history is published to.
+env:
+  GREENSHIFT_RELEASE: 'v0.11.0'
+  GREENSHIFT_SHA256: '10505283f80104d265b096d059ceebc2f4db65c020cd641343ae79d3b371fee1'
+  HISTORY_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
 
 jobs:
   # The newest cached weights per leg, looked up and not downloaded. The key goes
@@ -209,10 +224,19 @@ jobs:
       # forwards every line, reads to the end and returns 0, so the step's status
       # is the one `pipefail` gave before it: the suite's, or `tee`'s when
       # `tee` fails.
+      #
+      # `VAELII_TEST_VERDICTS` prints a `TESTVERDICT` line per test and a
+      # `TESTVERDICT-END` line after the last namespace (vaelii.ns-counts). The
+      # step keeps the lines of the first run, before any rerun below, in
+      # target/ci/verdicts-<leg>-<shard>.tsv, and adds a `TESTVERDICT-EXIT` line with
+      # `lein test`'s exit status, the shard and the shard count, which
+      # scripts/ci-verdicts-junit.sh reads. The status is held in `rc` so the file is
+      # written on a red run too, and the step then exits with it as before.
       - name: Run the suite (memory, shard ${{ matrix.shard }} of ${{ strategy.job-total }})
         id: suite
         env:
           VAELII_TEST_BACKEND: memory
+          VAELII_TEST_VERDICTS: '1'
           SHARD_TIMEOUT_MINUTES: 45  # the job's timeout-minutes
         run: |
           set -o pipefail
@@ -228,11 +252,16 @@ jobs:
           . scripts/lib/failed-selectors.sh
           t="target/ci/timings-memory/${{ matrix.shard }}-of-${{ strategy.job-total }}.tsv"
           log="target/ci/test-memory-shard-${{ matrix.shard }}.log"
+          rc=0
           # shellcheck disable=SC2086
           lein test $nss 2>&1 | ns_timings "$t" \
             | annotate_failed_selectors memory "${{ matrix.shard }}/${{ strategy.job-total }}" "$log" \
                 "test-memory-shard-${{ matrix.shard }}-logs" \
-            | tee "$log"
+            | tee "$log" || rc=$?
+          { grep '^TESTVERDICT' "$log" || true
+            printf 'TESTVERDICT-EXIT\t%s\t%s\t%s\n' "$rc" "${{ matrix.shard }}" "${{ strategy.job-total }}"
+          } > "target/ci/verdicts-memory-${{ matrix.shard }}.tsv"
+          [ "$rc" -eq 0 ] || exit "$rc"
           # The namespaces slower than this runner's speed accounts for run three
           # more times each in one JVM, and the smallest of a namespace's times is
           # the one the `weights` job reads (scripts/lib/ns-timings.sh, `ns_timings_rerun`).
@@ -275,6 +304,19 @@ jobs:
           path: target/ci/timings-memory/
           if-no-files-found: error
           retention-days: 1
+
+      # Every run's verdicts, red or green, for the `history` job: raw input and no
+      # verdict of its own. A shard that stopped before the suite step wrote its file
+      # uploads nothing, and the history job marks the leg's run partial.
+      - name: Upload test verdicts
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: verdicts-memory-${{ matrix.shard }}
+          path: target/ci/verdicts-memory-${{ matrix.shard }}.tsv
+          if-no-files-found: warn
+          retention-days: 7
 
   # Branch protection on `develop` requires the bare `memory` context, so the
   # shard legs report through this required check rather than under their own names.
@@ -360,6 +402,7 @@ jobs:
           # (docs/storage.md) — the same end of the axis the retired single
           # `disk` leg ran.
           VAELII_TEST_BACKEND: disk-log
+          VAELII_TEST_VERDICTS: '1'
           SHARD_TIMEOUT_MINUTES: 45  # the job's timeout-minutes
         run: |
           set -o pipefail
@@ -372,11 +415,16 @@ jobs:
           . scripts/lib/failed-selectors.sh
           t="target/ci/timings-disk/${{ matrix.shard }}-of-${{ strategy.job-total }}.tsv"
           log="target/ci/test-disk-shard-${{ matrix.shard }}.log"
+          rc=0
           # shellcheck disable=SC2086
           lein test $nss 2>&1 | ns_timings "$t" \
             | annotate_failed_selectors disk "${{ matrix.shard }}/${{ strategy.job-total }}" "$log" \
                 "test-disk-shard-${{ matrix.shard }}-logs" \
-            | tee "$log"
+            | tee "$log" || rc=$?
+          { grep '^TESTVERDICT' "$log" || true
+            printf 'TESTVERDICT-EXIT\t%s\t%s\t%s\n' "$rc" "${{ matrix.shard }}" "${{ strategy.job-total }}"
+          } > "target/ci/verdicts-disk-${{ matrix.shard }}.tsv"
+          [ "$rc" -eq 0 ] || exit "$rc"
           base=target/ci-baseline/disk.tsv
           [ -f "$base" ] || base=scripts/ci-test-weights-disk.tsv
           slow=$(scripts/ci-weights.sh --from target/ci/timings-disk --leg disk --list "$base") \
@@ -406,6 +454,17 @@ jobs:
           path: target/ci/timings-disk/
           if-no-files-found: error
           retention-days: 1
+
+      # memory-shard's verdict upload
+      - name: Upload test verdicts
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: verdicts-disk-${{ matrix.shard }}
+          path: target/ci/verdicts-disk-${{ matrix.shard }}.tsv
+          if-no-files-found: warn
+          retention-days: 7
 
   # Branch protection on `develop` requires the bare `disk` context, so the four
   # shard legs report through this required check rather than under their own names —
@@ -620,6 +679,203 @@ jobs:
         run: |
           echo "ci-weights: both legs ran slower than their runners' speed accounts for; CONTRIBUTING.md §7 says how to accept it" | tee -a "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  # THE TEST HISTORY. Each push to main or develop records the shards' verdicts as
+  # greenshift test history (greenshift's README, "Ingest" and "Durable CI history"):
+  # one run per leg, every test with its outcome and time, published to
+  # refs/greenshift/history, where `greenshift history restore` reads it for a local
+  # `greenshift select`, `plan` or `run lein`. The suite runs once, in the shards
+  # above; this job reads what they printed and runs no test.
+  #
+  # `!cancelled()` so a red shard's verdicts are recorded too: a failure is history
+  # like a pass. scripts/ci-verdicts-junit.sh writes a leg's JUnit report and says
+  # whether the run is whole; a leg with a shard missing, a JVM that stopped before
+  # the last namespace, or a nonzero exit with no failure recorded goes in with
+  # `--partial`, which `greenshift select` never counts as a full run. A leg with no
+  # verdict file at all records nothing.
+  #
+  # The legs are two runs and not one: greenshift names a test by suite and name, so
+  # one bundle would add each test's two times together. Their sources say which leg
+  # is which. A re-run of this workflow converts again, and its report differs from
+  # the first attempt's, so it records a run of its own.
+  #
+  # Not a required check, and on pushes only: a pull request's results are not
+  # history. The owner test keeps it off forks and off copies of this repository,
+  # where the `GREENSHIFT_CI` variable set to `true` opts in (perf.yml's `PERF_CI`).
+  #
+  # Two jobs, kept apart, as `greenshift init lein --ci github` sets them up:
+  #
+  # - history: a read-only token. It converts and ingests into a fresh store per leg
+  #   and uploads the stores as a data artifact.
+  # - history-publish: the only write token. It checks nothing out and runs no code
+  #   from this repository, only the pinned, checksummed greenshift, which validates
+  #   each store. On the default branch it merges each run, and the runs other branches
+  #   saved as pending, into the ref and publishes it; on main it saves each run as
+  #   pending history, under a ref of its own, for the default branch's next publish.
+  #
+  # A missing artifact warns and never fails the job. A default-branch publish that
+  # loses the race to update the history every time fails the publish job: re-run it
+  # to publish that run.
+  #
+  # The history, every run's test results by commit and branch, is kept whole, never
+  # pruned, and published where anyone who can read this repository can read it. To
+  # stop publishing it, remove these two jobs, then delete refs/greenshift/history and
+  # refs/greenshift/pending/*: while the jobs are here, the next push publishes the
+  # history again. Earlier copies stay with the forge until its garbage collection
+  # removes them.
+  #
+  # Upgrade the pin (GREENSHIFT_RELEASE and GREENSHIFT_SHA256, at the top) in one
+  # change: both jobs install the same release, and a newer store schema needs a
+  # publisher that reads it. Never strip report memberships or replace the publisher
+  # with a binary built by the history job.
+  history:
+    name: history
+    needs: [memory-shard, disk-shard]
+    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned greenshift release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GREENSHIFT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::GREENSHIFT_RELEASE is not a release tag (vX.Y.Z)"; exit 1; }
+          [[ "$GREENSHIFT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "::error::GREENSHIFT_SHA256 is not a SHA-256 checksum"; exit 1; }
+          bin="$RUNNER_TEMP/greenshift"
+          # Whatever fails, no download is left behind (curl --remove-on-error
+          # would need curl 7.83, newer than many runner images have).
+          trap 'rm -f "$bin.download"' EXIT
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            "https://github.com/paceheart/greenshift/releases/download/$GREENSHIFT_RELEASE/greenshift-$GREENSHIFT_RELEASE-x86_64-unknown-linux-musl" \
+            --output "$bin.download"
+          # Fail closed: only a binary matching the pinned checksum is installed.
+          if ! printf '%s  %s\n' "$GREENSHIFT_SHA256" "$bin.download" | sha256sum --check --strict; then
+            echo "::error::greenshift $GREENSHIFT_RELEASE does not match the pinned SHA-256; not installed"
+            exit 1
+          fi
+          chmod +x "$bin.download"
+          mv "$bin.download" "$bin"
+
+      - name: Download the shards' verdicts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: verdicts-*
+          path: target/ci
+          merge-multiple: true
+
+      # Relative report paths: greenshift publishes each run's file paths with it.
+      - name: Convert and ingest each leg
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target/ci .greenshift
+          for leg in memory disk; do
+            rc=0
+            mark=$(scripts/ci-verdicts-junit.sh "$leg" target/ci "target/ci/junit-$leg.xml") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::no $leg verdicts to record (scripts/ci-verdicts-junit.sh exited $rc)"
+              continue
+            fi
+            partial=()
+            if [ "$mark" = partial ]; then partial=(--partial); fi
+            "$RUNNER_TEMP/greenshift" ingest "target/ci/junit-$leg.xml" --db ".greenshift/history-$leg.sqlite" \
+              --commit "$GITHUB_SHA" --source "lein-$leg" "${partial[@]}"
+          done
+
+      - name: Upload the recorded runs
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: greenshift-history
+          path: .greenshift/history-*.sqlite
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  history-publish:
+    name: history-publish
+    needs: history
+    if: ${{ !cancelled() && needs.history.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    # Default-branch publishes share one group for the whole repository, where none
+    # cancels the one running. A pending save from any other branch writes only refs
+    # of its own, so each run's has a group of its own: in the shared one it could
+    # replace a default-branch publish waiting to start.
+    concurrency:
+      group: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'greenshift-history-publish' || format('greenshift-history-pending-{0}', github.run_id) }}
+      cancel-in-progress: false
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      # No repository checkout or code supplied by the history job.
+      - name: Install pinned greenshift release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GREENSHIFT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::GREENSHIFT_RELEASE is not a release tag (vX.Y.Z)"; exit 1; }
+          [[ "$GREENSHIFT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "::error::GREENSHIFT_SHA256 is not a SHA-256 checksum"; exit 1; }
+          bin="$RUNNER_TEMP/greenshift"
+          # Whatever fails, no download is left behind (curl --remove-on-error
+          # would need curl 7.83, newer than many runner images have).
+          trap 'rm -f "$bin.download"' EXIT
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            "https://github.com/paceheart/greenshift/releases/download/$GREENSHIFT_RELEASE/greenshift-$GREENSHIFT_RELEASE-x86_64-unknown-linux-musl" \
+            --output "$bin.download"
+          # Fail closed: only a binary matching the pinned checksum is installed.
+          if ! printf '%s  %s\n' "$GREENSHIFT_SHA256" "$bin.download" | sha256sum --check --strict; then
+            echo "::error::greenshift $GREENSHIFT_RELEASE does not match the pinned SHA-256; not installed"
+            exit 1
+          fi
+          chmod +x "$bin.download"
+          mv "$bin.download" "$bin"
+
+      - name: Download the recorded runs
+        id: artifact
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: greenshift-history
+          path: data
+
+      # One publish per leg's store. A pending save takes a store of exactly one run.
+      - name: Validate, merge and publish
+        if: ${{ steps.artifact.outcome == 'success' }}
+        shell: bash
+        env:
+          GREENSHIFT_HISTORY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for db in data/history-*.sqlite; do
+            if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+              # Another branch: save its run as pending history, under a ref of its
+              # own, for the default branch's next publish to fold in.
+              "$RUNNER_TEMP/greenshift" history publish --pending --remote "$HISTORY_REMOTE" --db "$db"
+            else
+              # When another publish wins every attempt to update the history, this
+              # fails, naming the run: re-run the job to publish it.
+              "$RUNNER_TEMP/greenshift" history publish --remote "$HISTORY_REMOTE" --db "$db" \
+                --default-branch "$DEFAULT_BRANCH"
+            fi
+          done
+
+      - name: Report missing history artifact
+        if: ${{ !cancelled() && steps.artifact.outcome == 'failure' }}
+        run: echo '::warning::No history artifact available; keeping the canonical ref unchanged'
 
   # The suite again, with an ANSWER SET SOLVER on the box. Without one, eight
   # test namespaces skip their bodies and still report as passing — every solver
