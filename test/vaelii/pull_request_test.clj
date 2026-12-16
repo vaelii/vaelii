@@ -162,6 +162,9 @@
                (status-verdicts kb k after))
             "a draft in 2024 is open, and neither merged nor closed"))
       (testing "the stored membership rests on the result declaration and the argument entailment"
+        ;; The entailment is a declaration reading: draw it under the shipped reading so
+        ;; this claim holds under VAELII_ASSERTIVE_ARG_TYPES=0 too.
+        (tu/with-entailing (v/record-arg-types kb))
         (let [h        (v/handle-of kb (list 'pull_request k) CPT)
               supports (get-in (v/why kb h) [:nodes h :support])
               arg-h    (v/handle-of kb '(arg pullRequestOf 3 pull_request) CPT)]
