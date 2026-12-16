@@ -2741,67 +2741,12 @@
 
 ;; ---- matching ------------------------------------------------------------
 
-(defn- permuting-literal?
-  "Does `sentence` reach `res/raw-match`'s arrangement fan — a symmetric literal, one
-  whose predicate declares a commuting group, or one `res/nested-probes` fans?
-  `stored-once-per-handle` builds its dedup set only when this answers true, so the reader
-  pays for it exactly where a fan can put one handle in the result twice.
-
-  Read unscoped, as `res/raw-match` reads it: the fan reaches every stored spelling,
-  and `res/without-unbelieved-spellings` hides the one a reader's belief rules out."
-  [kb sentence]
-  (let [tax (reasoning/taxonomy kb)
-        f   (when (sequential? sentence) (first sentence))]
-    (or (sx/symmetric-literal? sentence #(tax/has-prop? tax :symmetric %))
-        (boolean (and (symbol? f) (seq (tax/commuting-groups tax f))))
-        (boolean (next (res/nested-probes kb sentence))))))
-
-(defn- stored-once-per-handle
-  "The stored sentex of each match, one per handle, keeping the first.  A symmetric literal
-  with two variable arguments matches one stored fact twice and differently (`res/raw-match`),
-  and the sentexes reader reports it once.  Lazy, so a consumer taking fifty of a hundred
-  thousand pays for fifty.  Only a symmetric or commuting literal pays for the `seen` set;
-  `negation-arbitration` reads this twice per opposed body."
-  [symmetric? ms]
-  (if-not symmetric?
-    (map (fn [m] (nth m 2)) ms)
-    (letfn [(step [xs seen]
-              (lazy-seq
-               (when-let [s (seq xs)]
-                 (let [m (first s), h (nth m 0)]
-                   (if (contains? seen h)
-                     (step (rest s) seen)
-                     (cons (nth m 2) (step (rest s) (conj seen h))))))))]
-      (step ms #{}))))
-
-(defn sentexes-matching-as-stored
-  "Believed sentexes matching `sentence` as spelled, in `context`: `sentexes-matching`
-  without the equality goal rewrite.  For a caller iterating the engine's own storage:
-  `settle`'s walk over bodies stored in both polarities needs a superseded body to answer
-  nothing, where the rewrite would hand back the representative's sentexes.  Otherwise
-  `sentexes-matching`'s: literal, both symmetric orders, belief-sensitive, clear of the
-  `exceptWhen` metas."
-  ([kb sentence] (sentexes-matching-as-stored kb sentence '?ctx))
-  ([kb sentence context]
-   ;; This is the level-2 (`:local`) matcher: one literal context, no subtype fan-out, both symmetric
-   ;; orders, belief-filtered, clear of the exceptWhen metas.  Routing through `res/raw-match` shares
-   ;; `match-one`'s argument-root retrieval, so `(parentOf ?x Tom)` reads the node `[parentOf 2 Tom]`.
-   ;; `without-excepted` then drops what a visible `except` hides (docs/contexts.md).  The fetched record
-   ;; rides along as the third element.
-   (->> (res/raw-match kb sentence context)
-        (res/without-hidden-matches kb context sentence)
-        (stored-once-per-handle (permuting-literal? kb sentence)))))
-
 (defn sentexes-matching
   "*Believed* sentexes matching `sentence` in `context` — the implementation behind
   `vaelii.core/sentexes-matching`, which owns the user-facing docstring.  Literal (no subtype
   expansion), belief-sensitive (a stored-but-disbelieved sentex is excluded)."
   ([kb sentence] (sentexes-matching kb sentence '?ctx))
-  ([kb sentence context]
-   ;; a goal naming a term an equality merge has retired is rewritten to the class
-   ;; representative first — the retired spelling stays a usable *question* even
-   ;; though it is no longer a usable *answer* (docs/equality.md)
-   (sentexes-matching-as-stored kb (rewrite-goal kb sentence context) context)))
+  ([kb sentence context] (res/sentexes-matching kb sentence context)))
 
 ;; ---- derived state (docs/caches.md, "The derived-state register") ----------------
 

@@ -22,6 +22,45 @@ it — `git show v0.16.0:CHANGELOG.md`.
   for the re-check a region placement's defeat posts still runs.
   [nmtms.md](docs/nmtms.md#the-other-half-a-spelling-an-un-merge-gives-back)
 
+### Fix: time
+
+- **A result membership is placed in the declaring context's time alone, and the value's
+  existence is checked at the read.** A slice whose time misses the value's existence
+  answers unknown while the stored row stays put. A bound stated in a deployment context
+  bounds the membership for a reader that sees it and not for a sibling reader that does
+  not. The default `(CxTimeFn CxMonad …)` slice gives the same answers as a `CxUniverse`
+  slice when the declaration and the bound are there, and a `:monotonic` membership is
+  filtered at the read.
+  [time.md](docs/time.md#reading-a-membership-through-the-values-existence),
+  [nat.md](docs/nat.md#an-application-as-a-sentences-predicate)
+  *Migration:* none.
+
+- **A pull request is existence-bounded: `(pull_request K)` reads unknown before `K`'s
+  `startDate` and true after, and the status partition derives no status before creation
+  under a closed extent.** `CxTra.txt` separates `digital_artifact` from `sempiternal`, so
+  `media_resource`, `image`, `video`, `forge_repository`, `pull_request` and
+  `discord_message` are existence-bounded at position 1. The membership the `result`
+  declaration and the argument-type entailment store in `CxTra` is filtered at the read,
+  and a sibling reader that does not see the bound is not restricted.
+  ([#317](https://github.com/vaelii/vaelii/issues/317))
+  [time.md](docs/time.md#reading-a-membership-through-the-values-existence)
+  *Migration:* none.
+
+### Fix: inference
+
+- **A result type of a structural application answers only where the value exists.** A
+  `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible
+  existence factors at the query context's time when `k` is existence-bounded there. The
+  minimal case with a non-reifiable `FirstbornChildFn` reads
+  `(human (FirstbornChildFn Albert))` unknown in a 1890 slice and true in a 1903 slice,
+  in `CxMonad` and `CxUniverse` slices. A result on a non-reifiable function with no
+  bound and an eternal result type still answer. A bound in a deployment context filters
+  the reader that sees it and not a sibling reader.
+  ([#317](https://github.com/vaelii/vaelii/issues/317))
+  [inference.md](docs/inference.md#a-type-an-applications-function-declares),
+  [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
+  *Migration:* none.
+
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
 | Area | Change |

@@ -45,6 +45,7 @@
             [vaelii.impl.disk.backend :as disk]
             [vaelii.impl.disk.durability :as dur]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.feed :as feed]
             [vaelii.impl.fluent :as fluent]
             [vaelii.impl.foreign :as foreign]
@@ -2684,20 +2685,24 @@
   which answers empty, unless the producer would order it below a minted context: then
   it is the `cx/` constant its content names, read in a KB holding those edges
   (`context-nat/unwritten-read`).  A context whose extent is restated in another reads
-  as that one (`kb/context-home`).  The KB carries the reader's time for the time filter
-  (`res/with-reader-times`).  A readable application's arguments are typed first
-  (`checks/check-context-application`).  See docs/context-nat.md."
+  as that one (`kb/context-home`).  The KB carries the reader's time and the existence
+  filter (`res/with-reader-times`, `res/with-existence-filter`) when the store holds an
+  existence mark; a readable application's arguments are typed first.  See docs/context-nat.md."
   [kb ctx]
   (checks/check-context-application kb ctx)
-  (let [k (nat/maybe-reify-context kb ctx false)]
+  (let [k (nat/maybe-reify-context kb ctx false)
+        time-filter? (res/time-filter-active? kb)
+        marks? (existence/existence-marks-stored? kb)]
     (let [[c read-kb] (or (when (and (= nat-read/no-match k)
                                      (not-any? #(nat-read/reifiable-ground-nat? kb %) (rest ctx)))
                             (context-nat/unwritten-read kb (apply list ctx)))
                           [(or (kb/context-home kb k) k) kb])]
-      [c (if (res/time-filter-active? kb)
+      [c (cond-> read-kb
+           (or time-filter? marks?)
            (res/with-reader-times
-             read-kb c (binding [res/*time-filter* false] (vec (provers/cx-time-of kb ctx ctx))))
-           read-kb)])))
+             c (binding [res/*time-filter* false] (vec (provers/cx-time-of kb ctx ctx))))
+           time-filter? (res/with-time-filter)
+           marks? (res/with-existence-filter (existence/read-filter)))])))
 
 (defn- ist-goal
   "`[goal context kb]` for a read whose goal may be an `(ist Ctx S)`: the sentence to ask,
