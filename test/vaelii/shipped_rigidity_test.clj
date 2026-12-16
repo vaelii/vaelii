@@ -10,6 +10,7 @@
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.call-cap :as call-cap]
+            [vaelii.impl.checks :as checks]
             [vaelii.impl.predall :as predall]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.quasiquote :as qq]
@@ -429,6 +430,24 @@
                  computer_program]
                'CxTra)
   (all-of-kind kb 'time_varying_relation '[seat construct] 'CxTra))
+
+(tu/deftest-kb digital-artifacts-are-existence-bounded-and-separated-from-sempiternal
+  ;; A digital artifact exists from its creation to its deletion; CxTra states its
+  ;; separation from sempiternal, which its kinds inherit and information does not.
+  (let [kinds '[digital_artifact media_resource image video forge_repository
+                pull_request discord_message]]
+    (is (true? (v/disjoint? kb 'digital_artifact 'sempiternal 'CxTra)))
+    (doseq [k kinds]
+      (is (v/genl? kb k 'digital_artifact 'CxTra) (str k " is a digital artifact"))
+      (is (true? (v/disjoint? kb k 'sempiternal 'CxTra))
+          (str k " is disjoint from sempiternal"))
+      (is (= #{1} (checks/existence-bounded-positions kb k 'CxTra))
+          (str k " is existence-bounded at position 1")))
+    (doseq [k '[information tool_receipt conceptual_work]]
+      (is (false? (v/disjoint? kb k 'sempiternal 'CxTra))
+          (str k " is not separated from sempiternal"))
+      (is (= #{} (checks/existence-bounded-positions kb k 'CxTra))
+          (str k " is not existence-bounded")))))
 
 (tu/deftest-kb rigidity-transfers-between-a-relation-and-its-proper-reading-only-where-sound
   ;; (properCounterpart P Q): Q holds of x and y exactly when P does and P of y and x

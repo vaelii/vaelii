@@ -75,7 +75,7 @@
 3	8	src/vaelii/impl/budget.clj
 32	64	src/vaelii/impl/caches.clj
 23	2	src/vaelii/impl/capabilities.clj
-37	401	src/vaelii/impl/chain.clj
+36	401	src/vaelii/impl/chain.clj
 265	357	src/vaelii/impl/checks.clj
 7	22	src/vaelii/impl/clashes.clj
 57	53	src/vaelii/impl/columnar.clj
@@ -121,7 +121,7 @@
 2	7	src/vaelii/impl/io/text.clj
 46	9	src/vaelii/impl/io/thaw.clj
 16	9	src/vaelii/impl/jtms_protocol.clj
-0	265	src/vaelii/impl/kb.clj
+0	257	src/vaelii/impl/kb.clj
 94	27	src/vaelii/impl/levels.clj
 19	11	src/vaelii/impl/logging.clj
 50	51	src/vaelii/impl/memory.clj

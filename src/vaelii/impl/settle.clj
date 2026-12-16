@@ -957,11 +957,11 @@
 
 (def ^:private owed
   "The keys of `pass-work` a pass applies whatever the blocked set does: the datums whose
-  belief came back, the facts a departed edge owes a re-join, the mints, lifts and merges
-  owed, and the mint placements a
-  `genlCx` edge displaced (`:dropped`, applied by `pass-work` itself), so the pass after
-  a drop drains what the drop queued."
-  [:revived :departed :mnew :dropped])
+  belief came back, the facts a departed edge owes a re-join, the existence bounds a
+  departed bound owes a result-type re-join, the mints, lifts and merges owed, and the
+  mint placements a `genlCx` edge displaced (`:dropped`, applied by `pass-work` itself),
+  so the pass after a drop drains what the drop queued."
+  [:revived :departed :exdep :mnew :dropped])
 
 (defn- owes-nothing?
   "Is every key of `ks` empty in the pass work `w`?"
@@ -1003,6 +1003,7 @@
         _       (post-defeat-moves! kb region negs (:defeats checked))
         _       (when-not *rebuilding?* (special/recheck-route-gains! kb))
         queued  (drain-recheck! kb)
+        exdep   (special/take-existence-departures! kb)
         ;; the targets whose own-context belief a defeat moved with no relabel
         dmoves  (if *rebuilding?* {} (withdrawal-moves kb (defeat-moves kb (set @region))))
         _       (some->> (special/existence-belief-moved kb (into (set (:back dmoves)) (:gone dmoves)))
@@ -1061,7 +1062,8 @@
                  kb (into (or (:surplus wdrawn) (sorted-set))
                           (special/covered-merges kb (:covered moves))))]
     {:region region :queued queued :revived revived :back back :departed departed
-     :mnew mnew :wdrawn wdrawn :dropped dropped :dmoves dmoves}))
+     :mnew mnew :wdrawn wdrawn :dropped dropped :dmoves dmoves
+     :exdep (when-not *rebuilding?* exdep)}))
 
 (defn- guarded-records
   "The records of the rule firings among `cands`: the firings a guard, or a contrary
@@ -1098,7 +1100,7 @@
   released refusals, the revived datums and the mints on one agenda; the departed facts
   silently, as the retraction path's re-join is; and the rules the pass released.
   `asked` takes the mints withdrawn."
-  [kb {:keys [was new wdrawn queued free revived mnew departed aggs over sep]}
+  [kb {:keys [was new wdrawn queued free revived mnew departed aggs over sep exdep]}
    asked]
   ;; read before the sweep, which deletes justifications — and so are the re-joins the
   ;; withdrawn mints' firings owe (`special/withdrawn-edge-seeds`)
@@ -1128,7 +1130,10 @@
       ;; joins over the whole extent, except a rule a separation move alone queued, which
       ;; joins over the types it moved; a rebuild re-chains none (`*rebuilding?*`)
       (when-not *rebuilding?*
-        (let [full (into (set released) (concat (blanket-recheck-rules queued) aggs over swept))]
+        (let [erejoin (when (seq exdep)
+                        (into #{} (mapcat #(chain/result-type-rejoin-handles kb %)) exdep))
+              full    (into (set released)
+                            (concat (blanket-recheck-rules queued) aggs over swept erejoin))]
           (binding [chain/*moved-types* (apply dissoc sep full)]
             (rechain-exception-rules kb (into full (keys sep)))))))))
 
@@ -1151,7 +1156,8 @@
                :drained-by #{#'except-move-seeds #'special/recheck-route-gains!
                              #'special/drain-context-moves! #'reask-seeds}}
    :mints     {:atom reasoning/mint-queues :sparse true
-               :drained-by #{#'released-subsumed #'subsumed-blocks #'special/drain-context-moves!}}
+               :drained-by #{#'released-subsumed #'subsumed-blocks #'special/drain-context-moves!
+                             #'special/take-existence-departures!}}
    :preserved {:atom reasoning/preserved-clashes :drained-by #{#'chain/place-inherited!}}
    :cands     {:atom reasoning/nogood-candidates :sparse true}
    :respell   {:atom reasoning/respell}})

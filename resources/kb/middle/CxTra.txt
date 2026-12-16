@@ -115,6 +115,10 @@
 (positiveExampleComment digital_artifact "a byte stream")
 (positiveExampleComment digital_artifact "a web page")
 (set/monotonic (genl digital_artifact information))
+;; A digital artifact exists from its creation to its deletion, so it is present at no
+;; evaluation time outside its existence.  A digital artifact is intangible, so the
+;; separation from sempiternal that reaches every tangible type does not reach it.
+(set/monotonic (disjoint digital_artifact sempiternal))
 
 (unary_predicate media_resource)
 (comment media_resource "A digital artifact retrievable over a network at a URL.")
