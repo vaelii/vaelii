@@ -948,8 +948,10 @@
 
 (defn- arity-census
   "`{pred n-or-:unbounded}` over every predicate `context` sees declared an arity: an
-  `(arity P n)`, an exact-arity class membership, or `unbounded_arity_predicate`.  A
-  predicate told two different arities is skipped, as `kb/relation-arity` reads it."
+  `(arity P n)`, an exact-arity class membership, `unbounded_arity_predicate`, or an
+  `unbounded_arity` membership of a predicate, whose kind class the inert intersection
+  rule does not conclude.  A predicate told two different arities is skipped, as
+  `kb/relation-arity` reads it."
   [kb context]
   (let [subjects (fn [pattern]
                    (keep (fn [[_ b]]
@@ -960,7 +962,10 @@
         fixed    (distinct (concat (subjects '(arity ?p ?n))
                                    (mapcat #(subjects (list % '?p))
                                            (keys tax/exact-arity-classes))))]
-    (merge (into {} (map (fn [p] [p :unbounded])) (subjects '(unbounded_arity_predicate ?p)))
+    (merge (into {} (map (fn [p] [p :unbounded]))
+                 (concat (subjects '(unbounded_arity_predicate ?p))
+                         (filter #(do (budget/spend!) (kb/isa? kb % 'predicate context))
+                                 (subjects '(unbounded_arity ?p)))))
            (into {} (keep (fn [p]
                             (budget/spend!)
                             (when-let [n (kb/relation-arity kb p)] [p n])))

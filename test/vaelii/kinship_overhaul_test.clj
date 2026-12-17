@@ -181,6 +181,20 @@
             (is (true? (v/believed? kb h)))
             (is (true? (v/ask? kb sentence U)))))))))
 
+(tu/deftest-kb an-input-stated-only-unbounded-arity-gives-its-reading-the-unbounded-kind
+  ;; The copy rules read their input's unbounded_arity policy, and the intersection of
+  ;; unbounded_arity and predicate is inert, so an input stated (unbounded_arity P) alone
+  ;; still gives its reading the kind class.
+  (doseq [[constructor version] [[genetic 'geneticVersionOf] [chosen 'chosenVersionOf]]]
+    (tu/with-terms [herdOf]
+      (doseq [sentence [(list 'unbounded_arity herdOf)
+                        (list version herdOf (constructor herdOf))]]
+        (v/assert kb sentence U {:strength :monotonic}))
+      (is (not (v/ask? kb (list 'unbounded_arity_predicate herdOf) U))
+          "the input itself is not concluded unbounded_arity_predicate")
+      (is (derived-only? kb (list 'unbounded_arity_predicate (constructor herdOf)))
+          (pr-str (list version herdOf (constructor herdOf)))))))
+
 (tu/deftest-kb contradictory-qualified-metadata-is-not-hidden-by-review-records
   (doseq [[sentence violation] [['(arity (GeneticKinFn siblingOf) 1) :functional]
                                 ['(unary_predicate (GeneticKinFn siblingOf)) :disjoint]]]

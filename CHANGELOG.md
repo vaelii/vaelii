@@ -110,7 +110,8 @@ it — `git show v0.16.0:CHANGELOG.md`.
   as inert intersections, so a relation that is `unbounded_arity` and a `predicate` or a
   `function` is not concluded a member of the kind class. For each such candidate term
   the pass reports `{:term :kind :class}`, and it asserts nothing. `describe` leaves the
-  kind class out of a term's kind block whether or not it is stated.
+  kind class out of a term's kind block whether or not it is stated. The `:missing-arg`
+  census reads an `unbounded_arity` predicate as it reads an `unbounded_arity_predicate`.
   [integrity.md](docs/integrity.md#what-an-unstated-unbounded-kind-finding-means)
   *Migration:* none.
 

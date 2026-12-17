@@ -1326,8 +1326,9 @@ still reported from a context that sees both.
 
 Every argument position of a predicate should say what fills it. `:missing-arg` reads every
 predicate the audit context sees declared an arity, through an `(arity P n)`, an
-exact-arity class such as `binary_predicate`, or `unbounded_arity_predicate`, and reports
-`{:predicate P :arity n|:variable :missing [k ... :rest]}` for the positions no declaration
+exact-arity class such as `binary_predicate`, `unbounded_arity_predicate`, or an
+`unbounded_arity` membership, and reports
+`{:predicate P :arity n|:unbounded :missing [k ... :rest]}` for the positions no declaration
 types:
 
 - **What types a position.** An `arg`, `genlArg` or `quotedArg` at that position, an

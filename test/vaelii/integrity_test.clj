@@ -1646,6 +1646,18 @@
           "each untyped position, and an unbounded-arity tail no rest form covers")
       (is (= before (state-snapshot kb)) "the audit declares nothing"))))
 
+(tu/deftest-kb an-unbounded-predicate-without-its-kind-class-is-censused-for-missing-args
+  ;; The intersection of unbounded_arity and predicate is inert, so the census reads an
+  ;; unbounded_arity predicate whose kind class is not stated as well.
+  (tu/with-terms [flockRel]
+    (v/assert kb (list 'unbounded_arity flockRel) 'CxUniverse)
+    (v/assert kb (list 'predicate flockRel) 'CxUniverse)
+    (v/assert kb (list 'arityMin flockRel 2) 'CxUniverse)
+    (v/assert kb (list 'arg flockRel 1 'thing) 'CxUniverse)
+    (is (= [[flockRel [2 :rest]]]
+           (filter (comp #{flockRel} first)
+                   (shown-missing (v/kb-integrity kb #{} 'CxUniverse {:categories #{:missing-arg}})))))))
+
 (tu/deftest-kb a-position-typed-by-any-declaration-form-is-not-reported
   (tu/with-terms [typedRel subRel herdRel placed_kind]
     (v/assert kb (list 'binary_predicate typedRel) 'CxUniverse)
