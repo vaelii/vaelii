@@ -59,12 +59,23 @@
 
 (defonce ^:private skipped (atom #{}))
 
+(defonce ^:private open-vars
+  ;; Each test var a verdict reporter has open, to how many of its frames are open, over
+  ;; every install: `skip!` marks only these, so a run without the reporter marks nothing.
+  (atom {}))
+
+(defn- opened! [v] (swap! open-vars update v (fnil inc 0)))
+
+(defn- closed! [v]
+  (swap! open-vars (fn [m] (let [n (dec (long (get m v 0)))] (if (pos? n) (assoc m v n) (dissoc m v))))))
+
 (defn skip!
   "Mark test var `v` skipped: its verdict reads `skip` unless it also failed.
   `vaelii.test-util/with-requirement` calls it when the requirement is not met, since a
-  skipped body asserts nothing and would otherwise read `pass`.  Does nothing without a var."
+  skipped body asserts nothing and would otherwise read `pass`.  Does nothing without a
+  var, or for a var no verdict reporter has open."
   [v]
-  (when (var? v) (swap! skipped conj v))
+  (when (and (var? v) (contains? @open-vars v)) (swap! skipped conj v))
   nil)
 
 (defn- tally
@@ -91,49 +102,64 @@
   began under, tallied to the next var or its namespace's end, so an `:each` fixture's
   failure after the body counts against that test.  The time runs from `:begin-test-var`
   to `:end-test-var`.  A failure no var carries, a `:once` fixture's, prints
-  `<ns>/fixtures` with 0 ms.  A run killed before the summary prints no `TESTVERDICT-END`."
+  `<ns>/fixtures` with 0 ms.  A run killed before the summary prints no `TESTVERDICT-END`.
+
+  A test that calls another test var as a function, as a `deftest` var's value runs it,
+  opens a frame inside its own: the inner var prints its line at its own
+  `:end-test-var`, and the outer one keeps its time and its later assertions.  The inner
+  var's assertions count toward the outer one too, since the outer test made them."
   []
   (let [begin      (get-method t/report :begin-test-var)
         end        (get-method t/report :end-test-var)
         end-ns     (get-method t/report :end-test-ns)
         summary    (get-method t/report :summary)
-        open       (atom nil)
+        frames     (atom [])                ; the open frames, outermost first
         var-in-ns? (atom false)
         nss        (atom 0)
-        close!     (fn []
-                     (when-let [{:keys [v counters from start ms]} @open]
-                       (reset! open nil)
+        pop!       (fn []
+                     (let [{:keys [v counters from start ms]} (peek @frames)]
+                       (swap! frames pop)
+                       (closed! v)
                        (let [skip? (contains? @skipped v)]
                          (swap! skipped disj v)
                          (emit! (format "TESTVERDICT\t%s\t%s\t%d" (symbol v)
                                         (outcome from (tally counters) skip?)
                                         (long (or ms (ms-since start))))))))
+        ;; A frame whose var has ended stays open for its `:each` fixtures, to the next
+        ;; begin; only the outermost frame can, since an inner one closes at its end.
+        close-ended! #(while (:ms (peek @frames)) (pop!))
+        close-all!   #(while (seq @frames) (pop!))
         fixtures!  (fn [ns counts]
                      (emit! (format "TESTVERDICT\t%s/fixtures\t%s\t0" (ns-name ns)
                                     (outcome [0 0] counts false))))]
     (defmethod t/report :begin-test-var [m]
-      (close!)
+      (close-ended!)
       (when begin (begin m))
-      (let [c (tally t/*report-counters*)]
+      (let [c (tally t/*report-counters*)
+            v (:var m)]
         (when-not @var-in-ns?
           (reset! var-in-ns? true)
-          (when (not= [0 0] c) (fixtures! (:ns (meta (:var m))) c)))
-        (reset! open {:v (:var m) :counters t/*report-counters* :from c :start (System/nanoTime)})))
+          (when (not= [0 0] c) (fixtures! (:ns (meta v)) c)))
+        (opened! v)
+        (swap! frames conj {:v v :counters t/*report-counters* :from c :start (System/nanoTime)})))
     (defmethod t/report :end-test-var [m]
       (when end (end m))
-      (when (= (:var m) (:v @open))
-        (swap! open #(assoc % :ms (ms-since (:start %))))))
+      (let [top (peek @frames)]
+        (when (and (= (:var m) (:v top)) (not (:ms top)))
+          (swap! frames #(conj (pop %) (assoc top :ms (ms-since (:start top)))))
+          (when (< 1 (count @frames)) (pop!)))))
     (defmethod t/report :end-test-ns [m]
       (let [counters t/*report-counters*
-            last-c   (:counters @open)]
-        (close!)
+            last-c   (:counters (peek @frames))]
+        (close-all!)
         (when (and (not (identical? counters last-c)) (not= [0 0] (tally counters)))
           (fixtures! (:ns m) (tally counters)))
         (reset! var-in-ns? false)
+        (reset! skipped #{})
         (swap! nss inc))
       (when end-ns (end-ns m)))
     (defmethod t/report :summary [m]
-      (close!)
+      (close-all!)
       (when summary (summary m))
       (emit! (format "TESTVERDICT-END\t%d" @nss))))
   :installed)

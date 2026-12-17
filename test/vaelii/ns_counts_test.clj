@@ -55,7 +55,7 @@
 
 (def ^:private synthetic-nss
   '[vaelii.ns-counts-test.a vaelii.ns-counts-test.b vaelii.ns-counts-test.c
-    vaelii.ns-counts-test.d])
+    vaelii.ns-counts-test.d vaelii.ns-counts-test.e])
 
 (t/use-fixtures :each
   (fn [f]
@@ -154,3 +154,29 @@
     (is (= ["vaelii.ns-counts-test.d/ran\tpass" "vaelii.ns-counts-test.d/fixtures\terror"]
            (map #(str/join "\t" (subvec (fields %) 1 3)) lines))
         "the test that ran keeps its pass; the error is the fixture's")))
+
+(deftest a-test-called-from-another-test-keeps-both-verdicts-apart
+  ;; `outer` calls `inner` as a function, as a `deftest` var's value runs it, then fails
+  ;; after the call: the failure and the time after the call are `outer`'s.
+  (let [inner (promise)
+        n     (make-ns! 'vaelii.ns-counts-test.e
+                        {"inner" pass!
+                         "outer" #(do (@@inner) (Thread/sleep 30) (is (= 1 2)))})
+        _     (deliver inner (ns-resolve n 'inner))
+        _     (alter-var-root @inner (constantly #(t/test-var @inner)))
+        lines (:lines (run true #(t/run-tests n)))
+        ids   (for [l lines :let [[tag id outcome ms] (fields l)] :when (= tag "TESTVERDICT")]
+                [id outcome (parse-long ms)])
+        outer (filter #(= "vaelii.ns-counts-test.e/outer" (first %)) ids)]
+    (is (= 1 (count outer)) (pr-str ids))
+    (is (= "fail" (second (first outer))) (pr-str ids))
+    (is (<= 30 (nth (first outer) 2) 10000) (pr-str ids))
+    (is (= [["vaelii.ns-counts-test.e/inner" "pass"] ["vaelii.ns-counts-test.e/inner" "pass"]]
+           (for [[id outcome] ids :when (str/ends-with? id "/inner")] [id outcome]))
+        "inner reports once for its own run and once for the call, and passes both times")))
+
+(deftest skip-marks-nothing-without-the-reporter
+  (try (ns-counts/skip! #'inc)
+       (is (not (contains? @@#'ns-counts/skipped #'inc))
+           "no verdict reporter has #'inc open, so nothing would clear the mark")
+       (finally (swap! @#'ns-counts/skipped disj #'inc))))
