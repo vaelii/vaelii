@@ -968,6 +968,11 @@ remote shell. See [`.github/SECURITY.md`](.github/SECURITY.md).
 - **Run `lein gate` before pushing** (§1.1), plus `lein test-matrix` if you touched
   storage, the index, records, recovery, overlay, inference, the TMS or retrieval, and
   `lein gate --all` when `lein gate` prints "slow owed".
+- **Iterate as a draft, then mark it ready.** A draft pull request asks nobody for
+  review. On a draft, the `draft-memory` and `draft-disk` checks run first the tests
+  the test history (§5) says have failed before, so a regression among them shows in
+  minutes. The full suite still runs on every push. Mark the pull request ready for
+  review when you want the full gate judged and the change reviewed.
 - **A red `weights` check names a namespace your change made slower.** The check
   compares each namespace's time on CI with `develop`'s, after the runner's speed is
   accounted for. It fails a namespace that took 2x or more of the expected time and 60 s
