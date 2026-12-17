@@ -47,11 +47,7 @@
   (let [orig (get-method t/report :end-test-ns)]
     (defmethod t/report :end-test-ns [m]
       (when orig (orig m))
-      ;; The counter is read as-is, never diffed against the previous namespace.
-      ;; Leiningen rebinds `*report-counters*` per namespace, so what is in it here is
-      ;; already this namespace's own tally — diffing it against the one before produced
-      ;; alternating positives and negatives that paired off to nothing, which is what
-      ;; a difference of two unrelated refs looks like.
+      ;; Read as-is, never diffed: Leiningen rebinds it per namespace.
       (emit! (format "NSCOUNT\t%s\t%d"
                      (ns-name (:ns m))
                      (assertions (when t/*report-counters* @t/*report-counters*))))))
@@ -60,8 +56,7 @@
 (defonce ^:private skipped (atom #{}))
 
 (defonce ^:private open-vars
-  ;; Each test var a verdict reporter has open, to how many of its frames are open, over
-  ;; every install: `skip!` marks only these, so a run without the reporter marks nothing.
+  ;; Each test var a verdict reporter has open, to its open frames: what `skip!` marks.
   (atom {}))
 
 (defn- opened! [v] (swap! open-vars update v (fnil inc 0)))
@@ -96,18 +91,13 @@
   (quot (- (System/nanoTime) start) 1000000))
 
 (defn install-verdicts!
-  "Make each test var print `TESTVERDICT <ns/name> <outcome> <ms>`, tab-separated, and the
-  run end with `TESTVERDICT-END <namespaces>` at clojure.test's `:summary`.  The outcome
-  is `error`, else `fail`, else `skip` (`skip!`), else `pass`, from the counters the var
-  began under, tallied to the next var or its namespace's end, so an `:each` fixture's
-  failure after the body counts against that test.  The time runs from `:begin-test-var`
-  to `:end-test-var`.  A failure no var carries, a `:once` fixture's, prints
-  `<ns>/fixtures` with 0 ms.  A run killed before the summary prints no `TESTVERDICT-END`.
-
-  A test can call another test var as a function, as a `deftest` var's value runs it.
-  That opens a frame inside its own.  The inner var prints its line at its own
-  `:end-test-var`, and the outer one keeps its time and its later assertions.  The inner
-  var's assertions count toward the outer one too, since the outer test made them."
+  "Make each test var print `TESTVERDICT <ns/name> <outcome> <ms>`, tab-separated, and
+  the run end with `TESTVERDICT-END <namespaces>` at clojure.test's `:summary`.  The
+  outcome is `error`, else `fail`, else `skip` (`skip!`), else `pass`, over the var's
+  assertions, its `:each` fixtures' and any test var it calls.  The time runs from
+  `:begin-test-var` to `:end-test-var`.  A failure no var carries, a `:once` fixture's,
+  prints `<ns>/fixtures` with 0 ms.  A run killed before the summary prints no
+  `TESTVERDICT-END`.  How nested calls and fixtures are tallied: docs/operations.md."
   []
   (let [begin      (get-method t/report :begin-test-var)
         end        (get-method t/report :end-test-var)
@@ -125,8 +115,7 @@
                          (emit! (format "TESTVERDICT\t%s\t%s\t%d" (symbol v)
                                         (outcome from (tally counters) skip?)
                                         (long (or ms (ms-since start))))))))
-        ;; A frame whose var has ended stays open for its `:each` fixtures, to the next
-        ;; begin; only the outermost frame can, since an inner one closes at its end.
+        ;; An ended outermost frame stays open for its `:each` fixtures, to the next begin.
         close-ended! #(while (:ms (peek @frames)) (pop!))
         close-all!   #(while (seq @frames) (pop!))
         fixtures!  (fn [ns counts]

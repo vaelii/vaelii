@@ -1651,6 +1651,20 @@ has. A few names outside the net, named as such, is a better trade than a test t
 parses shell. The scripts also honour `NO_COLOR`, `CI` and `TERM` — conventions, read as
 inputs to the colour decision and not knobs of this project's.
 
+**How the count and verdict lines tally.** An `NSCOUNT` line reads `clojure.test`'s
+counter as it stands at the namespace's end, never diffed against the namespace before.
+Leiningen rebinds `*report-counters*` per namespace, so the counter already holds that
+namespace's own tally. A diff of two unrelated refs gives alternating positives and
+negatives that pair off to nothing. A `TESTVERDICT` line tallies from the counters its
+var began under to the next var's begin or its namespace's end. So an `:each` fixture's
+failure after the body counts against that test, while its time stops at
+`:end-test-var`. A test can call another test var as a function, as a `deftest` var's
+value runs it, which opens a frame inside its own. The inner var prints its line at its
+own `:end-test-var`, and the outer one keeps its time and its later assertions. The
+inner var's assertions count toward the outer one too, since the outer test made them.
+`skip!` marks only a var a verdict reporter has open, so a run without the reporter
+marks nothing.
+
 ### Bench
 
 | Switch | Read at | Legal values | Default | What it decides |
