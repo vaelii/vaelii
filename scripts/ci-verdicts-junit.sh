@@ -12,8 +12,11 @@
 #   TESTVERDICT-EXIT <lein's exit status> <shard> <shard count>
 #
 # This script writes the leg's lines to <out.xml>: one `<testsuite>` per namespace, and
-# one `<testcase>` per verdict line with its time in seconds.  A `<failure/>`, `<error/>`
-# or `<skipped/>` child gives the outcome.  The script prints `full` or `partial` on
+# one `<testcase>` per test with its time in seconds.  A `<failure/>`, `<error/>` or
+# `<skipped/>` child gives the outcome.  A test with several verdict lines, one that
+# every shard runs or one another test calls, is one case: greenshift ingest sums the
+# times of a repeated case, so the case takes the median time (the lower middle one for
+# an even count) and the most severe outcome in ingest's order: fail, error, pass, skip.  The script prints `full` or `partial` on
 # stdout, which says whether `greenshift ingest` gets `--partial`.  The leg is partial when
 #
 #   - a shard of the count has no file: its job timed out or failed before the suite;
@@ -55,11 +58,17 @@ LC_ALL=C awk -F '\t' -v leg="$leg" -v out="$out" -v apos="'" '
   function why(s) { printf "ci-verdicts-junit: %s: %s\n", leg, s > "/dev/stderr"; partial = 1 }
   function done_file() {
     if (file == "") return
-    if (!has_exit) why(file " has no TESTVERDICT-EXIT line")
+    if (!has_exit) {
+      why(file " has no TESTVERDICT-EXIT line")
+      # The shard still wrote a file: its number is in the name, verdicts-<leg>-<shard>.tsv.
+      n = file; sub(/\.tsv$/, "", n); sub(/.*-/, "", n)
+      if (n ~ /^[0-9]+$/) seen[n + 0] = 1
+    }
     if (!has_end)  why(file " has no TESTVERDICT-END line")
     if (has_exit && rc != 0 && !bad)
       why(file ": lein test exited " rc " with no failure or error recorded")
   }
+  BEGIN { severity["skip"] = 1; severity["pass"] = 2; severity["error"] = 3; severity["fail"] = 4 }
   FNR == 1 { done_file(); file = FILENAME; has_exit = 0; has_end = 0; bad = 0; rc = "" }
   $1 == "TESTVERDICT-END" { has_end = 1; next }
   $1 == "TESTVERDICT-EXIT" && NF == 4 {
@@ -73,19 +82,41 @@ LC_ALL=C awk -F '\t' -v leg="$leg" -v out="$out" -v apos="'" '
     i = index($2, "/")
     if (i < 2) next
     ns = substr($2, 1, i - 1); name = substr($2, i + 1)
-    if (!(ns in tests)) order[++nns] = ns
-    tests[ns]++; ms[ns] += $4
-    if ($3 == "fail")  { failures[ns]++; bad = 1; body = "<failure/>" }
-    else if ($3 == "error") { errors[ns]++; bad = 1; body = "<error/>" }
-    else if ($3 == "skip")  { skipped[ns]++; body = "<skipped/>" }
-    else body = ""
-    cases[ns] = cases[ns] sprintf("    <testcase classname=\"%s\" name=\"%s\" time=\"%s\">%s</testcase>\n",
-                                  esc(ns), esc(name), secs($4), body)
+    if ($3 == "fail" || $3 == "error") bad = 1
+    if (!(ns in nk)) order[++nns] = ns
+    k = ns SUBSEP name
+    if (!(k in runs)) { names[ns, ++nk[ns]] = name; rank[k] = 0 }
+    dur[k, ++runs[k]] = $4 + 0
+    if (severity[$3] > rank[k]) { rank[k] = severity[$3]; outcome[k] = $3 }
     next
+  }
+  # The middle of the case times, the lower of the two middles for an even count.
+  function median(k,    n, i, j, x, d) {
+    n = runs[k]
+    for (i = 1; i <= n; i++) d[i] = dur[k, i]
+    for (i = 2; i <= n; i++) {
+      x = d[i]
+      for (j = i - 1; j >= 1 && d[j] > x; j--) d[j + 1] = d[j]
+      d[j + 1] = x
+    }
+    return d[int((n + 1) / 2)]
   }
   END {
     done_file()
     for (s = 1; s <= of; s++) if (!(s in seen)) why("shard " s " of " of " has no verdict file")
+    for (k = 1; k <= nns; k++) {
+      ns = order[k]
+      for (j = 1; j <= nk[ns]; j++) {
+        name = names[ns, j]; c = ns SUBSEP name; t = median(c); o = outcome[c]
+        tests[ns]++; ms[ns] += t
+        if (o == "fail")       { failures[ns]++; body = "<failure/>" }
+        else if (o == "error") { errors[ns]++;   body = "<error/>" }
+        else if (o == "skip")  { skipped[ns]++;  body = "<skipped/>" }
+        else body = ""
+        cases[ns] = cases[ns] sprintf("    <testcase classname=\"%s\" name=\"%s\" time=\"%s\">%s</testcase>\n",
+                                      esc(ns), esc(name), secs(t), body)
+      }
+    }
     printf "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n" > out
     for (k = 1; k <= nns; k++) {
       ns = order[k]

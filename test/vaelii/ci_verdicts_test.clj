@@ -161,3 +161,38 @@
       (is (= {:name "t.b-test" :tests "1" :failures "0" :errors "1" :skipped "0" :time "0.000"}
              (:attrs b)))
       (is (every? #(= (get-in % [:attrs :classname]) (get-in a [:attrs :name])) (:content a))))))
+
+(deftest a-test-in-several-shards-is-one-case-with-its-worst-outcome-and-median-time
+  (with-bash
+    (let [shard (fn [outcome ms & more]
+                  (exits (if (#{"fail"} outcome) 1 0)
+                         (concat [(str "TESTVERDICT\tt.s-test/shared\t" outcome "\t" ms)]
+                                 more [end])))
+          {:keys [mark err xml]} (convert 3 {1 (shard "pass" 21000 "TESTVERDICT\tt.a-test/one\tpass\t5")
+                                             2 (shard "fail" 33000)
+                                             3 (shard "pass" 25000)})
+          [s a] (:content xml)]
+      (is (= "full" mark) err)
+      (is (= [["t.s-test" "shared" "failure" "25.000"] ["t.a-test" "one" "pass" "0.005"]]
+             (cases xml))
+          "the failure wins over the passes, and the time is the middle run's, not the sum")
+      (is (= {:name "t.s-test" :tests "1" :failures "1" :errors "0" :skipped "0" :time "25.000"}
+             (:attrs s)))
+      (is (= "1" (get-in a [:attrs :tests])))
+      (testing "an even count takes the lower of the two middle times; a pass outranks a skip"
+        (let [{:keys [xml]} (convert 2 {1 (shard "skip" 40) 2 (shard "pass" 60)})]
+          (is (= [["t.s-test" "shared" "pass" "0.040"]] (cases xml))))))))
+
+(deftest a-file-with-no-exit-status-still-claims-its-shard
+  (with-bash
+    (let [dir (.toFile (Files/createTempDirectory "vaelii-ci-verdicts-" (into-array FileAttribute [])))
+          report (io/file dir "junit.xml")]
+      (try (spit (io/file dir "verdicts-memory-1.tsv")
+                 (str (str/join "\n" (concat (passes 2) [end (trailer 0 1 2)])) "\n"))
+           (spit (io/file dir "verdicts-memory-2.tsv") (str (str/join "\n" (passes "t.b-test" 2)) "\n"))
+           (let [{:keys [out err]} (shell/sh tu/bash (tu/posix-path "scripts/ci-verdicts-junit.sh")
+                                             "memory" (tu/posix-path dir) (tu/posix-path report))]
+             (is (= "partial" (str/trim out)))
+             (is (str/includes? err "verdicts-memory-2.tsv has no TESTVERDICT-EXIT line") err)
+             (is (not (str/includes? err "has no verdict file")) err))
+           (finally (doseq [^File x (reverse (file-seq dir))] (.delete x)))))))

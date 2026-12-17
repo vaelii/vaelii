@@ -110,11 +110,14 @@ it — `git show v0.16.0:CHANGELOG.md`.
   the `history` job of `.github/workflows/test.yml` ingests each leg's lines as a
   greenshift run and publishes it to `refs/greenshift/history`. A leg with a shard
   missing, a JVM that stopped before the last namespace, or a nonzero exit with no
-  failure recorded goes in as a partial run. The suite still runs once per leg.
+  failure recorded goes in as a partial run. A test with more than one verdict line in a
+  leg goes in once, with its median time and its most severe outcome. The suite still
+  runs once per leg.
 - **`VAELII_TEST_VERDICTS` prints the outcome and the time of each test, and a closing
   line.** A verdict line reads `TESTVERDICT <ns/name> <outcome> <ms>`, the outcome `pass`,
   `fail`, `error` or `skip`. A `:once` fixture's failure prints a `<ns>/fixtures` line, and
-  `TESTVERDICT-END <namespaces>` follows the last namespace.
+  `TESTVERDICT-END <namespaces>` follows the last namespace. `lein test-red` lists a
+  skipped red test apart from the passing ones and exits 2.
 
 ## 0.37.0 — 2026-12-13 — "every situation can be a cause, time points and temporal defeats, `diachronicallyDisjoint`, argument-type checks on context applications, the Provers page"
 
