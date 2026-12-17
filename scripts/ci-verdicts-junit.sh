@@ -13,10 +13,11 @@
 #
 # This script writes the leg's lines to <out.xml>: one `<testsuite>` per namespace, and
 # one `<testcase>` per test with its time in seconds.  A `<failure/>`, `<error/>` or
-# `<skipped/>` child gives the outcome.  A test with several verdict lines, one that
-# every shard runs or one another test calls, is one case: greenshift ingest sums the
-# times of a repeated case, so the case takes the median time (the lower middle one for
-# an even count) and the most severe outcome in ingest's order: fail, error, pass, skip.  The script prints `full` or `partial` on
+# `<skipped/>` child gives the outcome.  A test with several verdict lines is one case.
+# That happens when every shard runs the test, or when another test calls it.
+# greenshift ingest sums the times of a repeated case.  So the case takes the median
+# time, the lower middle one for an even count.  It takes the most severe outcome in
+# ingest's order: fail, error, pass, skip.  The script prints `full` or `partial` on
 # stdout, which says whether `greenshift ingest` gets `--partial`.  The leg is partial when
 #
 #   - a shard of the count has no file: its job timed out or failed before the suite;

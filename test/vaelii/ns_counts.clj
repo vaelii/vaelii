@@ -104,8 +104,8 @@
   to `:end-test-var`.  A failure no var carries, a `:once` fixture's, prints
   `<ns>/fixtures` with 0 ms.  A run killed before the summary prints no `TESTVERDICT-END`.
 
-  A test that calls another test var as a function, as a `deftest` var's value runs it,
-  opens a frame inside its own: the inner var prints its line at its own
+  A test can call another test var as a function, as a `deftest` var's value runs it.
+  That opens a frame inside its own.  The inner var prints its line at its own
   `:end-test-var`, and the outer one keeps its time and its later assertions.  The inner
   var's assertions count toward the outer one too, since the outer test made them."
   []
