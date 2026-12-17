@@ -713,7 +713,8 @@ jobs:
   #   saved as pending, into the ref and publishes it; on main it saves each run as
   #   pending history, under a ref of its own, for the default branch's next publish.
   #
-  # A missing artifact warns and never fails the job. A default-branch publish that
+  # A missing artifact or a leg that fails to convert or ingest warns and never fails
+  # the job, and the stores that were recorded still upload. A default-branch publish that
   # loses the race to update the history every time fails the publish job: re-run it
   # to publish that run.
   #
@@ -787,11 +788,18 @@ jobs:
             fi
             partial=()
             if [ "$mark" = partial ]; then partial=(--partial); fi
+            # One leg's failed ingest leaves the other leg's store to upload.
+            rc=0
             "$RUNNER_TEMP/greenshift" ingest "target/ci/junit-$leg.xml" --db ".greenshift/history-$leg.sqlite" \
-              --commit "$GITHUB_SHA" --source "lein-$leg" "${partial[@]}"
+              --commit "$GITHUB_SHA" --source "lein-$leg" "${partial[@]}" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::$leg verdicts not recorded (greenshift ingest exited $rc)"
+              rm -f ".greenshift/history-$leg.sqlite"
+            fi
           done
 
       - name: Upload the recorded runs
+        if: ${{ always() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
