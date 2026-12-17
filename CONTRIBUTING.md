@@ -864,6 +864,14 @@ line of new logic is either hit by a test or has been visibly reviewed for corre
 in the diff". Pull requests adding non-trivial logic without tests may be asked to add
 them before merge.
 
+**Test history.** Every push to `main` or `develop` records each test's outcome and time,
+per leg, as [greenshift](https://github.com/paceheart/greenshift) history at
+`refs/greenshift/history`: the `history` job of `.github/workflows/test.yml` reads the
+verdict lines the CI shards print, and runs no test of its own. `greenshift history
+restore --remote https://github.com/vaelii/vaelii.git` copies it to a local store, which
+`greenshift select`, `plan` and `run lein` read. `lein test :greenshift` is the selector
+`greenshift run lein` drives.
+
 ## 6. The reload loop
 
 Edit a source file, then at the `lein browser` prompt:

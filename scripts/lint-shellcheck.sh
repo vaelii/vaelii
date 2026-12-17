@@ -38,6 +38,7 @@ SCRIPTS=(
   scripts/asp-namespaces.sh
   scripts/ci-perf-plan.sh
   scripts/ci-shard.sh
+  scripts/ci-verdicts-junit.sh
   scripts/ci-weights.sh
   scripts/check-breaking-siblings.sh
   scripts/coverage.sh

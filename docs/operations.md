@@ -1604,7 +1604,7 @@ CI sets these too; nothing in a deployment does.
 | `VAELII_FULL_KB_WORK` | `scripts/test-full-kb.sh:0+` | a directory on the same volume as KB-DIR | `testbench/full-kb` | Where `lein test-full-kb` puts each run's clone of KB-DIR, deleted after the run. Outside `target/`, so a `lein clean` during a run does not delete the KB the test JVM has open. KB-DIR itself is what the run upgrades. The clone is an APFS clone, so another volume turns it into a full copy. The script's `VAELII_HEAP` default is `44g`. |
 | `VAELII_TEST_LOG_LEVEL` | `project.clj:130+` | `error` `warn` `info` `debug` `trace`; blank is unset | `error` | The floor the `:test` profile installs the engine's logging at, through `set-log-level` itself. |
 | `VAELII_TEST_NS_COUNTS` | `project.clj:150+` | the boolean vocabulary | `false` | Prints one `NSCOUNT <namespace> <assertions>` line per test namespace. Two runs diffed name the namespace whose count moved, which is what `test-backends.sh`'s assertion-count check cannot say on its own. |
-| `VAELII_TEST_VERDICTS` | `project.clj:150+` | the boolean vocabulary | `false` | Prints one `TESTVERDICT <ns/name> pass\|fail` line per test var. `lein test-red` sets it and fails on a `^:red` test that passes. |
+| `VAELII_TEST_VERDICTS` | `project.clj:150+` | the boolean vocabulary | `false` | Prints one `TESTVERDICT <ns/name> <outcome> <ms>` line per test var, the outcome `pass`, `fail`, `error` or `skip`, and one `TESTVERDICT-END <namespaces>` line once the run is over. `lein test-red` sets it and fails on a `^:red` test that passes. The `memory` and `disk-log` CI shards set it, and test.yml's `history` job records the lines. |
 | `VAELII_TEST_NS_REPEAT` | `project.clj:150+` | a whole number from 1 to 100 | `1` | Runs each test namespace that many times in a row in the one JVM. CI's `weights` rerun sets it to 3 (`scripts/lib/ns-timings.sh`). |
 | `VAELII_SETTLE_HOUR` | `test/vaelii/settle_hour_test.clj:0+` | `1` or unset | unset (the settle test prints that it skipped) | Runs `settle-of-the-full-kb-within-an-hour`, the `^:full-kb` test that opens `VAELII_FULL_KB_DIR` without belief, settles it with `settle-record-edits!`, prints each phase's minutes and fails past 60. Opt-in beyond the selector because `full_kb_test` opens the same clone with belief and two full-size KBs do not fit one heap: `VAELII_SETTLE_HOUR=1 lein test-full-kb <store> :only vaelii.settle-hour-test`. A postgres store is refused. |
 | `VAELII_SETTLE_REMOVE` | `test/vaelii/settle_hour_test.clj:0+` | a count | `0` | How many stored premises the settle test removes through `edit-records!` before it settles, so the sweep has seeds. |
@@ -1650,6 +1650,20 @@ pattern, and `${GATE_JOBS}` is indistinguishable from every local variable the s
 has. A few names outside the net, named as such, is a better trade than a test that
 parses shell. The scripts also honour `NO_COLOR`, `CI` and `TERM` — conventions, read as
 inputs to the colour decision and not knobs of this project's.
+
+**How the count and verdict lines tally.** An `NSCOUNT` line reads `clojure.test`'s
+counter as it stands at the namespace's end, never diffed against the namespace before.
+Leiningen rebinds `*report-counters*` per namespace, so the counter already holds that
+namespace's own tally. A diff of two unrelated refs gives alternating positives and
+negatives that pair off to nothing. A `TESTVERDICT` line tallies from the counters its
+var began under to the next var's begin or its namespace's end. So an `:each` fixture's
+failure after the body counts against that test, while its time stops at
+`:end-test-var`. A test can call another test var as a function, as a `deftest` var's
+value runs it, which opens a frame inside its own. The inner var prints its line at its
+own `:end-test-var`, and the outer one keeps its time and its later assertions. The
+inner var's assertions count toward the outer one too, since the outer test made them.
+`skip!` marks only a var a verdict reporter has open, so a run without the reporter
+marks nothing.
 
 ### Bench
 
