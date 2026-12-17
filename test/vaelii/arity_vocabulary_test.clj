@@ -143,6 +143,20 @@
       (is (= :audited (:status report))
           (str ctx ": " (pr-str (mapv (juxt :class :term) (:implicit-arity-class report))))))))
 
+(tu/deftest-kb the-starter-states-every-unbounded-kind-class-its-relations-have
+  ;; The intersections of unbounded_arity with predicate and function are inert, and
+  ;; kb-integrity's unstated-unbounded-kind sweep applies them, so a shipped unbounded
+  ;; relation of either kind without its kind class is a finding here.
+  (doseq [ctx (cons 'CxUniverse (shipped/layer-contexts "middle"))]
+    (let [relations (into #{}
+                          (comp (map #(get % '?r))
+                                (filter #(and (symbol? %) (not (sx/variable? %)))))
+                          (v/query kb '(unbounded_arity ?r) ctx {}))
+          report    (v/kb-integrity kb relations ctx {:categories #{:unstated-unbounded-kind}})]
+      (is (< 20 (count relations)) "the sweep reads the shipped unbounded relations")
+      (is (= :audited (:status report))
+          (str ctx ": " (pr-str (mapv (juxt :class :term) (:unstated-unbounded-kind report))))))))
+
 (tu/deftest-kb a-predicate-mapping-does-not-classify-a-function
   ;; A predicateTypeByArity fact is not a relationTypeByArity fact, so the relation-wide
   ;; generator generates nothing for it, and a function of that arity stays out of the

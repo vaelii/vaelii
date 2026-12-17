@@ -522,6 +522,33 @@
     (is (not-any? '#{binary_predicate binary} (kinds-of kb relQ 'CxUniverse))
         "predicateTypeByArity maps binary_predicate to 2")))
 
+(tu/deftest-kb an-omitted-unbounded-kind-class-never-shows-in-describe
+  ;; describe leaves out a kind the arity line implies, so unbounded_arity_predicate is
+  ;; absent from the kind block whether or not it is stated.  Without it the block lists
+  ;; predicate, which the stated class is below.  kb-integrity's unstated-unbounded-kind
+  ;; pass names the missing class.
+  (tu/with-terms [tallyOf]
+    (doseq [s [(list 'unbounded_arity tallyOf) (list 'predicate tallyOf)
+               (list 'arityMin tallyOf 2)]]
+      (v/assert kb s 'CxUniverse))
+    (let [audit   #(:unstated-unbounded-kind
+                    (v/kb-integrity kb #{tallyOf} 'CxUniverse
+                                    {:categories #{:unstated-unbounded-kind}}))
+          omitted (block (v/describe kb tallyOf 'CxUniverse))
+          flagged (audit)
+          _       (v/assert kb (list 'unbounded_arity_predicate tallyOf) 'CxUniverse)
+          stated  (block (v/describe kb tallyOf 'CxUniverse))]
+      (is (= [{:term tallyOf :kind 'predicate :class 'unbounded_arity_predicate}] flagged)
+          "the integrity pass reports the omitted kind class")
+      (is (not-any? '#{unbounded_arity_predicate} (:terms (:kind omitted)))
+          "the omitted kind class stays absent from describe")
+      (is (= '[predicate] (:terms (:kind omitted)))
+          "the omitted kind class leaves predicate in the kind block")
+      (is (= :missing (:kind stated))
+          "the stated kind class is left out, and predicate is below it")
+      (is (= (:arity omitted) (:arity stated)) "the arity line reads the same either way")
+      (is (empty? (audit)) "and the pass reports nothing once it is stated"))))
+
 (tu/deftest-kb a-kind-below-an-arity-class-by-genl-alone-stays
   (is (= '[invertebrate_class] (kinds-of kb 'arachnid W)))
   (is (= '[origin_type time_invariant_relation] (kinds-of kb 'made W)))

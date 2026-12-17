@@ -58,6 +58,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
   in KB text, rules and queries.
   State `(unbounded_arity_predicate P)` or `(unbounded_arity_function F)` for a relation
   whose kind class followed from its `unbounded_arity` membership and its kind.
+  `kb-integrity`'s `:unstated-unbounded-kind` pass names each such relation.
   *Breaks:* `variable_arity`, `variable_arity_predicate`, `variable_arity_function`
 
 - **`core.txt` retires `arityMax`: a bounded range of lengths is unsupported.** A relation
@@ -101,6 +102,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   such a write finds it refused and a stored record no frame accounts for, so it declines
   and the store opens with the caller's `:recover?`.
   *Breaks:* `try-assert`, `:arg-type`
+
+### Additive: integrity
+
+- **The `:unstated-unbounded-kind` pass names an unbounded relation's missing kind
+  class.** `core.txt` states `unbounded_arity_predicate` and `unbounded_arity_function`
+  as inert intersections, so a relation that is `unbounded_arity` and a `predicate` or a
+  `function` is not concluded a member of the kind class. For each such candidate term
+  the pass reports `{:term :kind :class}`, and it asserts nothing. `describe` leaves the
+  kind class out of a term's kind block whether or not it is stated.
+  [integrity.md](docs/integrity.md#what-an-unstated-unbounded-kind-finding-means)
+  *Migration:* none.
 
 ### Additive: shipped ontology
 

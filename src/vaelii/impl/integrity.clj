@@ -362,6 +362,36 @@
                                                   finding (arity-class-units kb table term context)]
                                               finding) remaining)))
 
+;; ---- unstated-unbounded-kind: an unbounded relation of a kind, without its kind class ----
+
+(def ^:private unbounded-kind-classes
+  "Each kind the pass reads, with the class core.txt's inert rule concludes of an
+  `unbounded_arity` relation of that kind."
+  [['predicate 'unbounded_arity_predicate]
+   ['function 'unbounded_arity_function]])
+
+(defn- unbounded-kind-units
+  "The findings for `term`: for each kind in `unbounded-kind-classes` that the
+  `unbounded_arity` relation `term` is an instance of, the kind class `term` is not an
+  instance of.  Every membership is the one `context` sees, through the `genl` closure."
+  [kb term context]
+  (when (do (budget/spend!) (kb/isa? kb term 'unbounded_arity context))
+    (for [[kind class] unbounded-kind-classes
+          :when (do (budget/spend!) (kb/isa? kb term kind context))
+          :when (not (do (budget/spend!) (kb/isa? kb term class context)))]
+      {:term term :kind kind :class class})))
+
+(defn- unstated-unbounded-kind-findings
+  "Audit each ground symbol candidate, in print order, for an `unbounded_arity` membership
+  and a kind without the kind class that the inert intersection rule would conclude
+  (`bounded-findings`).  The pass flags and never derives."
+  [kb candidate-terms context remaining]
+  (bounded-findings :unstated-unbounded-kind (for [term    (->> candidate-terms
+                                                                (filter #(and (symbol? %) (not (sx/variable? %))))
+                                                                (sort-by nm/print-key))
+                                                   finding (unbounded-kind-units kb term context)]
+                                               finding) remaining))
+
 ;; ---- undeclared-term: a used constant whose every membership its uses entail ----
 
 (defn- stated?
@@ -2397,6 +2427,7 @@
    [:not-under-thing not-under-thing-findings]
    [:implicit-genl implicit-genl-findings]
    [:implicit-arity-class implicit-arity-class-findings]
+   [:unstated-unbounded-kind unstated-unbounded-kind-findings]
    [:undeclared-term undeclared-term-findings]
    [:orthogonal-over-separation (fn [kb _ context remaining]
                                   (orthogonal-over-separation-findings kb context remaining))]

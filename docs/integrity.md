@@ -80,7 +80,8 @@ the ceiling with `VAELII_INTEGRITY_MAX_WORK` ([operations.md](operations.md#oper
 `:max-results` counts findings across the categories in run order:
 `:definition-inconsistencies`, `:all-specified-violations`, `:type-specified-violations`,
 `:rigidity-correspondence`, `:genl-arg-widening`, `:not-under-thing`, `:implicit-genl`,
-`:implicit-arity-class`, `:undeclared-term`, `:orthogonal-over-separation`,
+`:implicit-arity-class`, `:unstated-unbounded-kind`, `:undeclared-term`,
+`:orthogonal-over-separation`,
 `:rule-macro`, `:undeclared-arity`, `:genl-arity-mismatch`, `:uncorresponded-function`,
 `:stranded-declaration`, `:rule-clash` and `:membership-fluent`, then the review-only ones
 in the order listed above.
@@ -579,6 +580,50 @@ The pass has these limits:
 
 Reading the mapping facts, each term's length, its kind and each class it lacks spend one
 work unit each.
+
+## What an unstated-unbounded-kind finding means
+
+`core.txt` states `unbounded_arity_predicate` as the intersection of `unbounded_arity`
+and `predicate`, and `unbounded_arity_function` as the intersection of `unbounded_arity`
+and `function`. Both rules are `set/inertRule` ([taxonomy.md](taxonomy.md#relations-and-arity-policy)),
+so a relation that is `unbounded_arity` and a `predicate` is not concluded
+`unbounded_arity_predicate`. The sweep reports the kind class such a relation lacks, and
+an author states it:
+
+```clojure
+;; (unbounded_arity tallyOf)
+;; (predicate tallyOf)
+{:status :gap
+ :candidate-count 1
+ :unstated-unbounded-kind
+ [{:term tallyOf
+   :kind predicate
+   :class unbounded_arity_predicate}]}
+```
+
+The finding is a suggestion: the sweep asserts nothing, and
+`(unbounded_arity_predicate tallyOf)` is the author's to state. `describe` leaves a kind the
+arity line implies out of the kind block
+([web.md](web.md#a-term-page-lists-its-definitional-block)), so `unbounded_arity_predicate`
+is absent from `tallyOf`'s page whether or not it is stated. This pass names the missing
+kind class. Every unbounded predicate and function the starter ships states its kind
+class, so the shipped starter has no finding.
+
+One finding is reported for each candidate term and kind class, in print order of the
+term, then of the kind (predicate before function). The memberships are read through the
+`genl` closure, so a relation stated `unbounded_arity_predicate`, or an instance of a type
+under `unbounded_arity_function` such as an `associative` function, is not a finding.
+
+The pass has these limits:
+
+- **Candidate terms, not a census of relations.** The caller's candidate set bounds the
+  pass, as it bounds the implicit-arity-class pass. A candidate that is not a ground
+  symbol is skipped, and so is one that is not `unbounded_arity`.
+- **A kind, not the policy.** A relation that is `unbounded_arity` and neither a predicate
+  nor a function, as `and` is, is suggested no class.
+- **Visible from the audit context.** The memberships are those the audit context sees.
+
+Reading each term's policy, each kind and each class it lacks spend one work unit each.
 
 ## What an undeclared-term finding means
 

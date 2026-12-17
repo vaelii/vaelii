@@ -1160,6 +1160,49 @@
             (is (some #(= (subvec in-order 0 1) (shown %)) partials)
                 "a budget exhausted between the two terms keeps the first finding")))))))
 
+;; ---- unstated-unbounded-kind ------------------------------------------------
+
+(def ^:private unbounded-kind-only
+  "The unstated-unbounded-kind pass alone, so a fixture's bare declarations report
+  nothing else beside the finding under test."
+  {:categories #{:unstated-unbounded-kind}})
+
+(tu/deftest-kb an-unbounded-relation-of-a-kind-without-its-kind-class-is-flagged
+  ;; core.txt states unbounded_arity_predicate and unbounded_arity_function as inert
+  ;; intersections, so the pass reports the kind class such a relation lacks, and the
+  ;; report concludes nothing.
+  (tu/with-terms [tallyOf TallyFn countedOf]
+    (doseq [s [(list 'unbounded_arity tallyOf) (list 'predicate tallyOf)
+               (list 'unbounded_arity TallyFn) (list 'function TallyFn)
+               (list 'unbounded_arity_predicate countedOf)]]
+      (v/assert kb s 'CxUniverse))
+    (let [before (state-snapshot kb)
+          report (v/kb-integrity kb #{tallyOf TallyFn countedOf} 'CxUniverse unbounded-kind-only)]
+      (is (= :gap (:status report)))
+      (is (= (sort-by (comp nm/print-key :term)
+                      [{:term tallyOf :kind 'predicate :class 'unbounded_arity_predicate}
+                       {:term TallyFn :kind 'function :class 'unbounded_arity_function}])
+             (:unstated-unbounded-kind report))
+          "one finding per relation whose kind class is not stated")
+      (is (= before (state-snapshot kb)) "the pass flags and never derives")
+      (is (not (v/isa? kb tallyOf 'unbounded_arity_predicate)))
+      (is (not (v/isa? kb TallyFn 'unbounded_arity_function))))
+    (v/assert kb (list 'unbounded_arity_predicate tallyOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_function TallyFn) 'CxUniverse)
+    (is (= :audited (:status (v/kb-integrity kb #{tallyOf TallyFn countedOf} 'CxUniverse
+                                             unbounded-kind-only)))
+        "and none once each kind class is stated")))
+
+(tu/deftest-kb a-relation-of-no-kind-a-fixed-relation-and-an-associative-function-are-not-flagged
+  (tu/with-terms [chainRel pairOf SpliceFn]
+    (doseq [s [(list 'unbounded_arity chainRel)
+               (list 'predicate pairOf) (list 'arity pairOf 2)
+               (list 'associative SpliceFn)]]
+      (v/assert kb s 'CxUniverse))
+    (is (= :audited (:status (v/kb-integrity kb #{chainRel pairOf SpliceFn} 'CxUniverse
+                                             unbounded-kind-only)))
+        "associative is below unbounded_arity_function, so its kind class is concluded")))
+
 ;; ---- orthogonal-over-separation ---------------------------------------------
 
 (defn- shown-orthogonals
