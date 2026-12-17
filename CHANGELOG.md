@@ -46,13 +46,19 @@ it — `git show v0.16.0:CHANGELOG.md`.
   keep `fixed_arity` apart from `unbounded_arity`. Each unbounded kind is an arity binding:
   forced-monotonic, decontextualized and a `definitional_predicate`, and the retraction of
   its forcing is refused. `(genl associative unbounded_arity)` classifies an associative
-  relation. `resources/renames/unreleased.edn` records the three renames, so
+  relation. The rules stating `unbounded_arity_predicate` and `unbounded_arity_function`
+  as the intersections of `unbounded_arity` with `predicate` and `function` are inert, as
+  the `fixed_arity` ones are. A relation that is `unbounded_arity` and a `predicate` or
+  `function` is not concluded a member of the kind class, and every shipped member states
+  its membership. `resources/renames/unreleased.edn` records the three renames, so
   `upgrade --sync` rewrites a stored premise that names an old spelling.
   [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
   *Migration:* rename `variable_arity` to `unbounded_arity`, `variable_arity_predicate` to
   `unbounded_arity_predicate` and `variable_arity_function` to `unbounded_arity_function`
   in KB text, rules and queries. A relation that states an `arityMax` is `bounded_arity`
   and takes none of the three, so the arity check releases it from no exact length.
+  State `(unbounded_arity_predicate P)` or `(unbounded_arity_function F)` for a relation
+  whose kind class followed from its `unbounded_arity` membership and its kind.
   *Breaks:* `variable_arity`, `variable_arity_predicate`, `variable_arity_function`
 
 ### Breaking: inference

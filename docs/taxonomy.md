@@ -65,7 +65,12 @@ policy and the exact `(arity R n)` declaration are therefore relation-wide.
 `bounded_arity` and `unbounded_arity` partition `relation` into two policies, and
 `fixed_arity` is below `bounded_arity`. `fixed_arity_predicate` and `fixed_arity_function`
 specialize `fixed_arity`, and `unbounded_arity_predicate` and `unbounded_arity_function`
-are the intersections of `unbounded_arity` with `predicate` and `function`. Unsuffixed
+are the intersections of `unbounded_arity` with `predicate` and `function`. `core.txt`
+states the intersections of `fixed_arity` and `unbounded_arity` with `predicate` and
+`function` as inert rules, for the cycle the inert `predicateTypeByArity` rule below runs
+into. A relation that is `unbounded_arity` and a `predicate` is not concluded
+`unbounded_arity_predicate`, so every shipped member of an unbounded kind states its
+membership. Unsuffixed
 `unary`, `binary`, `ternary`, `quaternary` and `quinary` classify exact relations; `unary_predicate` / `unary_function`
 and their binary through quinary peers specialize those relation-wide classes.
 `relationTypeByArity` owns the shared mapping; `predicateTypeByArity` and
