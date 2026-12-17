@@ -1276,6 +1276,10 @@
 (set/forwardRule (implies (predicateTypeByArity ?type ?arity) (definitional_predicate ?type)))
 (set/forwardRule (implies (functionTypeByArity ?type ?arity) (definitional_predicate ?type)))
 (definitional_predicate arity)
+;; The three unbounded kinds are definitional, as arity is: each is an arity binding, which
+;; the arity check reads as the length an application of the relation may take, so a
+;; relation's block states its length through it.  bounded_arity binds no length, since
+;; the check reads fixed_arity and the exact classes below it, and it stays out.
 (definitional_predicate unbounded_arity)
 (definitional_predicate unbounded_arity_predicate)
 (definitional_predicate unbounded_arity_function)
@@ -1366,7 +1370,9 @@
 (not (definitional_predicate at_least_ternary))
 (not (definitional_predicate at_least_quaternary))
 (not (definitional_predicate at_least_quinary))
-;; the non-exact arity classes and the rigidity-adjacent marks, like the at_least classes
+;; the arity policies that bind no length, and the rigidity-adjacent marks, like the
+;; at_least classes.  fixed_arity and its two kinds say that a relation's length is exact.
+;; An arity or an exact class states which length it is.
 (not (definitional_predicate fixed_arity))
 (not (definitional_predicate bounded_arity))
 (not (definitional_predicate fixed_arity_predicate))
