@@ -2204,13 +2204,13 @@ binding as `(C P)` and asks the disjointness check of that membership
 (`checks/spelled-class-conflict`). Two exact classes of one predicate, a binding beside a
 different exact class, and an exact length beside an `unbounded_arity` membership are
 refused as `:disjoint` in either arrival order. Two bindings of one predicate stay
-`arity`'s `:functional` clash. `assert` stores each of them, and the
-settle reports the clash and, for two exact lengths, the pair. A `genl` edge between two
-predicates whose exact lengths differ is not refused: `try-assert` stores the edge and
-either binding in either arrival order, and the settle stores the pair. The shipped
-classes stop at five arguments, so an `N` above five spells no membership. Such a binding
-written after an `unbounded_arity` membership is refused as `:arg-type`, through `(arg
-arity 1 fixed_arity)`, and one written after a second exact-length binding is refused as
+`arity`'s `:functional` clash. `assert` stores each of them. The settle reports the clash,
+and for two exact lengths it also reports the pair. A `genl` edge between two predicates
+whose exact lengths differ is not refused: `try-assert` stores the edge and either binding
+in either arrival order. The settle stores the pair. The shipped classes stop at five
+arguments, so an `N` above five spells no membership. Such a binding written after an
+`unbounded_arity` membership is refused as `:arg-type`, through `(arg arity 1
+fixed_arity)`. One written after a second exact-length binding is refused as
 `:functional`. Such a binding written after an exact class is stored, with the pair. A
 membership written after such a binding, of an exact class or an `unbounded_arity` kind,
 is refused as `:disjoint`.
