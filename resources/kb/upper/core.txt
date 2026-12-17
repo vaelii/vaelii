@@ -811,12 +811,6 @@
 (set/monotonic (genl fixed_arity_function fixed_arity))
 (set/monotonic (genl fixed_arity_function function))
 
-;; Each of the two is the intersection of its arity policy and its kind.
-(set/inertRule (implies (and (predicate ?relation) (fixed_arity ?relation)) (fixed_arity_predicate ?relation)))
-(set/inertRule (implies (and (function ?relation) (fixed_arity ?relation)) (fixed_arity_function ?relation)))
-(implementationNote fixed_arity_predicate "The rule stating it is the intersection of fixed_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and predicate, so every policy and kind goal would pay for the cycle.")
-(implementationNote fixed_arity_function "The rule stating it is the intersection of fixed_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and function, so every policy and kind goal would pay for the cycle.")
-
 ;; By Affordance, bounded ranges are deliberately excluded so predicates cannot acquire
 ;; optional arguments.  A relation whose length may be any of several bounded values takes
 ;; optional arguments, and a rule over it has to be written once per length it may have.
@@ -849,9 +843,13 @@
 (set/monotonic (genl unbounded_arity_function unbounded_arity))
 (set/monotonic (genl unbounded_arity_function function))
 
-;; Each of the two is the intersection of its arity policy and its kind.
+;; Each of the four is the intersection of its arity policy and its kind.
+(set/inertRule (implies (and (predicate ?relation) (fixed_arity ?relation)) (fixed_arity_predicate ?relation)))
+(set/inertRule (implies (and (function ?relation) (fixed_arity ?relation)) (fixed_arity_function ?relation)))
 (set/inertRule (implies (and (predicate ?relation) (unbounded_arity ?relation)) (unbounded_arity_predicate ?relation)))
 (set/inertRule (implies (and (function ?relation) (unbounded_arity ?relation)) (unbounded_arity_function ?relation)))
+(implementationNote fixed_arity_predicate "The rule stating it is the intersection of fixed_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and predicate, so every policy and kind goal would pay for the cycle.")
+(implementationNote fixed_arity_function "The rule stating it is the intersection of fixed_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and function, so every policy and kind goal would pay for the cycle.")
 (implementationNote unbounded_arity_predicate "The rule stating it is the intersection of unbounded_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to unbounded_arity and predicate, so every policy and kind goal would pay for the cycle.")
 (implementationNote unbounded_arity_function "The rule stating it is the intersection of unbounded_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to unbounded_arity and function, so every policy and kind goal would pay for the cycle.")
 
