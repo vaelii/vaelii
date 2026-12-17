@@ -31,18 +31,12 @@
   conviction `assert` holds it inert under, under the constraint-only reading."
   [sentence ctx]
   (tu/without-entailing
-   (or (not-empty (mapv :type (v/check tu/*kb* sentence ctx)))
-       (into [] (keep :type) [(tu/write-conviction tu/*kb* sentence ctx)]))))
+   (mapv :type (tu/check-or-conviction tu/*kb* sentence ctx))))
 
 (defn- desk!
   [kb ctx]
   (v/assert kb (list 'genlCx ctx 'CxWell) 'CxUniverse)
   (v/assert kb (list 'genlCx ctx CPT) 'CxUniverse))
-
-(defn- mount-narrative!
-  [kb ctx event reference filesystem start]
-  (v/assert kb (list 'happens event start) ctx)
-  (v/assert kb (list 'initiates event (list 'MountedAtFn reference filesystem) start) ctx))
 
 (tu/deftest-kb each-term-is-stated-in-the-theory-with-one-comment
   (doseq [t terms]
@@ -130,35 +124,46 @@
     (is (seq (v/ask kb (list 'fileLookupOf Inside '?kind) CxDesk)))))
 
 (tu/deftest-kb one-path-names-one-object-and-one-object-lives-in-one-filesystem
-  (tu/with-terms [CxDesk Mns ObjA ObjB ObjC FsA FsB]
+  (tu/with-terms [CxDesk Mns Mns2 ObjA ObjB ObjC ObjD FsA FsB]
     (desk! kb CxDesk)
     (v/assert kb (list 'mount_namespace Mns) CxDesk)
+    (v/assert kb (list 'mount_namespace Mns2) CxDesk)
     (v/assert kb (list 'filesystem FsA) CxDesk)
     (v/assert kb (list 'filesystem FsB) CxDesk)
-    (testing "one namespace and one path name one object, whichever arrives second"
-      (v/assert kb (list 'namesObject Mns "/etc/hosts" ObjA) CxDesk {:strength :monotonic})
-      (let [h2 (v/assert kb (list 'namesObject Mns "/etc/hosts" ObjB) CxDesk {:strength :monotonic})]
-        (is (same-class? ObjA ObjB))
-        (v/retract! kb h2)
-        (is (not (same-class? ObjA ObjB)))
-        (let [h3 (v/assert kb (list 'namesObject Mns "/etc/hosts" ObjB) CxDesk {:strength :monotonic})]
-          (is (same-class? ObjA ObjB))
-          (v/retract! kb h3)
-          (is (not (same-class? ObjA ObjB))))))
-    (testing "a different path is another slot"
-      (v/assert kb (list 'namesObject Mns "/etc/hosts" ObjA) CxDesk {:strength :monotonic})
-      (v/assert kb (list 'namesObject Mns "/etc/group" ObjC) CxDesk {:strength :monotonic})
-      (is (not (same-class? ObjA ObjC))))
-    (testing "one object is stored in one filesystem, whichever arrives second"
-      (v/assert kb (list 'inFilesystem ObjA FsA) CxDesk {:strength :monotonic})
-      (let [h2 (v/assert kb (list 'inFilesystem ObjA FsB) CxDesk {:strength :monotonic})]
-        (is (same-class? FsA FsB))
-        (v/retract! kb h2)
-        (is (not (same-class? FsA FsB)))
-        (let [h3 (v/assert kb (list 'inFilesystem ObjA FsB) CxDesk {:strength :monotonic})]
-          (is (same-class? FsA FsB))
-          (v/retract! kb h3)
-          (is (not (same-class? FsA FsB))))))))
+    (let [assert-names (fn [first-obj second-obj]
+                         (let [h1 (v/assert kb (list 'namesObject Mns "/etc/hosts" first-obj)
+                                            CxDesk {:strength :monotonic})
+                               h2 (v/assert kb (list 'namesObject Mns "/etc/hosts" second-obj)
+                                            CxDesk {:strength :monotonic})]
+                           (is (same-class? ObjA ObjB))
+                           (v/retract! kb h2)
+                           (is (not (same-class? ObjA ObjB)))
+                           (v/retract! kb h1)))
+          assert-in-fs (fn [first-fs second-fs]
+                         (let [h1 (v/assert kb (list 'inFilesystem ObjA first-fs)
+                                            CxDesk {:strength :monotonic})
+                               h2 (v/assert kb (list 'inFilesystem ObjA second-fs)
+                                            CxDesk {:strength :monotonic})]
+                           (is (same-class? FsA FsB))
+                           (v/retract! kb h2)
+                           (is (not (same-class? FsA FsB)))
+                           (v/retract! kb h1)))]
+      (testing "one namespace and one path name one object, ObjA first then ObjB"
+        (assert-names ObjA ObjB))
+      (testing "one namespace and one path name one object, ObjB first then ObjA"
+        (assert-names ObjB ObjA))
+      (testing "a different path is another slot"
+        (v/assert kb (list 'namesObject Mns "/etc/hosts" ObjA) CxDesk {:strength :monotonic})
+        (v/assert kb (list 'namesObject Mns "/etc/group" ObjC) CxDesk {:strength :monotonic})
+        (is (not (same-class? ObjA ObjC))))
+      (testing "another namespace is another slot"
+        (v/assert kb (list 'namesObject Mns "/etc/hosts" ObjA) CxDesk {:strength :monotonic})
+        (v/assert kb (list 'namesObject Mns2 "/etc/hosts" ObjD) CxDesk {:strength :monotonic})
+        (is (not (same-class? ObjA ObjD))))
+      (testing "one object is stored in one filesystem, FsA first then FsB"
+        (assert-in-fs FsA FsB))
+      (testing "one object is stored in one filesystem, FsB first then FsA"
+        (assert-in-fs FsB FsA)))))
 
 (tu/deftest-kb an-execution-environment-sees-the-path-its-mount-namespace-resolves
   (tu/with-terms [CxDesk Ctr Host MnsCtr MnsHost FsHost FsCtr HostsHost HostsCtr T]
@@ -175,6 +180,8 @@
     (v/assert kb (list 'inFilesystem HostsCtr FsCtr) CxDesk)
     (v/assert kb (list 'namesObject MnsHost "/etc/hosts" HostsHost) CxDesk)
     (v/assert kb (list 'namesObject MnsCtr "/etc/hosts" HostsCtr) CxDesk)
+    (is (not (same-class? HostsHost HostsCtr))
+        "the host and the container name two distinct objects")
     (v/assert kb (list 'time_point T) CxDesk)
     (let [ref (list 'FilePathRefFn MnsHost "/etc")
           fl  (list 'MountedAtFn ref FsHost)]
@@ -182,8 +189,9 @@
       (v/assert kb (list 'mountedAtOf ref FsHost fl) CxDesk)
       (v/assert kb (list 'initially fl) CxDesk)
       (testing "both environments see the path, each as its own object"
-        (is (= #{Host Ctr}
-               (into #{} (map #(get % '?env))
+        (is (= #{[Host HostsHost] [Ctr HostsCtr]}
+               (into #{}
+                     (map (fn [row] [(get row '?env) (get row '?obj)]))
                      (v/query kb '[(seesMount ?env ?ns)
                                    (namesObject ?ns "/etc/hosts" ?obj)]
                               CxDesk)))))
@@ -235,18 +243,26 @@
     (doseq [t [T1 T2 T3]] (v/assert kb (list 'time_point t) CxDesk))
     (v/assert kb (list 'instantBefore T1 T2) CxDesk)
     (v/assert kb (list 'instantBefore T2 T3) CxDesk)
-    (let [expected #{{:function 'MountedAtFn :subject Ref :instant T3
-                      :values #{FsA FsB} :kind :merge}}]
-      (mount-narrative! kb CxDesk MountA Ref FsA T1)
-      (mount-narrative! kb CxDesk MountB Ref FsB T2)
-      (is (= expected (v/functional-at-instant-violations kb 'MountedAtFn CxDesk)))
-      (let [h (v/handle-of kb (list 'initiates MountB (list 'MountedAtFn Ref FsB) T2) CxDesk)]
-        (v/retract! kb h)
-        (is (empty? (v/functional-at-instant-violations kb 'MountedAtFn CxDesk))
-            "retracting one fluent returns to the KB without it")
-        (mount-narrative! kb CxDesk MountB Ref FsB T2)
-        (is (= expected (v/functional-at-instant-violations kb 'MountedAtFn CxDesk))
-            "the other arrival order gives the same clash")))))
+    (let [expected  #{{:function 'MountedAtFn :subject Ref :instant T3
+                       :values #{FsA FsB} :kind :merge}}
+          narrative (fn [event-a fs-a time-a event-b fs-b time-b]
+                      (let [h1 (v/assert kb (list 'happens event-a time-a) CxDesk)
+                            h2 (v/assert kb (list 'initiates event-a
+                                                  (list 'MountedAtFn Ref fs-a) time-a) CxDesk)
+                            h3 (v/assert kb (list 'happens event-b time-b) CxDesk)
+                            h4 (v/assert kb (list 'initiates event-b
+                                                  (list 'MountedAtFn Ref fs-b) time-b) CxDesk)]
+                        (is (= expected (v/functional-at-instant-violations kb 'MountedAtFn CxDesk)))
+                        (v/retract! kb h4)
+                        (is (empty? (v/functional-at-instant-violations kb 'MountedAtFn CxDesk))
+                            "retracting one fluent returns to the KB without it")
+                        (v/retract! kb h3)
+                        (v/retract! kb h2)
+                        (v/retract! kb h1)))]
+      (testing "MountA and its fluent arrive first, then MountB's"
+        (narrative MountA FsA T1 MountB FsB T2))
+      (testing "MountB and its fluent arrive first, then MountA's"
+        (narrative MountB FsB T2 MountA FsA T1)))))
 
 (tu/deftest-kb a-mount-that-moves-does-not-clash-at-one-instant
   (tu/with-terms [CxDesk Ref FsA FsB T1 T2 T3 MountA Unmount MountB]
@@ -257,10 +273,21 @@
     (doseq [t [T1 T2 T3]] (v/assert kb (list 'time_point t) CxDesk))
     (v/assert kb (list 'instantBefore T1 T2) CxDesk)
     (v/assert kb (list 'instantBefore T2 T3) CxDesk)
-    (mount-narrative! kb CxDesk MountA Ref FsA T1)
-    (v/assert kb (list 'happens Unmount T2) CxDesk)
-    (v/assert kb (list 'terminates Unmount (list 'MountedAtFn Ref FsA) T2) CxDesk)
-    (mount-narrative! kb CxDesk MountB Ref FsB T2)
-    (is (empty? (v/functional-at-instant-violations kb 'MountedAtFn CxDesk)))
-    (is (v/query? kb (list 'holdsAt (list 'MountedAtFn Ref FsB) T3) CxDesk {:max-depth 3}))
-    (is (not (v/query? kb (list 'holdsAt (list 'MountedAtFn Ref FsA) T3) CxDesk {:max-depth 3})))))
+    (let [assert-narrative! (fn [forms]
+                              (let [hs (mapv #(v/assert kb % CxDesk) forms)]
+                                (is (empty? (v/functional-at-instant-violations kb 'MountedAtFn CxDesk)))
+                                (is (v/query? kb (list 'holdsAt (list 'MountedAtFn Ref FsB) T3)
+                                              CxDesk {:max-depth 3}))
+                                (is (not (v/query? kb (list 'holdsAt (list 'MountedAtFn Ref FsA) T3)
+                                                   CxDesk {:max-depth 3})))
+                                (doseq [h (reverse hs)] (v/retract! kb h))))
+          forms [(list 'happens MountA T1)
+                 (list 'initiates MountA (list 'MountedAtFn Ref FsA) T1)
+                 (list 'happens Unmount T2)
+                 (list 'terminates Unmount (list 'MountedAtFn Ref FsA) T2)
+                 (list 'happens MountB T2)
+                 (list 'initiates MountB (list 'MountedAtFn Ref FsB) T2)]]
+      (testing "the first mount's facts arrive before the second's"
+        (assert-narrative! forms))
+      (testing "the second mount's facts arrive before the first's"
+        (assert-narrative! (reverse forms))))))

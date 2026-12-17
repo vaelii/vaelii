@@ -2,10 +2,11 @@
 ;; starter contexts CxWell sees: software tools, their invocations and receipts, the
 ;; abilities a tool confers, media resources and network names, computers and the
 ;; running software on them and how they group, access to a resource,
-;; the file paths a file is looked up by and the filesystems, mount namespaces and
-;; execution environments that resolve them, pull requests on a forge, their status and
-;; who may merge them, information content, its carriers, the copies and performances of
-;; a work, the programs a run of software runs, the sentences an agent claims
+;; the file paths a file is looked up by, the filesystems that store the objects a path
+;; names, the mount namespaces and execution environments that resolve those paths, pull
+;; requests on a forge, their status and who may merge them, information content, its
+;; carriers, the copies and performances of a work, the programs a run of software runs,
+;; the sentences an agent claims
 ;; about it and the Discord messages that claim them, the strings that name a thing,
 ;; perception relations, and relationship and plural-identity vocabulary narrower than
 ;; CxSocial's. Sees the shared upper ontology via CxUniverse, and CxSocial. CxWell does
@@ -587,7 +588,9 @@
 ;; the placement filesystem_namespace uses, retargeted when an upstream home lands.  A
 ;; filesystem, a filesystem object and an execution environment are each distinct from a
 ;; filesystem namespace and from one another; none is a sibling_disjoint parent, so the
-;; pairs that are disjoint are stated as disjoint.  inFilesystem and MountedAtFn are
+;; pairs that are disjoint are stated as disjoint, and a mount namespace inherits its
+;; separation from a filesystem, a filesystem object and an execution environment
+;; through its genl edge to filesystem_namespace.  inFilesystem and MountedAtFn are
 ;; separate from locatedIn, which relates tangible objects.
 ;;
 ;; A path names a filesystem object in a namespace through namesObject, and the object
@@ -693,17 +696,13 @@
 (set/monotonic (genl execution_environment intangible))
 
 (set/monotonic (disjoint filesystem filesystem_object))
-(set/monotonic (disjoint filesystem mount_namespace))
 (set/monotonic (disjoint filesystem execution_environment))
 (set/monotonic (disjoint filesystem filesystem_namespace))
-(set/monotonic (disjoint filesystem_object mount_namespace))
 (set/monotonic (disjoint filesystem_object execution_environment))
 (set/monotonic (disjoint filesystem_object filesystem_namespace))
-(set/monotonic (disjoint mount_namespace execution_environment))
 (set/monotonic (disjoint execution_environment filesystem_namespace))
 
 (comment inFilesystem "(inFilesystem ?object ?filesystem) means that ?object is stored in ?filesystem. Functional: a filesystem object is stored in one filesystem. A bind mount or a second path to the same object does not put the object in a second filesystem.")
-(binary_predicate inFilesystem)
 (set/monotonic (instance_relation_predicate inFilesystem))
 (set/monotonic (time_invariant_relation inFilesystem))
 (arg inFilesystem 1 filesystem_object)
@@ -719,7 +718,6 @@
 (set/monotonic (functionalInArg namesObject 3))
 
 (comment seesMount "(seesMount ?environment ?namespace) means that processes in ?environment resolve paths in the mount namespace ?namespace: they see the mounts ?namespace carries. Functional: an environment sees one mount namespace.")
-(binary_predicate seesMount)
 (set/monotonic (instance_relation_predicate seesMount))
 (set/monotonic (time_invariant_relation seesMount))
 (arg seesMount 1 execution_environment)
