@@ -105,6 +105,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Internal: tooling
 
+- **A draft pull request runs each leg's rich set first.** The `draft-memory` and
+  `draft-disk` jobs of `.github/workflows/test.yml` restore `refs/greenshift/history`,
+  ask `greenshift select` for the leg's rich tests, and run only those, as
+  `lein test :greenshift`. A rich test that fails fails the job. An empty rich set
+  passes with a notice. The jobs record nothing, and the full suite still runs on the
+  draft.
 - **CI records each test's outcome and time as greenshift history.** On a push to `main`
   or `develop`, the `memory` and `disk-log` shards print one verdict line per test, and
   the `history` job of `.github/workflows/test.yml` ingests each leg's lines as a
