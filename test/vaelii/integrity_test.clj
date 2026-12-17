@@ -2571,6 +2571,8 @@
             report (v/kb-integrity kb terms 'CxUniverse {:categories #{:undeclared-term}})]
         (is (= "cx" (namespace k)) "the context application reifies to a cx/ constant")
         (is (contains? terms k))
+        (is (empty? (v/sentexes-matching kb (list 'context k) '?ctx))
+            "no membership is stored for the constant")
         (is (= :audited (:status report))
             (pr-str (:undeclared-term report)))
         (v/assert kb (list 'binary_predicate ownsX) 'CxUniverse)
