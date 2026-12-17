@@ -56,6 +56,21 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* none.
 
+- **CxTra states filesystems, mount namespaces, execution environments and the filesystem
+  objects they hold.** `filesystem`, `filesystem_object`, `mount_namespace` and
+  `execution_environment` sit under `intangible`; `mount_namespace` specializes
+  `filesystem_namespace`, and `seat`, `software_container` and `virtual_machine`
+  specialize `execution_environment`. `(inFilesystem ?object ?filesystem)` places a
+  filesystem object in its filesystem, `(namesObject ?namespace ?path ?object)` names the
+  object an absolute path resolves to, functional in position 3, and
+  `(seesMount ?environment ?namespace)` gives an environment its mount namespace. A mount
+  is the fluent `(MountedAtFn ?reference ?filesystem)`, with `mountedAtOf` its
+  corresponding predicate and `(functional_at_instant MountedAtFn)` its per-instant
+  functionality.
+  ([#70](https://github.com/vaelii/vaelii/issues/70))
+  [contexts.md](docs/contexts.md#the-context-topology)
+  *Migration:* none.
+
 ### Fix: performance
 
 - **A write whose exception re-check does not converge runs one settle round.** When the

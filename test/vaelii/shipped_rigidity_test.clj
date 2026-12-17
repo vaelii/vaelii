@@ -425,7 +425,8 @@
   ;; person's computational realization is not essential to it.
   (all-of-kind kb 'time_invariant_relation
                '[communication_channel computer conceptual_work discord_channel discord_message
-                 file_path_reference filesystem_namespace forge_repository kubernetes_namespace
+                 file_path_reference filesystem_namespace filesystem filesystem_object
+                 mount_namespace execution_environment forge_repository kubernetes_namespace
                  pull_request virtual_machine software_container kubernetes_cluster network
                  computer_program]
                'CxTra)
@@ -504,15 +505,18 @@
   (all-of-kind kb 'time_varying_relation
                '[toolEnablesAbility runsOn clusterNode onNetwork hasSeat hostnameOf
                  discordChannelName nameString custodianOf holdsReadyLatch discordAccountId
-                 agentClaims]
+                 agentClaims namesObject]
                'CxTra)
   (all-of-kind kb 'time_invariant_relation
-               '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims]
+               '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims
+                 inFilesystem seesMount mountedAtOf]
                'CxTra)
   (all-of-kind kb 'time_agnostic_relation '[subInformationOf dataContent propositionalContent]
                'CxTra)
   (all-of-kind kb 'time_agnostic_relation '[properPartOf] 'CxUniverse)
-  (all-eternal kb '[founderOf] 'CxTra))
+  (all-eternal kb '[founderOf] 'CxTra)
+  (testing "MountedAtFn takes mountedAtOf's kind through the correspondence"
+    (all-of-kind kb 'time_invariant_relation '[MountedAtFn] 'CxTra)))
 
 (tu/deftest-kb the-reconciled-relations-take-their-siblings-kinds
   (all-of-kind kb 'time_invariant_relation

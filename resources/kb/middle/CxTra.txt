@@ -2,9 +2,10 @@
 ;; starter contexts CxWell sees: software tools, their invocations and receipts, the
 ;; abilities a tool confers, media resources and network names, computers and the
 ;; running software on them and how they group, access to a resource,
-;; the file paths a file is looked up by, pull requests on a forge, their status and who
-;; may merge them, information content, its carriers, the copies and performances of a
-;; work, the programs a run of software runs, the sentences an agent claims
+;; the file paths a file is looked up by and the filesystems, mount namespaces and
+;; execution environments that resolve them, pull requests on a forge, their status and
+;; who may merge them, information content, its carriers, the copies and performances of
+;; a work, the programs a run of software runs, the sentences an agent claims
 ;; about it and the Discord messages that claim them, the strings that name a thing,
 ;; perception relations, and relationship and plural-identity vocabulary narrower than
 ;; CxSocial's. Sees the shared upper ontology via CxUniverse, and CxSocial. CxWell does
@@ -327,12 +328,14 @@
 (set/monotonic (time_invariant_relation virtual_machine))
 (positiveExampleComment virtual_machine "a cloud server instance")
 (positiveExampleComment virtual_machine "a guest operating system under a desktop hypervisor")
+(set/monotonic (genl virtual_machine execution_environment))
 
 (unary_predicate software_container)
 (comment software_container "Running software that runs processes isolated from the rest of its host while sharing the host's operating system kernel.")
 (set/monotonic (time_invariant_relation software_container))
 (positiveExampleComment software_container "a container started from an image by a container runtime")
 (negativeExampleComment software_container "a box or a cup, which is a container")
+(set/monotonic (genl software_container execution_environment))
 
 (unary_predicate software_service)
 (comment software_service "Running software that runs continuously and answers requests sent to it. Its ability to serve is constitutive: editing it so it can no longer serve makes it a different thing, not the same service losing a role. An outage alone does not change its kind.")
@@ -577,6 +580,22 @@
 ;; pathNamespace and pathText.  Looking files up in a namespace is an access kind, and a
 ;; grant of it is (able ?principal (FileLookupFn ?namespace)).  Lookup is a
 ;; precondition of reading a file, and entails no read access.
+;;
+;; A filesystem stores filesystem objects, and a mount namespace is a filesystem
+;; namespace whose tree of names its mounts determine.  An execution environment runs
+;; processes and sees one mount namespace.  These four kinds are locals under intangible,
+;; the placement filesystem_namespace uses, retargeted when an upstream home lands.  A
+;; filesystem, a filesystem object and an execution environment are each distinct from a
+;; filesystem namespace and from one another; none is a sibling_disjoint parent, so the
+;; pairs that are disjoint are stated as disjoint.  inFilesystem and MountedAtFn are
+;; separate from locatedIn, which relates tangible objects.
+;;
+;; A path names a filesystem object in a namespace through namesObject, and the object
+;; is stored in one filesystem through inFilesystem.  A mount is a fluent state: the
+;; fluent (MountedAtFn ?reference ?filesystem) holds while ?filesystem is mounted at
+;; ?reference's path in ?reference's namespace, read back through mountedAtOf.  A mount
+;; moves, so the mount relationship is functional only at an instant:
+;; (functional_at_instant MountedAtFn).
 
 (unary_predicate filesystem_namespace)
 (comment filesystem_namespace "A rooted tree of names in which an absolute file path is resolved. Not a host, a storage device or a mount point: two namespaces over the same storage need not resolve a path alike.")
@@ -641,6 +660,87 @@
 (arg fileLookupOf 1 filesystem_namespace)
 (genlArg fileLookupOf 2 file_lookup)
 (set/monotonic (functional fileLookupOf))
+
+(unary_predicate filesystem)
+(comment filesystem "A collection of files and directories stored on a storage medium under one root. A filesystem is mounted at a path in a mount namespace: one namespace can mount several filesystems, and one filesystem can be mounted in several namespaces. A filesystem is not a filesystem namespace: the namespace is the tree of names a path resolves in, and the filesystem is one store the namespace mounts.")
+(set/monotonic (time_invariant_relation filesystem))
+(positiveExampleComment filesystem "an ext4 volume on a disk")
+(positiveExampleComment filesystem "a tmpfs in memory")
+(negativeExampleComment filesystem "a filesystem namespace, which is the tree of names a path resolves in")
+(set/monotonic (genl filesystem intangible))
+
+(unary_predicate filesystem_object)
+(comment filesystem_object "An object stored in a filesystem: a file, a directory, a symbolic link or a device node. A path names one in a filesystem namespace, and one object can be named by more than one path. A file is also a digital_artifact; the other filesystem objects need not be.")
+(set/monotonic (time_invariant_relation filesystem_object))
+(positiveExampleComment filesystem_object "a file")
+(positiveExampleComment filesystem_object "a directory")
+(negativeExampleComment filesystem_object "the path that names it, which is a string")
+(set/monotonic (genl filesystem_object intangible))
+
+(unary_predicate mount_namespace)
+(comment mount_namespace "A filesystem namespace whose tree of names is determined by a set of mounts: each mount point resolves to a mounted filesystem, and two mount namespaces can resolve one path to different filesystems.")
+(set/monotonic (time_invariant_relation mount_namespace))
+(positiveExampleComment mount_namespace "the mount namespace a container's processes see")
+(negativeExampleComment mount_namespace "a filesystem, which a mount namespace mounts at a path")
+(set/monotonic (genl mount_namespace filesystem_namespace))
+
+(unary_predicate execution_environment)
+(comment execution_environment "An environment in which processes run and resolve paths, seeing the mounts of one mount namespace.")
+(set/monotonic (time_invariant_relation execution_environment))
+(positiveExampleComment execution_environment "a container a process runs in")
+(positiveExampleComment execution_environment "a host operating system install")
+(negativeExampleComment execution_environment "the computer hardware a virtual machine runs on")
+(set/monotonic (genl execution_environment intangible))
+
+(set/monotonic (disjoint filesystem filesystem_object))
+(set/monotonic (disjoint filesystem mount_namespace))
+(set/monotonic (disjoint filesystem execution_environment))
+(set/monotonic (disjoint filesystem filesystem_namespace))
+(set/monotonic (disjoint filesystem_object mount_namespace))
+(set/monotonic (disjoint filesystem_object execution_environment))
+(set/monotonic (disjoint filesystem_object filesystem_namespace))
+(set/monotonic (disjoint mount_namespace execution_environment))
+(set/monotonic (disjoint execution_environment filesystem_namespace))
+
+(comment inFilesystem "(inFilesystem ?object ?filesystem) means that ?object is stored in ?filesystem. Functional: a filesystem object is stored in one filesystem. A bind mount or a second path to the same object does not put the object in a second filesystem.")
+(binary_predicate inFilesystem)
+(set/monotonic (instance_relation_predicate inFilesystem))
+(set/monotonic (time_invariant_relation inFilesystem))
+(arg inFilesystem 1 filesystem_object)
+(arg inFilesystem 2 filesystem)
+(set/monotonic (functional inFilesystem))
+
+(comment namesObject "(namesObject ?namespace ?path ?object) means that in the filesystem namespace ?namespace the absolute path ?path names the filesystem object ?object: resolving ?path in ?namespace reaches ?object. Functional in position 3: one namespace and one path name one object at a time. The same path can name another object in another namespace or at another time.")
+(ternary_predicate namesObject)
+(set/monotonic (time_varying_relation namesObject))
+(arg namesObject 1 filesystem_namespace)
+(quotedArg namesObject 2 string)
+(arg namesObject 3 filesystem_object)
+(set/monotonic (functionalInArg namesObject 3))
+
+(comment seesMount "(seesMount ?environment ?namespace) means that processes in ?environment resolve paths in the mount namespace ?namespace: they see the mounts ?namespace carries. Functional: an environment sees one mount namespace.")
+(binary_predicate seesMount)
+(set/monotonic (instance_relation_predicate seesMount))
+(set/monotonic (time_invariant_relation seesMount))
+(arg seesMount 1 execution_environment)
+(arg seesMount 2 mount_namespace)
+(set/monotonic (functional seesMount))
+
+(comment MountedAtFn "(MountedAtFn ?reference ?filesystem) means the fluent state in which ?filesystem is mounted at ?reference's path in ?reference's namespace: the state holds while that mount is in place, and a mount event initiates it and an unmount event terminates it. A mount that moves is one fluent terminated and another initiated. At any instant one reference mounts at most one filesystem.")
+(reifiable_function MountedAtFn)
+(binary_function MountedAtFn)
+(functionCorrespondingPredicate MountedAtFn mountedAtOf 3)
+(arg MountedAtFn 1 file_path_reference)
+(arg MountedAtFn 2 filesystem)
+(result MountedAtFn fluent)
+(set/monotonic (functional_at_instant MountedAtFn))
+
+(comment mountedAtOf "(mountedAtOf ?reference ?filesystem ?fluent) means that ?fluent is the fluent state (MountedAtFn ?reference ?filesystem): ?filesystem is mounted at ?reference's path in ?reference's namespace for as long as ?fluent holds. Whether ?fluent holds at a moment is holdsAt's question.")
+(ternary_predicate mountedAtOf)
+(set/monotonic (time_invariant_relation mountedAtOf))
+(arg mountedAtOf 1 file_path_reference)
+(arg mountedAtOf 2 filesystem)
+(arg mountedAtOf 3 fluent)
 
 ;; ==== pull requests on a forge =================================================
 ;; A pull request is named by its repository and its number, built by PullRequestFn and
@@ -1077,6 +1177,7 @@
 (positiveExampleComment seat "a container a construct's sessions run in")
 (negativeExampleComment seat "the construct itself, which is a person and has its seat")
 (set/monotonic (genl seat running_software))
+(set/monotonic (genl seat execution_environment))
 
 (comment hasSeat "(hasSeat ?construct ?seat) means that ?construct runs in ?seat. Says nothing about what ?seat runs on, which runsOn states.")
 (set/monotonic (instance_relation_predicate hasSeat))

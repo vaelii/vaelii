@@ -224,7 +224,15 @@ Data hangs below CxWell.
     and `pathText`. `file_lookup`, resolving paths in a namespace, is an access kind
     below `resource_access`, and `(able ?principal (FileLookupFn ?namespace))`
     states a grant of it, with `fileLookupOf` its corresponding predicate. Lookup
-    entails no read access.
+    entails no read access. A `filesystem` stores `filesystem_object`s, and
+    `(inFilesystem ?object ?filesystem)` places one in its filesystem. A
+    `mount_namespace` is a `filesystem_namespace` whose tree of names its mounts
+    determine, and an `execution_environment` sees one through
+    `(seesMount ?environment ?namespace)`. `(namesObject ?namespace ?path ?object)`
+    says which object an absolute path names in a namespace, functional in position
+    3. A mount is the fluent `(MountedAtFn ?reference ?filesystem)`, with
+    `mountedAtOf` its corresponding predicate and `(functional_at_instant MountedAtFn)`
+    its functionality, because a mount moves over time.
   - **pull requests** — a `pull_request` of a `forge_repository` (both below
     `digital_artifact`) is named by the reifiable `(PullRequestFn ?repository
     ?number)`, with `pullRequestOf` its corresponding predicate, value last.
