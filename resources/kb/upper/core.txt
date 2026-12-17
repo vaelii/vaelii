@@ -3327,12 +3327,12 @@
 ;; ---- the term marks: associative, idempotent, distinct and the meet of an order -------
 
 (comment associative
-         "(associative ?relation) means that ?relation applied to an application of itself denotes what ?relation applied to the arguments of both denotes: (F a (F b c)), (F (F a b) c) and (F a b c) are one term. The assert entry point splices the inner application's arguments into the outer one's, for a ground application below the literal, so a fact stating any of the three spellings is one sentex. The spliced application takes the arguments of both, which is why the mark classifies an unbounded_arity relation. See docs/canonicalization.md.")
+         "(associative ?relation) means that ?relation applied to an application of itself denotes what ?relation applied to the arguments of both denotes: (F a (F b c)), (F (F a b) c) and (F a b c) are one term. The assert entry point splices the inner application's arguments into the outer one's, for a ground application below the literal, so a fact stating any of the three spellings is one sentex. The spliced application takes the arguments of both, which is why the mark classifies an unbounded_arity_function. See docs/canonicalization.md.")
 (positiveExampleComment associative "a function such as the intersection of time intervals")
 (unary_predicate associative)
 (decontextualized_predicate associative)
 (set/monotonic (eternal_predicate associative))
-(set/monotonic (genl associative unbounded_arity))
+(set/monotonic (genl associative unbounded_arity_function))
 
 (comment idempotent
          "(idempotent ?relation) means that ?relation applied to one argument repeated denotes that argument: (F a a) is a. The assert entry point drops a repeated argument from a ground application below the literal, after the commutativity sort and only between neighbours, which needs associative to say the same thing; without associative only an application whose arguments are all one term collapses. An application left with one argument is that argument. See docs/canonicalization.md.")

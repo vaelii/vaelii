@@ -45,8 +45,8 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `(partition relation bounded_arity unbounded_arity)` and `(genl fixed_arity bounded_arity)`
   keep `fixed_arity` apart from `unbounded_arity`. Each unbounded kind is an arity binding:
   forced-monotonic, decontextualized and a `definitional_predicate`, and the retraction of
-  its forcing is refused. `(genl associative unbounded_arity)` classifies an associative
-  relation. The rules stating `unbounded_arity_predicate` and `unbounded_arity_function`
+  its forcing is refused. `(genl associative unbounded_arity_function)` classifies an
+  associative relation as an unbounded-arity function. The rules stating `unbounded_arity_predicate` and `unbounded_arity_function`
   as the intersections of `unbounded_arity` with `predicate` and `function` are inert, as
   the `fixed_arity` ones are. A relation that is `unbounded_arity` and a `predicate` or
   `function` is not concluded a member of the kind class, and every shipped member states
