@@ -614,6 +614,10 @@ A candidate is declared by one of these:
   at its own context, and read the same at every context
   as `kb/relation-arity` reads it ([taxonomy.md](taxonomy.md#arity)). A length the term
   inherits through `genl` is a use and declares nothing.
+- **A context's spelling.** A `Cx…` name or a `cx/` symbol is a context by spelling
+  (`naming/context?`, [context-nat.md](context-nat.md#the-cx-namespace-carries-the-context-role)).
+  The engine writes no `(context K)` membership for a `cx/` constant a context application
+  mints, and the check reads the context role the same way the rest of the engine does.
 
 A candidate that no sentex the audit context sees uses in an argument position is not a
 finding: the position is an argument of a literal (`nm/applied-literals`), at any depth

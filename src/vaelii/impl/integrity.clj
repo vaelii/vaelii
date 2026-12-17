@@ -429,13 +429,14 @@
           (reads/as-stored-with-term (:index kb) term))))
 
 (defn- undeclared-term
-  "The finding for `term`, or nil: `{:term term}`, with the exact `:arity`
-  `arity/relation-length` binds when it binds one, for a term that `context` sees no
-  `stated-membership?` of, whose own arity bindings include no `stated?` one (read the
-  same at every context, as `kb/relation-arity` reads them), and that a sentex `context`
-  sees uses in an argument position (`used-in?`)."
+  "The finding for `term`, or nil: `{:term term}` with the exact `:arity`
+  `arity/relation-length` binds when it binds one.  A term is a finding when `context`
+  sees no `stated-membership?` of it, its own arity bindings include no `stated?` one
+  (read as `kb/relation-arity` reads them), and a sentex `context` sees uses it in an
+  argument position (`used-in?`).  A context (`nm/context?`) is declared by its spelling,
+  so a `Cx…` name or a `cx/` constant is never a finding."
   [kb tx term context]
-  (when-not (stated-membership? kb tx term context)
+  (when-not (or (nm/context? term) (stated-membership? kb tx term context))
     (let [{n :exact via :via grounds :grounds} (do (budget/spend!)
                                                    (arity/relation-length kb term true))]
       (when-not (and (= term via)

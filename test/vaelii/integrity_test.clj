@@ -2560,6 +2560,24 @@
       (is (= :audited (:status (v/kb-integrity kb terms 'CxUniverse
                                                {:categories #{:undeclared-term}})))))))
 
+(tu/deftest-kb a-reified-context-constant-is-declared-by-its-namespace
+  (tu/with-cleared-kb [kb core-kb]
+    (tu/with-terms [CxStory owner_kind Ann Dover ownsX]
+      (v/assert kb (list 'unary_predicate owner_kind) 'CxUniverse)
+      (let [slot   (list 'CxTimeFn CxStory (list 'YearFn 2000))
+            h      (v/assert kb (list owner_kind Ann) slot)
+            k      (:context (v/sentex kb h))
+            terms  (into #{} (filter symbol?) (reads/stored-terms-global (:index kb)))
+            report (v/kb-integrity kb terms 'CxUniverse {:categories #{:undeclared-term}})]
+        (is (= "cx" (namespace k)) "the context application reifies to a cx/ constant")
+        (is (contains? terms k))
+        (is (= :audited (:status report))
+            (pr-str (:undeclared-term report)))
+        (v/assert kb (list 'binary_predicate ownsX) 'CxUniverse)
+        (v/assert kb (list ownsX Ann Dover) 'CxUniverse)
+        (is (= [{:term Dover}] (undeclared-terms kb #{Dover}))
+            "a used constant outside cx/ and nat/ with no stated membership is still reported")))))
+
 (tu/deftest-kb undeclared-term-work-is-linear-in-the-candidates-and-flat-in-the-genl-edges
   (tu/with-terms [top_kind a_kind b_kind c_kind d_kind]
     (let [kinds [a_kind b_kind c_kind d_kind]

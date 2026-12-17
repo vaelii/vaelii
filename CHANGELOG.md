@@ -118,6 +118,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
   *Migration:* none.
 
+### Fix: integrity
+
+- **`kb-integrity`'s `:undeclared-term` check reads a context by its spelling.** A `Cx…`
+  name and a `cx/` constant are contexts (`naming/context?`), and the engine writes no
+  `(context K)` membership for the constant a context application mints. A sweep over a KB
+  holding an assertion in a context application reports no finding for that constant. A
+  used constant outside `cx/` and `nat/` with no stated membership is still reported.
+  ([#326](https://github.com/vaelii/vaelii/issues/326))
+  [integrity.md](docs/integrity.md#what-an-undeclared-term-finding-means)
+  *Migration:* none.
+
 ### Internal: tooling
 
 - **CI records each test's outcome and time as greenshift history.** On a push to `main`
