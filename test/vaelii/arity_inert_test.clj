@@ -359,8 +359,9 @@
             (str cls " " (name order) ": the arityMin retracted, no floor binds"))
         (v/assert kb (:min decls) 'CxUniverse)
         (v/retract! kb (:class hs))
-        (is (nil? (arity/relation-length kb rel))
-            (str cls " " (name order) ": the class retracted, no length binds"))))))
+        (is (= {:min 2} (select-keys (arity/relation-length kb rel) [:exact :min]))
+            (str cls " " (name order) ": the class retracted, (arg arityMin 1 unbounded_arity)"
+                 " still makes it unbounded_arity, so its arityMin is still its least length"))))))
 
 (deftest an-engine-term-s-length-is-its-shape-whatever-the-kb-binds
   ;; `assert` refuses `(arity genl 3)` (`:length-against-shape`), so the binding arrives

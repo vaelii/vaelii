@@ -88,12 +88,13 @@ the `genl` edge from `binary_predicate` to `binary` while the converse proves `(
 `kb-integrity`'s `implicit-arity-class` pass applies the rule instead, and its findings are
 stated ([integrity.md](integrity.md#what-an-implicit-arity-class-finding-means)): every
 predicate and function the starter ships states its class.
-`(arityMax R N)` states the upper bound of a `bounded_arity` relation. `bounded_arity` and
-`arityMax` are documentary: the arity check reads `fixed_arity`, the three
+`bounded_arity` is documentary: the arity check reads `fixed_arity`, the three
 `unbounded_arity` kinds and `arityMin`. `arityMin` states the lower bound of an
-unbounded-arity relation. Prefer unbounded arity for a repeatable, homogeneously typed
-argument role. No shipped relation is bounded without a fixed arity, so `core.txt` states
-no `arityMax`.
+`unbounded_arity` relation, and its argument 1 takes an `unbounded_arity` relation. A
+bounded range of lengths is deliberately unsupported. A relation whose length may be any of
+several bounded values takes optional arguments, and a rule over it is written once per
+length. A relation with optional arguments is split into fixed-arity relations instead,
+one per argument it may take.
 
 `at_least_binary`, `at_least_ternary`, `at_least_quaternary` and `at_least_quinary` are
 the generic derived classes of relations of arity 2, 3, 4 and 5 or greater, fixed or

@@ -817,7 +817,13 @@
 (implementationNote fixed_arity_predicate "The rule stating it is the intersection of fixed_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and predicate, so every policy and kind goal would pay for the cycle.")
 (implementationNote fixed_arity_function "The rule stating it is the intersection of fixed_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to fixed_arity and function, so every policy and kind goal would pay for the cycle.")
 
-(comment bounded_arity "A relation whose number of arguments has an upper bound: one exact count, or a fixed range.")
+;; By Affordance, bounded ranges are deliberately excluded so predicates cannot acquire
+;; optional arguments.  A relation whose length may be any of several bounded values takes
+;; optional arguments, and a rule over it has to be written once per length it may have.
+;; The KB therefore offers two arity policies: one exact length, or a required floor with
+;; a tail of one repeated argument role.  A relation with optional arguments is split into
+;; fixed-arity relations, one per argument it may take.
+(comment bounded_arity "(bounded_arity ?relation) means that ?relation takes no more than some fixed number of arguments. A bounded range of lengths is deliberately unsupported.")
 (positiveExample bounded_arity (Quote (bounded_arity parentOf)))
 (unary_predicate bounded_arity)
 (comment unbounded_arity "(unbounded_arity ?relation) means that ?relation takes any number of arguments beyond its required ones; arityMin states how many it requires. Prefer it for a repeatable, homogeneously typed argument role. The arity check reads it through specialization, as the release of ?relation from one exact length.")
@@ -848,11 +854,6 @@
 (set/inertRule (implies (and (function ?relation) (unbounded_arity ?relation)) (unbounded_arity_function ?relation)))
 (implementationNote unbounded_arity_predicate "The rule stating it is the intersection of unbounded_arity and predicate is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to unbounded_arity and predicate, so every policy and kind goal would pay for the cycle.")
 (implementationNote unbounded_arity_function "The rule stating it is the intersection of unbounded_arity and function is inert, for the reason the implementationNote on predicateTypeByArity gives: run backward, it reaches its own antecedents through the genl edges to unbounded_arity and function, so every policy and kind goal would pay for the cycle.")
-(comment arityMax "(arityMax ?relation ?n) means that the bounded_arity relation ?relation takes at most ?n arguments.")
-(binary_predicate arityMax)
-(set/monotonic (eternal_predicate arityMax))
-(arg arityMax 1 bounded_arity)
-(arg arityMax 2 positive_integer)
 
 (comment unary "A relation of exactly one argument.")
 (unary_predicate unary)
@@ -964,7 +965,7 @@
          "(arityMin ?relation ?n) means that an unbounded-arity ?relation requires at least ?n arguments. Every further position normally repeats the same argument role rather than introducing an unnamed optional field. The arity check holds an application of the relation shorter than ?n inert: assert stores it, never believed, and try-assert refuses it.")
 (set/monotonic (instance_relation_predicate arityMin))
 (set/monotonic (eternal_predicate arityMin))
-(arg arityMin 1 relation)
+(arg arityMin 1 unbounded_arity)
 (arg arityMin 2 non_negative_integer)
 
 (comment admitsArgnum
@@ -986,7 +987,6 @@
 (set/backwardRule (implies (at_least_quaternary ?relation) (admitsArgnum ?relation 4)))
 (set/backwardRule (implies (at_least_quinary ?relation) (admitsArgnum ?relation 5)))
 (set/backwardRule (implies (and (unbounded_arity ?relation) (positive_integer ?position)) (admitsArgnum ?relation ?position)))
-(set/backwardRule (implies (and (bounded_arity ?relation) (arityMax ?relation ?max) (positive_integer ?position) (not (greaterThan ?position ?max))) (admitsArgnum ?relation ?position)))
 (set/backwardRule (implies (and (arity ?relation ?arity) (positive_integer ?position) (not (greaterThan ?position ?arity))) (admitsArgnum ?relation ?position)))
 
 (comment storedTupleLength
@@ -2296,7 +2296,7 @@
 (not_assertible cautiously)
 
 (comment forced_monotonic_predicate
-         "(forced_monotonic_predicate ?predicate) makes ?predicate forced-monotonic. Every (?predicate …) sentence is stored as written and keeps the strength it was written at, a genlCx edge excepted, which reads :monotonic so that it caps no firing's class, and belief is computed with the forced-monotonic set applied: a (?predicate …) sentence is never the loser of a nogood, a denial of one loses to the literal it denies at either strength, and a firing concluding one from a rule that is not all forced-monotonic antecedents with no unknown, exceptWhen or set/defaultRule, or through a matched literal outside the forced-monotonic set, supports nothing and is reported as a :forced-conclusion violation. The declaration is a switch: asserting or retracting it recomputes belief over what ?predicate reaches, so a KB that retracted it believes what a KB that never held it believes. Declared of genlCx, the relation marks, the function classes, the arity bindings (arity, the exact-arity classes, unbounded_arity and its two specializations, arityMin), the arity policies (fixed_arity and its two specializations, bounded_arity, at_least_binary through at_least_quinary, arityMax, admitsArgnum), the term kinds (relation, predicate, function, truth_valued_relation, logical_constant, logical_connective, quantifier, symbol, context, unrepresented_term and its value kinds), the numeric comparators (greaterThan, lessThan) and their quantity twins (quantityGreaterThan, quantityGreaterThanOrEqual, quantityLessThan, quantityLessThanOrEqual, sameQuantity, measuresAgree), the argument declarations (arg, arg1 through arg5), the correspondence premises (functionCorrespondingPredicate, result), except, exceptWhen and the equality relations, every one of which the engine holds forced-monotonic whether or not it is declared; the retraction of every one of these but injective_predicate, surjective_predicate, bijective_predicate, the arity policies, the term kinds, the numeric and quantity comparators, the argument declarations and the correspondence premises is refused. Declared of inverse too, a premise of the rules typing one partner's arguments by the other's. The engine holds inverse forced-monotonic only where this declaration is seen, and its retraction is not refused. See docs/nmtms.md.")
+         "(forced_monotonic_predicate ?predicate) makes ?predicate forced-monotonic. Every (?predicate …) sentence is stored as written and keeps the strength it was written at, a genlCx edge excepted, which reads :monotonic so that it caps no firing's class, and belief is computed with the forced-monotonic set applied: a (?predicate …) sentence is never the loser of a nogood, a denial of one loses to the literal it denies at either strength, and a firing concluding one from a rule that is not all forced-monotonic antecedents with no unknown, exceptWhen or set/defaultRule, or through a matched literal outside the forced-monotonic set, supports nothing and is reported as a :forced-conclusion violation. The declaration is a switch: asserting or retracting it recomputes belief over what ?predicate reaches, so a KB that retracted it believes what a KB that never held it believes. Declared of genlCx, the relation marks, the function classes, the arity bindings (arity, the exact-arity classes, unbounded_arity and its two specializations, arityMin), the arity policies (fixed_arity and its two specializations, bounded_arity, at_least_binary through at_least_quinary, admitsArgnum), the term kinds (relation, predicate, function, truth_valued_relation, logical_constant, logical_connective, quantifier, symbol, context, unrepresented_term and its value kinds), the numeric comparators (greaterThan, lessThan) and their quantity twins (quantityGreaterThan, quantityGreaterThanOrEqual, quantityLessThan, quantityLessThanOrEqual, sameQuantity, measuresAgree), the argument declarations (arg, arg1 through arg5), the correspondence premises (functionCorrespondingPredicate, result), except, exceptWhen and the equality relations, every one of which the engine holds forced-monotonic whether or not it is declared; the retraction of every one of these but injective_predicate, surjective_predicate, bijective_predicate, the arity policies, the term kinds, the numeric and quantity comparators, the argument declarations and the correspondence premises is refused. Declared of inverse too, a premise of the rules typing one partner's arguments by the other's. The engine holds inverse forced-monotonic only where this declaration is seen, and its retraction is not refused. See docs/nmtms.md.")
 (unary_predicate forced_monotonic_predicate)
 ;; Every member of the forced-monotonic set is a predicate.
 (set/monotonic (genl forced_monotonic_predicate predicate))
@@ -2396,7 +2396,6 @@
 (forced_monotonic_predicate at_least_ternary)
 (forced_monotonic_predicate at_least_quaternary)
 (forced_monotonic_predicate at_least_quinary)
-(forced_monotonic_predicate arityMax)
 (forced_monotonic_predicate admitsArgnum)
 ;; The term kinds.  What kind of term a term is does not admit exceptions: a term that is
 ;; a predicate is not a function, a string or a context, so two kinds stated of one term

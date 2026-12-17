@@ -47,7 +47,7 @@
 
 (defn- declared-arities
   "`{term arity}` for one seed file: an integer for a fixed arity, a sorted map of
-  `:min`/`:max` for a variable one. A type (a `genl` subject spelled snake_case) has
+  `:min` for an unbounded one. A type (a `genl` subject spelled snake_case) has
   arity 1. Throws for a commented term the file gives no arity, so a declaration this
   reader does not know cannot drop a term from the golden."
   [cx]
@@ -60,7 +60,6 @@
                    (= 'arity p)                    (assoc m t n)
                    (unbounded-arity p)              (update m t #(or % (sorted-map)))
                    (= 'arityMin p)                 (update m t (fnil assoc (sorted-map)) :min n)
-                   (= 'arityMax p)                 (update m t (fnil assoc (sorted-map)) :max n)
                    (and (= 'genl p) (str/includes? (name t) "_")) (assoc m t 1)
                    :else m))
                (sorted-map)

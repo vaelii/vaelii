@@ -55,11 +55,26 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
   *Migration:* rename `variable_arity` to `unbounded_arity`, `variable_arity_predicate` to
   `unbounded_arity_predicate` and `variable_arity_function` to `unbounded_arity_function`
-  in KB text, rules and queries. A relation that states an `arityMax` is `bounded_arity`
-  and takes none of the three, so the arity check releases it from no exact length.
+  in KB text, rules and queries.
   State `(unbounded_arity_predicate P)` or `(unbounded_arity_function F)` for a relation
   whose kind class followed from its `unbounded_arity` membership and its kind.
   *Breaks:* `variable_arity`, `variable_arity_predicate`, `variable_arity_function`
+
+- **`core.txt` retires `arityMax`: a bounded range of lengths is unsupported.** A relation
+  whose length may be any of several bounded values takes optional arguments, and a rule
+  over it is written once per length. `arityMax`, its forcing and the `admitsArgnum`
+  backward rule that read it are gone from `core.txt`. `(arg arityMin 1 unbounded_arity)`
+  narrows `arityMin` to an `unbounded_arity` relation. `bounded_arity` stays, the partner
+  of `unbounded_arity` in the partition of `relation`.
+  `resources/renames/unreleased.edn` lists `arityMax` as retired, so the starter load warns
+  of a stored premise that names it.
+  [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
+  *Migration:* split a relation that states an `arityMax` into fixed-arity relations, one
+  per argument it may take, and retract its `arityMax` premises. `upgrade --sync` lists
+  them. `try-assert` refuses an `arityMin` of a fixed-arity relation as `:arg-type`, and
+  `assert` stores it and concludes the relation `unbounded_arity`. Drop such an
+  `arityMin`: the relation's exact length states its floor.
+  *Breaks:* `arityMax`, `arityMin`
 
 ### Breaking: inference
 

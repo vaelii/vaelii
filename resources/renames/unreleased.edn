@@ -14,5 +14,5 @@
                   variable_arity_predicate unbounded_arity_predicate}
  :context-merges {}
  :re-meanings    {}
- :retired        #{}
+ :retired        #{arityMax}
  :api            {}}

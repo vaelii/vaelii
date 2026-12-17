@@ -1400,12 +1400,11 @@
                        "impl/quasiquote.clj — quote-function, ensure-quasiquote-functions, reduce-term")]]
 
     ;; ---- bounded and unbounded arity ---------------------------------------
-    ;; The bounded/unbounded split of relation and arityMax are stated so the KB says
-    ;; what the arity check enforces; the check itself reads fixed_arity, the
-    ;; unbounded_arity kinds and arityMin.
+    ;; The bounded/unbounded split of relation is stated so the KB says what the arity
+    ;; check enforces; the check itself reads fixed_arity, the unbounded_arity kinds and
+    ;; arityMin.
     (map (fn [[t why]] [t (inert (collection :notes why) why)])
-         '[[bounded_arity "documentary: a relation with an upper bound on its arguments; with unbounded_arity it partitions relation. Nothing reads it by name."]
-           [arityMax "documentary: the upper bound of a bounded_arity relation; the arity check does not read it."]])
+         '[[bounded_arity "documentary: a relation with an upper bound on its arguments; with unbounded_arity it partitions relation. Nothing reads it by name."]])
 
     ;; ---- the top of the ontology -----------------------------------------
     ;; The collections core.txt states so that the domain files can place their own types
