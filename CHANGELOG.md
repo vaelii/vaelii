@@ -103,6 +103,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   and the store opens with the caller's `:recover?`.
   *Breaks:* `try-assert`, `:arg-type`
 
+### Breaking: integrity
+
+- **A `:missing-arg` finding names an unbounded-arity predicate's arity `:unbounded`.**
+  The `:arity` value of a `:missing-arg` finding is the predicate's exact length or
+  `:unbounded`, where it was `:variable`, following the `unbounded_arity` spelling.
+  [integrity.md](docs/integrity.md#what-a-missing-arg-finding-means)
+  *Migration:* a caller matching `:arity :variable` on a `:missing-arg` finding matches
+  `:arity :unbounded`.
+  *Breaks:* `:missing-arg`
+
 ### Additive: integrity
 
 - **The `:unstated-unbounded-kind` pass names an unbounded relation's missing kind
