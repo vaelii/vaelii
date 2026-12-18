@@ -16,6 +16,7 @@
             [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.defining :as defining]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.fluent :as fluent]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.kb :as kb]
@@ -2367,6 +2368,21 @@
                           (fn [_] nil)))
        remaining))))
 
+(defn- membership-fluent-findings
+  "Audit every binary fluent function with a membership fluent filler believed in
+  `context`, one finding per moment where one subject holds two types a declaration
+  separates (`fluent/membership-fluent-violations`), in content order."
+  [kb _ context remaining]
+  (let [fs (fluent/membership-fluent-functions kb context)]
+    (with-open [r (progress/start ::membership-fluent
+                                  "integrity: audit the membership fluents" (count fs))]
+      (bounded-findings :membership-fluent
+                        (for [f (progress/each r fs)
+                              v (nm/sort-by-content-key
+                                 identity (fluent/membership-fluent-violations kb f context))]
+                          v)
+                        remaining))))
+
 (def ^:private passes
   "The passes in run order, `[category audit]`: `audit` takes `kb candidate-terms context
   remaining` and answers `{:status :complete|:truncated :findings …}`.  `:max-results`
@@ -2398,6 +2414,8 @@
                             (stranded-declaration-findings kb context remaining))]
    [:rule-clash (fn [kb _ context remaining]
                   (rule-clash-findings kb [context] remaining false))]
+   [:membership-fluent (fn [kb candidate-terms context remaining]
+                         (membership-fluent-findings kb candidate-terms context remaining))]
    [:twin-genls (fn [kb _ context remaining]
                   (twin-genls-findings kb context remaining))]
    [:derivable-stated-edge (fn [kb _ context remaining]

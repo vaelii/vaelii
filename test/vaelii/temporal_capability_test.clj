@@ -410,6 +410,184 @@
           (run! #(v/retract! kb %) hs)))
       (is (= 30 (count orders)) "the six core orders and the 24 sampled ones"))))
 
+(tu/deftest-kb a-diachronic-clash-needs-the-two-slices-times-to-overlap
+  (declare-cxtimefn! kb)
+  (tu/with-terms [stage_a stage_b Ada]
+    (doseq [t [stage_a stage_b]]
+      (v/assert kb (list 'unary_predicate t) U)
+      (v/assert kb (list 'genl t 'person) U)
+      (v/assert kb (list 'time_varying_relation t) U))
+    (let [jun  (slice '(MonthFn 2035 6))
+          jul  (slice '(MonthFn 2035 7))
+          yr   (slice '(YearFn 2035))
+          decl (list 'diachronicallyDisjoint stage_a stage_b)]
+      (v/assert kb decl U)
+      (testing "slices whose intervals meet at an endpoint share no moment and do not clash"
+        (v/assert kb (list stage_a Ada) jun)
+        (let [h2 (v/assert kb (list stage_b Ada) jul)]
+          (is (seq (v/sentexes-matching kb (list stage_b Ada) jul)))
+          (is (empty? (clashes-naming kb Ada)))
+          (v/retract! kb h2)))
+      (testing "overlapping slices clash, and the report names the declaration"
+        (v/assert kb (list stage_b Ada) yr)
+        (let [rs (clashes-naming kb Ada)]
+          (is (seq rs))
+          (is (some #(some #{decl} (map :sentence (:grounds %))) rs))))
+      (testing "a timeless disjoint answers diachronicallyDisjoint"
+        (is (v/ask? kb '(diachronicallyDisjoint quantity situation) U))))))
+
+(defn- declare-member-types!
+  "Declare each type of `ts` a time-varying unary predicate under `person`, in `context`."
+  [kb ts context]
+  (doseq [t ts]
+    (v/assert kb (list 'unary_predicate t) context)
+    (v/assert kb (list 'genl t 'person) context)
+    (v/assert kb (list 'time_varying_relation t) context)))
+
+(defn- declare-member-fn!
+  "Declare `f` a binary fluent function in `context`, and assert the moments
+  `t1 < t2 < t3` as `time_point`s with the two `instantBefore` links."
+  [kb f t1 t2 t3 context]
+  (v/assert kb (list 'reifiable_function f) context)
+  (v/assert kb (list 'result f 'fluent) context)
+  (doseq [t [t1 t2 t3]] (v/assert kb (list 'time_point t) context))
+  (doseq [[a b] [[t1 t2] [t2 t3]]] (v/assert kb (list 'instantBefore a b) context)))
+
+(tu/deftest-kb a-membership-fluent-clash-reads-the-two-types-at-one-moment
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (testing "the first type holds from three, and the second joins it at four"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+        (let [vs (v/membership-fluent-violations kb MemberFn W)]
+          (is (= #{{:function MemberFn :subject Ada :instant FiveOClock
+                    :types #{stage_a stage_b} :kind :diachronic}}
+                 vs))
+          (is (= {MemberFn vs} (v/all-membership-fluent-violations kb W))))))))
+
+(tu/deftest-kb a-membership-fluent-ended-where-the-other-begins-is-no-clash
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (testing "the first type ends where the second begins, so no moment carries both"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'terminates Thaw (list MemberFn Ada stage_a) FourOClock) W)
+        (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+        (is (empty? (v/membership-fluent-violations kb MemberFn W)))
+        (is (= {} (v/all-membership-fluent-violations kb W)))))))
+
+(tu/deftest-kb the-states-of-matter-separation-is-a-membership-fluent-clash
+  (tu/with-terms [PhaseFn Portion Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (is (true? (v/disjoint? kb 'solid 'liquid W)))
+      (v/assert kb (list 'reifiable_function PhaseFn) W)
+      (v/assert kb (list 'result PhaseFn 'fluent) W)
+      (doseq [t [ThreeOClock FourOClock FiveOClock]] (v/assert kb (list 'time_point t) W))
+      (doseq [[a b] [[ThreeOClock FourOClock] [FourOClock FiveOClock]]]
+        (v/assert kb (list 'instantBefore a b) W))
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list PhaseFn Portion 'solid) ThreeOClock) W)
+      (testing "a portion still solid when liquid starts holds both at once"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'initiates Thaw (list PhaseFn Portion 'liquid) FourOClock) W)
+        (is (= #{{:function PhaseFn :subject Portion :instant FiveOClock
+                  :types #{'solid 'liquid} :kind :disjoint}}
+               (v/membership-fluent-violations kb PhaseFn W))))
+      (testing "ending the solid state where the liquid one begins leaves no clash"
+        (v/assert kb (list 'terminates Thaw (list PhaseFn Portion 'solid) FourOClock) W)
+        (is (empty? (v/membership-fluent-violations kb PhaseFn W)))))))
+
+(tu/deftest-kb a-membership-fluent-clash-is-the-same-in-every-arrival-order
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell
+          expected #{{:function MemberFn :subject Ada :instant FiveOClock
+                      :types #{stage_a stage_b} :kind :diachronic}}
+          decl  (list 'diachronicallyDisjoint stage_a stage_b)
+          h1    (list 'happens Freeze ThreeOClock)
+          i1    (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock)
+          h2    (list 'happens Thaw FourOClock)
+          i2    (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock)
+          b1    (list 'instantBefore ThreeOClock FourOClock)
+          b2    (list 'instantBefore FourOClock FiveOClock)
+          all   [h1 i1 h2 i2 decl b1 b2]
+          run   (fn [premises]
+                  (let [hs (mapv #(v/assert kb % W) premises)]
+                    (try (v/membership-fluent-violations kb MemberFn W)
+                         (finally (run! #(v/retract! kb %) hs)))))]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'reifiable_function MemberFn) W)
+      (v/assert kb (list 'result MemberFn 'fluent) W)
+      (doseq [t [ThreeOClock FourOClock FiveOClock]] (v/assert kb (list 'time_point t) W))
+      (let [rest-facts [h1 i1 b1 b2]
+            orders (concat (map #(concat rest-facts %)
+                                (tu/permutations [decl h2 i2]))
+                           (map #(tu/shuffled % all) (range 1 13)))]
+        (doseq [order orders]
+          (is (= expected (run order)) (str order)))
+        (testing "retracting a premise leaves the violations of a KB built without it"
+          (doseq [p all]
+            (let [without (run (remove #{p} all))
+                  hs      (mapv #(v/assert kb % W) all)]
+              (try
+                (is (= expected (v/membership-fluent-violations kb MemberFn W)) (str p))
+                (v/retract! kb (v/handle-of kb p W))
+                (is (= without (v/membership-fluent-violations kb MemberFn W))
+                    (str "retracting " p))
+                (finally (run! #(v/retract! kb %) hs))))))))))
+
+(tu/deftest-kb membership-fluent-clashes-reach-kb-integrity-and-the-violations-ledger
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W  'CxWell
+          v1 {:function MemberFn :subject Ada :instant FiveOClock
+              :types #{stage_a stage_b} :kind :diachronic}]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (v/assert kb (list 'happens Thaw FourOClock) W)
+      (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+      (v/clear-violations! kb)
+      (testing "the audit files each violation once in the violations ledger"
+        (v/all-membership-fluent-violations kb W)
+        (v/all-membership-fluent-violations kb W)
+        (let [es (filterv #(= :membership-fluent (:violation %)) (v/violations kb))]
+          (is (= 1 (count es)))
+          (is (= W (:context (first es))))
+          (is (= (dissoc v1 :kind)
+                 (select-keys (:detail (first es)) [:function :subject :instant :types])))))
+      (testing "kb-integrity reports the clash under :membership-fluent and files nothing"
+        (v/clear-violations! kb)
+        (let [report (v/kb-integrity kb #{} W {:categories #{:membership-fluent}})]
+          (is (= :gap (:status report)))
+          (is (= [v1] (:membership-fluent report)))
+          (is (empty? (filter #(= :membership-fluent (:violation %)) (v/violations kb))))
+          (is (contains? (v/kb-integrity kb #{} W) :membership-fluent)
+              "and the default sweep runs the pass"))))))
+
+(tu/deftest-kb a-membership-fluent-clash-is-not-refused-at-assert
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (v/assert kb (list 'happens Thaw FourOClock) W)
+      (let [h (v/try-assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)]
+        (is (integer? h))
+        (is (v/believed? kb h))
+        (is (seq (v/membership-fluent-violations kb MemberFn W)))))))
+
 (tu/deftest-kb a-rigid-but-non-eternal-fact-in-one-year-slice-is-unknown-in-an-unrelated-year
   ;; The contrast: person carries (time_invariant_relation person) in organism.txt but no
   ;; eternal_predicate mark — core.txt says a rigid type need not be eternal. 1800 is a

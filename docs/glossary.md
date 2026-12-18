@@ -904,6 +904,12 @@ or the four argument constraints. Named once on each spelling so a third reaches
 lane at once; a family is not a storage kind, its spellings caching differently. See
 [predicates.md](predicates.md).
 
+**Membership fluent** ![kb](../.github/badges/cat-kb.svg): The fluent `(f subject type)`
+of a binary fluent function `f` — the state in which `subject` is an instance of `type`,
+initiated and terminated by events and read with `holdsAt`.
+`vaelii.core/membership-fluent-violations` reports a moment where one subject holds two
+types a declaration separates. See [time.md](time.md#membership-fluents).
+
 **Meta-sentex** ![kb](../.github/badges/cat-kb.svg): A sentex whose sentence names
 another stored sentex by `(sentexHandle H)`, as `except`, `exceptWhen` and `defeat` do.
 See [api.md](api.md) and [exceptions.md](exceptions.md).

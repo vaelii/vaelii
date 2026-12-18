@@ -731,10 +731,11 @@ VAELII_API_TOKEN=… lein serve 4200 /var/lib/vaelii --listen 0.0.0.0   # off-ma
   (`:complete`, `:truncated`, or `:incomplete` when a transitive goal with both ends open
   answered its extent) and the run's counters, under the same depth ceiling as
   `:query` ([api.md](api.md)).
-- **Six reads are served beside a read on the wire that answers the same kind of
+- **Eight reads are served beside a read on the wire that answers the same kind of
   question**: `:find-sentexes-all` beside `:find-sentexes`,
   `:subsumption-status` and `:subsumption-statuses` beside `:genl?` and `:disjoint?`,
-  `:functional-at-instant-violations` and `:all-functional-at-instant-violations` beside
+  `:functional-at-instant-violations`, `:all-functional-at-instant-violations`,
+  `:membership-fluent-violations` and `:all-membership-fluent-violations` beside
   the `predAllSpecified` pair `:specified-violations` and `:all-specified-violations`,
   and `:last-program`, the question the edge solver was last asked, beside `:conflicts`.
 - **Export runs on the daemon's host** (`:export`), and only under `VAELII_REQUEST_PATHS`

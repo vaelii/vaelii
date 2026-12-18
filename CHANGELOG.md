@@ -71,6 +71,24 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* none.
 
+### Additive: inference
+
+- **The membership-fluent audit reports a moment where one subject holds two types a
+  declaration separates.** `vaelii.core/membership-fluent-violations kb f context` audits
+  a binary fluent function `f` whose application `(f subject type)` carries a type
+  membership over time. It returns a `{:function :subject :instant :types :kind}` map for
+  each moment where two types both hold and a declaration `context` reads separates them.
+  `:kind` is `:disjoint` for a `disjoint`, `disjoint_metatype`, `sibling_disjoint`,
+  `partition` or `separating` declaration, the states-of-matter separation included, and
+  `:diachronic` for a `diachronicallyDisjoint` one alone.
+  `all-membership-fluent-violations` audits every binary fluent function with a filler.
+  The audit never refuses a write. It files each violation in the `violations` ledger
+  under `:membership-fluent`, and `kb-integrity`'s `:membership-fluent` pass reports the
+  same violations without filing them.
+  ([#189](https://github.com/vaelii/vaelii/issues/189))
+  [time.md](docs/time.md#membership-fluents)
+  *Migration:* none.
+
 ### Fix: performance
 
 - **A write whose exception re-check does not converge runs one settle round.** When the

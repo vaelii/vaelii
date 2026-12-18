@@ -23,7 +23,7 @@ The namespaces, most qualitative first:
 | `vaelii.impl.point` | instants | which of two moments came first | this page |
 | `vaelii.impl.timepoint` | both | the six points of a temporal thing, and the order the terms fix | this page |
 | `vaelii.impl.calendar` | both | where a calendar term begins and ends, and how two of them are ordered | this page |
-| `vaelii.impl.fluent` | instants | a moment where two values of one fluent function hold | this page |
+| `vaelii.impl.fluent` | instants | a moment where two values of one fluent function hold, and a moment where one subject holds two separated types | this page |
 | `vaelii.impl.stp` | instants | how *far apart* two moments are, in real units | [stp.md](stp.md) |
 | `vaelii.impl.duration` | intervals | how *long* one lasts, and how long two overlap | [duration.md](duration.md) |
 
@@ -814,7 +814,8 @@ the last pass is read. The read binds the time filter off, as `context-times` do
 the time a `cxTimeOf` fact's own context covers does not hide it.
 `temporal_capability_test/a-diachronic-clash-reads-the-two-memberships-times` holds the
 witness; `a-diachronic-clash-is-the-same-in-every-arrival-order` walks every arrival
-order of the two memberships and the declaration.
+order of the two memberships and the declaration. A membership carried as a fluent is
+audited on demand ([Membership fluents](#membership-fluents)).
 
 ### The real world's present
 
@@ -1001,6 +1002,40 @@ member, and with the calendar clock registered inertia holds a started fluent at
 moment the clock orders after its start. The audit asks only the moments the context names,
 so two values that hold together only at moments no fact names are not reported. See
 [equality.md](equality.md).
+
+### Membership fluents
+
+A type membership can be carried as a fluent instead of a plain membership in a context.
+`(f subject type)` of a binary fluent function `f` is the state in which `subject` is an
+instance of `type`: an event `initiates` it, another `terminates` it, and `holdsAt`
+answers whether it holds at a moment. Any binary fluent function `f` declared
+`(reifiable_function f)` with `(result f fluent)` carries membership fluents.
+
+`vaelii.core/membership-fluent-violations kb f context` audits one such function and
+returns a set of maps `{:function f :subject s :instant t :types #{a b} :kind k}`. Each
+map is one moment `t` at which one subject `s` holds both `(f s a)` and `(f s b)` and a
+declaration `context` reads separates the two types. The candidate subjects, types and
+fluent terms are the fillers `initiates` and `initially` state in `context`. The
+candidate moments are the `time_point` members, the later moment of each `instantBefore`
+pair and the moment of each `happens` fact, the three
+`functional-at-instant-violations` reads. `:kind` is `:disjoint` when a `disjoint`,
+`disjoint_metatype`, `sibling_disjoint`, `partition` or `separating` declaration separates
+the two types, and `:diachronic` when only a `diachronicallyDisjoint` declaration does. A
+`disjoint_metatype` whose members are time-varying has the same shape: the members of
+`stuff_type_by_state_of_matter` are `solid`, `liquid`, `gas` and `plasma`, and a portion
+of stuff is solid at one moment and liquid at the next. A portion of stuff holds one at
+each, and both at once only where the two membership fluents overlap.
+`vaelii.core/all-membership-fluent-violations kb context` audits every binary fluent
+function with a membership fluent filler believed in `context`, as `{f #{violation…} …}`.
+
+The audit never refuses a write at `assert`: a membership fluent is a fluent, and
+whether two of them overlap at a moment follows from `initiates`, `terminates` and the
+clipping closure. Each violation is filed in the `violations` ledger under
+`:membership-fluent` unless an equal entry stands there. `kb-integrity`'s
+`:membership-fluent` pass reports the same violations without filing them
+([integrity.md](integrity.md)). A plain membership `(type x)` is placed by the membership
+family and `checks/disjoint-problems` instead: a `diachronicallyDisjoint` pair clashes
+there only where the memberships' contexts cover times that meet.
 
 ### What `clipped` can see
 

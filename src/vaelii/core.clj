@@ -4537,6 +4537,25 @@
   [kb context]
   (fluent/all-functional-at-instant-violations kb context))
 
+(defn membership-fluent-violations
+  "The moments in `context` at which one subject holds two types a declaration separates,
+  carried as membership fluents `(f subject type)` of the binary fluent function `f`, as a
+  set of maps `{:function f :subject s :instant t :types #{a b} :kind k}`.  `:kind` is
+  `:disjoint` for a separation `disjoint?` reads and `:diachronic` for a
+  `diachronicallyDisjoint` declaration alone.  Each violation is filed in the `violations`
+  ledger under `:membership-fluent` unless an equal entry stands there.  The fillers are
+  the `initiates` and `initially` facts `context` sees, and the moments are the three
+  `functional-at-instant-violations` reads (docs/time.md, \"Membership fluents\")."
+  [kb f context]
+  (fluent/membership-fluent-violations kb f context))
+
+(defn all-membership-fluent-violations
+  "Audit every binary fluent function with a membership fluent filler believed in
+  `context`, and return `{f #{violation…} …}` — a function that clashes nowhere is
+  omitted, so an empty map is a clean sweep."
+  [kb context]
+  (fluent/all-membership-fluent-violations kb context))
+
 (defn kb-integrity
   "Run the bounded, read-only integrity sweep in `context`.  `candidate-terms` is a finite
   set of ground terms (`:bad-args` otherwise).  Answers `{:status :audited :candidate-count
@@ -7878,6 +7897,7 @@
     :exists-violations :filed-violations
     :explain-levels :export! :export-text! :exposed-clashes :find-sentexes
     :find-sentexes-all :find-terms :functional-at-instant-violations :genl? :genls
+    :all-membership-fluent-violations :membership-fluent-violations
     :handle-of :handles :has-prop? :inverse-of :isa? :ist :justification
     :justification-verdicts
     :kb-integrity :kb-quality :last-program :lookup :max-common-specs :max-context-children

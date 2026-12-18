@@ -82,8 +82,8 @@ the ceiling with `VAELII_INTEGRITY_MAX_WORK` ([operations.md](operations.md#oper
 `:rigidity-correspondence`, `:genl-arg-widening`, `:not-under-thing`, `:implicit-genl`,
 `:implicit-arity-class`, `:undeclared-term`, `:orthogonal-over-separation`,
 `:rule-macro`, `:undeclared-arity`, `:genl-arity-mismatch`, `:uncorresponded-function`,
-`:stranded-declaration` and `:rule-clash`, then the review-only ones in the order listed
-above.
+`:stranded-declaration`, `:rule-clash` and `:membership-fluent`, then the review-only ones
+in the order listed above.
 
 An explicit `nil` options value means the same thing as omitting the options arity,
 in-process and through the generated daemon clients. The daemon still supplies its own
@@ -1195,6 +1195,32 @@ split ([quality.md](quality.md#contradictions-in-waiting)). It has no audit cont
 it judges a pair in each maximal common descendant of the two rules' contexts and reports
 one entry per context the pair clashes in, in print order of the context. A pair
 separated in one such descendant and clashing in another is reported at the second.
+
+## What a membership-fluent finding means
+
+The `:membership-fluent` pass audits every binary fluent function with a filler
+`(f subject type)` in an `initiates` or `initially` fact believed in `context`
+([time.md](time.md#membership-fluents)). Each finding is one moment where one subject
+holds two types a declaration `context` reads separates:
+
+```clojure
+{:function MemberFn :subject Ada :instant FiveOClock
+ :types #{stage_a stage_b} :kind :diachronic}
+```
+
+`:kind` is `:disjoint` when a `disjoint`, `disjoint_metatype`, `sibling_disjoint`,
+`partition` or `separating` declaration separates the types, and `:diachronic` when only a
+`diachronicallyDisjoint` declaration does. The pass reads a census of the filler facts,
+not `candidate-terms`: a function with no filler is not read. The candidate moments are
+the `time_point` members, the later moment of each `instantBefore` pair and the moment of
+each `happens` fact `ask` answers in `context`. Each filler held at a moment and each
+pair of values tested spend work units, so `:max-work` and `:max-ms` stop the sweep at a
+checkpoint.
+
+The audit reports the same violations through `vaelii.core/membership-fluent-violations`
+and files each one in the `violations` ledger under `:membership-fluent`. The sweep binds
+its report sink, so the pass returns its findings under `:membership-fluent` and files
+nothing in the live ledger.
 
 ## The ontology-engineering smells
 

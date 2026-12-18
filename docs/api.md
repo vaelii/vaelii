@@ -1664,11 +1664,13 @@ settle places the clash, which is what gives the loser a `why-not`.
 | `:qualitative-inconsistency` | the qualitative network visible from a context is unsatisfiable, so no goal naming a node of an unsatisfiable component is answered there | `:calculus` `:message` `:nodes` `:pairs` `:sources` |
 | `:metric-temporal-inconsistency` | the metric temporal constraints visible from a context include a conflicted region — a negative cycle, or a pair of facts whose dimension keys differ and which share an instant | `:message` `:unit` `:dimensions` `:nodes` `:pairs` `:cycle` |
 | `:sign-inconsistency` | the sign facts visible from a context leave some quantity with no possible sign at all, so no sign goal is answered there | `:message` `:quantities` |
+| `:membership-fluent` | one subject holds two types a declaration separates at one moment, carried as membership fluents `(f subject type)`. `membership-fluent-violations` and `all-membership-fluent-violations` file it once per violation, under the `:context` audited, and `kb-integrity`'s `:membership-fluent` pass reports it without filing it ([time.md](time.md#membership-fluents)) | `:function` `:subject` `:instant` `:types` `:kind` `:message` |
 
 A disjointness clash between two memberships each admissible where it was written is
 not filed here.  The settle places it at the contexts that see the pair whole, and
 `contradictions` or `conflicts` answers it; `exposed-clashes` names every
-jointly-visible pair on demand.
+jointly-visible pair on demand.  A `:membership-fluent` entry is filed by the
+membership-fluent audit at the moment the audit runs, not by a settle.
 
 #### Bounded — the pass did not cover everything
 
