@@ -144,9 +144,6 @@
           (str ctx ": " (pr-str (mapv (juxt :class :term) (:implicit-arity-class report))))))))
 
 (tu/deftest-kb the-starter-states-every-unbounded-kind-class-its-relations-have
-  ;; The intersections of unbounded_arity with predicate and function are inert, and
-  ;; kb-integrity's unstated-unbounded-kind sweep applies them, so a shipped unbounded
-  ;; relation of either kind without its kind class is a finding here.
   (doseq [ctx (cons 'CxUniverse (shipped/layer-contexts "middle"))]
     (let [relations (into #{}
                           (comp (map #(get % '?r))

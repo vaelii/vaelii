@@ -67,8 +67,8 @@ it — `git show v0.16.0:CHANGELOG.md`.
   backward rule that read it are gone from `core.txt`. `(arg arityMin 1 unbounded_arity)`
   narrows `arityMin` to an `unbounded_arity` relation. `bounded_arity` stays, the partner
   of `unbounded_arity` in the partition of `relation`.
-  `resources/renames/unreleased.edn` lists `arityMax` as retired, so the starter load warns
-  of a stored premise that names it.
+  `resources/renames/unreleased.edn` lists `arityMax` as retired. The starter load warns of
+  a stored premise that names it.
   [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
   *Migration:* split a relation that states an `arityMax` into fixed-arity relations, one
   per argument it may take, and retract its `arityMax` premises. `upgrade --sync` lists

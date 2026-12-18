@@ -523,10 +523,6 @@
         "predicateTypeByArity maps binary_predicate to 2")))
 
 (tu/deftest-kb an-omitted-unbounded-kind-class-never-shows-in-describe
-  ;; describe leaves out a kind the arity line implies, so unbounded_arity_predicate is
-  ;; absent from the kind block whether or not it is stated.  Without it the block lists
-  ;; predicate, which the stated class is below.  kb-integrity's unstated-unbounded-kind
-  ;; pass names the missing class.
   (tu/with-terms [tallyOf]
     (doseq [s [(list 'unbounded_arity tallyOf) (list 'predicate tallyOf)
                (list 'arityMin tallyOf 2)]]
