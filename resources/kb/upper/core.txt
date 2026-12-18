@@ -2258,8 +2258,6 @@
 (orthogonal not_assertible time_indexed_relation)
 (orthogonal not_assertible stable_once_true)
 (orthogonal not_assertible stable_once_false)
-;; associative and idempotent are specs of function, which is disjoint from
-;; truth_valued_relation, so no not_assertible relation is associative or idempotent.
 
 (comment unknown
          "(unknown ?sentence) means that ?sentence is not provable where it is asked: negation as failure. A query operator answered by a prover and never stored. Its argument is evaluated ground or closed, a conjunctive argument is joined, and forall is sugar for a nested unknown. See docs/naf.md.")
