@@ -20,7 +20,7 @@
 # a failed ingest's store is removed, so the other leg's store still stands.  The exit
 # status is 0 then; usage errors exit 2.  A relative <dir> keeps the report paths
 # greenshift records relative, which is what a published history should carry.
-# The history job of .github/workflows/test.yml runs this file.
+# Both history jobs (.github/workflows/test.yml and history-pr.yml) run this file.
 { # one brace group, read whole before it runs: scripts/lint-shellcheck.sh says why
 set -euo pipefail
 

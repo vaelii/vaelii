@@ -157,6 +157,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   failure recorded goes in as a partial run. A test with more than one verdict line in a
   leg goes in once, with its median time and its most severe outcome. The suite still
   runs once per leg.
+- **CI records a pull request's test run as greenshift history too.** When a pull request's
+  run of `.github/workflows/test.yml` passes or fails, `.github/workflows/history-pr.yml`, a
+  `workflow_run` workflow, records each leg's verdicts on the pull request's head commit and
+  branch, keyed by the run's id and attempt. `greenshift history publish --pending
+  --test-workflow` saves one leg per run attempt, the memory leg first, under
+  `refs/greenshift/pending-pr/`, and the next push to `develop` folds it into
+  `refs/greenshift/history`. It runs no code from the pull request: only the default
+  branch's scripts and the greenshift release test.yml names, now 0.12.0. A leg is full or partial
+  as on a push, and a run with no suite leg in it records nothing. Pull requests from
+  forks are not recorded. Both history jobs convert and ingest through
+  `scripts/ci-history-ingest.sh`.
 - **`VAELII_TEST_VERDICTS` prints the outcome and the time of each test, and a closing
   line.** A verdict line reads `TESTVERDICT <ns/name> <outcome> <ms>`, the outcome `pass`,
   `fail`, `error` or `skip`. A `:once` fixture's failure prints a `<ns>/fixtures` line, and

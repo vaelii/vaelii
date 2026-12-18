@@ -44,7 +44,8 @@ name: test
 # EVERY TEST'S VERDICT IS KEPT. Each shard prints a line per test with its outcome
 # and time and uploads the lines; on a push to main or develop the `history` job
 # records them as greenshift test history at refs/greenshift/history, and
-# `history-publish` publishes it. The suite runs once per leg either way.
+# `history-publish` publishes it. A pull request's run is recorded by history-pr.yml
+# once this workflow completes. The suite runs once per leg either way.
 #
 # The suite is hermetic: no external service and no network call. The two history
 # jobs download the pinned greenshift release, and `history-publish` pushes to this
@@ -74,8 +75,8 @@ concurrency:
 # The greenshift release the `history` and `history-publish` jobs install, pinned by
 # checksum, and the repository the history is published to.
 env:
-  GREENSHIFT_RELEASE: 'v0.11.0'
-  GREENSHIFT_SHA256: '10505283f80104d265b096d059ceebc2f4db65c020cd641343ae79d3b371fee1'
+  GREENSHIFT_RELEASE: 'v0.12.0'
+  GREENSHIFT_SHA256: 'b4fd1954141c6a68a75618c6c34eba88be78a11974c9395e8f7ad5d778080752'
   HISTORY_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
 
 jobs:
@@ -699,8 +700,10 @@ jobs:
   # is which. A re-run of this workflow converts again, and its report differs from
   # the first attempt's, so it records a run of its own.
   #
-  # Not a required check, and on pushes only: a pull request's results are not
-  # history. The owner test keeps it off forks and off copies of this repository,
+  # Not a required check, and on pushes only: a pull request's run is recorded by
+  # history-pr.yml, a `workflow_run` workflow that runs no code from the pull request,
+  # because this workflow's pull_request token reads and never writes. The owner test
+  # keeps it off forks and off copies of this repository,
   # where the `GREENSHIFT_CI` variable set to `true` opts in (perf.yml's `PERF_CI`).
   #
   # Two jobs, kept apart, as `greenshift init lein --ci github` sets them up:
@@ -774,6 +777,7 @@ jobs:
           merge-multiple: true
 
       # Relative report paths: greenshift publishes each run's file paths with it.
+      # history-pr.yml records a pull request's run with the same script.
       - name: Convert and ingest each leg
         shell: bash
         run: |
