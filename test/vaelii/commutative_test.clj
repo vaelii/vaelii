@@ -102,7 +102,7 @@
           "moving the whole out of position 1 is a different claim"))))
 
 (tu/deftest-kb two-runtime-arities-stay-two-claims
-  ;; The sharp edge of variable arity: the component is closed by the *literal's* arity,
+  ;; The sharp edge of unbounded arity: the component is closed by the *literal's* arity,
   ;; so a permutation can never move an argument between one arity's claim and another's.
   (tu/with-terms [covering W A B C]
     (v/assert kb (list 'commutativeInArgAndRest covering 2) U)

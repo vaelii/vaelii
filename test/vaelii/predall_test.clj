@@ -455,7 +455,7 @@
   ;; relation declared through the every-position form is answered — by the twin a
   ;; forward rule stores, which is the one the chokepoint (`res/arg-constraints`) reads.
   (tu/with-terms [tally animal]
-    (v/assert kb (list 'variable_arity_predicate tally) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate tally) 'CxUniverse)
     (v/assert kb (list 'genl animal 'thing) 'CxUniverse)
     (v/assert kb (list 'args tally animal) 'CxUniverse)
     (is (= [{'?n 1 '?t animal}]
@@ -1072,10 +1072,10 @@
     (is (= una? (v/ask? kb (list 'different a b) 'CxUniverse))
         (str "(different " (pr-str a) " " (pr-str b) ") is " una?)))
   (is (v/ask? kb '(different 0.0 1.0 2.0) 'CxUniverse)
-      "variable-arity control: three genuinely distinct floats are pairwise different")
+      "unbounded-arity control: three genuinely distinct floats are pairwise different")
   (is (not (v/ask? kb '(different 0.0 -0.0 1.0) 'CxUniverse))
       (str "-0.0 collapses onto 0.0, so this tuple carries a repeat and is NOT pairwise"
-           " different — the canonicalization visible through the variable-arity read")))
+           " different — the canonicalization visible through the unbounded-arity read")))
 
 (tu/deftest-kb a-rule-concluding-indeterminacy-from-a-different-antecedent-is-refused
   ;; `different` is negation as failure over TWO things now: the equality closure, and the

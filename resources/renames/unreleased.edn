@@ -8,8 +8,11 @@
 ;; `:context-merges`) or reports (`:re-meanings`, `:retired`).  `:api` holds the
 ;; same kinds for the public API, koinii's vars and the daemon's ops, which a
 ;; caller's code rewrites.
-{:renames        {computational_system running_software}
+{:renames        {computational_system     running_software
+                  variable_arity           unbounded_arity
+                  variable_arity_function  unbounded_arity_function
+                  variable_arity_predicate unbounded_arity_predicate}
  :context-merges {}
  :re-meanings    {}
- :retired        #{}
+ :retired        #{arityMax}
  :api            {}}

@@ -2166,9 +2166,11 @@ predicate declared `eternal_predicate` and `time_invariant_relation` lists
 `eternal_predicate`. Then a kind that knowing the arity implies is left out, since the
 arity line says the same, and the block has no arity class line. Such a kind is an
 `arity_type` such as `at_least_binary`, a class `predicateTypeByArity` or
-`functionTypeByArity` maps to a length such as `binary_predicate`, or the `intersection` of
+`functionTypeByArity` maps to a length such as `binary_predicate`, or the intersection of
 an `arity_type` with `predicate`, `function` or `relation` such as
-`unbounded_arity_predicate`. A kind below one of them by `genl` alone stays:
+`unbounded_arity_predicate`. An `intersection` fact states such an intersection, and so does
+a believed rule of any direction that concludes the kind from exactly the `arity_type` and
+the kind of relation. A kind below one of them by `genl` alone stays:
 `invertebrate_class` is below `unary_predicate`, and `arachnid` lists it.
 
 A line of several values lists them on one line, comma-separated: the examples lines
