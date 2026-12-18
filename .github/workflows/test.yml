@@ -778,25 +778,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p target/ci .greenshift
-          for leg in memory disk; do
-            rc=0
-            mark=$(scripts/ci-verdicts-junit.sh "$leg" target/ci "target/ci/junit-$leg.xml") || rc=$?
-            if [ "$rc" -ne 0 ]; then
-              echo "::warning::no $leg verdicts to record (scripts/ci-verdicts-junit.sh exited $rc)"
-              continue
-            fi
-            partial=()
-            if [ "$mark" = partial ]; then partial=(--partial); fi
-            # One leg's failed ingest leaves the other leg's store to upload.
-            rc=0
-            "$RUNNER_TEMP/greenshift" ingest "target/ci/junit-$leg.xml" --db ".greenshift/history-$leg.sqlite" \
-              --commit "$GITHUB_SHA" --source "lein-$leg" "${partial[@]}" || rc=$?
-            if [ "$rc" -ne 0 ]; then
-              echo "::warning::$leg verdicts not recorded (greenshift ingest exited $rc)"
-              rm -f ".greenshift/history-$leg.sqlite"
-            fi
-          done
+          mkdir -p target/ci
+          scripts/ci-history-ingest.sh "$RUNNER_TEMP/greenshift" target/ci .greenshift --commit "$GITHUB_SHA"
 
       - name: Upload the recorded runs
         if: ${{ always() }}
