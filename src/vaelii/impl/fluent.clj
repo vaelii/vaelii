@@ -50,12 +50,13 @@
 
 (defn- fluent-facts
   "The fluent terms of the `initiates` and `initially` facts believed in `context`, as
-  stored."
+  stored.  Each pull spends one work unit under a running meter."
   [kb context]
-  (concat (map (fn [[_ b]] (get b '?fluent))
-               (res/matches-visible kb '(initiates ?e ?fluent ?t) context))
-          (map (fn [[_ b]] (get b '?fluent))
-               (res/matches-visible kb '(initially ?fluent) context))))
+  (budget/checked-seq
+   (concat (map (fn [[_ b]] (get b '?fluent))
+                (res/matches-visible kb '(initiates ?e ?fluent ?t) context))
+           (map (fn [[_ b]] (get b '?fluent))
+                (res/matches-visible kb '(initially ?fluent) context)))))
 
 (defn- fluent-fillers
   "Every `[subject value fluent]` a binary fluent function `f` carries in the `initiates`
@@ -122,8 +123,9 @@
           (fluent-facts kb context))))
 
 (defn membership-fluent-functions
-  "The binary fluent functions with a filler `(f subject type)` believed in `context`, in
-  content order."
+  "The binary fluent functions with a filler `(f subject value)` believed in `context`, in
+  content order.  Every binary fluent function with a filler is a candidate; only the
+  separation test decides which pairs of values are reported."
   [kb context]
   (nm/sort-by-content-key identity (distinct (map first (binary-fluent-fillers kb context)))))
 
@@ -169,6 +171,30 @@
                            " holds " (nm/print-key types) " at once at "
                            (nm/print-key instant) " (" (name kind) ")")}}))
 
+(defn- membership-fluent-violations*
+  "`membership-fluent-violations` for one function `f`, with the candidate `moments` a
+  delay shared across the functions of one sweep."
+  [kb f context moments]
+  (let [fillers (fluent-fillers kb f context)]
+    (if (empty? fillers)
+      #{}
+      (let [tax (reasoning/taxonomy kb)
+            vs  (into #{}
+                      (for [[s entries] (group-by first fillers)
+                            t @moments
+                            :let [held (into []
+                                             (comp (filter (fn [[_ _ fl]]
+                                                             (budget/spend!)
+                                                             (holds-at? kb fl t context)))
+                                                   (map second))
+                                             entries)]
+                            [a b k] (clash-pairs tax held context)]
+                        {:function f :subject s :instant t
+                         :types #{a b} :kind k}))]
+        (doseq [v (nm/sort-by-content-key identity vs)]
+          (file-violation! kb context v))
+        vs))))
+
 (defn membership-fluent-violations
   "The moments in `context` at which one subject holds two types a declaration separates,
   carried as membership fluents `(f subject type)`, as a set of maps
@@ -180,34 +206,22 @@
   Each violation is filed in the `violations` ledger under `:membership-fluent` unless an
   equal entry stands there.  See docs/time.md, \"Membership fluents\"."
   [kb f context]
-  (let [fillers (fluent-fillers kb f context)]
-    (if (empty? fillers)
-      #{}
-      (let [tax     (reasoning/taxonomy kb)
-            moments (candidate-moments kb context)
-            vs      (into #{}
-                          (for [[s entries] (group-by first fillers)
-                                t moments
-                                :let [held (into []
-                                                 (comp (filter (fn [[_ _ fl]]
-                                                                 (budget/spend!)
-                                                                 (holds-at? kb fl t context)))
-                                                       (map second))
-                                                 entries)]
-                                [a b k] (clash-pairs tax held context)]
-                            {:function f :subject s :instant t
-                             :types #{a b} :kind k}))]
-        (doseq [v (nm/sort-by-content-key identity vs)]
-          (file-violation! kb context v))
-        vs))))
+  (membership-fluent-violations* kb f context (delay (candidate-moments kb context))))
+
+(defn membership-fluent-audit
+  "Every binary fluent function with a filler `(f subject value)` believed in `context`,
+  in content order, as `[f #{violation …}]` pairs: `membership-fluent-violations` for
+  each function, with the candidate moments read once for the sweep."
+  [kb context]
+  (let [moments (delay (candidate-moments kb context))]
+    (map (fn [f] [f (membership-fluent-violations* kb f context moments)])
+         (membership-fluent-functions kb context))))
 
 (defn all-membership-fluent-violations
-  "Every binary fluent function with a membership fluent filler believed in `context`,
-  audited as `membership-fluent-violations` audits one, as `{f #{violation …} …}`; a
-  function that clashes nowhere is omitted, so an empty map is a clean sweep."
+  "Every binary fluent function with a filler believed in `context`, audited as
+  `membership-fluent-violations` audits one, as `{f #{violation …} …}`; a function that
+  clashes nowhere is omitted, so an empty map is a clean sweep."
   [kb context]
   (into {}
-        (keep (fn [f]
-                (let [vs (membership-fluent-violations kb f context)]
-                  (when (seq vs) [f vs]))))
-        (membership-fluent-functions kb context)))
+        (keep (fn [[f vs]] (when (seq vs) [f vs])))
+        (membership-fluent-audit kb context)))

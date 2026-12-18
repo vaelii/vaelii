@@ -3,9 +3,9 @@
 - **Covers:** `kb-integrity` — one read-only checkpoint report: its call and budget, what
   each finding category means (definition clashes over a caller-owned finite set of
   ground candidate terms, the *Specified* and `typeAllSpecified` audits, the taxonomy,
-  arity and declaration checks, the rule-macro and rule-clash pairings, and the
-  review-only ontology-engineering censuses), the rigidity kinds the shipped ontology
-  states, and acknowledged findings.
+  arity and declaration checks, the rule-macro and rule-clash pairings, the
+  membership-fluent audit, and the review-only ontology-engineering censuses), the
+  rigidity kinds the shipped ontology states, and acknowledged findings.
 - **Not here:** repairing findings, enumerating a domain, vocabulary completeness,
   generic constraint auditing, or the represented settled dilemmas returned by
   `contradictions`; how definitions infer membership → [defns.md](defns.md); what a

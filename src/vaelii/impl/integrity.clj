@@ -2369,19 +2369,17 @@
        remaining))))
 
 (defn- membership-fluent-findings
-  "Audit every binary fluent function with a membership fluent filler believed in
-  `context`, one finding per moment where one subject holds two types a declaration
-  separates (`fluent/membership-fluent-violations`), in content order."
+  "Audit every binary fluent function with a filler believed in `context`, one finding
+  per separated pair held at a moment (`fluent/membership-fluent-audit`), in content
+  order."
   [kb _ context remaining]
-  (let [fs (fluent/membership-fluent-functions kb context)]
-    (with-open [r (progress/start ::membership-fluent
-                                  "integrity: audit the membership fluents" (count fs))]
-      (bounded-findings :membership-fluent
-                        (for [f (progress/each r fs)
-                              v (nm/sort-by-content-key
-                                 identity (fluent/membership-fluent-violations kb f context))]
-                          v)
-                        remaining))))
+  (with-open [r (progress/start ::membership-fluent
+                                "integrity: audit the membership fluents" nil)]
+    (bounded-findings :membership-fluent
+                      (for [[_ vs] (progress/each r (fluent/membership-fluent-audit kb context))
+                            v (nm/sort-by-content-key identity vs)]
+                        v)
+                      remaining)))
 
 (def ^:private passes
   "The passes in run order, `[category audit]`: `audit` takes `kb candidate-terms context

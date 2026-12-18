@@ -1616,8 +1616,8 @@ last forward-chaining run, and what a bounded pass did not reach.  Each entry is
 **`:sentence` and `:context` are not on every entry.** An entry about a *term*, a
 *pair*, a *budget*, a whole *network* or one *antecedent literal* names no one dropped
 sentence: all the bounded-work notices below carry neither key, and the three network
-reports and `:post-join-ambiguous` carry a `:context` with `:sentence` nil.  So a
-consumer reads both with `when-let` rather
+reports, `:post-join-ambiguous` and `:membership-fluent` carry a `:context` with
+`:sentence` nil.  So a consumer reads both with `when-let` rather
 than unconditionally. `:message` is under `:detail` on every kind but `:non-confluent`
 and `:aggregate`, which carry it at the top level.
 
@@ -1664,7 +1664,7 @@ settle places the clash, which is what gives the loser a `why-not`.
 | `:qualitative-inconsistency` | the qualitative network visible from a context is unsatisfiable, so no goal naming a node of an unsatisfiable component is answered there | `:calculus` `:message` `:nodes` `:pairs` `:sources` |
 | `:metric-temporal-inconsistency` | the metric temporal constraints visible from a context include a conflicted region — a negative cycle, or a pair of facts whose dimension keys differ and which share an instant | `:message` `:unit` `:dimensions` `:nodes` `:pairs` `:cycle` |
 | `:sign-inconsistency` | the sign facts visible from a context leave some quantity with no possible sign at all, so no sign goal is answered there | `:message` `:quantities` |
-| `:membership-fluent` | one subject holds two types a declaration separates at one moment, carried as membership fluents `(f subject type)`. `membership-fluent-violations` and `all-membership-fluent-violations` file it once per violation, under the `:context` audited, and `kb-integrity`'s `:membership-fluent` pass reports it without filing it ([time.md](time.md#membership-fluents)) | `:function` `:subject` `:instant` `:types` `:kind` `:message` |
+| `:membership-fluent` | one subject holds two types a declaration separates at one moment, carried as membership fluents `(f subject type)`. `membership-fluent-violations` and `all-membership-fluent-violations` file it under the `:context` audited unless an equal entry stands there, and `kb-integrity`'s `:membership-fluent` pass reports it without filing it ([time.md](time.md#membership-fluents)) | `:function` `:subject` `:instant` `:types` `:kind` `:message` |
 
 A disjointness clash between two memberships each admissible where it was written is
 not filed here.  The settle places it at the contexts that see the pair whole, and

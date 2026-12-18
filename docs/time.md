@@ -1008,8 +1008,10 @@ so two values that hold together only at moments no fact names are not reported.
 A type membership can be carried as a fluent instead of a plain membership in a context.
 `(f subject type)` of a binary fluent function `f` is the state in which `subject` is an
 instance of `type`: an event `initiates` it, another `terminates` it, and `holdsAt`
-answers whether it holds at a moment. Any binary fluent function `f` declared
-`(reifiable_function f)` with `(result f fluent)` carries membership fluents.
+answers whether it holds at a moment. The audit reads any binary fluent function `f` with
+a filler `(f subject value)` believed in `context` as a candidate. Only the separation
+test decides which pairs of values are reported, so a function whose values no declaration
+separates produces no finding.
 
 `vaelii.core/membership-fluent-violations kb f context` audits one such function and
 returns a set of maps `{:function f :subject s :instant t :types #{a b} :kind k}`. Each
@@ -1017,16 +1019,18 @@ map is one moment `t` at which one subject `s` holds both `(f s a)` and `(f s b)
 declaration `context` reads separates the two types. The candidate subjects, types and
 fluent terms are the fillers `initiates` and `initially` state in `context`. The
 candidate moments are the `time_point` members, the later moment of each `instantBefore`
-pair and the moment of each `happens` fact, the three
-`functional-at-instant-violations` reads. `:kind` is `:disjoint` when a `disjoint`,
-`disjoint_metatype`, `sibling_disjoint`, `partition` or `separating` declaration separates
-the two types, and `:diachronic` when only a `diachronicallyDisjoint` declaration does. A
-`disjoint_metatype` whose members are time-varying has the same shape: the members of
-`stuff_type_by_state_of_matter` are `solid`, `liquid`, `gas` and `plasma`, and a portion
-of stuff is solid at one moment and liquid at the next. A portion of stuff holds one at
-each, and both at once only where the two membership fluents overlap.
+pair and the moment of each `happens` fact, the three reads
+`functional-at-instant-violations` makes. The audit asks only the moments the context
+names, so two values that hold together only at moments no fact names are not reported.
+`:kind` is `:disjoint` when a `disjoint`, `disjoint_metatype`, `sibling_disjoint`,
+`partition` or `separating` declaration separates the two types, and `:diachronic` when
+only a `diachronicallyDisjoint` declaration does. A `disjoint_metatype` whose members are
+time-varying has the same shape: the members of `stuff_type_by_state_of_matter` are
+`solid`, `liquid`, `gas` and `plasma`, and a portion of stuff is solid at one moment and
+liquid at the next. A portion of stuff holds one at each, and both at once only where the
+two membership fluents overlap.
 `vaelii.core/all-membership-fluent-violations kb context` audits every binary fluent
-function with a membership fluent filler believed in `context`, as `{f #{violation…} …}`.
+function with a filler believed in `context`, as `{f #{violation…} …}`.
 
 The audit never refuses a write at `assert`: a membership fluent is a fluent, and
 whether two of them overlap at a moment follows from `initiates`, `terminates` and the
