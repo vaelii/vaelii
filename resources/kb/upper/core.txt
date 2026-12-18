@@ -2251,7 +2251,6 @@
 (orthogonal not_assertible injective_predicate)
 (orthogonal not_assertible surjective_predicate)
 (orthogonal not_assertible bijective_predicate)
-(orthogonal not_assertible associative)
 (orthogonal not_assertible type_relation_predicate)
 (orthogonal not_assertible closed_extent_predicate)
 (orthogonal not_assertible modal_predicate)
@@ -2259,8 +2258,8 @@
 (orthogonal not_assertible time_indexed_relation)
 (orthogonal not_assertible stable_once_true)
 (orthogonal not_assertible stable_once_false)
-;; idempotent is a spec of function, which is disjoint from truth_valued_relation, so no
-;; not_assertible relation is idempotent.
+;; associative and idempotent are specs of function, which is disjoint from
+;; truth_valued_relation, so no not_assertible relation is associative or idempotent.
 
 (comment unknown
          "(unknown ?sentence) means that ?sentence is not provable where it is asked: negation as failure. A query operator answered by a prover and never stored. Its argument is evaluated ground or closed, a conjunctive argument is joined, and forall is sugar for a nested unknown. See docs/naf.md.")

@@ -1752,3 +1752,12 @@
             "the statement retracted, the declaration holds it up")
         (is (= {:homes [] :believed [false false]} (:gone r))
             "both retracted, it is gone")))))
+
+(tu/deftest-kb an-associative-or-idempotent-function-is-disjoint-from-not-assertible
+  (doseq [t '[associative idempotent]]
+    (is (v/disjoint? kb t 'not_assertible 'CxUniverse)
+        (str t " is a function, and function is disjoint from truth_valued_relation"))
+    (is (empty? (v/query kb (list 'orthogonal 'not_assertible t) 'CxUniverse {:max-depth 3}))
+        (str "no orthogonal is believed of not_assertible and " t)))
+  (is (seq (v/query kb '(orthogonal not_assertible unary_predicate) 'CxUniverse {:max-depth 3}))
+      "a truth-valued kind keeps its orthogonal with not_assertible"))
