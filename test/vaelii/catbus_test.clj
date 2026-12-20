@@ -96,8 +96,6 @@
   (tu/with-terms [tu_bus Catbus3]
     (v/assert kb (list 'genl tu_bus 'vehicle) 'CxUniverse)
     (v/assert kb '(not (disjoint animal vehicle)) 'CxTotoro {:strength :monotonic})
-    ;; An animal is an agent, so (disjoint agent vehicle) also separates the Catbus's two
-    ;; types; the fiction denies that pair too.
     (v/assert kb '(not (disjoint agent vehicle)) 'CxTotoro {:strength :monotonic})
     (v/assert kb (list 'cat Catbus3) 'CxTotoro {:strength :monotonic})
     (v/assert kb (list tu_bus Catbus3) 'CxTotoro {:strength :monotonic})
@@ -116,10 +114,6 @@
           "and CxRealWorld's monotonic copy stands"))))
 
 (tu/deftest-kb either-separation-alone-still-splits-the-catbus
-  ;; An animal is an agent, so (disjoint animal vehicle) and (disjoint agent vehicle) each
-  ;; separate the Catbus's two types, and a fiction must deny both. Denying only the
-  ;; animal pair leaves the agent pair standing, and the agent pair re-derives the animal
-  ;; pair. Denying only the agent pair defeats it but leaves the stated animal pair.
   (tu/with-terms [tu_bus CatbusA CatbusB]
     (v/assert kb (list 'genl tu_bus 'vehicle) 'CxUniverse)
     (doseq [[cx denied] [['CxTotoroA '(disjoint animal vehicle)]
@@ -128,7 +122,7 @@
       (v/assert kb (list 'context cx) 'CxUniverse)
       (v/assert kb (list 'not denied) cx {:strength :monotonic}))
     (testing "denying only the animal pair"
-      (is (v/ask? kb '(disjoint agent vehicle) 'CxTotoroA) "the agent pair stands")
+      (is (v/ask? kb '(disjoint agent vehicle) 'CxTotoroA) "the agent pair stands: an animal is an agent")
       (is (v/ask? kb '(disjoint animal vehicle) 'CxTotoroA)
           "and re-derives the animal pair the fiction denied"))
     (testing "denying only the agent pair"
