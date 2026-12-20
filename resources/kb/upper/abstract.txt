@@ -527,6 +527,16 @@
 ;; film below CxWell may deny the default monotonic.  CxRealWorld restates the same
 ;; separation monotonic, so the real world can never hold the overlap.
 (disjoint agent plant)
+;; No real vehicle, building, container, piece of furniture or item of clothing acts for
+;; ends of its own, but fiction has each: KITT in Knight Rider, the Casita in Encanto, the
+;; Luggage in the Discworld books, the enchanted furniture in Beauty and the Beast, and the
+;; Sorting Hat in Harry Potter.  So each pair is disjoint at the default strength, and
+;; CxRealWorld restates it monotonic.
+(disjoint agent vehicle)
+(disjoint agent building)
+(disjoint agent container)
+(disjoint agent furniture)
+(disjoint agent clothing)
 
 ;; --- party: an agent that can hold rights and obligations ------------------------
 ;; Holding rights and obligations is what separates a party from the rest of agent: a

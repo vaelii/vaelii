@@ -224,6 +224,14 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `(disjoint animal vehicle)`. The two close 16 unknown pairs each for `agent` and
   `person`: `substance` and its nine specs, `plant` and its five.
   *Migration:* none.
+- **`agent` is disjoint by default from `vehicle`, `building`, `container`, `furniture`
+  and `clothing`.** Fiction has a member of each pair (KITT, the Casita in *Encanto*, the
+  Luggage, the enchanted furniture in *Beauty and the Beast*, the Sorting Hat), so each is
+  a default in CxUniverse and `CxRealWorld` restates it monotonic. An animal is an agent,
+  so a fiction that holds an animal that is also a vehicle, like the Catbus, now denies
+  `(disjoint agent vehicle)` as well as `(disjoint animal vehicle)`.
+  *Migration:* a fiction that states an animal or person is also one of these five kinds
+  denies the `agent` pair too.
 
 ### Additive: inference
 

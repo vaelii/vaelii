@@ -96,6 +96,9 @@
   (tu/with-terms [tu_bus Catbus3]
     (v/assert kb (list 'genl tu_bus 'vehicle) 'CxUniverse)
     (v/assert kb '(not (disjoint animal vehicle)) 'CxTotoro {:strength :monotonic})
+    ;; An animal is an agent, so (disjoint agent vehicle) also separates the Catbus's two
+    ;; types; the fiction denies that pair too.
+    (v/assert kb '(not (disjoint agent vehicle)) 'CxTotoro {:strength :monotonic})
     (v/assert kb (list 'cat Catbus3) 'CxTotoro {:strength :monotonic})
     (v/assert kb (list tu_bus Catbus3) 'CxTotoro {:strength :monotonic})
     (let [cat-h (v/handle-of kb (list 'cat Catbus3) 'CxTotoro)
