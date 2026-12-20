@@ -114,3 +114,23 @@
           "the defeat is CxTotoro's: CxWell, which holds no catbus, still believes it")
       (is (v/ask? kb '(disjoint animal vehicle) 'CxRealWorld)
           "and CxRealWorld's monotonic copy stands"))))
+
+(tu/deftest-kb either-separation-alone-still-splits-the-catbus
+  ;; An animal is an agent, so (disjoint animal vehicle) and (disjoint agent vehicle) each
+  ;; separate the Catbus's two types, and a fiction must deny both. Denying only the
+  ;; animal pair leaves the agent pair standing, and the agent pair re-derives the animal
+  ;; pair. Denying only the agent pair defeats it but leaves the stated animal pair.
+  (tu/with-terms [tu_bus CatbusA CatbusB]
+    (v/assert kb (list 'genl tu_bus 'vehicle) 'CxUniverse)
+    (doseq [[cx denied] [['CxTotoroA '(disjoint animal vehicle)]
+                         ['CxTotoroB '(disjoint agent vehicle)]]]
+      (v/assert kb (list 'genlCx cx 'CxWell) 'CxUniverse)
+      (v/assert kb (list 'context cx) 'CxUniverse)
+      (v/assert kb (list 'not denied) cx {:strength :monotonic}))
+    (testing "denying only the animal pair"
+      (is (v/ask? kb '(disjoint agent vehicle) 'CxTotoroA) "the agent pair stands")
+      (is (v/ask? kb '(disjoint animal vehicle) 'CxTotoroA)
+          "and re-derives the animal pair the fiction denied"))
+    (testing "denying only the agent pair"
+      (is (not (v/ask? kb '(disjoint agent vehicle) 'CxTotoroB)) "the agent pair is defeated")
+      (is (v/ask? kb '(disjoint animal vehicle) 'CxTotoroB) "the stated animal pair stands"))))
