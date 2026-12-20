@@ -32,14 +32,14 @@
 (set/monotonic (time_varying_relation marriedTo))
 
 (comment memberOf
-         "(memberOf ?agent ?organization) means that ?agent belongs to ?organization: a person in a club, or a company in a consortium. Membership in a body, which is not parthood: a member is not a component of the organization the way a wheel is of a car, and no mereological rule reaches it.")
+         "(memberOf ?agent ?organization) means that ?agent belongs to ?organization: a person in a club, or a company in a consortium. For an animal, membership is a place in a body of people, such as a police dog in a K-9 unit. For a software agent, membership is a seat in a body, such as a repair bot that belongs to a project team. Membership in a body, which is not parthood: a member is not a component of the organization the way a wheel is of a car, and no mereological rule reaches it.")
 (set/monotonic (instance_relation_predicate memberOf))
 (set/monotonic (time_varying_relation memberOf))
 (arg memberOf 1 agent)
 (arg memberOf 2 organization)
 
 (comment owns
-         "(owns ?party ?object) means that ?party owns ?object. The second argument is a physical object, and CxMereology states that owning a whole is owning each of its parts. Legal ownership rather than possession: nothing here says who is holding the thing.")
+         "(owns ?party ?object) means that ?party owns ?object. For a person, owns is personal legal ownership. For an organization, owns is ownership by the body itself, apart from any member's own ownership of the same object. The second argument is a physical object, and CxMereology states that owning a whole is owning each of its parts. Legal ownership rather than possession: nothing here says who is holding the thing.")
 (implementationNote owns "CxMereology states (transitiveInArgInverse owns 2 tangiblePartOf), so a goal about who owns a part is answered at query time from the owner of its whole, and no owns fact about the part is stored.")
 (set/monotonic (instance_relation_predicate owns))
 (set/monotonic (time_varying_relation owns))

@@ -624,7 +624,7 @@
   (implies (and (able ?principal ?kind) (deployAccessOf ?resource ?kind))
            (able ?principal (WriteAccessFn ?resource)))))
 
-(comment custodianOf "(custodianOf ?agent ?thing) means that ?agent is responsible for keeping ?thing in working order: the one to call when it breaks. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
+(comment custodianOf "(custodianOf ?agent ?thing) means that ?agent is responsible for keeping ?thing in working order: the one to call when it breaks. For a person, the custodian is the one called. For an organization, the custodian is the body on the hook, such as a team that runs a service, apart from any one member. For a software agent, the custodian keeps ?thing working by itself, such as a repair bot that keeps a build green. An animal is an agent and keeps nothing in working order, so no animal is meant here. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
 (set/monotonic (instance_relation_predicate custodianOf))
 (set/monotonic (time_varying_relation custodianOf))
 (arg custodianOf 1 agent)
