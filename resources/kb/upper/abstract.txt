@@ -533,7 +533,7 @@
 ;; dog acts for its own ends and owns nothing.  owns takes a party first, which states
 ;; the differentia as a constraint.  party states no separation of its own: a human is
 ;; a person and an animal, so party overlaps animal.
-(comment party "An agent that can hold rights and obligations: a party can own property and be a party to an agreement. People and organizations are parties. Most animals are agents and not parties: a dog acts for its own ends and owns nothing. Software agents are agents and not parties.")
+(comment party "An agent that can hold rights and obligations: a party can own property and be a party to an agreement. People and organizations are parties. Most animals are agents and not parties: a dog acts for its own ends and owns nothing. Software agents are agents and not parties. party names a kind, not a standing: an organization suspended from making agreements for a while is still a party, as a person asleep is still an agent.")
 (unary_predicate party)
 (set/monotonic (time_invariant_relation party))
 (positiveExampleComment party "a person who owns a house")

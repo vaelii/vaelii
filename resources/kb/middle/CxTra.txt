@@ -65,7 +65,7 @@
 ;; none from party: the KB does not state whether a sentient construct, a person, is
 ;; running software.
 (unary_predicate software_agent)
-(comment software_agent "Running software that acts for ends of its own: a running program that holds a goal and takes steps to bring it about. Running on a schedule or in answer to an event does not make a program a software agent.")
+(comment software_agent "Running software that acts for ends of its own: a running program that holds a goal and takes steps to bring it about. Running on a schedule or in answer to an event does not make a program a software agent. software_agent names a kind, not a state: a program whose goal loop is switched off for a while is still a software agent, as a person asleep is still an agent.")
 (set/monotonic (time_invariant_relation software_agent))
 (positiveExampleComment software_agent "a repair program that wants a failing build green and takes steps to make it pass")
 (negativeExampleComment software_agent "a cron job: it runs at the times its owner set, for its owner's end")
@@ -1130,9 +1130,9 @@
 ;; ==== perception ==========================================================
 ;; Arg 1 of every perception relation names the perceiver and declares `causal`:
 ;; taking something in through a sense changes the perceiver, and an acausal thing, such
-;; as a number, perceives nothing.  agent does not fit: an organization is an agent and
-;; has no senses.  No type of perceiver is stated, so causal is the tightest type that
-;; covers every perceiver.  `seeImage` and `watchVideo`'s second argument is a thing of any kind, so it
+;; as a number, perceives nothing.  Perception here is detection: a camera sees and a
+;; thermostat perceives a temperature, and neither is an agent, so agent would refuse
+;; true perceivers.  causal holds until a tighter perceiver type is minted.  `seeImage` and `watchVideo`'s second argument is a thing of any kind, so it
 ;; declares `thing`.
 ;;
 ;; `sees` types its second argument `spatial`, and an image or a video need not be
