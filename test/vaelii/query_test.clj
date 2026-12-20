@@ -12,6 +12,7 @@
             [vaelii.impl.inference :as inference]
             [vaelii.impl.plan :as plan]
             [vaelii.impl.provers :as provers]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -244,7 +245,8 @@
   [f]
   (let [n (atom 0) orig provers/solve-goal]
     (with-redefs [provers/solve-goal (fn [& args] (swap! n inc) (apply orig args))]
-      [(f) @n])))
+      (binding [polarity/*test-opposite-polarity?* false]
+        [(f) @n]))))
 
 (tu/deftest-kb an-existence-question-stops-at-its-first-derivation
   ;; k backward rules each derive the one goal from a fact of its own, so the whole search
