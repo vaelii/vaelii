@@ -116,7 +116,7 @@
                (sx/ground-term? sentence)
                (tax/has-prop? (reasoning/taxonomy kb) :abducible pred context)
                (nil? (special/inadmissible kb sentence context))
-               (empty? (res/matches-visible kb (list 'not sentence) context)))))))
+               (empty? (res/matches-visible kb (sx/negate sentence) context)))))))
 
 ;; ---- the search -----------------------------------------------------------
 

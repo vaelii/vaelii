@@ -297,7 +297,7 @@
 (def ^:private polarity-fixtures
   "Each entry asserts facts about three fresh terms in CxUniverse, returns P, and names
   the verdict argue must give for P there."
-  [{:name "an asserted fact" :red? true :expected :true
+  [{:name "an asserted fact" :expected :true
     :setup (fn [kb [p x]] (v/assert kb (list p x) 'CxUniverse) (list p x))}
    {:name "an unasserted fact" :expected :unknown
     :setup (fn [_ [p x]] (list p x))}
@@ -313,12 +313,12 @@
              (v/assert kb (list 'not (list p x)) 'CxUniverse {:strength :default})
              (v/assert kb (list p x) 'CxUniverse {:strength :monotonic})
              (list p x))}
-   {:name "a fact through genl" :red? true :expected :true
+   {:name "a fact through genl" :expected :true
     :setup (fn [kb [p x q]]
              (v/assert kb (list q x) 'CxUniverse)
              (v/assert kb (list 'genl q p) 'CxUniverse)
              (list p x))}
-   {:name "a stated denial of a disjointness that a broader one re-derives" :red? true :expected :contradiction
+   {:name "a stated denial of a disjointness that a broader one re-derives" :expected :contradiction
     :setup (fn [kb [narrow broad other]]
              (v/assert kb (list 'unary_predicate narrow) 'CxUniverse)
              (v/assert kb (list 'unary_predicate broad) 'CxUniverse)
@@ -339,7 +339,4 @@
               "(not P)'s verdict is P's with true and false swapped"))))))
 
 (tu/deftest-kb argue-gives-the-opposite-verdict-for-the-negation
-  (check-polarity! kb (remove :red? polarity-fixtures)))
-
-(tu/deftest-kb ^{:red true :issue "vaelii#350"} argue-gives-the-opposite-verdict-for-the-negation-of-a-proved-sentence
-  (check-polarity! kb (filter :red? polarity-fixtures)))
+  (check-polarity! kb polarity-fixtures))

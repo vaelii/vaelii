@@ -162,6 +162,9 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Additive: inference
 
+- **`vaelii.core/negate` flips a literal.** It returns `(not P)` for `P` and `P` for
+  `(not P)`. It takes a sentence, not a sentex. [api.md](docs/api.md)
+
 - **The membership-fluent audit reports a moment where one subject holds two types a
   declaration separates.** `vaelii.core/membership-fluent-violations kb f context` audits
   a binary fluent function `f` whose application `(f subject type)` carries a type
@@ -220,6 +223,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   *Migration:* none.
 
 ### Fix: inference
+
+- **`argue` checks the positive claim when asked about its denial.** With only
+  `(hungry Muffet)` asserted, asking about `(not (hungry Muffet))` now answers
+  `:false` rather than `:unknown`. The opposing query and the comparison of proof
+  strengths use the same opposite literal. [api.md](docs/api.md)
 
 - **A result type of a structural application answers only where the value exists.** A
   `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible

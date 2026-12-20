@@ -213,7 +213,7 @@
   (let [actx (id/context-for arbiter)
         k    (d/dispute-key id)
         s    (v/sentence-of (v/canonical-sentex kb upheld actx))
-        both #{s (if (= 'not (first s)) (second s) (list 'not s))}
+        both #{s (v/negate s)}
         held (sides kb k both)
         ;; the arbiter's own *claims*, which make them a party: the sentexes their context
         ;; BELIEVES, less their own rulings, which this call may supersede.  A defeated
@@ -379,7 +379,7 @@
                             :withdrawn (filterv #(not= h %) standing))))]
     (cond
       (> yes no) (decide :for claim)
-      (> no yes) (decide :against (list 'not claim))
+      (> no yes) (decide :against (v/negate claim))
       :else      (do (doseq [h standing] (v/retract! kb h))
                      (assoc counts :outcome :tie :ruling nil :withdrawn standing)))))
 
