@@ -284,7 +284,6 @@
       (is (= :false (:verdict a)))
       (is (= [[(list ageOf Tom 4)]] (mapv #(mapv :sentence (:winners %)) (:defeated-by a)))))))
 
-
 (defn- opposite-polarity
   "The verdict argue should give for (not P) when it gives verdict for P."
   [verdict]
