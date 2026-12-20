@@ -83,3 +83,14 @@
       (t/is (= [[:query '[(p A)]] [:query '[(not (p A))]] [:argue '(not (p A))]
                 [:query? '[(p A)]] [:query? '[(not (p A))]] [:argue '(not (p A))]]
                @calls)))))
+
+(t/deftest a-lazy-refusal-reaches-the-caller-before-the-probe
+  (let [asked (atom [])
+        refusal (ex-info "unreadable answer" {:option :solve})]
+    (with-redefs [v/ask (fn [_ goal & _]
+                          (swap! asked conj goal)
+                          (lazy-seq (throw refusal)))]
+      (t/is (identical? refusal
+                        (try (doall (v/ask nil '(p A) 'Cx))
+                             (catch clojure.lang.ExceptionInfo e e))))
+      (t/is (= ['(p A)] @asked)))))

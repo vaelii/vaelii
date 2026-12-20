@@ -35,3 +35,4 @@ vaelii.impl.handle-set/collector  # REACHED out of tree — the vaelii-postgres 
 vaelii.impl.point-order/tightest-start-bound-prover  # REACHED quoted-symbol registry, impl/provers.clj reasoner-vars
 vaelii.koinii.channel/writer-order  # REACHED doc affordance — a docstring-only def of koinii's D7 consistency model (value unread), discoverable via (doc)
 vaelii.ns-counts/install!  # REACHED resolve in project.clj's :test :injections, behind VAELII_TEST_NS_COUNTS
+vaelii.polarity/install!  # REACHED resolve in project.clj's :test :injections
