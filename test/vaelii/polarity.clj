@@ -21,9 +21,7 @@
     :contradiction :contradiction))
 
 (defn- supported? [goal context opts]
-  ;; A variable's different solutions need not agree. A multi-goal join is not
-  ;; one sentence. Negating an outer ist would lose its context override.
-  ;; The two-argument forms default to ?ctx, which handle-of refuses.
+  ;; A join or outer ist cannot be flipped as one literal in the supplied context.
   (and context (not (nm/query-context? context))
        (not (sx/some-symbol? sx/variable? context))
        (seq? goal) (seq goal)
@@ -48,12 +46,11 @@
               (if (= :argue op)
                 (t/is (= (opposite-polarity (:verdict answer))
                          (:verdict (v/argue kb neg ctx opts))))
-                ;; Preserve a singleton query's join shape. Compare raw support
-                ;; on both sides, not the resolved verdict of a defeated default.
-                (t/is (= [(support answer)
-                          (support (read-fn kb (if single? [neg] neg) ctx opts))]
-                         (let [r (v/argue kb neg ctx opts)]
-                           [(support (:against r)) (support (:for r))])))))))))))
+                ;; A lazy answer can throw. The caller, not the extra is, must see that refusal.
+                (let [original (support answer)]
+                  (t/is (= [original (support (read-fn kb (if single? [neg] neg) ctx opts))]
+                           (let [r (v/argue kb neg ctx opts)]
+                             [(support (:against r)) (support (:for r))]))))))))))))
 
 (defn- checked [op read-fn args]
   (let [answer (apply read-fn args)]
@@ -81,9 +78,7 @@
 
 (defn install! []
   (when (compare-and-set! installed? false true)
-    ;; Redirect compiled calls, not Var values. A wrapper reads the original
-    ;; Var at runtime (including with-redefs); no recursive form walk or
-    ;; engine-internal call is instrumented. Captured function values are not calls.
+    ;; Redirect compiled calls only. The adapter still reads the original Var at runtime.
     (doseq [[api wrapper] replacements]
       (alter-meta! api assoc
                    :inline-arities test-caller?
