@@ -320,7 +320,10 @@ indexes them by what a 0.36.0 caller changes.
   `forge_repository`, `discord_message` and `discord_channel` are placed below
   `hosted_object`, and the first three no longer below `digital_artifact`. So none of
   them, nor `open_pr`, `merged_pr`, `closed_pr`, `draft_pr` or `ready_pr`, reads
-  `information` or `acausal`. `communication_channel` is placed below `causal` in place
+  `information` or `acausal`. `hosted_object` is stated disjoint from `sempiternal`, so it
+  and its kinds stay existence-bounded at position 1, as they were through
+  `digital_artifact`; `discord_channel` becomes existence-bounded too.
+  `communication_channel` is placed below `causal` in place
   of `acausal`, and stated disjoint from `situation`, `running_software` and
   `organization`: a mailing list or a telemetry link need not be hosted. The content
   each one holds stays information: a codebase is a `conceptual_work`, and a message's

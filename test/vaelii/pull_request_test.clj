@@ -37,7 +37,7 @@
   (is (holds-genl 'pull_request 'causal CPT))
   (is (holds-genl 'merge_access 'write_access CPT))
   (is (holds-genl 'merge_access 'resource_access CPT))
-  (testing "pull_request is existence-bounded through digital_artifact"
+  (testing "pull_request is existence-bounded through hosted_object"
     (is (v/disjoint? kb 'pull_request 'sempiternal CPT))
     (is (= #{1} (checks/existence-bounded-positions kb 'pull_request CPT))))
   (testing "every position of a relation of two or more arguments is typed"
@@ -337,3 +337,42 @@
              (set (v/query kb [(list 'draft_pr pr)] as-of))
              (set (v/query kb [(list 'pullRequestOf Repo '?n '?pr) '(draft_pr ?pr)] as-of))
              (set (v/query kb ['(draft_pr ?pr) (list 'pullRequestOf Repo '?n '?pr)] as-of)))))))
+
+;; A hosted object exists from its creation to its deletion; the information it carries
+;; does not end with it.
+(tu/deftest-kb a-deleted-message-ends-while-the-text-it-carried-stays
+  (tu/with-terms [Msg Text CxLater]
+    (let [U 'CxUniverse M {:strength :monotonic}]
+      (v/assert kb (list 'context CxLater) U)
+      (desk! kb CxLater)
+      (v/assert kb (list 'cxTimeOf CxLater '(YearFn 2028)) U M)
+      (v/assert kb (list 'startDate Msg '(YearFn 2026)) U M)
+      (v/assert kb (list 'endDate Msg '(YearFn 2027)) U M)
+      (v/assert kb (list 'carries Msg Text) U M)
+      (v/assert kb (list 'discord_message Msg) CxLater)
+      (v/assert kb (list 'information Text) CxLater)
+      (testing "the deleted message is out after its end date"
+        (is (= :unknown (:verdict (v/argue kb (list 'discord_message Msg) CxLater)))))
+      (testing "the text it carried, quoted elsewhere, is still information"
+        (is (= :true (:verdict (v/argue kb (list 'information Text) CxLater))))))))
+
+;; Closing and reopening a pull request changes its status, not its existence.
+(tu/deftest-kb a-pull-request-closed-reopened-and-closed-again-has-one-lifetime
+  (tu/with-terms [Repo CxBetween CxAfter]
+    (let [U 'CxUniverse M {:strength :monotonic}
+          pr (list 'PullRequestFn Repo 9)]
+      (doseq [[cx t] [[CxBetween '(MonthFn 2026 2)] [CxAfter '(MonthFn 2026 6)]]]
+        (v/assert kb (list 'context cx) U)
+        (desk! kb cx)
+        (v/assert kb (list 'cxTimeOf cx t) U M))
+      (v/assert kb (list 'forge_repository Repo) U M)
+      (v/assert kb (list 'startDate pr '(MonthFn 2026 1)) U M)
+      (v/assert kb (list 'pull_request pr) CxBetween)
+      (v/assert kb (list 'closed_pr pr) CxBetween)
+      (v/assert kb (list 'pull_request pr) CxAfter)
+      (v/assert kb (list 'closed_pr pr) CxAfter)
+      (testing "between the two open spells and after the last close, the pull request exists"
+        (is (= :true (:verdict (v/argue kb (list 'pull_request pr) CxBetween))))
+        (is (= :true (:verdict (v/argue kb (list 'pull_request pr) CxAfter)))))
+      (testing "a pull request is existence-bounded, so only an end date would take it out"
+        (is (= #{1} (checks/existence-bounded-positions kb 'pull_request CPT)))))))

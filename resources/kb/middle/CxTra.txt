@@ -143,6 +143,12 @@
 (set/monotonic (disjoint hosted_object situation))
 (set/monotonic (disjoint hosted_object running_software))
 (set/monotonic (disjoint hosted_object organization))
+;; A hosted object exists from its creation to its deletion: a pull request from its
+;; opening, a message from its posting.  Closing a pull request or editing a message
+;; changes what holds of the object, not whether it exists.  A hosted object is
+;; intangible, so the separation from sempiternal that reaches every tangible type does
+;; not reach it, and none of its parents (causal, aspatial, intangible) carries it.
+(set/monotonic (disjoint hosted_object sempiternal))
 
 ;; A hosted file and the picture it holds are two things.  The hosted file is a hosted
 ;; object: it is uploaded, served, replaced and deleted.  The picture is information, and
