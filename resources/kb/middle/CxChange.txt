@@ -91,6 +91,12 @@
 ;; terminator means "not observed yet", not "observed none" (docs/oe-principles.md,
 ;; "avoid unknown").  A fluent that no observedThrough fact names has no stretch.
 ;;
+;; happens appears twice because the initiation and each terminator are separate events,
+;; each dated by its own happens fact.  instantNotAfter appears twice because the start
+;; must fall at or before the watermark, and a terminator at or before the start lies
+;; outside the span.  instantBefore appears twice because a terminator before the start
+;; lies outside the span, and a terminator after the watermark is not observed yet.
+;;
 ;; The rules depend negatively on happens, terminates, equals, instantBefore and
 ;; instantNotAfter.  A rule concluding terminates from holdsSinceThrough, holdsSince or
 ;; holdsFor therefore closes a cycle through negation, and assert refuses it as
