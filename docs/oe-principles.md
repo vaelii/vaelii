@@ -16,13 +16,13 @@ Every principle and every design decision states its context and its reason: the
 
 ## don't let interns do OE
 *Read the principles before a modelling decision; a ruling ask names the principle and what it leaves open*
-Before a modelling decision, read this file in full. That holds whether the decision is made, delegated to a builder, or put to the KB's owner as an ask for a ruling. Most modelling questions are already settled by a principle stated here. A decision made without that read goes to whoever answers it, and the principle that settles it stays unapplied. The read costs one pass over this file. Skipping it costs the owner a ruling the principles already gave.
+Before a modelling decision, read `docs/oe-principles.md` in full. The read comes first whether the decision is made, delegated to a builder, or put to the KB's owner as an ask for a ruling. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision made without the read goes to whoever answers the question. The principle that settles the question then stays unapplied. The read costs one pass over `docs/oe-principles.md`. Skipping it costs the owner a ruling the principles already gave.
 
 An ask for a ruling names the principle that applies and completes one sentence: "The rule says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides, and no ask is sent. When no principle covers the case, the ask names the principles checked. The owner's time then goes to what the principles leave open, which is where a principle gets minted or refined.
 
 **Audit:** for every modelling decision a PR records as asked or ruled, check that the record names the principle it rests on and what that principle leaves open, or the principles checked when none applies. A ruling that a stated principle already settles cites the principle.
 
-**Example:** whether a new type is existence-bounded went to the owner as a choice between two options, before the principles were read. **classify before you constrain** settles the question: no true parent of the type would derive a separation from `sempiternal`, so the separation is stated on the type itself, and no ruling is needed.
+**Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, before the principles were read. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where it is stated: no true parent of the type would derive it, so the separation is stated on the type itself, and no ruling is needed.
 
 ## strongest form
 *State knowledge in its strongest form*
