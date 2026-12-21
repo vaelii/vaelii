@@ -5,7 +5,7 @@
 - **Assumes:** you know `comment`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
 
 - **Scope:** whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked.
-- **Principles:** 11: P01, P13, P43, P44, P45, P48, P49, P46, B04, B05, N4.
+- **Principles:** 12: P01, P13, P43, P44, P45, P48, P49, P46, P57, B04, B05, N4.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
@@ -107,6 +107,20 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
 >
 > **Example:** `partOf` is not antisymmetric, since two coextensive regions stay two regions, so abstract.txt states `(not (anti_symmetric partOf))`. `anti_symmetric` is forced-monotonic, so that denial is believed while no `(anti_symmetric partOf)` is, and loses to one that is. core.txt's `(not (transitiveInArg orthogonal 1 genl))` is another.
 
+### P57: name the settling principle
+
+Source: vaelii develop `docs/oe-principles.md` L17–25.
+
+> *A modelling decision names the principle that settles it, or what that principle leaves open*
+>
+> Every modelling decision a PR makes or asks for names the principle that settles it. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision that names its principle can be checked against the principle. A decision that names none can be checked only against whoever made it. The principle that settles it then stays unapplied. Naming the principle costs one sentence per decision. A principle named wrongly is visible to the next reviewer.
+>
+> An ask for a decision names the principle that applies and completes one sentence: "The principle says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides. No ask is sent. When no principle covers the case, the ask names the closest principle and why it does not fit. The owner's time then goes to what the principles leave open or do not cover. That open or uncovered part is where a principle gets minted or refined.
+>
+> **Audit:** for every modelling decision a PR makes or puts to the owner, ask which principle settled it, or what that principle left open. A decision that names no principle is a finding, and so is a case no principle covers that does not name the closest principle and why it does not fit.
+>
+> **Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, with no principle named. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where the separation is stated. No true parent of the type would derive the separation, so the separation is stated on the type itself. No ask is needed.
+
 ### B04: durable prose
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
@@ -148,6 +162,7 @@ L358–364:
 13. For each pair of `seeAlso` assertions the diff states in both directions between two terms, replace the pair with one `termsRelated` assertion between the two terms. `seeAlso` is one-way, so stating it both ways restates one link twice; `termsRelated` states that same link once.
 14. For each `seeAlso` assertion the diff adds whose second argument names a term the diff does not define, ask whether a reader who starts at that existing term should reach the first argument's term. If so, the reference is symmetric: add a `termsRelated` assertion between the two terms, or a `seeAlso` back from the existing term to the new one. A `seeAlso` is read only from its first argument, so the existing term's own partners never surface the new term on their own.
 15. For each example the diff adds to a comment ("such as", "for example", "e.g."), state it as a general fact or rule where the KB can (a `genl` edge, a rule). Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings (P44). An example left in a comment is a finding.
+16. For each modelling option the PR text puts to the owner, and each owner's decision the PR cites, check that the text names the principle that applies and what the principle leaves open. Where no principle applies, the text names the closest principle and why it does not fit, as the principle's Audit asks. An ask that names no principle is a finding, fixed by naming the principle and deciding where the principle leaves nothing open.
 
 ## A finding contains
 
@@ -270,3 +285,9 @@ Pass:
 ```
 
 No general fact places processes below `work_unit`, and the KB has no individual process for a `positiveExample` to quote, so the string sibling is the strongest form the example has.
+
+### RA8: an ask for a decision that names no principle
+
+Flag: PR text that asks the owner "should `hosted_thing` be disjoint from `sempiternal`, 🅰️ yes or 🅱️ no?" and names no principle.
+
+Pass: PR text that says "a member of `hosted_thing` ends when it is deleted, so the separation from `sempiternal` is true. **classify before you constrain**: no true parent of `hosted_thing` would derive it, so the separation is stated on `hosted_thing`; the principle leaves nothing open", with the separation stated in the KB.
