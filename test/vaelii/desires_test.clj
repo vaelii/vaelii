@@ -29,8 +29,6 @@
     (is (not (v/ask? kb '(modal_predicate desires) 'CxUniverse)))))
 
 (tu/deftest-kb two-sentences-that-express-one-proposition-state-one-desire
-  ;; AdaExample wants the lamp lit.  Two sentences, over two predicates, express the one
-  ;; proposition that the lamp is lit.  The desire is one fact about the proposition.
   (tu/with-terms [lampLit lampIlluminated]
     (let [lit  (list lampLit 'LampExample)
           illu (list lampIlluminated 'LampExample)]
@@ -49,8 +47,6 @@
           (is (v/query? kb '(proposition DoorIsShutExample) world {:max-depth 4})))))))
 
 (tu/deftest-kb believing-a-sentence-creates-no-desire
-  ;; AdaExample believes the lamp is lit and states no desire.  A modal desires would
-  ;; prove (desires AdaExample S) from S in AdaExample's own context.
   (tu/with-terms [lampLit]
     (let [lit (list lampLit 'LampExample)]
       (v/assert kb lit (modal/context-of-agent 'AdaExample))
@@ -61,10 +57,6 @@
         (is (empty? (v/query kb '(desires AdaExample ?p) world {:max-depth 4})))))))
 
 (tu/deftest-kb believing-a-desired-proposition-holds-does-not-meet-the-desire
-  ;; AdaExample desires that the lamp is lit and believes that the lamp is lit.  In the
-  ;; real world the lamp is not lit, so the desire is not met.  The control states the
-  ;; sentence in the real world, and the desire is met there, whatever AdaExample
-  ;; believes.
   (tu/with-terms [lampLit]
     (let [lit (list lampLit 'LampExample)]
       (v/assert kb '(person AdaExample) world)
@@ -82,8 +74,6 @@
         (is (v/ask? kb '(desires AdaExample LampIsLitExample) world))))))
 
 (tu/deftest-kb a-person-and-an-organization-each-desire-and-keep-their-kind
-  ;; agent takes tangible and intangible desirers.  A person and an organization each
-  ;; desire the lamp lit, and argument 1's type derives neither into the other's kind.
   (v/assert kb '(person AdaExample) world)
   (v/assert kb '(organization ExampleCorp) world)
   (v/assert kb '(desires AdaExample LampIsLitExample) world)

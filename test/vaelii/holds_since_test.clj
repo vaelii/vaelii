@@ -6,18 +6,13 @@
   unbroken stretch began, and holdsFor bounds the stretch's length from below.  The
   stretch's open end is the fluent's observation watermark, the latest clock reading on
   the moment observedThrough names.  The narrative is CxChange's: happens, initiates and
-  terminates.  Every fluent, event, moment and context below is a fixture."
+  terminates.  Every fluent, event, moment and context below is a fixture.  The
+  fixture binds the cost planner off, for the reason docs/time.md gives."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.plan :as plan]
             [vaelii.test-util :as tu]))
 
-;; Each test runs its conjunctions in written order.  With the cost planner on, a join of
-;; a stored literal and a prover-answered literal that reads the stored literal's binding
-;; answers nothing: (holdsSinceThrough ?fluent ?since ?watermark) is empty with the
-;; planner on and answers in written order.  The rules state the stretch in its natural
-;; form (docs/oe-principles.md, "ontology over quirk"), so the tests bind the planner off
-;; rather than reorder or pad the rules.
 (use-fixtures :each
   (let [fixture (tu/neutral-fresh
                  #(doto (tu/empty-kb)
@@ -68,8 +63,6 @@
   (holds? (list 'holdsFor 'LampLitExample (list 'QuantityFn days 'Day))))
 
 (tu/deftest-kb a-fluent-holds-since-its-initiation-through-the-watermark
-  ;; The lamp is switched on at midnight on 1 January and its narrative is observed through
-  ;; midnight on 11 January: the lamp has held since 1 January, for 10 days.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (observed-through! kb [2026 1 11])
@@ -83,8 +76,6 @@
     (is (holds? (list 'holdsAt 'LampLitExample (midnight [2026 1 5]))))))
 
 (tu/deftest-kb an-interruption-restarts-the-stretch
-  ;; On 1 January, off 5 January, on again 7 January, observed through 11 January: the
-  ;; unbroken stretch began on 7 January and has lasted 4 days.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (switched-off! kb 'SwitchOffExample [2026 1 5])
@@ -98,8 +89,6 @@
     (is (not (for-days? 5)))))
 
 (tu/deftest-kb an-event-that-ends-and-starts-the-fluent-at-once-restarts-it
-  ;; One event on 6 January ends the lamp's stretch and starts a new one at that instant:
-  ;; the stretch runs from 6 January.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (switched-off! kb 'FlickerExample [2026 1 6])
@@ -111,8 +100,6 @@
   (is (not (for-days? 6))))
 
 (tu/deftest-kb an-end-at-the-watermark-ends-the-stretch
-  ;; Switched off at the instant the narrative is observed through: at the watermark the
-  ;; lamp is no longer lit, so no stretch reaches the watermark.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (switched-off! kb 'SwitchOffExample [2026 1 11])
@@ -121,9 +108,6 @@
   (is (not (for-days? 0))))
 
 (tu/deftest-kb the-open-end-stops-at-the-watermark
-  ;; The lamp's narrative is observed through 11 January and no further.  A clock reading
-  ;; on another moment reaches 30 January, and an unrelated event happens on 25 January.
-  ;; The stretch is measured to the watermark, so the stretch's length stays at 10 days.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (observed-through! kb [2026 1 11])
@@ -142,8 +126,6 @@
     (is (not (for-days? 21)))))
 
 (tu/deftest-kb a-fluent-nobody-observes-has-no-stretch
-  ;; A second lamp is switched on, and no observedThrough fact names it.  Nothing says how
-  ;; far the second lamp's narrative is complete, so no stretch is concluded.
   (lamp-kb! kb)
   (doseq [s '[(fluent OtherLampLitExample)
               (happens OtherSwitchOnExample (InstantFn 2026 1 1 0 0 0))
@@ -154,8 +136,6 @@
   (is (not (holds? '(holdsFor OtherLampLitExample (QuantityFn 0 Day))))))
 
 (tu/deftest-kb holds-for-is-exact-on-the-boundary-day-and-not-before
-  ;; Switched on at midnight on 1 January.  Observed through midnight on 1 April, 90 days
-  ;; on, and then through midnight on 2 April, 91 days on.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (observed-through! kb [2026 4 1])
@@ -174,9 +154,6 @@
        (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))
 
 (tu/deftest-kb a-terminator-derived-from-the-fluents-own-length-is-refused
-  ;; A long run triggers an audit, and the audit interrupts the run.  The terminator would
-  ;; rest on holdsFor, which rests on the absence of a terminator.  The rule closes a cycle
-  ;; through negation, and assert refuses the rule.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (observed-through! kb [2026 1 11])
@@ -190,9 +167,6 @@
     (is (for-days? 10))))
 
 (tu/deftest-kb a-terminator-derived-from-independent-facts-counts
-  ;; A rule concludes that a power cut switches the lamp off.  The rule reads only facts
-  ;; that do not rest on the lamp's stretch, so assert admits the rule, and the cut
-  ;; interrupts the stretch.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (observed-through! kb [2026 1 11])
@@ -210,9 +184,6 @@
     (is (not (for-days? 0)))))
 
 (tu/deftest-kb a-terminator-past-the-watermark-is-not-yet-observed
-  ;; Switched on 1 January and off 20 January, observed through 11 January.  Up to the
-  ;; watermark nothing ended the stretch, so the stretch is 10 days long.  Once the
-  ;; watermark passes the switch-off, no stretch reaches the watermark.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (switched-off! kb 'SwitchOffExample [2026 1 20])
@@ -227,8 +198,6 @@
     (is (not (for-days? 0)))))
 
 (tu/deftest-kb an-initiation-past-the-watermark-starts-no-stretch-yet
-  ;; Switched on 20 January, observed through 11 January: the switch-on is past the
-  ;; watermark, so no stretch is concluded until a reading reaches the switch-on.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 20])
   (observed-through! kb [2026 1 11])
@@ -242,8 +211,6 @@
     (is (not (for-days? 2)))))
 
 (tu/deftest-kb an-observed-fluent-with-no-reading-has-no-stretch
-  ;; observedThrough names the lamp's moment, and no reading on the moment is stated.  The
-  ;; narrative is complete up to no known moment, so no stretch is concluded.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (is (not (since? [2026 1 1])))
@@ -251,8 +218,6 @@
   (testing "control: the first reading gives the stretch"
     (observed-through! kb [2026 1 11])
     (is (for-days? 10))))
-
-;; ---- a fluent observed through two moments -----------------------------------------
 
 (defn- also-observed-through!
   "A second observer's moment for the lamp, with the second observer's reading at midnight
@@ -264,11 +229,6 @@
     (v/assert kb s record)))
 
 (tu/deftest-kb a-stretch-is-measured-to-the-watermark-that-proves-it
-  ;; On 1 January and off 7 January.  One moment's watermark is 5 January, before the
-  ;; switch-off, and a second moment's watermark is 11 January, after the switch-off.  The
-  ;; 5 January watermark proves the stretch from 1 January, 4 days long.  The 11 January
-  ;; watermark sees the switch-off, so no stretch from 1 January reaches the 11 January
-  ;; watermark, and holdsFor does not measure the stretch to 11 January.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (switched-off! kb 'SwitchOffExample [2026 1 7])
@@ -282,9 +242,6 @@
     (is (not (for-days? 10)))))
 
 (tu/deftest-kb a-stretch-reaching-the-later-watermark-is-measured-to-it
-  ;; Control: on 1 January and never off, with watermarks at 5 and 11 January.  The
-  ;; stretch from 1 January reaches both, and the 11 January watermark measures the
-  ;; stretch at 10 days.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (observed-through! kb [2026 1 5])
@@ -293,14 +250,7 @@
   (is (for-days? 10))
   (is (not (for-days? 11))))
 
-;; ---- a terminator at the stretch's own start ---------------------------------------
-
 (tu/deftest-kb a-terminator-at-the-start-spelled-another-way-does-not-end-the-stretch
-  ;; The lamp is switched off at (StartFn (DayFn 2026 1 6)) and switched on again at
-  ;; (InstantFn 2026 1 6 0 0 0), the same instant.  The calendar orders the two spellings
-  ;; with instantNotAfter, which places the switch-off at or before the new stretch's
-  ;; start, so the stretch runs from 6 January.  equals does not relate the two spellings,
-  ;; and different calls them different.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (v/assert kb '(happens SwitchOffExample (StartFn (DayFn 2026 1 6))) record)
@@ -317,11 +267,6 @@
     (is (for-days? 5))))
 
 (tu/deftest-kb a-terminator-at-an-indeterminate-moment-ends-the-stretch
-  ;; The lamp is switched off at a moment the narrative does not determine.  Nothing
-  ;; places that moment outside the stretch, so the moment may lie inside the stretch, and
-  ;; the stretch is not concluded.  Neither equals nor different is provable of an
-  ;; indeterminate_term, so (unknown (equals ...)) counts the terminator and
-  ;; (different ...) would not.
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])
   (doseq [s '[(time_point SomeMomentExample) (indeterminate_term SomeMomentExample)

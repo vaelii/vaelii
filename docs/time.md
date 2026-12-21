@@ -1049,6 +1049,13 @@ The rules depend negatively on `happens`, `terminates`, `equals`, `instantBefore
 `holdsSinceThrough` closes a cycle through negation, and `assert` refuses it as
 `:not-stratified`.
 
+With the cost planner on, the three rules answer nothing. The planner answers no rows for
+a join of a stored literal and a prover-answered literal that reads the stored literal's
+binding, and `holdsSinceThrough`'s rule joins `observedThrough` with `tightestStartBoundOf`
+that way. In written order the join answers. The rules keep their natural form
+([oe-principles.md](oe-principles.md#ontology-over-quirk)), and `holds_since_test` binds the
+planner off.
+
 ### Membership fluents
 
 A type membership can be carried as a fluent instead of a plain membership in a context.

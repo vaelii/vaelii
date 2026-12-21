@@ -204,7 +204,8 @@ default.
 context, and that context holds what the agent believes; a marked `desires` or `intends`
 would answer every belief as a desire or an intention, and `core.txt` states
 `(not (modal_predicate desires))`. `desires` is a relation between the agent and a
-proposition, read in the context the query is asked in.
+proposition, read in the context the query is asked in. Argument 1 is an `agent`, which takes a
+tangible desirer such as a person and an intangible one such as an organization.
 
 This scoping is also what governs **nested** belief. `(believes A (believes B P))` proves
 `(believes B P)` in `A`'s context, and the inner `believes` projects only if the grant is
