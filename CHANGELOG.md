@@ -139,6 +139,20 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Additive: shipped ontology
 
+- **CxChange measures how long a fluent has held, up to an observation watermark.**
+  `(observedThrough ?fluent ?moment)` in `time.txt` states that every event initiating
+  or terminating the fluent is stated up to the latest clock reading on `?moment`, the
+  fluent's watermark. Three backward rules in `CxChange.txt` conclude
+  `(holdsSinceThrough ?fluent ?since ?watermark)`, `(holdsSince ?fluent ?since)` and
+  `(holdsFor ?fluent ?duration)`. A stretch runs from an initiation to a watermark with
+  no terminator between, and `holdsFor` measures the stretch to the watermark that proved
+  it. `observedThrough` and `holdsSinceThrough` are eternal, and `holdsSince` and
+  `holdsFor` are time-varying. A lazy-forward rule in `time.txt` concludes
+  `(instantBefore ?earlier ?later)` from a positive `temporalDistance`, so a forward rule's
+  join orders two calendar moments beside the point network.
+  [time.md](docs/time.md#how-long-a-fluent-has-held-holdssince-and-holdsfor)
+  *Migration:* none.
+
 - **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
   `temporal`: a work begins to exist when it is made and stops existing when every copy
   and memory of it is lost. A `computer_program` is temporal too.

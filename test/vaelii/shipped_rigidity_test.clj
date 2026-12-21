@@ -292,8 +292,11 @@
 
 (tu/deftest-kb the-event-calculus-relations-are-time-invariant
   (all-of-kind kb 'time_invariant_relation
-               '[holdsAt happens initiates terminates clipped clippedBefore causes]
+               '[holdsAt happens initiates terminates clipped clippedBefore causes
+                 holdsSinceThrough observedThrough]
                'CxUniverse)
+  (testing "a stretch measured to an observation watermark grows as more is observed"
+    (all-of-kind kb 'time_varying_relation '[holdsSince holdsFor] 'CxUniverse))
   (testing "CxTra's happening kinds are specs of situation"
     (all-of-kind kb 'time_invariant_relation '[tool_invocation image_viewing]
                  'CxTra)))

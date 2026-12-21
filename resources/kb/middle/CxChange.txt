@@ -74,3 +74,56 @@
 (set/forwardRule
  (implies (and (preservedInput ?e ?x))
           (instantAfter (EndFn ?x) (EndFn ?e))))
+
+;; ---- how long a fluent has held: a stretch measured to a watermark ----------
+;; A stretch runs from an initiation of a fluent to one observation watermark of the fluent
+;; (observedThrough): the inertia test above over the span from ?since to ?watermark,
+;; closed at ?watermark.  Any terminator of the fluent ends its stretch, and the stretch
+;; starts again only at a later initiation.  A terminator the KB does not place at or
+;; before ?since, or after ?watermark, counts as one within the span, as inertia counts it.
+;; A terminator at the watermark ends the stretch there.  The test reads
+;; (unknown (equals ...)) and not different, because different is not provable of an
+;; indeterminate_term moment, and a terminator at such a moment must end the stretch.
+;; A stretch is measured to the watermark and never past it: past the watermark a missing
+;; terminator means "not observed yet", not "observed none" (docs/oe-principles.md,
+;; "avoid unknown").  A fluent that no observedThrough fact names has no stretch.
+;;
+;; The rules depend negatively on happens, terminates, equals, instantBefore and
+;; instantNotAfter.  A rule concluding terminates from holdsSinceThrough, holdsSince or
+;; holdsFor therefore closes a cycle through negation, and assert refuses it as
+;; :not-stratified.
+(set/backwardRule
+ (implies (and (happens ?start ?since)
+               (initiates ?start ?fluent ?since)
+               (observedThrough ?fluent ?moment)
+               (tightestStartBoundOf ?moment ?watermark)
+               (instantNotAfter ?since ?watermark)
+               (unknown (thereExists (?ender ?ended)
+                          (and (happens ?ender ?ended)
+                               (terminates ?ender ?fluent ?ended)
+                               (unknown (equals ?ended ?since))
+                               (unknown (instantBefore ?ended ?since))
+                               (unknown (instantNotAfter ?ended ?since))
+                               (unknown (instantBefore ?watermark ?ended))))))
+          (holdsSinceThrough ?fluent ?since ?watermark)))
+
+;; A stretch that reaches some watermark is a stretch holdsSince names.
+(set/backwardRule
+ (implies (holdsSinceThrough ?fluent ?since ?watermark)
+          (holdsSince ?fluent ?since)))
+
+;; A stretch's length is the time from its start to the watermark the stretch reaches,
+;; read from the two moments.  holdsSinceThrough binds ?watermark, so the length is
+;; measured to the watermark that proved the stretch.  A second observedThrough moment,
+;; whose watermark the stretch does not reach, gives the stretch no length.
+;;
+;; (measure ?duration) states the type holdsFor's argument 2 already requires.  The
+;; closure check refuses a backward rule whose deferred literal reads a variable only the
+;; conclusion binds (:naf-not-closed, docs/naf.md), and quantityGreaterThanOrEqual is
+;; such a literal over ?duration.  The measure literal binds ?duration first.
+(set/backwardRule
+ (implies (and (measure ?duration)
+               (holdsSinceThrough ?fluent ?since ?watermark)
+               (temporalDistance ?since ?watermark ?elapsed)
+               (quantityGreaterThanOrEqual ?elapsed ?duration))
+          (holdsFor ?fluent ?duration)))

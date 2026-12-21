@@ -737,6 +737,12 @@ instances of. See [web.md](web.md#working-on-it-lein-browser).
 derives from the events a narrative gives, and it is backward-only, since a fluent
 holds at every moment between its start and its end. See [time.md](time.md).
 
+**`holdsSince` / `holdsFor`** ![kb](../.github/badges/cat-kb.svg): `(holdsSince F T)` —
+has fluent `F` held without a break from `T` up to an observation watermark of `F`?
+`(holdsFor F D)` bounds the same stretch's length from below. Never stated: CxChange derives
+both through `holdsSinceThrough`, which names the watermark the stretch reaches. See
+[time.md](time.md).
+
 **`hosted_object` / `hostedBy`** ![kb](../.github/badges/cat-kb.svg): A
 `hosted_object` is an object that running software creates and holds, which people
 act on through it. The kind is aspatial and causal, and therefore intangible and
@@ -996,6 +1002,11 @@ literal's sign (`sentex/negative?`); the trie keys it under `:false`. See
 **`nowhere_never`** ![kb](../.github/badges/cat-kb.svg): An entity in no space and at no time — below both `aspatial` and `atemporal`, and so neither physically nor mathematically located. An expression or a language is one; the line y=x is not, being located in the Cartesian plane. See [taxonomy.md](taxonomy.md#the-three-partitions-of-thing).
 
 ## O
+
+**`observedThrough`** ![kb](../.github/badges/cat-kb.svg): `(observedThrough F M)` —
+every event that initiates or terminates fluent `F` is stated up to the latest clock reading
+on moment `M`, the fluent's observation watermark. `holdsSince` and `holdsFor` measure a
+stretch to that watermark and never past it. See [time.md](time.md).
 
 **Open predication** ![kb](../.github/badges/cat-kb.svg): A **Predication** in which a variable occurs free,
 such as `(dog ?x)`: true or false only once the variable has a value, so never stored as a

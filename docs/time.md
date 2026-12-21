@@ -1007,6 +1007,48 @@ moment the clock orders after its start. The audit asks only the moments the con
 so two values that hold together only at moments no fact names are not reported. See
 [equality.md](equality.md).
 
+### How long a fluent has held: `holdsSince` and `holdsFor`
+
+`holdsAt` asks about one moment. "How long has the lamp been lit" compares the present with
+the moment the stretch began, so CxChange answers it over reified events
+([oe-principles.md](oe-principles.md#events-for-comparisons-across-time)). A stretch's open
+end is the fluent's **observation watermark**, never the present. `(observedThrough F M)`
+states that every event initiating or terminating `F` is stated up to the latest known
+lower bound on the moment `M`. A clock reading `(instantNotBefore M T)` is such a bound,
+and `tightestStartBoundOf` reads the latest one:
+
+```clojure
+(observedThrough LampLit LampObservedUntil)
+(happens SwitchOn (InstantFn 2026 1 1 0 0 0))
+(initiates SwitchOn LampLit (InstantFn 2026 1 1 0 0 0))
+(instantNotBefore LampObservedUntil (InstantFn 2026 1 11 0 0 0))   ; a reading
+```
+
+`(holdsSince LampLit (InstantFn 2026 1 1 0 0 0))` and `(holdsFor LampLit (QuantityFn 10 Day))`
+follow. Three backward rules derive them:
+
+| Conclusion | From |
+|---|---|
+| `(holdsSinceThrough F S W)` | an initiation of `F` at `S`, a watermark `W` of `F` at or after `S`, and no terminator of `F` the KB fails to place at or before `S` or after `W` |
+| `(holdsSince F S)` | `(holdsSinceThrough F S W)` for some `W` |
+| `(holdsFor F D)` | `(holdsSinceThrough F S W)` and a `temporalDistance` from `S` to `W` of at least `D` |
+
+The terminator test is inertia's, closed at the watermark. A terminator at the watermark
+ends the stretch, and a later initiation starts a new one. Past the watermark a missing
+terminator means "not observed yet", not "observed none", so a stretch is measured to the
+watermark and never past it. A fluent that no `observedThrough` fact names has no stretch.
+
+A fluent observed through two moments has a watermark from each. `holdsFor` reads the
+watermark that `holdsSinceThrough` bound, so a stretch's length is measured to a watermark
+the stretch reaches. A lamp on from 1 January and off on 7 January, with watermarks on 5 and
+11 January, holds for 4 days and not 10
+(`holds_since_test/a-stretch-is-measured-to-the-watermark-that-proves-it`).
+
+The rules depend negatively on `happens`, `terminates`, `equals`, `instantBefore` and
+`instantNotAfter`. A rule concluding `terminates` from `holdsSince`, `holdsFor` or
+`holdsSinceThrough` closes a cycle through negation, and `assert` refuses it as
+`:not-stratified`.
+
 ### Membership fluents
 
 A type membership can be carried as a fluent instead of a plain membership in a context.
