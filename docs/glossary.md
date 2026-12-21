@@ -738,9 +738,8 @@ derives from the events a narrative gives, and it is backward-only, since a flue
 holds at every moment between its start and its end. See [time.md](time.md).
 
 **`hosted_object` / `hostedBy`** ![kb](../.github/badges/cat-kb.svg): A
-`hosted_object` is an object running software holds and serves, which people
-act on through it: a pull request, a hosted repository, a Discord message or channel,
-or a hosted file. The kind is aspatial and causal, and therefore intangible and
+`hosted_object` is an object that running software creates and holds, which people
+act on through it. The kind is aspatial and causal, and therefore intangible and
 disjoint from `hollow` and `person`. It stays one object while its content changes,
 and that content is information it carries. `(hostedBy ?object ?system)` relates a
 hosted object to the `running_software` that hosts it. See

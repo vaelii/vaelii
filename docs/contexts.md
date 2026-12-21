@@ -191,8 +191,8 @@ Data hangs below CxWell.
     `tool_invocation`, `hosted_object`, `media_resource`, `image`, `video`, `ip_address`
     and the kinds below them), each with its comment, its `genl` edges and its
     disjointness. A `software_tool` is a `computer_program`, and so `acausal`; a run of
-    it is `running_software`, which is `causal`. A `hosted_object` is an object running
-    software holds and serves, which people act on through it. It is `aspatial` and
+    it is `running_software`, which is `causal`. A `hosted_object` is an object that running
+    software creates and holds, which people act on through it. It is `aspatial` and
     `causal`, and `(hostedBy ?object ?system)` relates it to the `running_software` that
     hosts it. A `media_resource` is a hosted file and a `hosted_object`. The `image` or
     `video` it `carries` is `information`. `(toolEnablesAbility ?tool ?kind)` says

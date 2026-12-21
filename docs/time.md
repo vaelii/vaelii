@@ -523,10 +523,11 @@ reach it. `CxTra.txt` separates `digital_artifact` from `sempiternal` for the sa
 reason: a digital artifact is information encoded as bits, which is intangible, so the
 separation the tangible types inherit does not reach it. A digital artifact exists from
 its creation to its deletion. `CxTra.txt` separates `hosted_object` from `sempiternal`
-too: an object running software holds and serves exists from its creation to its
-deletion, and no parent of `hosted_object` carries the separation. Their kinds inherit it:
-`image`, `video`, `media_resource`, `forge_repository`, `pull_request`, `discord_message`
-and `discord_channel` are existence-bounded at position 1. Closing a pull request or
+too: an object running software creates and holds exists from its creation to its
+deletion, and no parent of `hosted_object` carries the separation. `image` and `video`
+inherit the separation through `digital_artifact`; `media_resource`, `forge_repository`,
+`pull_request`, `discord_message` and `discord_channel` inherit it through
+`hosted_object`. All are existence-bounded at position 1. Closing a pull request or
 editing a message changes what holds of it, not whether it exists. `information`, `tool_receipt` and `conceptual_work` are
 not separated and stay unbounded. A relation of arity two or more states each position
 whose argument's existence bounds a tuple with `existenceBoundedInArg`; a symmetric

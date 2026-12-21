@@ -130,7 +130,7 @@
 ;; A hosted object has no location in any space, though the hardware that stores it has
 ;; one, so aspatial keeps it apart from every spatial kind, person and hollow among them.
 (unary_predicate hosted_object)
-(comment hosted_object "An object running software holds and serves, which people act on through it. It stays the same object while the content it holds changes.")
+(comment hosted_object "An object that running software creates and holds, which people act on through it. It stays the same object while the content it holds changes.")
 (set/monotonic (time_invariant_relation hosted_object))
 (positiveExampleComment hosted_object "a pull request on a forge")
 (negativeExampleComment hosted_object "the text of a posted message, which is information the message carries")
@@ -138,10 +138,9 @@
 (set/monotonic (genl hosted_object aspatial))
 ;; aspatial entails intangible; the intangible edge stays stated as documentation.
 (set/monotonic (genl hosted_object intangible))
-;; A hosted object is not a state of affairs, a running system or an organization.
-;; aspatial already keeps it apart from person, which is spatial.
-(set/monotonic (disjoint hosted_object situation))
-(set/monotonic (disjoint hosted_object running_software))
+;; A hosted object is not an organization.  aspatial already keeps it apart from person
+;; and running_software, which are spatial, and its separation from sempiternal below keeps
+;; it apart from situation.
 (set/monotonic (disjoint hosted_object organization))
 ;; A hosted object exists from its creation to its deletion: a pull request from its
 ;; opening, a message from its posting.  Closing a pull request or editing a message
@@ -982,17 +981,19 @@
 
 ;; ---- Discord channels and permissions ---------------------------------------
 (unary_predicate communication_channel)
-(comment communication_channel "A logical route or shared venue established for transmitting messages. The channel has no spatial location. A channel can be a cause: people post in it, mute it and moderate it, and an outage of it stops its messages. A channel may be one-way or reciprocal and may remain available without messages. A physical carrier, message content, or a bare frequency or address is not itself a communication channel.")
+(comment communication_channel "A logical route or shared venue established for transmitting messages. The channel has no spatial location. A channel can be a cause: people post in it, mute it and moderate it. A channel may be one-way or reciprocal and may remain available without messages. A physical carrier, message content, or a bare frequency or address is not itself a communication channel.")
 (set/monotonic (time_invariant_relation communication_channel))
 (set/monotonic (genl communication_channel aspatial))
 ;; causal entails temporal; the temporal edge stays stated as documentation.
 (set/monotonic (genl communication_channel temporal))
 (set/monotonic (genl communication_channel causal))
-;; A channel is not a state of affairs, a running system or an organization.  aspatial
-;; already keeps it apart from person, which is spatial.
+;; A channel is not a state of affairs or an organization.  aspatial already keeps it apart
+;; from person and running_software, which are spatial.
 (set/monotonic (disjoint communication_channel situation))
-(set/monotonic (disjoint communication_channel running_software))
 (set/monotonic (disjoint communication_channel organization))
+;; A communication channel in general is not hosted: a mailing list or a telemetry link
+;; need not be.  A Discord channel is both.
+(not (genl communication_channel hosted_object))
 (positiveExampleComment communication_channel "an established mailing list through which subscribers exchange messages")
 (positiveExampleComment communication_channel "an empty chat room that remains available for conversation")
 (positiveExampleComment communication_channel "a configured one-way logical link carrying telemetry")
@@ -1004,6 +1005,8 @@
 (comment discord_channel "A communication space managed by Discord and fixed by its snowflake ID. Includes threads. It is not its messages, audience, or a connector subscription.")
 (set/monotonic (time_invariant_relation discord_channel))
 (set/monotonic (genl discord_channel communication_channel))
+;; Discord's servers create and hold a channel, and people act on it there: they create,
+;; rename, mute and delete it.  It stays one channel while its messages come and go.
 (set/monotonic (genl discord_channel hosted_object))
 
 (comment DiscordChannelFn "(DiscordChannelFn ?snowflake) means the Discord channel or thread whose ID is the decimal string ?snowflake. Does not imply that it exists now or is readable.")

@@ -446,11 +446,11 @@
           (str k " is disjoint from sempiternal"))
       (is (= #{1} (checks/existence-bounded-positions kb k 'CxTra))
           (str k " is existence-bounded at position 1"))))
-    (doseq [k '[information tool_receipt conceptual_work]]
-      (is (false? (v/disjoint? kb k 'sempiternal 'CxTra))
-          (str k " is not separated from sempiternal"))
-      (is (= #{} (checks/existence-bounded-positions kb k 'CxTra))
-          (str k " is not existence-bounded"))))
+  (doseq [k '[information tool_receipt conceptual_work]]
+    (is (false? (v/disjoint? kb k 'sempiternal 'CxTra))
+        (str k " is not separated from sempiternal"))
+    (is (= #{} (checks/existence-bounded-positions kb k 'CxTra))
+        (str k " is not existence-bounded"))))
 
 (tu/deftest-kb rigidity-transfers-between-a-relation-and-its-proper-reading-only-where-sound
   ;; (properCounterpart P Q): Q holds of x and y exactly when P does and P of y and x
