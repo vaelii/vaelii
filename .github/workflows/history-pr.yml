@@ -42,16 +42,20 @@ name: history-pr
 # the history. The fork's own `authorship` and `DCO` results prove nothing here: a fork's
 # pull_request run uses the fork's copy of authorship.yml, and its workflow can post a
 # job named DCO. So `trust` asks again, from base-branch code, through
-# scripts/ci-fork-trust.sh, whose header lists the conditions. It runs vaelii/.github's
-# check-authorship.py, at the SHA the default branch's authorship.yml pins, with `--pr`
-# against the pull request's commits and the roster at its base ref. It requires the
+# scripts/ci-fork-trust.sh, whose header lists the conditions. The head repository must
+# be on the step's TRUST_FORKS allowlist, checked before any API read. The script runs
+# vaelii/.github's check-authorship.py, at the SHA the default branch's authorship.yml
+# pins, with `--pr` against the pull request's commits and the roster at its base ref. It requires the
 # head commit to be the one the run tested, before and after that check, and it reads
 # the DCO app's own check run on that commit. A run from a branch of this repository
 # skips `trust`.
 #
 # The roster check reads a commit's author and committer fields and its trailers, not its
-# signatures. A fork's recorded run is exactly as trusted as the authorship merge gate,
-# and the worst a spoofed run can do is reorder greenshift's test selection.
+# signatures, and GitHub resolves an author's account from the commit's email, so a
+# forker can commit under a rostered contributor's email. The allowlist names fork
+# repositories, which a commit cannot claim. A fork's recorded run is as trusted as the
+# allowlist and the authorship merge gate together, and the worst a spoofed run can do
+# is reorder greenshift's test selection.
 #
 # The owner test is test.yml's: off in forks and copies of this repository, where the
 # `GREENSHIFT_CI` variable set to `true` opts in.
@@ -123,6 +127,7 @@ jobs:
           TRUST_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           TRUST_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           TRUST_CHECKER: .authorship-action/actions/authorship/check-authorship.py
+          TRUST_FORKS: lain-construct/vaelii
         run: scripts/ci-fork-trust.sh
 
   # test.yml's `history`: a read-only token, a fresh store per leg, uploaded as a data

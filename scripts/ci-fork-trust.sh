@@ -7,6 +7,11 @@
 # with a `::notice::` naming the first condition that failed otherwise. The line also
 # goes to $GITHUB_OUTPUT when that is set. The conditions, in order:
 #
+#   0. TRUST_HEAD_REPO is on TRUST_FORKS, a space-separated list of OWNER/REPO compared
+#      case-insensitively. It is checked before any API read, and an empty or unset list
+#      vouches for nothing. The authorship check admits a commit by the account GitHub
+#      resolves from the commit's email, so a forker can commit under an admitted
+#      contributor's email. A commit cannot place itself in a listed repository.
 #   a. Exactly one open pull request in TRUST_REPO has TRUST_HEAD_OWNER:TRUST_HEAD_BRANCH
 #      as its head, its head repository is TRUST_HEAD_REPO, and its head commit is
 #      TRUST_HEAD_SHA, the commit the run tested. A pull request whose head moved on is
@@ -29,7 +34,7 @@
 # API only URL-encoded, so a branch name is never part of a command's text.
 #
 # Inputs: TRUST_REPO, TRUST_HEAD_SHA, TRUST_HEAD_REPO, TRUST_HEAD_OWNER, TRUST_HEAD_BRANCH,
-# TRUST_CHECKER, GITHUB_TOKEN (or GH_TOKEN), GITHUB_API_URL (default
+# TRUST_CHECKER, TRUST_FORKS, GITHUB_TOKEN (or GH_TOKEN), GITHUB_API_URL (default
 # https://api.github.com). Needs curl, jq and python3.
 { # one brace group, read whole before it runs: scripts/lint-shellcheck.sh says why
 set -euo pipefail
@@ -71,6 +76,15 @@ repo_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
 [[ "$TRUST_REPO" =~ $repo_re ]] || refuse "TRUST_REPO is not OWNER/REPO"
 [[ "$TRUST_HEAD_REPO" =~ $repo_re ]] || refuse "TRUST_HEAD_REPO is not OWNER/REPO"
 [[ -f "$TRUST_CHECKER" ]] || refuse "TRUST_CHECKER is not a file"
+
+# The fork allowlist, before any API read. An empty or unset list vouches for nothing.
+read -ra forks <<<"${TRUST_FORKS:-}"
+(( ${#forks[@]} > 0 )) || refuse "TRUST_FORKS lists no fork repository"
+listed=0
+for fork in "${forks[@]}"; do
+  if [[ "${fork,,}" == "${TRUST_HEAD_REPO,,}" ]]; then listed=1; break; fi
+done
+(( listed )) || refuse "$TRUST_HEAD_REPO is not in TRUST_FORKS"
 
 # a. The one open pull request this run belongs to, at the commit it tested.
 pulls=$(get "/repos/$TRUST_REPO/pulls?state=open&head=$(uri "$TRUST_HEAD_OWNER:$TRUST_HEAD_BRANCH")&per_page=100") ||

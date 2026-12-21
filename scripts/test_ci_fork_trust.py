@@ -37,8 +37,8 @@ def checks_page(sha, page):
     return f"/repos/{REPO}/commits/{sha}/check-runs?check_name=DCO&filter=all&per_page=100&page={page}"
 
 
-def pull(sha=SHA, head_repo=FORK, number=PR):
-    return {"number": number, "title": "a change", "base": {"ref": BASE},
+def pull(sha=SHA, head_repo=FORK, number=PR, draft=True):
+    return {"number": number, "title": "a change", "base": {"ref": BASE}, "draft": draft,
             "head": {"sha": sha, "ref": BRANCH, "repo": {"full_name": head_repo}}}
 
 
@@ -133,7 +133,7 @@ class ForkTrust(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp)
 
-    def run_trust(self, routes, **over):
+    def run_trust(self, routes, unset=(), **over):
         """(vouched value, stdout, exit status, paths requested)."""
         with FakeAPI(routes) as api:
             out = os.path.join(self.tmp, "github_output")
@@ -150,8 +150,11 @@ class ForkTrust(unittest.TestCase):
                 "TRUST_HEAD_OWNER": OWNER,
                 "TRUST_HEAD_BRANCH": BRANCH,
                 "TRUST_CHECKER": self.checker,
+                "TRUST_FORKS": f"other-example/proj {FORK}",
             }
             env.update(over)
+            for name in unset:
+                env.pop(name, None)
             p = subprocess.run(["bash", SCRIPT], env=env, capture_output=True, text=True,
                                timeout=60)
             with open(out) as f:
@@ -278,6 +281,24 @@ class ForkTrust(unittest.TestCase):
                 routes = base_routes()
                 routes[path] = [(500, {"message": "boom"})]
                 self.assert_not_vouched(routes, "")
+
+    def test_fork_not_on_the_allowlist_is_not_vouched_and_reads_nothing(self):
+        seen = self.assert_not_vouched(base_routes(), "TRUST_FORKS",
+                                       TRUST_FORKS="other-example/proj ada-example/proj")
+        self.assertEqual(seen, [])
+
+    def test_allowlist_is_case_insensitive(self):
+        vouched, stdout, _, _ = self.run_trust(base_routes(),
+                                               TRUST_FORKS="Fork-Owner-Example/PROJ")
+        self.assertEqual(vouched, FORK, stdout)
+
+    def test_empty_or_unset_allowlist_vouches_for_nothing(self):
+        for over in ({"TRUST_FORKS": ""}, {"TRUST_FORKS": "   "}):
+            with self.subTest(over=over):
+                seen = self.assert_not_vouched(base_routes(), "TRUST_FORKS", **over)
+                self.assertEqual(seen, [])
+        seen = self.assert_not_vouched(base_routes(), "TRUST_FORKS", unset=("TRUST_FORKS",))
+        self.assertEqual(seen, [])
 
     def test_malformed_input_is_not_vouched(self):
         self.assert_not_vouched(base_routes(), "TRUST_HEAD_SHA", TRUST_HEAD_SHA="not-a-sha")
