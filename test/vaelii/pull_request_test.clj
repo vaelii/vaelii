@@ -33,11 +33,11 @@
   (doseq [t terms]
     (is (= 1 (count (v/sentexes-matching kb (list 'comment t '?c) CPT)))
         (str t " carries one comment in the theory")))
-  (is (holds-genl 'forge_repository 'digital_artifact CPT))
-  (is (holds-genl 'pull_request 'digital_artifact CPT))
+  (is (holds-genl 'forge_repository 'causal CPT))
+  (is (holds-genl 'pull_request 'causal CPT))
   (is (holds-genl 'merge_access 'write_access CPT))
   (is (holds-genl 'merge_access 'resource_access CPT))
-  (testing "pull_request is existence-bounded through digital_artifact"
+  (testing "pull_request is existence-bounded through hosted_object"
     (is (v/disjoint? kb 'pull_request 'sempiternal CPT))
     (is (= #{1} (checks/existence-bounded-positions kb 'pull_request CPT))))
   (testing "every position of a relation of two or more arguments is typed"
@@ -47,6 +47,29 @@
     (is (holds-ask '(genlArg mergeAccessOf 2 merge_access) CPT)))
   (is (holds-ask '(functionCorrespondingPredicate PullRequestFn pullRequestOf 3) CPT))
   (is (holds-ask '(functionCorrespondingPredicate MergeAccessFn mergeAccessOf 2) CPT)))
+
+;; A pull request and a repository are objects on a forge that people push to, review and
+;; merge, so each can be a cause.  The diff and the description are information.
+(tu/deftest-kb a-pull-request-and-its-repository-are-causal-and-not-information
+  (doseq [k '[forge_repository pull_request open_pr merged_pr closed_pr draft_pr ready_pr]]
+    (is (holds-genl k 'hosted_object CPT) (str k " is a hosted object"))
+    (is (holds-genl k 'causal CPT) (str k " reaches causal"))
+    (is (holds-genl k 'intangible CPT) (str k " reaches intangible"))
+    (is (not (holds-genl k 'information CPT)) (str k " is not information"))
+    (is (not (holds-genl k 'digital_artifact CPT)) (str k " is not a digital artifact"))
+    (is (not (holds-genl k 'acausal CPT)) (str k " is not acausal"))
+    (doseq [d '[situation running_software person organization]]
+      (is (v/disjoint? kb k d CPT) (str k " is disjoint from " d))))
+  (tu/with-terms [CxDesk Repo]
+    (desk! kb CxDesk)
+    (let [pr (list 'PullRequestFn Repo 7)]
+      (v/assert kb (list 'forge_repository Repo) CxDesk)
+      (v/assert kb (list 'ready_pr pr) CxDesk)
+      (is (holds-ask (list 'causal pr) CxDesk) "a pull request ready for review reads causal")
+      (is (true? (tu/stored-in-clash? kb (list 'acausal Repo) CxDesk))
+          "a repository stated acausal meets the derived causal across the partition of thing")
+      (is (true? (tu/stored-in-clash? kb (list 'acausal pr) CxDesk))
+          "a pull request stated acausal is a clash"))))
 
 (tu/deftest-kb who-may-merge-pull-requests-of-a-repository
   (tu/with-terms [CxDesk Repo OtherRepo Maintainer Writer]
@@ -314,3 +337,42 @@
              (set (v/query kb [(list 'draft_pr pr)] as-of))
              (set (v/query kb [(list 'pullRequestOf Repo '?n '?pr) '(draft_pr ?pr)] as-of))
              (set (v/query kb ['(draft_pr ?pr) (list 'pullRequestOf Repo '?n '?pr)] as-of)))))))
+
+;; A hosted object exists from its creation to its deletion; the information it carries
+;; does not end with it.
+(tu/deftest-kb a-deleted-message-ends-while-the-text-it-carried-stays
+  (tu/with-terms [Msg Text CxLater]
+    (let [U 'CxUniverse M {:strength :monotonic}]
+      (v/assert kb (list 'context CxLater) U)
+      (desk! kb CxLater)
+      (v/assert kb (list 'cxTimeOf CxLater '(YearFn 2028)) U M)
+      (v/assert kb (list 'startDate Msg '(YearFn 2026)) U M)
+      (v/assert kb (list 'endDate Msg '(YearFn 2027)) U M)
+      (v/assert kb (list 'carries Msg Text) U M)
+      (v/assert kb (list 'discord_message Msg) CxLater)
+      (v/assert kb (list 'information Text) CxLater)
+      (testing "the deleted message is out after its end date"
+        (is (= :unknown (:verdict (v/argue kb (list 'discord_message Msg) CxLater)))))
+      (testing "the text it carried, quoted elsewhere, is still information"
+        (is (= :true (:verdict (v/argue kb (list 'information Text) CxLater))))))))
+
+;; Closing and reopening a pull request changes its status, not its existence.
+(tu/deftest-kb a-pull-request-closed-reopened-and-closed-again-has-one-lifetime
+  (tu/with-terms [Repo CxBetween CxAfter]
+    (let [U 'CxUniverse M {:strength :monotonic}
+          pr (list 'PullRequestFn Repo 9)]
+      (doseq [[cx t] [[CxBetween '(MonthFn 2026 2)] [CxAfter '(MonthFn 2026 6)]]]
+        (v/assert kb (list 'context cx) U)
+        (desk! kb cx)
+        (v/assert kb (list 'cxTimeOf cx t) U M))
+      (v/assert kb (list 'forge_repository Repo) U M)
+      (v/assert kb (list 'startDate pr '(MonthFn 2026 1)) U M)
+      (v/assert kb (list 'pull_request pr) CxBetween)
+      (v/assert kb (list 'closed_pr pr) CxBetween)
+      (v/assert kb (list 'pull_request pr) CxAfter)
+      (v/assert kb (list 'closed_pr pr) CxAfter)
+      (testing "between the two open spells and after the last close, the pull request exists"
+        (is (= :true (:verdict (v/argue kb (list 'pull_request pr) CxBetween))))
+        (is (= :true (:verdict (v/argue kb (list 'pull_request pr) CxAfter)))))
+      (testing "a pull request is existence-bounded, so only an end date would take it out"
+        (is (= #{1} (checks/existence-bounded-positions kb 'pull_request CPT)))))))

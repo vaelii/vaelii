@@ -426,29 +426,31 @@
   (all-of-kind kb 'time_invariant_relation
                '[communication_channel computer conceptual_work discord_channel discord_message
                  file_path_reference filesystem_namespace filesystem filesystem_object
-                 mount_namespace execution_environment forge_repository kubernetes_namespace
+                 mount_namespace execution_environment forge_repository hosted_object kubernetes_namespace
                  pull_request virtual_machine software_container kubernetes_cluster network
                  computer_program]
                'CxTra)
   (all-of-kind kb 'time_varying_relation '[seat construct] 'CxTra))
 
-(tu/deftest-kb digital-artifacts-are-existence-bounded-and-separated-from-sempiternal
-  ;; A digital artifact exists from its creation to its deletion; CxTra states its
-  ;; separation from sempiternal, which its kinds inherit and information does not.
-  (let [kinds '[digital_artifact media_resource image video forge_repository
-                pull_request discord_message]]
-    (is (true? (v/disjoint? kb 'digital_artifact 'sempiternal 'CxTra)))
+(tu/deftest-kb digital-artifacts-and-hosted-objects-are-existence-bounded-and-separated-from-sempiternal
+  ;; A digital artifact and a hosted object each exist from creation to deletion; CxTra
+  ;; states each one's separation from sempiternal, which its kinds inherit and
+  ;; information does not.
+  (doseq [[parent kinds] {'digital_artifact '[digital_artifact image video]
+                          'hosted_object '[hosted_object media_resource forge_repository
+                                           pull_request discord_message discord_channel]}]
+    (is (true? (v/disjoint? kb parent 'sempiternal 'CxTra)))
     (doseq [k kinds]
-      (is (v/genl? kb k 'digital_artifact 'CxTra) (str k " is a digital artifact"))
+      (is (v/genl? kb k parent 'CxTra) (str k " is a " parent))
       (is (true? (v/disjoint? kb k 'sempiternal 'CxTra))
           (str k " is disjoint from sempiternal"))
       (is (= #{1} (checks/existence-bounded-positions kb k 'CxTra))
-          (str k " is existence-bounded at position 1")))
-    (doseq [k '[information tool_receipt conceptual_work]]
-      (is (false? (v/disjoint? kb k 'sempiternal 'CxTra))
-          (str k " is not separated from sempiternal"))
-      (is (= #{} (checks/existence-bounded-positions kb k 'CxTra))
-          (str k " is not existence-bounded")))))
+          (str k " is existence-bounded at position 1"))))
+  (doseq [k '[information tool_receipt conceptual_work]]
+    (is (false? (v/disjoint? kb k 'sempiternal 'CxTra))
+        (str k " is not separated from sempiternal"))
+    (is (= #{} (checks/existence-bounded-positions kb k 'CxTra))
+        (str k " is not existence-bounded"))))
 
 (tu/deftest-kb rigidity-transfers-between-a-relation-and-its-proper-reading-only-where-sound
   ;; (properCounterpart P Q): Q holds of x and y exactly when P does and P of y and x
@@ -505,7 +507,7 @@
   (all-of-kind kb 'time_varying_relation
                '[toolEnablesAbility runsOn clusterNode onNetwork hasSeat hostnameOf
                  discordChannelName nameString custodianOf holdsReadyLatch discordAccountId
-                 agentClaims namesObject]
+                 agentClaims namesObject hostedBy]
                'CxTra)
   (all-of-kind kb 'time_invariant_relation
                '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims
