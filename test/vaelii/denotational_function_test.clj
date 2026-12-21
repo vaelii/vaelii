@@ -6,6 +6,7 @@
   Explicit equations are forced-monotonic; default tuple dilemmas are not equivalent."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :once (tu/loaded tu/load-core!))
@@ -26,7 +27,7 @@
 (defn- assert-equality-answers
   "Check a ground equality through each query engine without printing the KB."
   [kb a b context expected]
-  (doseq [[label query] [[:ask v/ask] [:prove v/prove] [:query v/query]]]
+  (doseq [[label query] [[:ask polarity/ask] [:prove v/prove] [:query polarity/query]]]
     (let [answers (set (query kb (list 'equals a b) context))]
       (is (= expected answers) (str label " " (pr-str (list 'equals a b)) " in " context)))))
 

@@ -392,7 +392,7 @@
                                           inh (:sentence inh)
                                           (= :negation kind)
                                           (let [b (first (remove sx/negation? sens))]
-                                            (list 'contradicts b (list 'not b)))
+                                            (list 'contradicts b (sx/negate b)))
                                           :else (apply list 'contradicts sens))}
                        inh   (assoc :inherited (:inherited inh))
                        split (assoc ::vantage-verdicts split)))))

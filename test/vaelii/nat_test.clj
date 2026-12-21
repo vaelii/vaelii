@@ -13,6 +13,7 @@
             [vaelii.impl.reads :as reads]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :once (tu/loaded tu/load-core!))
@@ -1912,7 +1913,7 @@
   ;; An equation keeps the application as written, so identity and congruence answer.
   (tu/with-terms [FooFn BarFn BazFn Xa Xb Xc Xd Ann Bob Zed CxA fooOf likes twin tag]
     (let [app   (fn [& args] (apply list FooFn args))
-          reads (fn [goal cx] (mapv #(set (% kb goal cx)) [v/ask v/prove v/query]))
+          reads (fn [goal cx] (mapv #(set (% kb goal cx)) [polarity/ask v/prove polarity/query]))
           check (fn [stage rows]
                   (doseq [[goal cx want] rows]
                     (is (= [want want want] (reads goal cx)) (str stage " " (pr-str goal) " in " cx))))

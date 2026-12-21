@@ -1332,7 +1332,7 @@
                                           (not= (:sentence %) sentence))))]
               (when-let [[c hs] (strongest-claim kb (by-position poss (count args)) args sv
                                                  context)]
-                {:sentence (if neg? body (list 'not body))
+                {:sentence (sx/negate sentence)
                  :context  context
                  :claim    (:handle c)
                  :handles  hs

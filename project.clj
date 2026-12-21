@@ -280,7 +280,9 @@
                          (require 'vaelii.ns-counts)
                          ((resolve 'vaelii.ns-counts/install-repeat!) repeat-n)))
                      (require 'vaelii.call-caps)
-                     ((resolve 'vaelii.call-caps/install!))]}
+                     ((resolve 'vaelii.call-caps/install!))
+                     (require 'vaelii.polarity)
+                     ((resolve 'vaelii.polarity/install!))]}
              ;; sampling profiler for a repl: `(prof/profile (…))`, flamegraphs under
              ;; /tmp/clj-async-profiler/results/, `(prof/serve-ui 8080)`. The -XX pair
              ;; keeps inlined frames off their caller's line; the attach flag is how it

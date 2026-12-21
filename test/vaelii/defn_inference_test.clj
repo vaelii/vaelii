@@ -23,6 +23,7 @@
   admittance walk, not a peek into its internals."
   (:require [clojure.test :refer [is use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -180,7 +181,8 @@
         (v/assert kb (list 'genl t dtop) 'CxUniverse)
         (v/assert kb (list 'defnSufficient t (list 'and (list sharedCond '?x) (list c '?x)))
                   'CxUniverse))
-      (is (not (v/ask? kb (list dtop 42) 'CxUniverse)))
+      (is (binding [polarity/*test-opposite-polarity?* false]
+            (not (v/ask? kb (list dtop 42) 'CxUniverse))))
       (is (= 1 @n) "sharedCond fails for 42, so each of the three conditions reaches it"))))
 
 (tu/deftest-kb diamond-a-failing-topmost-necessary-short-circuits-the-optimization
@@ -195,7 +197,8 @@
     (let [c (diamond! kb dtop dmid_a dmid_b dbottom
                       topNec midANec midBNec bottomNec bottomSuff
                       {:top false :mida true :midb true :bottomn true :bsuff false})]
-      (is (not (v/ask? kb (list dbottom 42) 'CxUniverse))
+      (is (binding [polarity/*test-opposite-polarity?* false]
+            (not (v/ask? kb (list dbottom 42) 'CxUniverse)))
           "42 is not a dbottom (sufficient false), and the failing top necessary confirms it")
       (is (= 1 @(:top c))       "dtop's necessary checked exactly once, first — the broadest disqualifier")
       (is (= 0 @(:mida c))      "dmid_a not checked — short-circuit before the sides")

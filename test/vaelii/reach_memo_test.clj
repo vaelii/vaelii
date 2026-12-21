@@ -20,6 +20,7 @@
             [vaelii.impl.observe :as observe]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.types.reasoning :as reasoning]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -164,9 +165,11 @@
         (let [stranger (tu/tmp-ind)                         ; in no edge, so in no reach
               hit      (atom nil)
               miss     (atom nil)
-              walked   (tu/neighbours-built (fn []
-                                              (reset! hit  (v/ask? kb (list before (nodes 0) (nodes 7)) CxFarm))
-                                              (reset! miss (v/ask? kb (list before (nodes 0) stranger) CxFarm))))]
+              walked   (binding [polarity/*test-opposite-polarity?* false]
+                         (tu/neighbours-built
+                          (fn []
+                            (reset! hit (v/ask? kb (list before (nodes 0) (nodes 7)) CxFarm))
+                            (reset! miss (v/ask? kb (list before (nodes 0) stranger) CxFarm)))))]
           (is @hit)
           (is (not @miss))
           (is (zero? walked) "neither answer walked — both came out of the held set")))

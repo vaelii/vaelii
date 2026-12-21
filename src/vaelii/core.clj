@@ -547,6 +547,11 @@
   [sentex]
   (sx/index-terms sentex))
 
+(defn negate
+  "The opposite of a literal: (not P) for P and P for (not P). Takes a sentence, not a sentex."
+  [sentence]
+  (sx/negate sentence))
+
 (defn negative?
   "Is `sentex` a negative literal — a sentex whose sentence is `(not S)`?  Canonical form
   leaves at most one `not`, at the head, so the head decides it.  False for a rule, which
@@ -7635,9 +7640,9 @@
   "Argumentation stub for the both-provable case: a `:monotonic` justification beats a
   `:default` one.  Returns `:true` if the positive side wins, `:false` if the negative
   side wins, or nil if the clash cannot be resolved this way (leaving `:contradiction`)."
-  [kb asent context]
+  [kb asent opposite context]
   (let [pos (argue-defeat-class kb asent context)
-        neg (argue-defeat-class kb (list 'not asent) context)]
+        neg (argue-defeat-class kb opposite context)]
     (cond
       (and (= pos :monotonic) (= neg :default)) :true
       (and (= pos :default) (= neg :monotonic)) :false
@@ -7650,15 +7655,15 @@
 
 (defn argue
   "Four-valued epistemic status of a ground assertion.  Queries both `asent` and its
-  explicit negation `(not asent)` and returns a map:
+  opposite `(negate asent)` and returns a map:
 
       {:verdict     :true | :false | :unknown | :contradiction
        :for         <results for asent, when provable>
-       :against     <results for (not asent), when provable>
+       :against     <results for (negate asent), when provable>
        :for-why     <`why`'s graph for asent, when stored and believed>
-       :against-why <`why`'s graph for (not asent), when stored and believed>
+       :against-why <`why`'s graph for (negate asent), when stored and believed>
        :for-derivation     <the search's proof tree, or below a positive depth one leaf>
-       :against-derivation <the same, for (not asent)>
+       :against-derivation <the same, for (negate asent)>
        :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods
                     that defeat a stored asent at context>}
 
@@ -7681,7 +7686,7 @@
        (cond-> r
          (:for r)     (update :for #(nm/sort-by-content-key order %))
          (:against r) (update :against #(nm/sort-by-content-key order %))))
-     (let [neg       (list 'not asent)
+     (let [neg       (sx/negate asent)
            dl        (budget/deadline opts)
            for-r     (argue-results kb asent context (remaining-clock opts dl))
            against-r (argue-results kb neg context (remaining-clock opts dl))
@@ -7710,7 +7715,7 @@
          (and pos? (not neg?)) (assoc base :verdict :true)
          (or defeats (and neg? (not pos?))) (assoc base :verdict :false)
          (and (not pos?) (not neg?)) (assoc base :verdict :unknown)
-         :else (if-let [resolved (argue-resolve-contradiction kb asent context)]
+         :else (if-let [resolved (argue-resolve-contradiction kb asent neg context)]
                  (assoc base :verdict resolved)
                  (assoc base :verdict :contradiction)))))))
 
