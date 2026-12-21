@@ -141,8 +141,9 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 - **`core.txt` states `desires`, a relation between an agent and a proposition.**
   `(desires ?agent ?proposition)` means that the agent wants the proposition to hold in
-  the real world. Argument 2 is a `proposition`, so two sentences that express one
-  proposition state one desire. `(not (modal_predicate desires))` keeps belief
+  the real world. Argument 1 is an `agent`. Argument 2 is a `proposition`, so two
+  sentences that express one proposition state one desire. `(not (modal_predicate desires))`
+  keeps belief
   projection off `desires`: what an agent believes neither creates nor meets a desire.
   [belief.md](docs/belief.md)
   *Migration:* none.

@@ -19,6 +19,8 @@
   'CxWell)
 
 (tu/deftest-kb desires-is-declared-over-an-agent-and-a-proposition
+  (testing "argument 1 is an agent"
+    (is (v/ask? kb '(arg desires 1 agent) 'CxUniverse)))
   (testing "argument 2 is a proposition, and no declaration types it a sentence"
     (is (v/ask? kb '(arg desires 2 proposition) 'CxUniverse))
     (is (not (v/ask? kb '(arg desires 2 sentence) 'CxUniverse))))
@@ -78,3 +80,18 @@
         (v/assert kb lit world)
         (is (v/ask? kb lit world))
         (is (v/ask? kb '(desires AdaExample LampIsLitExample) world))))))
+
+(tu/deftest-kb a-person-and-an-organization-each-desire-and-keep-their-kind
+  ;; agent takes tangible and intangible desirers.  A person and an organization each
+  ;; desire the lamp lit, and argument 1's type derives neither into the other's kind.
+  (v/assert kb '(person AdaExample) world)
+  (v/assert kb '(organization ExampleCorp) world)
+  (v/assert kb '(desires AdaExample LampIsLitExample) world)
+  (v/assert kb '(desires ExampleCorp LampIsLitExample) world)
+  (tu/with-entailing
+    (testing "both desirers are agents"
+      (is (v/query? kb '(agent AdaExample) world {:max-depth 4}))
+      (is (v/query? kb '(agent ExampleCorp) world {:max-depth 4})))
+    (testing "the person is not derived intangible, and the organization not tangible"
+      (is (not (v/query? kb '(intangible AdaExample) world {:max-depth 4})))
+      (is (not (v/query? kb '(tangible ExampleCorp) world {:max-depth 4}))))))

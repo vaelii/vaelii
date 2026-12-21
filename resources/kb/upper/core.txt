@@ -1574,7 +1574,7 @@
          "(desires ?agent ?proposition) means that ?agent wants ?proposition to hold in the real world. The desire is met when ?proposition holds in the real world, known to ?agent or not. ?agent's believing that ?proposition holds does not meet the desire. What ?agent believes is no evidence of what ?agent desires.")
 (set/monotonic (instance_relation_predicate desires))
 (set/monotonic (time_varying_relation desires))
-(arg desires 1 causal)      ;; a desirer acts on its desires: a person, an organization, an animal.  Tightest parent found: the upper ontology names no agent type.  Provisional.
+(arg desires 1 agent)       ;; the strongest true argument constraint (docs/oe-principles.md, "strongest form"): an agent is a thing with goals or desires
 (arg desires 2 proposition) ;; what a sentence says, not the sentence: two sentences that say one thing state one desire
 (termsRelated believes desires)
 ;; The projection proves a sentence in the agent's own context, which holds what the agent
