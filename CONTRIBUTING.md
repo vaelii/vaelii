@@ -645,11 +645,10 @@ a file's count after its sentences are split.
 
 ### 4.1 Adding a predicate, type or rule
 
-Before any modelling decision, read [docs/oe-principles.md](docs/oe-principles.md) in full.
-That covers a decision you make, one you delegate to a builder, and one you ask the
-maintainer to make. Most modelling questions are already settled there, and a decision
-made without the read goes to whoever answers it. Each decision then names the principle
-that settles it (**name the settling principle**).
+Before any modelling decision, read [docs/oe-principles.md](docs/oe-principles.md) in full,
+including before a decision you delegate to a builder or ask the maintainer to make. The
+read costs one pass over that file per decision, and saves an ask the file already
+answers. Then follow **name the settling principle** there.
 
 Just assert it. Add it to the appropriate file under `resources/kb/` if it should
 bootstrap with the starter ontology, or assert it at runtime.
