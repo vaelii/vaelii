@@ -14,6 +14,16 @@ Every principle and every design decision states its context and its reason: the
 
 **Audit:** for every new principle or design decision, check that its text says what problem it solves and why. A bare imperative fails.
 
+## name the settling principle
+*A modelling decision names the principle that settles it, or what that principle leaves open*
+Every modelling decision a PR makes or asks for names the principle that settles it. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision that names its principle can be checked against the principle. A decision that names none can be checked only against whoever made it. The principle that settles it then stays unapplied. Naming the principle costs one sentence per decision. A principle named wrongly is visible to the next reviewer.
+
+An ask for a decision names the principle that applies and completes one sentence: "The principle says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides. No ask is sent. When no principle covers the case, the ask names the closest principle and why it does not fit. The owner's time then goes to what the principles leave open or do not cover. That open or uncovered part is where a principle gets minted or refined.
+
+**Audit:** for every modelling decision a PR makes or puts to the owner, ask which principle settled it, or what that principle left open. A decision that names no principle is a finding, and so is a case no principle covers that does not name the closest principle and why it does not fit.
+
+**Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, with no principle named. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where the separation is stated. No true parent of the type would derive the separation, so the separation is stated on the type itself. No ask is needed.
+
 ## strongest form
 *State knowledge in its strongest form*
 **specPrinciple:** tightest parent, partition over disjoint, classify before you constrain, room for theory revision
