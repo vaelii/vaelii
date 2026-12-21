@@ -14,15 +14,15 @@ Every principle and every design decision states its context and its reason: the
 
 **Audit:** for every new principle or design decision, check that its text says what problem it solves and why. A bare imperative fails.
 
-## don't let interns do OE
-*Read the principles before a modelling decision; an ask for a decision names the principle and what it leaves open*
-Before a modelling decision, read `docs/oe-principles.md` in full. The read comes first whether the decision is made, delegated to a builder, or put to the KB's owner as an ask for a decision. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision made without the read goes to whoever answers the question. The principle that settles the question then stays unapplied. The read costs one pass over `docs/oe-principles.md`. Skipping it costs the owner a decision the principles already made.
+## name the settling principle
+*A modelling decision names the principle that settles it, or what that principle leaves open*
+Every modelling decision a PR makes or asks for names the principle that settles it. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision that names its principle can be checked against the principle. A decision that names none can be checked only against whoever made it, and the principle that settles it stays unapplied.
 
-An ask for a decision names the principle that applies and completes one sentence: "The rule says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides. No ask is sent. When no principle covers the case, the ask names the principles checked. The owner's time then goes to what the principles leave open. That open part is where a principle gets minted or refined.
+An ask for a decision names the principle that applies and completes one sentence: "The rule says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides. No ask is sent. When no principle covers the case, the ask names the closest principle and why it does not fit. That case is the material a new principle is written from. The owner's time then goes to what the principles leave open. That open part is where a principle gets minted or refined.
 
-**Audit:** for every modelling decision that a PR puts to the owner or records as the owner's, check that the record names the principle it rests on and what that principle leaves open. Where no principle applies, the record names the principles checked. A decision that a stated principle already settles cites the principle.
+**Audit:** for every modelling decision a PR makes or puts to the owner, ask which principle settled it, or what that principle left open. A decision that names no principle is a finding. Where no principle applies, the PR names the closest principle and why it does not fit.
 
-**Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, before the principles were read. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where the separation is stated. No true parent of the type would derive the separation, so the separation is stated on the type itself. no ask is needed.
+**Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, with no principle named. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where the separation is stated. No true parent of the type would derive the separation, so the separation is stated on the type itself. No ask is needed.
 
 ## strongest form
 *State knowledge in its strongest form*
