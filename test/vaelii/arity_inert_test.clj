@@ -88,19 +88,25 @@
   "Assert relP below a binary relT, then the ops of `order` in CxUniverse.  Answer whether
   the ternary relP tuple is believed, then whether it is after each op of `after` leaves.
   A `:recover` in `after` runs `recover` instead.
-  core.txt's intersection rule concluding `(unbounded_arity_predicate ?p)` reads
-  `(unbounded_arity relP)` through `(kind_k relP)` and the `:edge`, so its firing is void
-  unless `(kind_k relP)` is forced-monotonic."
+  core.txt states the intersection that concludes `(unbounded_arity_predicate ?p)` as an
+  inert rule, so a forward rule of the fixture's own concludes it from `(poly_k ?p)` and
+  `(predicate ?p)`.  The rule reads `(poly_k relP)` through `(kind_k relP)` and the
+  `:edge`, so its firing is void unless `(kind_k relP)` is forced-monotonic."
   [kb order after]
-  (tu/with-terms [kind_k relP relT A B C]
+  (tu/with-terms [kind_k poly_k relP relT A B C]
     (let [m    {:strength :monotonic}
-          ss   {:edge   [(list 'genl kind_k 'unbounded_arity_predicate) m]
+          ss   {:edge   [(list 'genl kind_k poly_k) m]
                 :member [(list kind_k relP) {}]
                 :deny   [(list 'not (list kind_k relP)) m]
                 :decl   [(list 'forced_monotonic_predicate kind_k) m]
                 :tuple  [(list relP A B C) {}]}
           base [(v/assert kb (list 'binary_predicate relT) 'CxUniverse m)
-                (v/assert kb (list 'genl relP relT) 'CxUniverse m)]
+                (v/assert kb (list 'genl relP relT) 'CxUniverse m)
+                (v/assert kb (list 'forced_monotonic_predicate poly_k) 'CxUniverse m)
+                (v/assert kb (list 'set/forwardRule
+                                   (list 'implies (list 'and (list poly_k '?relation) '(predicate ?relation))
+                                         '(unbounded_arity_predicate ?relation)))
+                          'CxUniverse m)]
           hs   (into {} (map (fn [k] (let [[s o] (ss k)] [k (v/assert kb s 'CxUniverse o)]))) order)
           read #(v/believed? kb (hs :tuple) 'CxUniverse)
           seen (into [(read)] (map (fn [k] (if (= :recover k) (v/recover kb) (v/retract! kb (hs k))) (read)))
@@ -138,10 +144,10 @@
 ;; what is stored and believed and takes no context: a relation has one binding, read the
 ;; same at every context.  Its own binding is its `arity` declarations, its exact-class
 ;; memberships and each `:monotonic` metatype membership whose metatype reaches an exact
-;; class through `:monotonic` `genl` edges.  `variable_arity` leaves one `arityMin` floor
+;; class through `:monotonic` `genl` edges.  `unbounded_arity` leaves one `arityMin` floor
 ;; and no exact length, two own lengths leave the relation unbound, and a relation with no
 ;; own binding takes the one exact length the predicates above it agree on, none of them
-;; `variable_arity`.  An engine term's length is the argument count of its `:shape`.
+;; `unbounded_arity`.  An engine term's length is the argument count of its `:shape`.
 ;;
 ;; `kb/relation-arity` claims the whole's exact length and `relation-length` the whole, and
 ;; a disagreement of either fails the test.  A `covering` installs a `genl` edge per part.
@@ -150,7 +156,7 @@
 
 (defn- length-world
   "A vector of ops over six predicates `p0`..`p5`, two metatypes `k0` `k1` and `ncx`
-  contexts: `genl` edges, `arity`, exact-class, `arityMin` and `variable_arity`
+  contexts: `genl` edges, `arity`, exact-class, `arityMin` and `unbounded_arity`
   declarations, a metatype membership `(K P)` and a metatype edge `(genl K C)`, each at a
   context index and a strength."
   [^java.util.Random rnd ncx]
@@ -177,7 +183,7 @@
     :arity  (list 'arity (ps (:p op)) (:n op))
     :class  (list (:c op) (ps (:p op)))
     :min    (list 'arityMin (ps (:p op)) (:n op))
-    :var    (list 'variable_arity (ps (:p op)))
+    :var    (list 'unbounded_arity (ps (:p op)))
     :member (list (ks (:k op)) (ps (:p op)))
     :route  (list 'genl (ks (:k op)) (:c op))
     :engine (list (ks (:k op)) (:t op))))
@@ -239,10 +245,10 @@
                                 :let [n (sx/exact-arity-classes c)] :when n]
                             n)))
      :min   (into #{} (about 'arityMin))
-     :var?  (boolean (some unary? sx/variable-arity-classes))}))
+     :var?  (boolean (some unary? sx/unbounded-arity-classes))}))
 
 (defn- own-length
-  "What own bindings `b` bind: `{:exact n}`, or `{:min m}` under `variable_arity`, else nil."
+  "What own bindings `b` bind: `{:exact n}`, or `{:min m}` under `unbounded_arity`, else nil."
   [b]
   (cond
     (:var? b)        (when (= 1 (count (:min b))) {:min (first (:min b))})
@@ -346,14 +352,16 @@
                              [k (v/assert kb (decls k) 'CxUniverse)]))]
         (is (= {:min 2} (select-keys (arity/relation-length kb rel) [:exact :min]))
             (str cls " " (name order)
-                 ": core.txt places it below its variable_arity kind"))
+                 ": the membership releases it from one exact length, so its arityMin"
+                 " is its least length"))
         (v/retract! kb (:min hs))
         (is (nil? (arity/relation-length kb rel))
             (str cls " " (name order) ": the arityMin retracted, no floor binds"))
         (v/assert kb (:min decls) 'CxUniverse)
         (v/retract! kb (:class hs))
-        (is (nil? (arity/relation-length kb rel))
-            (str cls " " (name order) ": the class retracted, no length binds"))))))
+        (is (= {:min 2} (select-keys (arity/relation-length kb rel) [:exact :min]))
+            (str cls " " (name order) ": the class retracted, (arg arityMin 1 unbounded_arity)"
+                 " still makes it unbounded_arity, so its arityMin is still its least length"))))))
 
 (deftest an-engine-term-s-length-is-its-shape-whatever-the-kb-binds
   ;; `assert` refuses `(arity genl 3)` (`:length-against-shape`), so the binding arrives
@@ -383,7 +391,7 @@
 
 (defn- root-exact-bindings
   "`{q {h n}}`: the exact bindings stored in CxUniverse of each predicate no stored
-  `variable_arity` binding releases."
+  `unbounded_arity` binding releases."
   [kb]
   (let [recs (:records kb)
         rs   (keep (fn [h] (let [r (p/get-sentex recs h)]
@@ -446,7 +454,7 @@
                          1 (list 'arity q (inc (.nextInt rnd 3)))
                          2 (list 'binary_predicate q)
                          3 (list 'arityMin q (inc (.nextInt rnd 3)))
-                         4 (list 'variable_arity q))))
+                         4 (list 'unbounded_arity q))))
         tuple (fn [] (let [q (pick (if (< (.nextInt rnd 2) 1) types preds))]
                        (apply list q (repeatedly (inc (.nextInt rnd 3)) #(pick inds)))))]
     (->> (concat (keep (fn [_] (edge preds)) (range 10))
@@ -465,7 +473,7 @@
                   [s h])))
         stream))
 
-(def ^:private binding-functors '#{arity arityMin binary_predicate variable_arity})
+(def ^:private binding-functors '#{arity arityMin binary_predicate unbounded_arity})
 
 (deftest the-inert-tuples-and-pairs-match-their-definition-kept-recovered-and-after-retractions
   (let [rnd     (java.util.Random. 5772)

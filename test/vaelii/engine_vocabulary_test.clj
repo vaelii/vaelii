@@ -23,7 +23,7 @@
 (tu/deftest-kb different-is-declared-at-the-arity-its-prover-answers
   (testing "the declaration loads and the vocabulary audit classifies the term"
     (is (:enforced (v/interpreted 'different)))
-    (is (true? (v/ask? kb '(variable_arity_predicate different) U)))
+    (is (true? (v/ask? kb '(unbounded_arity_predicate different) U)))
     (is (true? (v/ask? kb '(arityMin different 2) U)))
     (is (true? (v/ask? kb '(args different thing) U)) "every side is a term of any kind")
     (is (true? (v/ask? kb '(commutative different) U))))

@@ -37,6 +37,95 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `running_software` related to the tool by `runsProgram`.
   *Breaks:* `software_tool`, `agentHasTool`, `toolEnablesAbility`
 
+- **`unbounded_arity`, `unbounded_arity_predicate` and `unbounded_arity_function` are the
+  one spelling of a relation released from one exact length.** `variable_arity`,
+  `variable_arity_predicate` and `variable_arity_function` are gone from `core.txt`, with
+  their declarations, comments, inert intersection rules and
+  `(partition relation fixed_arity variable_arity)`.
+  `(partition relation bounded_arity unbounded_arity)` and `(genl fixed_arity bounded_arity)`
+  keep `fixed_arity` apart from `unbounded_arity`. Each unbounded kind is an arity binding:
+  forced-monotonic, decontextualized and a `definitional_predicate`, and the retraction of
+  its forcing is refused. `(genl associative unbounded_arity_function)` classifies an
+  associative relation as an unbounded-arity function. `(orthogonal not_assertible associative)` is
+  retracted: an associative relation is a function, so it is disjoint from `not_assertible`. The rules stating `unbounded_arity_predicate` and `unbounded_arity_function`
+  as the intersections of `unbounded_arity` with `predicate` and `function` are inert, as
+  the `fixed_arity` ones are. A relation that is `unbounded_arity` and a `predicate` or
+  `function` is not concluded a member of the kind class, and every shipped member states
+  its membership. `resources/renames/unreleased.edn` records the three renames, so
+  `upgrade --sync` rewrites a stored premise that names an old spelling.
+  [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
+  *Migration:* rename `variable_arity` to `unbounded_arity`, `variable_arity_predicate` to
+  `unbounded_arity_predicate` and `variable_arity_function` to `unbounded_arity_function`
+  in KB text, rules and queries.
+  State `(unbounded_arity_predicate P)` or `(unbounded_arity_function F)` for a relation
+  whose kind class followed from its `unbounded_arity` membership and its kind.
+  `kb-integrity`'s `:unstated-unbounded-kind` pass names each such relation.
+  *Breaks:* `variable_arity`, `variable_arity_predicate`, `variable_arity_function`
+
+- **`core.txt` retires `arityMax`: a bounded range of lengths is unsupported.** A relation
+  whose length may be any of several bounded values takes optional arguments, and a rule
+  over it is written once per length. `arityMax`, its forcing and the `admitsArgnum`
+  backward rule that read it are gone from `core.txt`. `(arg arityMin 1 unbounded_arity)`
+  narrows `arityMin` to an `unbounded_arity` relation. `bounded_arity` stays, the partner
+  of `unbounded_arity` in the partition of `relation`.
+  `resources/renames/unreleased.edn` lists `arityMax` as retired. The starter load warns of
+  a stored premise that names it.
+  [taxonomy.md](docs/taxonomy.md#relations-and-arity-policy)
+  *Migration:* split a relation that states an `arityMax` into fixed-arity relations, one
+  per argument it may take, and retract its `arityMax` premises. `upgrade --sync` lists
+  them. `try-assert` refuses an `arityMin` of a fixed-arity relation as `:arg-type`, and
+  `assert` stores it and concludes the relation `unbounded_arity`. Drop such an
+  `arityMin`: the relation's exact length states its floor.
+  *Breaks:* `arityMax`, `arityMin`
+
+### Breaking: inference
+
+- **`try-assert` refuses an exact length binding where it refuses the class the binding
+  spells** ([#296](https://github.com/vaelii/vaelii/issues/296)). `(arity P N)` states what
+  the exact class `(relationTypeByArity C N)` maps `N` to states, so `try-assert` reads the
+  binding as `(C P)` and refuses it as `:definitional-clash` `:violation :disjoint`, as it
+  refuses `(C P)`. Fixes #296: after `(unbounded_arity_predicate P)`, `(arity P 2)` is
+  refused as `:disjoint`, where it was refused as `:arg-type`. A second exact length of
+  `P` is still refused as `:functional`. `(arity P 3)` after
+  `(binary_predicate P)` is refused as `:disjoint`, where it was stored. `assert` stores
+  each write as it stores the class, and the settle reports the clash and the
+  `:arity-descension` pair. A `genl` edge between two predicates whose exact lengths differ
+  is still stored by `try-assert` in either arrival order, with the pair. The shipped
+  classes stop at five, so an `N` above five spells no membership. After an
+  `unbounded_arity` membership it is refused as `:arg-type`. After an exact class it is
+  stored with the pair.
+  [taxonomy.md](docs/taxonomy.md#arity)
+  *Migration:* a caller matching `:violation :arg-type` on a refused `arity` write
+  matches `:disjoint` too. A store may already hold an exact length beside an
+  `unbounded_arity` membership, or beside a different exact class. It keeps them: recover
+  and `upgrade` rebuild belief from the records without the write-time refusal, and the
+  settle places the same clash and pair. A restore that replays a logged `try-assert` of
+  such a write finds it refused and a stored record no frame accounts for, so it declines
+  and the store opens with the caller's `:recover?`.
+  *Breaks:* `try-assert`, `:arg-type`
+
+### Breaking: integrity
+
+- **A `:missing-arg` finding names an unbounded-arity predicate's arity `:unbounded`.**
+  The `:arity` value of a `:missing-arg` finding is the predicate's exact length or
+  `:unbounded`, where it was `:variable`, following the `unbounded_arity` spelling.
+  [integrity.md](docs/integrity.md#what-a-missing-arg-finding-means)
+  *Migration:* a caller matching `:arity :variable` on a `:missing-arg` finding matches
+  `:arity :unbounded`.
+  *Breaks:* `:missing-arg`
+
+### Additive: integrity
+
+- **The `:unstated-unbounded-kind` pass names an unbounded relation's missing kind
+  class.** `core.txt` states `unbounded_arity_predicate` and `unbounded_arity_function`
+  as inert intersections, so a relation that is `unbounded_arity` and a `predicate` or a
+  `function` is not concluded a member of the kind class. For each such candidate term
+  the pass reports `{:term :kind :class}`, and it asserts nothing. `describe` leaves the
+  kind class out of a term's kind block whether or not it is stated. The `:missing-arg`
+  census reads an `unbounded_arity` predicate as it reads an `unbounded_arity_predicate`.
+  [integrity.md](docs/integrity.md#what-an-unstated-unbounded-kind-finding-means)
+  *Migration:* none.
+
 ### Additive: shipped ontology
 
 - **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
@@ -88,6 +177,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#189](https://github.com/vaelii/vaelii/issues/189))
   [time.md](docs/time.md#membership-fluents)
   *Migration:* none.
+
+### Fix: browser
+
+- **A term page leaves out a kind that an inert intersection rule states.** `describe`
+  reads a believed rule that concludes a kind from exactly an `arity_type` and
+  `predicate`, `function` or `relation` as it reads an `intersection` fact, whatever the
+  rule's direction. `InstantFn` lists no `fixed_arity_function` kind, since the arity line
+  says the same.
+  [web.md](docs/web.md#a-term-page-lists-its-definitional-block) *Migration:* none.
 
 ### Fix: performance
 

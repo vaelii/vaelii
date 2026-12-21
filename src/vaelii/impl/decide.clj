@@ -69,7 +69,6 @@
     at_least_ternary      "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_quaternary   "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_quinary      "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
-    arityMax              "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     admitsArgnum          "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     relation              "a term kind: a clash between two term kinds is a conflict and never a defeat"
     predicate             "a term kind: a clash between two term kinds is a conflict and never a defeat"

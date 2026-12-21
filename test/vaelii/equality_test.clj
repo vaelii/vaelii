@@ -398,7 +398,7 @@
         (testing "and retracting the merge restores the difference — the closure split"
           (is (true? (v/ask? kb (list 'different Pref Dep) CxName))))))))
 
-(tu/deftest-kb different-is-variable-arity-and-pairwise
+(tu/deftest-kb different-is-unbounded-arity-and-pairwise
   (tu/with-terms [CxName]
     (tu/with-terms [A B C]
       (testing "three pairwise-distinct symbols"

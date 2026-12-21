@@ -103,7 +103,7 @@ blanket caveat.
 
 `different` is:
 
-- **Variable arity.** `(different A B C)` asserts the arguments are pairwise
+- **Unbounded arity.** `(different A B C)` asserts the arguments are pairwise
   distinct.
 - **Not assertible.** A prover answers it and nothing stores it, and an assert of it is
   refused ([defenses.md](defenses.md#there-is-no-assertible-differentfrom)).

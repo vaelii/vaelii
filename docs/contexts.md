@@ -1059,8 +1059,8 @@ Every shipped declaration is a claim about a **predicate** rather than about a w
 `meetFunctionOf`, `distinctInArgAndRest`, `anti_symmetric`, `asymmetric`, `transitive`, `anti_transitive`, `equivalence_relation`, `injective_predicate`, `surjective_predicate` and
 `bijective_predicate` carry the mark — so a `(symmetric P)` stated in one theory is the KB's
 claim about `P` and not that theory's — and `genlCx` carries the forced variant below.
-The twenty-three length bindings (`sx/arity-binding-functors`: `arity`, `arityMin`, the
-fifteen exact-arity classes and the six variable-arity classes) carry it at `:monotonic`, so a
+The twenty length bindings (`sx/arity-binding-functors`: `arity`, `arityMin`, the
+fifteen exact-arity classes and the three `unbounded_arity` classes) carry it at `:monotonic`, so a
 copy keeps its binding's strength and a relation's length reads the same at every context
 ([taxonomy.md](taxonomy.md#arity)). A tuple breaking that length is inert at every
 context, and two lengths that disagree are one `contradicts` stored in CxUniverse.
@@ -1280,10 +1280,9 @@ topology has one canonical home rather than being scattered across the contexts 
 edge was asserted in.
 
 `arity`, `arityMin` and every arity class take the mark too: the relation-wide classes (`unary`
-through `quinary`, `variable_arity`, `unbounded_arity`) and the predicate and function
-classes (`unary_predicate` through `quinary_function`, the `variable_arity` and
-`unbounded_arity` kinds of each). A relation's length, floor and class are claims about the
-relation, so each has one record in CxUniverse whatever context states it. The
+through `quinary`, `unbounded_arity`) and the predicate and function classes
+(`unary_predicate` through `quinary_function`, the `unbounded_arity` kind of each). A
+relation's length, floor and class are claims about the relation, so each has one record in CxUniverse whatever context states it. The
 `(unary_predicate T)` an argument declaration entails is stored there as well
 (`special/storage-context`, the call `assert-entry/storage-context` delegates to), so
 `(arg P 1 T)` in a context below CxUniverse justifies the CxUniverse record and stores

@@ -110,7 +110,7 @@
 10	117	src/vaelii/impl/inference.clj
 69	75	src/vaelii/impl/inherit.clj
 6	56	src/vaelii/impl/integrate.clj
-22	44	src/vaelii/impl/integrity.clj
+22	45	src/vaelii/impl/integrity.clj
 2	7	src/vaelii/impl/interval.clj
 28	18	src/vaelii/impl/io/digest.clj
 8	24	src/vaelii/impl/io/export.clj
