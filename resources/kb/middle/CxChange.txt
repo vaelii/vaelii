@@ -81,7 +81,10 @@
 ;; closed at ?watermark.  Any terminator of the fluent ends its stretch, and the stretch
 ;; starts again only at a later initiation.  A terminator the KB does not place at or
 ;; before ?since, or after ?watermark, counts as one within the span, as inertia counts it.
-;; A terminator at the watermark ends the stretch there.  The test reads
+;; A terminator at the watermark ends the stretch there.  holdsAt's inertia test closes at
+;; the point it asks about, and leaves out a terminator at that point.  This test closes
+;; at the watermark and counts a terminator there, so the two tests are not one join.
+;; The test reads
 ;; (unknown (equals ...)) and not different, because different is not provable of an
 ;; indeterminate_term moment, and a terminator at such a moment must end the stretch.
 ;; A stretch is measured to the watermark and never past it: past the watermark a missing
