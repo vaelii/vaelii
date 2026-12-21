@@ -200,7 +200,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P54 | State the positive fact where the data is complete, rather than conclude from an `unknown` | vaelii develop `docs/oe-principles.md` L313–329; rules R14 and R18 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P55 | A rule with many antecedent literals or many terms is a review trigger | vaelii develop `docs/oe-principles.md` L85–93; rules R15 and R16 (this document) | [redundancy](lens-redundancy.md) |
 | P56 | Reify events when a rule compares one time with another | vaelii develop `docs/oe-principles.md` L355–363 | [time-events](lens-time-events.md) |
-| P57 | Read the principles before a modelling decision; a ruling ask names the principle and what it leaves open | vaelii develop `docs/oe-principles.md` L17–25 | [rationale](lens-rationale.md) |
+| P57 | Read the principles before a modelling decision; an ask for a decision names the principle and what it leaves open | vaelii develop `docs/oe-principles.md` L17–25 | [rationale](lens-rationale.md) |
 | R1 | When feasible, minimize the KB/engine interface surface. | rule R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | R8 | A symbol whose name carries most of its meaning is a candidate for a string. | rule R8 (this document) | [kinds](lens-kinds.md) |
 | R9 | Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one. | rule R9 (this document) | [contexts](lens-contexts.md) |
