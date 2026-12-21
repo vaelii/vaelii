@@ -117,10 +117,12 @@
 ;; measured to the watermark that proved the stretch.  A second observedThrough moment,
 ;; whose watermark the stretch does not reach, gives the stretch no length.
 ;;
-;; (measure ?duration) states the type holdsFor's argument 2 already requires.  The
-;; closure check refuses a backward rule whose deferred literal reads a variable only the
-;; conclusion binds (:naf-not-closed, docs/naf.md), and quantityGreaterThanOrEqual is
-;; such a literal over ?duration.  The measure literal binds ?duration first.
+;; Implementation (docs/oe-principles.md, "state it once"): (measure ?duration) states
+;; the type holdsFor's argument 2 already requires.  The engine needs the literal stated.
+;; The closure check refuses a backward rule whose deferred literal reads a variable only
+;; the conclusion binds (:naf-not-closed, docs/naf.md, vaelii#325).
+;; quantityGreaterThanOrEqual is such a literal over ?duration, and the measure literal
+;; binds ?duration first.
 (set/backwardRule
  (implies (and (measure ?duration)
                (holdsSinceThrough ?fluent ?since ?watermark)
