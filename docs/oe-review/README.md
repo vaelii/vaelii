@@ -7,12 +7,12 @@
 oe-review reviews an ontology-engineering (OE) change through nine lenses.
 Each lens is one reviewer holding one group of principles and asking that group's questions of the whole diff.
 The design follows a code review split into lenses, one reviewer per concern.
-The sources below hold 137 principle rows.
+The sources below hold 138 principle rows.
 Each row belongs to exactly one lens or to the not-a-lens list (see the coverage table).
 
 ## Why lenses
 
-One reviewer given every principle at once holds each rule as one line in a list of 137.
+One reviewer given every principle at once holds each rule as one line in a list of 138.
 A single rule, such as the rule against a time argument, is easy to skim past in a list that long.
 A lens holds between 7 and 28 principles that ask one kind of question, so each principle gets a reviewer whose only job is that question.
 
@@ -67,7 +67,7 @@ A finding without a term, a sentence and evidence goes back to its lens.
 | [time-events](lens-time-events.md) | where each fact's time comes from, how events are reified and dated, and how the time vocabulary is used | 12 |
 | [contexts](lens-contexts.md) | which context each fact, rule and term lives in, and whether a new context is needed | 12 |
 | [engine-boundary](lens-engine-boundary.md) | whether the KB states what is true independent of the engine, keeps engine limits out of the ontology, and still works at scale | 12 |
-| [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked | 11 |
+| [rationale](lens-rationale.md) | whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked | 12 |
 
 ## Rules
 
@@ -130,6 +130,7 @@ The lens that holds each one quotes the text below.
 - vaelii develop: `docs/oe-principles.md` for P50–P53, which no tag holds. Their line numbers are at the commit that adds these coverage rows.
 - vaelii develop: `docs/oe-principles.md` for P54 and P55, for the repeated-predicate trigger in P09, and for P34's closed-world example and `specPrinciple` line, which no tag holds. Their line numbers are at the commit that adds P54 and P55.
 - vaelii develop: `docs/oe-principles.md` for P56, which no tag holds. Its line numbers are at the commit that adds P56.
+- vaelii develop: `docs/oe-principles.md` for P57, which no tag holds. Its line numbers are at the commit that adds P57.
 - vaelii develop: `docs/oe-principles.md` for P13's example lines, P15's sentence on `arg` and the declarations like `arg`, P16's and P17's arg-scoped sentences, P18's Scope paragraph, and P44's general rule, Example and example Audit, which no tag holds. Their line numbers are at the commit that adds them.
 - Some principles are stated in this document, under [Rules](#rules) and [Principles with no upstream chapter](#principles-with-no-upstream-chapter), because they have no upstream chapter yet.
 
@@ -141,7 +142,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 
 ## Coverage table
 
-137 principles: 125 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
+138 principles: 126 map to exactly one lens; 12 are listed under "Not a review lens" with the reason.
 
 | ID | Principle | Sources | Lens |
 |---|---|---|---|
@@ -199,6 +200,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P54 | State the positive fact where the data is complete, rather than conclude from an `unknown` | vaelii develop `docs/oe-principles.md` L313–329; rules R14 and R18 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P55 | A rule with many antecedent literals or many terms is a review trigger | vaelii develop `docs/oe-principles.md` L85–93; rules R15 and R16 (this document) | [redundancy](lens-redundancy.md) |
 | P56 | Reify events when a rule compares one time with another | vaelii develop `docs/oe-principles.md` L355–363 | [time-events](lens-time-events.md) |
+| P57 | A modelling decision names the principle that settles it, or what that principle leaves open | vaelii develop `docs/oe-principles.md` L17–25 | [rationale](lens-rationale.md) |
 | R1 | When feasible, minimize the KB/engine interface surface. | rule R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | R8 | A symbol whose name carries most of its meaning is a candidate for a string. | rule R8 (this document) | [kinds](lens-kinds.md) |
 | R9 | Minimize contexts: new vocabulary goes in an existing context unless a stated reason requires a new one. | rule R9 (this document) | [contexts](lens-contexts.md) |
