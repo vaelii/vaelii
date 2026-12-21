@@ -202,8 +202,10 @@ default.
 
 `desires` and `intends` are not candidates. The projection proves `P` in the agent's own
 context, and that context holds what the agent believes; a marked `desires` or `intends`
-would answer every belief as a desire or an intention. Each is a relation between the agent
-and a sentence, read in the context the query is asked in.
+would answer every belief as a desire or an intention, and `core.txt` states
+`(not (modal_predicate desires))`. `intends` is a relation between the agent and a sentence,
+and `desires` a relation between the agent and a proposition. Each is read in the context
+the query is asked in.
 
 This scoping is also what governs **nested** belief. `(believes A (believes B P))` proves
 `(believes B P)` in `A`'s context, and the inner `believes` projects only if the grant is

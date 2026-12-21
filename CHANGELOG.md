@@ -139,6 +139,14 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Additive: shipped ontology
 
+- **`core.txt` states `desires`, a relation between an agent and a proposition.**
+  `(desires ?agent ?proposition)` means that the agent wants the proposition to hold in
+  the real world. Argument 2 is a `proposition`, so two sentences that express one
+  proposition state one desire. `(not (modal_predicate desires))` keeps belief
+  projection off `desires`: what an agent believes neither creates nor meets a desire.
+  [belief.md](docs/belief.md)
+  *Migration:* none.
+
 - **CxChange measures how long a fluent has held, up to an observation watermark.**
   `(observedThrough ?fluent ?moment)` in `time.txt` states that every event initiating
   or terminating the fluent is stated up to the latest clock reading on `?moment`, the
