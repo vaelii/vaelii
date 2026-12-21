@@ -444,16 +444,6 @@
 (arg instantBefore 1 time_point)
 (arg instantBefore 2 time_point)
 (implementationNote instantBefore "The point network's KB-reading narrowing adds (StartFn ?thing) < (EndFn ?thing) for each symbol thing no believed (time_point ?thing) membership covers. The extent rests on the (arg StartFn 1 temporal) and (arg EndFn 1 temporal) declarations and on the thing's believed (temporal ?thing) membership. The inert rule beside EndFn states that extent for a reader, and its exceptWhen names the membership that makes a moment.")
-;; A moment that a positive temporal distance separates from a second moment is before
-;; the second moment.  The rule runs lazy-forward so a forward rule's join can order two
-;; calendar moments.  With the point network registered, the join reads an instantBefore
-;; antecedent off that network alone, and the network holds no order between two calendar
-;; moments that no stored fact relates.  The metric prover answers temporalDistance between
-;; two calendar moments from their fields (docs/stp.md, "Calendar moments").
-(set/lazyForwardRule
- (implies (and (temporalDistance ?earlier ?later ?distance)
-               (quantityGreaterThan ?distance (QuantityFn 0 Second)))
-          (instantBefore ?earlier ?later)))
 
 (comment instantEqual
          "(instantEqual ?instant1 ?instant2) means that ?instant1 and ?instant2 are the same moment. The identity of the point algebra, and a claim about time rather than about the identity of the two terms, so it is not the equality closure's equals.")

@@ -335,24 +335,3 @@
   (testing "the stretch is not concluded"
     (is (not (since? [2026 1 1])))
     (is (not (for-days? 0)))))
-
-;; ---- an order over calendar moments in a forward join ------------------------------
-
-(tu/deftest-kb a-forward-rule-orders-two-calendar-moments-beside-the-point-network
-  ;; lamp-kb! registers the point network beside the calendar clock.  A forward rule
-  ;; orders two events by the calendar moments happens dates them at.  The rule stores its
-  ;; conclusion in the one order the calendar gives, through time.txt's lazy-forward rule
-  ;; that reads the order off the temporal distance between the two moments.
-  (lamp-kb! kb)
-  (switched-on! kb 'SwitchOnExample [2026 1 1])
-  (switched-off! kb 'SwitchOffExample [2026 1 5])
-  (tu/with-terms [happensBefore]
-    (doseq [s (list (list 'binary_predicate happensBefore)
-                    (list 'arg happensBefore 1 'event) (list 'arg happensBefore 2 'event)
-                    (list 'set/forwardRule
-                          (list 'implies '(and (happens ?earlier ?earlierAt) (happens ?later ?laterAt)
-                                               (instantBefore ?earlierAt ?laterAt))
-                                (list happensBefore '?earlier '?later))))]
-      (v/assert kb s record))
-    (is (= '[{?earlier SwitchOnExample ?later SwitchOffExample}]
-           (v/query kb (list 'stored (list happensBefore '?earlier '?later)) record opts)))))

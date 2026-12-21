@@ -156,9 +156,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `(holdsFor ?fluent ?duration)`. A stretch runs from an initiation to a watermark with
   no terminator between, and `holdsFor` measures the stretch to the watermark that proved
   it. `observedThrough` and `holdsSinceThrough` are eternal, and `holdsSince` and
-  `holdsFor` are time-varying. A lazy-forward rule in `time.txt` concludes
-  `(instantBefore ?earlier ?later)` from a positive `temporalDistance`, so a forward rule's
-  join orders two calendar moments beside the point network.
+  `holdsFor` are time-varying.
   [time.md](docs/time.md#how-long-a-fluent-has-held-holdssince-and-holdsfor)
   *Migration:* none.
 
