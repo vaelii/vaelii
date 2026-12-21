@@ -371,6 +371,9 @@
 
 (comment holdsFor
          "(holdsFor ?fluent ?duration) means that ?fluent has held without a break for at least ?duration up to an observation watermark of ?fluent. Some stretch that holdsSinceThrough names runs from its start to the watermark it reaches for ?duration or longer. The largest ?duration for which holdsFor holds is how long ?fluent has held, as far as ?fluent is observed. Derived by CxChange and never stated. See docs/time.md.")
+(positiveExampleComment holdsFor "a lamp switched on at midnight on 1 January, never switched off, and observed through midnight on 11 January holds for 10 days")
+(negativeExampleComment holdsFor "a lamp switched on at midnight on 1 January with no observation watermark holds for no duration, however long ago it was switched on")
+(borderlineExampleComment holdsFor "a lamp on from 1 January and off on 7 January, observed through 5 January and through 11 January, holds for 4 days to the 5 January watermark and not for 10")
 (set/monotonic (instance_relation_predicate holdsFor))
 (set/monotonic (time_varying_relation holdsFor))
 (arg holdsFor 1 fluent)
@@ -378,6 +381,8 @@
 
 (comment holdsSince
          "(holdsSince ?fluent ?instant) means that ?fluent has held without a break from ?instant up to an observation watermark of ?fluent (observedThrough). An `event` `initiates` ?fluent at ?instant, and ?instant is at or before the watermark. No `event` that `terminates` ?fluent is stated after ?instant and at or before the watermark. The open end is the watermark, not the present: holdsSince says ?fluent was observed to hold through the watermark, never that ?fluent still holds. A fluent initiated again while it holds has a stretch from each initiation, and the earliest stretch is its longest. Derived by CxChange and never stated. See docs/time.md.")
+(positiveExampleComment holdsSince "a lamp switched on at midnight on 1 January and observed through 11 January with no switch-off holds since 1 January")
+(negativeExampleComment holdsSince "a lamp switched on 1 January, off 5 January and on again 7 January holds since 7 January and not since 1 January")
 (set/monotonic (instance_relation_predicate holdsSince))
 (set/monotonic (time_varying_relation holdsSince))
 (arg holdsSince 1 fluent)
@@ -390,6 +395,8 @@
 ;; strongest true classification (docs/oe-principles.md, "strongest form").  holdsSince
 ;; and holdsFor are time-varying: each new reading on an observedThrough moment can add a
 ;; watermark some stretch reaches, so what they prove grows as more is observed.
+(positiveExampleComment holdsSinceThrough "a lamp switched on at midnight on 1 January and observed through midnight on 11 January holds since 1 January through the 11 January watermark")
+(negativeExampleComment holdsSinceThrough "a lamp switched on 1 January and off 7 January does not hold since 1 January through an 11 January watermark, because the switch-off falls within the span")
 (ternary_predicate holdsSinceThrough)
 (set/monotonic (eternal_predicate holdsSinceThrough))
 (arg holdsSinceThrough 1 fluent)
