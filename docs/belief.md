@@ -202,7 +202,7 @@ default.
 
 `desires` and `intends` are not candidates. The projection proves `P` in the agent's own
 context, and that context holds what the agent believes; a marked `desires` or `intends`
-would answer every belief as a desire or an intention, and `core.txt` states
+would answer every belief as a desire or an intention. `core.txt` states
 `(not (modal_predicate desires))`. `desires` is a relation between the agent and a
 proposition, read in the context the query is asked in. Argument 1 is an `agent`, which takes a
 tangible desirer such as a person and an intangible one such as an organization.

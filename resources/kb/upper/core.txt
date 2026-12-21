@@ -1571,7 +1571,10 @@
 (modal_predicate believes)
 
 (comment desires
-         "(desires ?agent ?proposition) means that ?agent wants ?proposition to hold in the real world. The desire is met when ?proposition holds in the real world, known to ?agent or not. ?agent's believing that ?proposition holds does not meet the desire. What ?agent believes is no evidence of what ?agent desires.")
+         "(desires ?agent ?proposition) means that ?agent wants ?proposition to hold in the real world. The desire is met when ?proposition holds in the real world, known to ?agent or not. ?agent's believing a sentence that expresses ?proposition does not meet the desire. What ?agent believes is no evidence of what ?agent desires.")
+(positiveExampleComment desires "a person who wants the lamp in the hall lit, whether or not anyone has switched it on")
+(negativeExampleComment desires "a person who believes the lamp in the hall is lit and wants nothing about the lamp")
+(borderlineExampleComment desires "an organization whose members each want the office warm, with no decision of the organization stating that want")
 (set/monotonic (instance_relation_predicate desires))
 (set/monotonic (time_varying_relation desires))
 (arg desires 1 agent)       ;; the strongest true argument constraint (docs/oe-principles.md, "strongest form"): an agent is a thing with goals or desires
