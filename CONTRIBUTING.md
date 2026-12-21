@@ -874,9 +874,11 @@ per leg, as [greenshift](https://github.com/paceheart/greenshift) history at
 `refs/greenshift/history`: the `history` job of `.github/workflows/test.yml` reads the
 verdict lines the CI shards print, and runs no test of its own. A pull request's run,
 red or green, is recorded by `.github/workflows/history-pr.yml` once it completes. A
-fork's run is recorded when the fork is on the `trust` job's allowlist in that workflow
-and its commits pass the authorship roster check and the DCO app's check, all asked
-again from the default branch by `scripts/ci-fork-trust.sh`.
+fork's run is recorded when the fork is on the `trust` job's allowlist in that workflow,
+the pull request is a draft, and its commits pass the authorship roster check and the
+DCO app's check, all asked again from the default branch by `scripts/ci-fork-trust.sh`.
+Draft limits which runs are recorded and is not a trust boundary: the allowlist and the
+authorship check are the trust.
 `greenshift history restore --remote https://github.com/vaelii/vaelii.git` copies it to a local store, which
 `greenshift select`, `plan` and `run lein` read. `lein test :greenshift` is the selector
 `greenshift run lein` drives.

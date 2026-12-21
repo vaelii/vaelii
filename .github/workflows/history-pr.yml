@@ -45,9 +45,12 @@ name: history-pr
 # scripts/ci-fork-trust.sh, whose header lists the conditions. The head repository must
 # be on the step's TRUST_FORKS allowlist, checked before any API read. The script runs
 # vaelii/.github's check-authorship.py, at the SHA the default branch's authorship.yml
-# pins, with `--pr` against the pull request's commits and the roster at its base ref. It requires the
-# head commit to be the one the run tested, before and after that check, and it reads
-# the DCO app's own check run on that commit. A run from a branch of this repository
+# pins, with `--pr` against the pull request's commits and the roster at its base ref.
+# It requires the head commit to be the one the run tested, before and after that check,
+# and it reads the DCO app's own check run on that commit. The pull request must be a
+# draft when it is matched and still a draft after that check. Draft limits which runs
+# are recorded and is not a trust boundary; the allowlist and the authorship check are
+# the trust. A run from a branch of this repository
 # skips `trust`.
 #
 # The roster check reads a commit's author and committer fields and its trailers, not its

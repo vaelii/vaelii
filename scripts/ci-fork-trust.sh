@@ -15,7 +15,10 @@
 #   a. Exactly one open pull request in TRUST_REPO has TRUST_HEAD_OWNER:TRUST_HEAD_BRANCH
 #      as its head, its head repository is TRUST_HEAD_REPO, and its head commit is
 #      TRUST_HEAD_SHA, the commit the run tested. A pull request whose head moved on is
-#      not vouched for: a newer head's checks say nothing about the older run.
+#      not vouched for: a newer head's checks say nothing about the older run. The pull
+#      request is a draft. Draft limits which runs are recorded and is not a trust
+#      boundary, since a fork's author can mark a pull request draft; the allowlist and
+#      the authorship check are the trust.
 #   b. vaelii/.github's check-authorship.py, at TRUST_CHECKER, exits 0 for
 #      `--pr <number> --repo TRUST_REPO`. The checker reads the commits and AUTHORS.roster
 #      at the pull request's base ref over the API. `--pr` is always passed: without it,
@@ -23,7 +26,7 @@
 #      nothing. Exit 1 is a rejected identity, exit 2 a pull request that could not be
 #      checked, and neither vouches.
 #   c. The pull request's head is still TRUST_HEAD_SHA after (b), so the commits checked
-#      are the commits tested.
+#      are the commits tested, and the pull request is still a draft.
 #   d. The newest check run named DCO on TRUST_HEAD_SHA posted by the DCO app (app slug
 #      `dco`) concluded `success`. A check run from any other app is ignored, whatever
 #      its name: a fork's own workflow can post a job named DCO.
@@ -97,6 +100,8 @@ number=$(jq -r '.[0].number | numbers' <<<"$pulls") || refuse "the pull request 
   refuse "pull request #$number's head repository is not $TRUST_HEAD_REPO"
 [[ "$(jq -r '.[0].head.sha // ""' <<<"$pulls")" == "$TRUST_HEAD_SHA" ]] ||
   refuse "pull request #$number's head is not the commit this run tested"
+[[ "$(jq -r '.[0].draft == true' <<<"$pulls")" == true ]] ||
+  refuse "pull request #$number is not a draft"
 
 # b. The authorship check, over the pull request's commits and its base ref's AUTHORS.roster.
 status=0
@@ -113,6 +118,8 @@ esac
 meta=$(get "/repos/$TRUST_REPO/pulls/$number") || refuse "pull request #$number could not be re-read"
 [[ "$(jq -r '.head.sha // ""' <<<"$meta")" == "$TRUST_HEAD_SHA" ]] ||
   refuse "pull request #$number's head moved during the authorship check"
+[[ "$(jq -r '.draft == true' <<<"$meta")" == true ]] ||
+  refuse "pull request #$number left draft during the authorship check"
 
 # d. The DCO app's newest check run on the tested commit. Every page is read, so a pile of
 # runs posted by other apps cannot push the DCO app's off the end.

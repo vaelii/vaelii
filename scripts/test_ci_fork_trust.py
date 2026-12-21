@@ -282,6 +282,19 @@ class ForkTrust(unittest.TestCase):
                 routes[path] = [(500, {"message": "boom"})]
                 self.assert_not_vouched(routes, "")
 
+    def test_ready_pull_request_is_not_vouched(self):
+        routes = base_routes()
+        routes[LIST] = [ok([pull(draft=False)])]
+        seen = self.assert_not_vouched(routes, "draft")
+        self.assertNotIn(COMMITS, seen)
+
+    def test_pull_request_leaving_draft_during_the_check_is_not_vouched(self):
+        routes = base_routes()
+        # The checker reads the pull request first; the script's re-read sees it ready.
+        routes[META] = [ok(pull()), ok(pull(draft=False))]
+        seen = self.assert_not_vouched(routes, "draft")
+        self.assertEqual(seen.count(META), 2)
+
     def test_fork_not_on_the_allowlist_is_not_vouched_and_reads_nothing(self):
         seen = self.assert_not_vouched(base_routes(), "TRUST_FORKS",
                                        TRUST_FORKS="other-example/proj ada-example/proj")
