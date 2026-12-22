@@ -244,6 +244,14 @@ it — `git show v0.16.0:CHANGELOG.md`.
   the same opposite literal.
   ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
 
+- **`argue` on the denial of a defeated sentence answers `:true` and cites the defeat.**
+  When neither side is provable and the placed defeats of `(negate asent)` are in force at
+  the argued context, the verdict is `:true`. `:for-why` is then a why graph rooted at
+  `asent`, not a premise, whose support entries name each defeat's winners and grounds.
+  ([#352](https://github.com/vaelii/vaelii/issues/352))
+  [nmtms.md](docs/nmtms.md#observation-beats-expectation), [api.md](docs/api.md)
+  *Migration:* none.
+
 ### Fix: integrity
 
 - **`kb-integrity`'s `:undeclared-term` check reads a context by its spelling.** A `Cx…`

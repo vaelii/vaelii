@@ -3,8 +3,10 @@
 (ns vaelii.argue-test
   "Tests for vaelii.core/argue — four-valued epistemic status queries."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
+            [clojure.walk :as walk]
             [vaelii.core :as v]
             [vaelii.impl.inference :as inf]
+            [vaelii.impl.sentex :as sx]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -274,15 +276,69 @@
       (is (= :true (:verdict a)))
       (is (nil? (:defeated-by a))))))
 
+(defn- assert-ages! [kb ageOf Tom]
+  (v/assert kb (list 'binary_predicate ageOf) 'CxUniverse {:strength :monotonic})
+  (v/assert kb (list 'functional ageOf) 'CxUniverse {:strength :monotonic})
+  (v/assert kb (list ageOf Tom 3) 'CxUniverse)
+  (v/assert kb (list ageOf Tom 4) 'CxUniverse {:strength :monotonic}))
+
 (tu/deftest-kb argue-false-for-a-functional-filler-an-observation-defeats
   (tu/with-terms [ageOf Tom]
-    (v/assert kb (list 'binary_predicate ageOf) 'CxUniverse {:strength :monotonic})
-    (v/assert kb (list 'functional ageOf) 'CxUniverse {:strength :monotonic})
-    (v/assert kb (list ageOf Tom 3) 'CxUniverse)
-    (v/assert kb (list ageOf Tom 4) 'CxUniverse {:strength :monotonic})
+    (assert-ages! kb ageOf Tom)
     (let [a (v/argue kb (list ageOf Tom 3) 'CxUniverse)]
       (is (= :false (:verdict a)))
       (is (= [[(list ageOf Tom 4)]] (mapv #(mapv :sentence (:winners %)) (:defeated-by a)))))))
+
+(tu/deftest-kb argue-true-for-the-denial-of-a-defeated-functional-filler
+  (tu/with-terms [ageOf Tom]
+    (assert-ages! kb ageOf Tom)
+    (let [a (v/argue kb (sx/negate (list ageOf Tom 3)) 'CxUniverse)]
+      (is (= :true (:verdict a)) "Defeating age 3 makes its denial true.")
+      (is (not (:premise? (tu/why-root (:for-why a))))
+          "Nobody asserted the denial; it follows from the observation.")
+      (is (some #(and (map? %) (= (list ageOf Tom 4) (:sentence %)))
+                (tree-seq coll? seq a))
+          "The denial cites the age-4 observation."))))
+
+(defn- denial-of-age-3
+  "A handle-free reading of the content-form `argue` answer for `(not (ageOf Tom 3))` at
+  CxUniverse over the `premises` among `:binary` `:functional` `:three` `:four`, asserted
+  in that order, with `retract` retracted last when given.  Digests are dropped and the
+  temporary symbols renamed to `ageOf` and `Tom`."
+  [premises retract]
+  (tu/with-neutral-kb [kb tu/fresh]
+    (tu/with-terms [ageOf Tom]
+      (let [rows {:binary     [(list 'binary_predicate ageOf) {:strength :monotonic}]
+                  :functional [(list 'functional ageOf) {:strength :monotonic}]
+                  :three      [(list ageOf Tom 3) nil]
+                  :four       [(list ageOf Tom 4) {:strength :monotonic}]}
+            hs   (into {} (for [k premises
+                                :let [[s o] (get rows k)]]
+                            [k (v/assert kb s 'CxUniverse o)]))]
+        (when retract
+          (v/retract! kb (get hs retract)))
+        (walk/postwalk (fn [v]
+                         (cond (map? v)         (dissoc v :digest)
+                               (= v ageOf)      'ageOf
+                               (= v Tom)        'Tom
+                               :else            v))
+                       (v/argue kb (sx/negate (list ageOf Tom 3)) 'CxUniverse
+                                {:content? true}))))))
+
+(tu/deftest-kb the-denial-of-a-defeated-filler-reads-alike-in-every-arrival-order
+  (let [premises [:binary :functional :three :four]
+        expected (denial-of-age-3 premises nil)]
+    (testing "the premises answer :true with a why graph rooted at the denial"
+      (is (= :true (:verdict expected)))
+      (is (some? (get-in expected [:for-why :nodes nil]))))
+    (testing "every arrival order answers alike"
+      (is (= #{expected}
+             (into #{} (map #(denial-of-age-3 % nil)) (tu/permutations premises)))))
+    (testing "retracting each premise the denial reads leaves the answer a KB built without it has"
+      (doseq [p [:functional :three :four]]
+        (is (= (denial-of-age-3 (remove #{p} premises) nil)
+               (denial-of-age-3 premises p))
+            (str "retracting " p))))))
 
 (defn- opposite-polarity
   "The verdict argue should give for (not P) when it gives verdict for P."

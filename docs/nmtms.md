@@ -2340,6 +2340,12 @@ content order), and `:loser` and `:winners`, each `{:handle :sentence :context
 | the change feed's `:defeats` | the decided nogoods whose `(contradicts …)` or `defeat` the settle placed ([feed.md](feed.md#a-defeat-arrives-as-a-report)) |
 | `argue`'s `:defeated-by` | the decided nogoods that defeat a stored asent at the argued context, with the verdict `:false` (`clashes/defeats-against`) |
 
+`argue` reads a defeat for either side.  A defeat of a stored `asent` gives the verdict
+`:false` and `:defeated-by`.  When neither side is provable and the placed defeats of
+`(negate asent)` are in force at the argued context, the verdict is `:true`.  `:for-why`
+is then a why graph rooted at `asent`, not a premise, whose support entries name each
+defeat's winners and grounds (`argue-defeat-why`).
+
 A nogood whose placements defeat different members stays a dilemma carrying `:vantages`
 ([Vantages that disagree](#vantages-that-disagree)), and a defeat report is read only for
 a nogood whose placements defeat one member. The loser stays believed in every context

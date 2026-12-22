@@ -52,7 +52,7 @@
 35	14	src/vaelii/browser/sandbox.clj
 8	14	src/vaelii/browser/svg.clj
 75	704	src/vaelii/browser/web.clj
-193	528	src/vaelii/core.clj
+192	528	src/vaelii/core.clj
 57	55	src/vaelii/host/cli.clj
 3	26	src/vaelii/host/client.clj
 12	5	src/vaelii/host/core_context.clj

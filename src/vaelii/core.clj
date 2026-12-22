@@ -7648,6 +7648,44 @@
       (and (= pos :default) (= neg :monotonic)) :false
       :else nil)))
 
+(defn- argue-defeat-why
+  "A `why` graph for `sentence` at `context` grounded in `reports`, the placed defeats of
+  its opposite (`clashes/defeats-against`).  The root node is `sentence`, not a premise,
+  with one `:support` entry per report.  Each entry rests on the report's winners and
+  grounds, each expanded through `why`.  The root's `:defeat-class` is the strongest
+  class those premises confer."
+  [kb sentence context reports]
+  (let [side     (fn [m] (select-keys m [:handle :sentence :context]))
+        because  (fn [r]
+                   (->> (concat (:winners r) (:grounds r))
+                        (map side)
+                        (nm/sort-by-content-key (juxt :sentence :context) nm/compare-form)
+                        (mapv :handle)))
+        class-of (fn [hs]
+                   (if (and (seq hs) (every? #(= :monotonic (defeat-class kb %)) hs))
+                     :monotonic
+                     :default))
+        supports (mapv (fn [r]
+                         (let [hs (because r)]
+                           {:informant 'defeat
+                            :strength  (class-of hs)
+                            :verdict   :supports
+                            :because   hs}))
+                       reports)
+        nodes    (into {}
+                       (mapcat (fn [h] (:nodes (why kb h)))
+                               (distinct (mapcat :because supports))))
+        root     {:handle       nil
+                  :sentence     (sx/canon sentence)
+                  :context      context
+                  :believed?    true
+                  :defeat-class (if (some #(= :monotonic (:strength %)) supports)
+                                  :monotonic
+                                  :default)
+                  :premise?     false
+                  :support      supports}]
+    {:root nil :nodes (assoc nodes nil root)}))
+
 (def argue-opt-keys
   "Every key `argue` reads: `query-opt-keys`, and `:content?`, which names every sentex in
   the answer by content as `why`'s does and orders `:for` and `:against` by their bindings."
@@ -7660,19 +7698,18 @@
       {:verdict     :true | :false | :unknown | :contradiction
        :for         <results for asent, when provable>
        :against     <results for (negate asent), when provable>
-       :for-why     <`why`'s graph for asent, when stored and believed>
+       :for-why     <`why`'s graph for asent: stored and believed, or grounded in the placed defeats of (negate asent)>
        :against-why <`why`'s graph for (negate asent), when stored and believed>
        :for-derivation     <the search's proof tree, or below a positive depth one leaf>
        :against-derivation <the same, for (negate asent)>
-       :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods
-                    that defeat a stored asent at context>}
+       :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods that defeat a stored asent at context>}
 
   A side carries at most one of `:for-why` and `:for-derivation`, and a derivation leaf a
-  `SupportingProver` answered names the sentexes it was read from (`:supports`).  Without
-  opts it uses `ask`; pass `{:max-depth N}` for rules to fire.  `opts` is
-  `argue-opt-keys`; another key is refused (`:unknown-option`).  When both sides are
-  provable the verdict is `:contradiction` unless a `:monotonic` justification beats a
-  `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
+  `SupportingProver` answered names the sentexes it was read from (`:supports`).  An unprovable `asent` whose
+  opposite is defeated at `context` is `:true`, its `:for-why` rooted at `asent` and naming each defeat's
+  winners and grounds.  Without opts it uses `ask`; pass `{:max-depth N}` for rules to fire.  `opts` is
+  `argue-opt-keys`; another key is refused (`:unknown-option`).  When both sides are provable the verdict
+  is `:contradiction` unless a `:monotonic` justification beats a `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
   ([kb asent context] (argue kb asent context nil))
   ([kb asent context opts]
    (opts/check! opts argue-opt-keys "argue"
@@ -7703,6 +7740,8 @@
            against-d (when (and neg? (not against-j))
                        (argue-derivation kb neg context (remaining-clock opts dl) against-r))
            defeats   (when-not pos? (not-empty (clashes/defeats-against kb asent context)))
+           opposite-defeats (when (and (not pos?) (not neg?))
+                              (not-empty (clashes/defeats-against kb neg context)))
            base      (cond-> {}
                        pos?      (assoc :for for-r)
                        neg?      (assoc :against against-r)
@@ -7714,7 +7753,11 @@
        (cond
          (and pos? (not neg?)) (assoc base :verdict :true)
          (or defeats (and neg? (not pos?))) (assoc base :verdict :false)
-         (and (not pos?) (not neg?)) (assoc base :verdict :unknown)
+         (and (not pos?) (not neg?))
+         (if opposite-defeats
+           (assoc base :for-why (argue-defeat-why kb asent context opposite-defeats)
+                  :verdict :true)
+           (assoc base :verdict :unknown))
          :else (if-let [resolved (argue-resolve-contradiction kb asent neg context)]
                  (assoc base :verdict resolved)
                  (assoc base :verdict :contradiction)))))))
