@@ -253,6 +253,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [nmtms.md](docs/nmtms.md#observation-beats-expectation), [api.md](docs/api.md)
   *Migration:* none.
 
+- **`abduce` offers the granted `genl` specs of an ungranted dead end.** A dead end on a
+  predicate no `abducible_predicate` grants also proposes, as candidates, the sentences
+  of its granted `genl` specs over the same arguments, at either edge strength. A spec
+  sentence is a candidate only when `abducible?` admits it in the scratch context, and
+  the dead end is not also listed in `:refused`; a dead end with no such candidate stays
+  refused.
+  ([#342](https://github.com/vaelii/vaelii/issues/342))
+  [abduction.md](docs/abduction.md#the-loop)
+  *Migration:* none.
+
 ### Fix: integrity
 
 - **`kb-integrity`'s `:undeclared-term` check reads a context by its spelling.** A `Cx…`

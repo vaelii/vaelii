@@ -117,6 +117,13 @@ running a search.
 Prove, gather the dead ends, mint what the abducibility check allows within `:max-depth`, prove
 again.
 
+A dead end on an ungranted predicate also offers, as candidates, the sentences of its
+granted `genl` specs over the same arguments.  The specs are the ones visible from the
+scratch context, at either edge strength.  A spec sentence is a candidate only when
+`abducible?` admits it there.  A dead end that yields a spec candidate is not also
+listed in `:refused`; a dead end that yields none stays refused.  `prove` follows the
+same `genl` edges, so a hypothesis on the spec predicate makes the dead-end goal follow.
+
 A hypothesis satisfies the antecedent that dead-ended, so the next round reaches one rule
 further and exposes the next missing subgoal.  A conjunction is solved left to right: with
 `(implies (and (p ?x) (q ?x)) (goal ?x))` and nothing stored, the first round never reaches

@@ -61,16 +61,10 @@
 ;; the exception and the absence rule name the UFO abduction directly, so it reads
 ;; whether `abduce` offers a granted predicate's sentence at all.  The other two state
 ;; `(genl ufoAbductedFrom relocatedFrom)`, at `:monotonic` and at `:default`, and read
-;; whether `abduce` offers that sentence across a `genl` edge of each strength.
-;;
-;; RED at both strengths.  The first failing assertion is `(= #{ufo} (sentences r))`: the
-;; hypotheses come back empty and `:refused` lists the relocation sentence.  The backward
-;; search dead-ends on the relocation sentence and reports that sentence alone, and the
-;; abducibility check refuses the relocation sentence as ungranted.  The capability these
-;; tests need: a dead end on a predicate also offers, as candidates, the sentences of its
-;; granted `genl` specs over the same arguments.  `prove` already follows the edge: with
-;; the abduction stated as a fact, the relocation and the absence are both provable.  A
-;; forward rule in place of the genl edge passes these tests today.
+;; whether `abduce` offers the granted spec sentence across a `genl` edge of each
+;; strength.  The backward search dead-ends on the ungranted relocation sentence; its
+;; granted `genl` spec over the same arguments is the candidate, and the dead end is not
+;; refused.
 (defn- alien-abduction!
   "The cow story in CxFarm, with `edge` nil (the relocation is `ufoAbductedFrom`
   itself), or `:monotonic` or `:default` (the relocation is `relocatedFrom`, and
@@ -114,11 +108,161 @@
 (tu/deftest-kb alien-abduction-without-genl
   (alien-abduction! kb nil))
 
-(tu/deftest-kb ^:red alien-abduction-monotonic-genl
+(tu/deftest-kb alien-abduction-monotonic-genl
   (alien-abduction! kb :monotonic))
 
-(tu/deftest-kb ^:red alien-abduction-default-genl
+(tu/deftest-kb alien-abduction-default-genl
   (alien-abduction! kb :default))
+
+;; ---- a dead end on an ungranted predicate ---------------------------------
+
+(defn- wab-spec!
+  "`ctx` under CxUniverse, `spec` granted, `(genl spec premise)` at `edge`, and
+  `(premise ?x)` → `(goal ?x)`."
+  [kb goal premise spec edge ctx]
+  (a-context kb ctx)
+  (grant kb spec ctx)
+  (v/assert kb (list 'genl spec premise) ctx {:strength edge})
+  (a-rule kb [(list premise '?x)] (list goal '?x) ctx))
+
+(tu/deftest-kb a-dead-end-without-a-granted-genl-spec-stays-refused
+  (testing "a genl spec whose predicate is not granted"
+    (tu/with-terms [wabGoal wabPremise wabSpec N CxTheory]
+      (a-context kb CxTheory)
+      (v/assert kb (list 'genl wabSpec wabPremise) CxTheory)
+      (a-rule kb [(list wabPremise '?x)] (list wabGoal '?x) CxTheory)
+      (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+        (is (empty? (:hypotheses r)))
+        (is (= [(list wabPremise N)] (:refused r))))))
+  (testing "a granted spec whose sentence the abducibility check refuses"
+    (tu/with-terms [wabGoal wabPremise wabSpec N CxTheory]
+      (wab-spec! kb wabGoal wabPremise wabSpec :monotonic CxTheory)
+      (v/assert kb (list 'not (list wabSpec N)) CxTheory {:strength :monotonic})
+      (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+        (is (empty? (:hypotheses r)))
+        (is (= [(list wabPremise N)] (:refused r))))))
+  (testing "a granted spec in a context the asker cannot see"
+    (tu/with-terms [wabGoal wabPremise wabSpec N CxTheory CxSibling]
+      (a-context kb CxTheory)
+      (a-context kb CxSibling)
+      (grant kb wabSpec CxSibling)
+      (v/assert kb (list 'genl wabSpec wabPremise) CxSibling)
+      (a-rule kb [(list wabPremise '?x)] (list wabGoal '?x) CxTheory)
+      (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+        (is (empty? (:hypotheses r)))
+        (is (= [(list wabPremise N)] (:refused r))))
+      (v/assert kb (list 'genlCx CxTheory CxSibling) 'CxUniverse)
+      (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+        (is (= #{(list wabSpec N)} (sentences r)))
+        (is (empty? (:refused r))))))
+  (testing "retracting the grant or the genl edge withdraws the proposal"
+    (doseq [what [:grant :edge]]
+      (tu/with-terms [wabGoal wabPremise wabSpec N CxTheory]
+        (wab-spec! kb wabGoal wabPremise wabSpec :monotonic CxTheory)
+        (is (= #{(list wabSpec N)} (sentences (v/abduce kb (list wabGoal N) CxTheory))))
+        (let [target (case what
+                       :grant (list 'abducible_predicate wabSpec)
+                       :edge  (list 'genl wabSpec wabPremise))]
+          (v/retract! kb (v/handle-of kb target CxTheory)))
+        (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+          (is (empty? (:hypotheses r)) (name what))
+          (is (= [(list wabPremise N)] (:refused r)) (name what)))))))
+
+(tu/deftest-kb a-dead-end-proposes-every-granted-genl-spec-and-a-transitive-one
+  (testing "two granted specs over one dead end are both proposed, in content order"
+    (tu/with-terms [wabGoal wabPremise wabSecond wabSpecA wabSpecB N CxTheory]
+      (a-context kb CxTheory)
+      (doseq [s [wabSpecA wabSpecB]]
+        (grant kb s CxTheory)
+        (v/assert kb (list 'genl s wabPremise) CxTheory {:strength :default}))
+      (a-rule kb [(list wabPremise '?x) (list wabSecond '?x)] (list wabGoal '?x) CxTheory)
+      (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+        (is (= #{(list wabSpecA N) (list wabSpecB N)} (sentences r)))
+        (is (empty? (:solutions r)))
+        (is (= [(list wabSecond N)] (:refused r)))
+        (is (= :complete (:status r))))))
+  (testing "a cap of one mints the content-first spec and reports :capped"
+    (tu/with-terms [wabGoal wabPremise wabSpecA wabSpecB N CxTheory]
+      (a-context kb CxTheory)
+      (doseq [s [wabSpecA wabSpecB]]
+        (grant kb s CxTheory)
+        (v/assert kb (list 'genl s wabPremise) CxTheory))
+      (a-rule kb [(list wabPremise '?x)] (list wabGoal '?x) CxTheory)
+      (let [candidates [(list wabSpecA N) (list wabSpecB N)]
+            first-spec (first (sort-by pr-str candidates))
+            r (v/abduce kb (list wabGoal N) CxTheory {:max-hypotheses 1})]
+        (is (= #{first-spec} (sentences r)))
+        (is (= :capped (:status r)))
+        (is (empty? (:refused r)))
+        (is (seq (:solutions r))))))
+  (testing "a spec reached through a chain of genl edges is proposed"
+    (tu/with-terms [wabGoal wabPremise wabMid wabSpec N CxTheory]
+      (a-context kb CxTheory)
+      (grant kb wabSpec CxTheory)
+      (v/assert kb (list 'genl wabSpec wabMid) CxTheory)
+      (v/assert kb (list 'genl wabMid wabPremise) CxTheory)
+      (a-rule kb [(list wabPremise '?x)] (list wabGoal '?x) CxTheory)
+      (let [r (v/abduce kb (list wabGoal N) CxTheory)]
+        (is (= #{(list wabSpec N)} (sentences r)))
+        (is (empty? (:refused r)))
+        (is (= :complete (:status r)))))))
+
+(defn- alien-spec-reading
+  "The content reading of `abduce` for the cow story at `edge` strength over `steps`
+  asserted in order, with the step named by `retract` retracted last when given.  The
+  caller's `with-terms` symbols keep readings across KBs comparable."
+  [relocatedFrom ufoAbductedFrom Bessie HomeField CxFarm edge steps retract]
+  (tu/with-neutral-kb [kb tu/fresh]
+    (a-context kb CxFarm)
+    (let [writes {:lives  #(v/assert kb (list 'livesIn Bessie HomeField) CxFarm)
+                  :except #(v/assert kb (tu/except-rule (list relocatedFrom '?x '?place)
+                                                        [(list 'livesIn '?x '?place)]
+                                                        (list 'locatedIn '?x '?place))
+                                     CxFarm)
+                  :rule   #(a-rule kb [(list relocatedFrom '?x '?place)]
+                                   (list 'not (list 'locatedIn '?x '?place)) CxFarm)
+                  :edge   #(v/assert kb (list 'genl ufoAbductedFrom relocatedFrom) CxFarm
+                                     {:strength edge})
+                  :grant  #(grant kb ufoAbductedFrom CxFarm)}
+          hs (into {} (for [k steps] [k ((get writes k))]))]
+      (when retract (v/retract! kb (get hs retract)))
+      (let [r (v/abduce kb (list 'not (list 'locatedIn Bessie HomeField)) CxFarm)]
+        {:sentences (sentences r)
+         :solutions (count (:solutions r))
+         :refused   (set (:refused r))
+         :status    (:status r)}))))
+
+(def ^:private spec-abduction-orders
+  (tu/permutations [:lives :except :rule :edge :grant]))
+
+(defn- one-spec-reading?
+  "Every order in `orders`, at both edge strengths, yields the expected reading, and
+  retracting each premise leaves the reading a KB built without it has."
+  [orders]
+  (doseq [edge [:monotonic :default]]
+    (tu/with-terms [relocatedFrom ufoAbductedFrom Bessie HomeField CxFarm]
+      (let [premises [:lives :except :rule :edge :grant]
+            expected {:sentences #{(list ufoAbductedFrom Bessie HomeField)}
+                      :solutions 2
+                      :refused   #{}
+                      :status    :complete}
+            read     (fn [steps retract]
+                       (alien-spec-reading relocatedFrom ufoAbductedFrom Bessie HomeField
+                                           CxFarm edge steps retract))]
+        (is (= expected (read premises nil)) (name edge))
+        (is (= #{expected} (into #{} (map #(read % nil)) orders))
+            (str (name edge) " arrival orders"))
+        (doseq [p premises]
+          (is (= (read (remove #{p} premises) nil) (read premises p))
+              (str (name edge) " retracting " (name p))))))))
+
+(tu/deftest-kb ^:slow every-arrival-order-offers-the-granted-genl-spec
+  ;; All 120 orders, at both edge strengths.
+  (one-spec-reading? spec-abduction-orders))
+
+(tu/deftest-kb sampled-arrival-orders-offer-the-granted-genl-spec
+  ;; The sampled twin: every tenth order, at both edge strengths.
+  (one-spec-reading? (take-nth 10 spec-abduction-orders)))
 
 ;; ---- the abducibility check ----------------------------------------------
 
