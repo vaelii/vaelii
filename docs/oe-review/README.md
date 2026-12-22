@@ -154,7 +154,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P06 | Search everywhere before minting a term | vaelii v0.36.0 `docs/oe-principles.md` L49–52 | [redundancy](lens-redundancy.md) |
 | P07 | Parent types: the tightest true one | vaelii v0.36.0 `docs/oe-principles.md` L54–57 | [strength](lens-strength.md) |
 | P08 | Name recurring meta-type combinations once | vaelii v0.36.0 `docs/oe-principles.md` L59–64 | [redundancy](lens-redundancy.md) |
-| P09 | Reify a query of several literals that gets asked often | vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L76–83; rule R17 (this document) | [redundancy](lens-redundancy.md) |
+| P09 | Reify a query of several literals that gets asked often | vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L86–99; rule R17 (this document) | [redundancy](lens-redundancy.md) |
 | P10 | If values want a hierarchy, they aren't individuals | vaelii v0.36.0 `docs/oe-principles.md` L71–75 | [kinds](lens-kinds.md) |
 | P11 | A union type or a disjunctive argument usually marks a needed refactor | vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 (this document) | [kinds](lens-kinds.md) |
 | P12 | Beware predicate genls between differently typed args | vaelii v0.36.0 `docs/oe-principles.md` L85–93 | [declarations](lens-declarations.md) |

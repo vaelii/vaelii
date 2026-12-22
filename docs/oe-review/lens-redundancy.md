@@ -34,7 +34,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
 
 ### P09: reify a repeated join
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L76–83; rule R17 ([README.md](README.md#rules)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L86–99; rule R17 ([README.md](README.md#rules)).
 
 > *Reify a query of several literals that gets asked often*
 >
@@ -45,6 +45,10 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe
 > Repeated antecedent predicates are a review trigger, not a reason to reject a rule. A rule whose antecedent uses one predicate three times, or uses several predicates twice each, often joins a positive concept the KB has not named. Derive that concept with a defining rule of its own, and use the concept once in the rule. One predicate used twice is common, as in a transitivity rule, and is no trigger on its own.
 >
 > **Audit:** for every new or changed rule, count each predicate's uses in the antecedent, counted as **large rules are a smell** counts literals. For a predicate used three times, or for two or more predicates used twice each, name the positive concept the uses join and derive it, or state why the rule needs each use.
+>
+> A join repeated across rules is the same smell as one repeated inside a rule. A rule whose antecedent restates another rule's antecedent, or the body of a definition, copies a decision the KB already makes in one place. When the decision changes, every copy has to change with it, and a copy nobody finds gives an answer the KB no longer gives anywhere else. The fix names the concept the copied literals join and derives it once, or reads the existing rule that owns the decision. Where the engine cannot read that rule from the copy's position, the gap is an engine limitation to surface (see **ontology over quirk**). A forward join over a predicate concluded only backward is one such position. The copy then carries a comment naming the rule it restates.
+>
+> **Audit (across rules):** for every new or changed rule whose antecedent restates another rule's antecedent or a definition's body, name the existing rule that owns the decision, or a case where the two should answer differently. Ask: "If we changed how this decision takes effect, how many rules would we have to edit?" More than one means the decision was copied. For every new domain-specific term, ask: "If I created a sibling of this term for another domain, how much would I have to duplicate?" Anything more than the sibling's own kind term and its own facts needs a stated reason.
 
 Rule R17:
 
@@ -128,6 +132,8 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 8. For each metatype membership the diff states for a term, whether bare or wrapped in a strength marker such as `set/monotonic` or `set/default`, list every other metatype membership the diff states for that same term. Check whether a `genl` edge runs between the two stated metatypes. A `genl` edge from the narrower metatype to the broader one entails the membership in the broader metatype, so that membership is dropped. A strength marker changes how strongly a membership is held. A strength marker does not change which membership is stated, so wrapping one side of the pair does not excuse it from this check.
 9. For each new or changed rule, count each predicate's uses in the antecedent, with the literals inside `and`, `thereExists` and `unknown` counted. A predicate used three times, or two or more predicates used twice each, is a review trigger. Name the positive concept the uses join and the defining rule that derives it, or record the reason the rule needs each use (P09).
 10. For each new or changed rule, count its antecedent literals and its terms, with the literals and terms inside `and`, `thereExists` and `unknown` counted. A rule over N antecedent literals or M terms is a review trigger. Name the concepts its literals join and the defining rules that derive them, or record the reason the rule needs every literal. A rule with more than 5 antecedent literals or more than 20 terms is over the threshold (P55).
+11. For each new or changed rule, search the KB and the diff for another rule or definition whose antecedent the rule restates (the same literals up to variable names, or a known rule's body inlined). Name the rule that owns the decision, or a case where the two should answer differently. Ask how many rules would need editing if that decision changed; more than one is a finding (P09, across rules).
+12. For each new domain-specific term, ask what a sibling term for another domain would have to duplicate. A sibling that would need more than its own kind term and its own facts is a finding unless the diff states why the shared part cannot be general (P09, across rules).
 
 ## A finding contains
 
@@ -234,3 +240,36 @@ Pass:
 ```
 
 Each rule states one concept. The type literals come out where the arguments' constraints already conclude the types.
+
+### RD5: a rule that restates another rule's antecedent
+
+Flag:
+
+```clojure
+(implies (and (spottedIn ?sighting ?pond)
+              (happens ?sighting ?seen)
+              (stockingOf ?pond ?stocked)
+              (happens ?release ?releasedAt)
+              (initiates ?release ?stocked ?releasedAt)
+              (instantBefore ?releasedAt ?seen)
+              (unknown (thereExists (?drain ?drainedAt)
+                         (and (happens ?drain ?drainedAt)
+                              (terminates ?drain ?stocked ?drainedAt)
+                              (instantBefore ?releasedAt ?drainedAt)
+                              (instantBefore ?drainedAt ?seen)))))
+         (sighting_in_stocked_pond ?sighting))
+```
+
+The antecedent from `(happens ?release …)` on restates the inertia test that concludes `holdsAt`: an initiating event before the instant, and no terminating event between. A change to how a terminating event takes effect would need edits to this rule and to the inertia rules.
+
+Pass:
+
+```clojure
+(implies (and (spottedIn ?sighting ?pond)
+              (happens ?sighting ?seen)
+              (stockingOf ?pond ?stocked)
+              (holdsAt ?stocked ?seen))
+         (sighting_in_stocked_pond ?sighting))
+```
+
+The rule reads `holdsAt`, so the inertia rules alone decide when a stocking holds. Where the rule must run forward and the engine concludes `holdsAt` only backward, the copy may stay, with a comment naming the inertia rules it restates and the engine limitation it works around.
