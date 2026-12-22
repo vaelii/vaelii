@@ -7697,20 +7697,20 @@
   opposite `(negate asent)` and returns a map:
 
       {:verdict     :true | :false | :unknown | :contradiction
-       :for         <results for asent, when provable>
-       :against     <results for (negate asent), when provable>
+       :for         <results for asent, when provable>; :against <the same for (negate asent)>
        :for-why     <`why`'s graph for asent: stored and believed, or grounded in the placed defeats of (negate asent)>
        :against-why <`why`'s graph for (negate asent), when stored and believed>
-       :for-derivation     <the search's proof tree, or below a positive depth one leaf>
-       :against-derivation <the same, for (negate asent)>
+       :for-derivation     <the search's proof tree, or below a positive depth one leaf; :against-derivation, the same for (negate asent)>
        :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods that defeat a stored asent at context>}
 
   A side carries at most one of `:for-why` and `:for-derivation`, and a derivation leaf a
-  `SupportingProver` answered names the sentexes it was read from (`:supports`).  An unprovable `asent` whose
-  opposite is defeated at `context` is `:true`, its `:for-why` rooted at `asent` and naming each defeat's
-  winners and grounds.  Without opts it uses `ask`; pass `{:max-depth N}` for rules to fire.  `opts` is
-  `argue-opt-keys`; another key is refused (`:unknown-option`).  When both sides are provable the verdict
-  is `:contradiction` unless a `:monotonic` justification beats a `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
+  `SupportingProver` answered names the sentexes it was read from (`:supports`).  An `asent`
+  whose opposite has a placed defeat in force at `context` is `:true` when neither side is
+  provable and `asent` has no placed defeat; `:for-why` is then rooted at `asent` and names
+  the defeat's winners and grounds.  Without opts it uses `ask`; `{:max-depth N}` fires
+  rules.  `opts` is `argue-opt-keys`; another key is refused (`:unknown-option`).  When
+  both sides are provable the verdict is `:contradiction` unless a `:monotonic`
+  justification beats a `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
   ([kb asent context] (argue kb asent context nil))
   ([kb asent context opts]
    (opts/check! opts argue-opt-keys "argue"

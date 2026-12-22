@@ -730,9 +730,10 @@ assertable-strengths                            ; #{:monotonic :default}, the se
                                                 ; is `why-not-opt-keys`
 (argue kb asent context opts)                   ; four-valued epistemic status of one ground sentence:
                                                 ; :true / :false / :unknown / :contradiction, with the
-                                                ; results and justifications of BOTH sides.  A defeat
-                                                ; of the opposite side answers :true with a :for-why
-                                                ; graph naming its winners and grounds.  No opts
+                                                ; results and justifications of BOTH sides.  With neither
+                                                ; side provable and no placed defeat of asent, a defeat
+                                                ; of the opposite answers :true and a :for-why graph
+                                                ; naming its winners and grounds.  No opts
                                                 ; and it is `ask` (no rule expands); {:max-depth n} and
                                                 ; it is `query`.  A side carries at most one of
                                                 ; :for-why / :for-derivation; a prover leaf names its
