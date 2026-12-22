@@ -158,12 +158,12 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P10 | If values want a hierarchy, they aren't individuals | vaelii v0.36.0 `docs/oe-principles.md` L71–75 | [kinds](lens-kinds.md) |
 | P11 | A union type or a disjunctive argument usually marks a needed refactor | vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 (this document) | [kinds](lens-kinds.md) |
 | P12 | Beware predicate genls between differently typed args | vaelii v0.36.0 `docs/oe-principles.md` L85–93 | [declarations](lens-declarations.md) |
-| P13 | Comments state the meaning, not the term again | vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe-principles.md` L135–138 | [rationale](lens-rationale.md) |
+| P13 | Comments state the meaning, not the term again | vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe-principles.md` L151–154 | [rationale](lens-rationale.md) |
 | P14 | A modelling choice never rests on how a natural language reads | vaelii v0.36.0 `docs/oe-principles.md` L100–106 | [kinds](lens-kinds.md) |
-| P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119; vaelii develop `docs/oe-principles.md` L148–159 | [separations](lens-separations.md) |
-| P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L161–170 | [redundancy](lens-redundancy.md) |
-| P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L172–185 | [redundancy](lens-redundancy.md) |
-| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L187–198; rule R6 (this document) | [declarations](lens-declarations.md) |
+| P15 | Classify before you constrain | vaelii v0.36.0 `docs/oe-principles.md` L108–119; vaelii develop `docs/oe-principles.md` L164–175 | [separations](lens-separations.md) |
+| P16 | One thing, one representation | vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L177–186 | [redundancy](lens-redundancy.md) |
+| P17 | Don't state what the KB already derives | vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L188–201 | [redundancy](lens-redundancy.md) |
+| P18 | Make an edit's consequences explicit | vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L203–214; rule R6 (this document) | [declarations](lens-declarations.md) |
 | P19 | Don't skip the predicate | vaelii v0.36.0 `docs/oe-principles.md` L158–160; this document | [declarations](lens-declarations.md) |
 | P20 | A predicate named for an ability splits into `able` and an activity | vaelii v0.36.0 `docs/oe-principles.md` L162–168 | [kinds](lens-kinds.md) |
 | P21 | Tighten genls by walking down | vaelii v0.36.0 `docs/oe-principles.md` L170–175 | [strength](lens-strength.md) |
@@ -178,7 +178,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P31 | Find a type's differentia from its complement | vaelii v0.36.0 `docs/oe-principles.md` L230–241 | [kinds](lens-kinds.md) |
 | P32 | Hypothesized vocabulary comes with its definitional assertions | vaelii v0.36.0 `docs/oe-principles.md` L243–245 | [declarations](lens-declarations.md) |
 | P33 | Ship the right ontology over an engine quirk | vaelii v0.36.0 `docs/oe-principles.md` L247–249; rule R12 (this document) | [engine-boundary](lens-engine-boundary.md) |
-| P34 | Whether a sentence is true doesn't depend on how the engine proves it | vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L301–304 | [engine-boundary](lens-engine-boundary.md) |
+| P34 | Whether a sentence is true doesn't depend on how the engine proves it | vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L319–322 | [engine-boundary](lens-engine-boundary.md) |
 | P35 | Never add a literal to a rule only to steer the engine | vaelii v0.36.0 `docs/oe-principles.md` L256–261; rule R2 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P36 | Relevance comes from the query, not from what the KB happens to reify | vaelii v0.36.0 `docs/oe-principles.md` L263–269; rule R5 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | P37 | Inference and canonicalization stay outside a `Quote` | vaelii v0.36.0 `docs/oe-principles.md` L271–277; rule R3 (this document) | [engine-boundary](lens-engine-boundary.md) |
@@ -187,19 +187,19 @@ A chapter section outside every row describes engine behaviour and states no rul
 | P41 | Monotonic until a real fiction needs the overlap | vaelii v0.36.0 `docs/oe-principles.md` L304–315 | [strength](lens-strength.md) |
 | P42 | True and useful, not OE calligraphy | vaelii v0.36.0 `docs/oe-principles.md` L317–320 | [kinds](lens-kinds.md) |
 | P43 | References go in seeAlso/termsRelated, not comment prose | vaelii v0.36.0 `docs/oe-principles.md` L322–325 | [rationale](lens-rationale.md) |
-| P44 | Prefer representation over code over prose | vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L407–414 | [rationale](lens-rationale.md) |
+| P44 | Prefer representation over code over prose | vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L423–430 | [rationale](lens-rationale.md) |
 | P45 | State a new term's definition as rules, not only in its comment | vaelii v0.36.0 `docs/oe-principles.md` L334–342 | [rationale](lens-rationale.md) |
 | P46 | If you think about something and decide not to do it, bank that decision | vaelii v0.36.0 `docs/oe-principles.md` L344–350 | [rationale](lens-rationale.md) |
 | P47 | Before adding instance data, state which data the KB expects | vaelii v0.36.0 `docs/oe-principles.md` L352–357 | [declarations](lens-declarations.md) |
-| P48 | Each declarative sentence in a comment is a candidate fact | vaelii develop `docs/oe-principles.md` L344–349 | [rationale](lens-rationale.md) |
-| P49 | "X's Y" asserts a relation between X and Y | vaelii develop `docs/oe-principles.md` L351–356 | [rationale](lens-rationale.md) |
-| P50 | An arg constraint names a kind; a capacity that comes and goes is a time-varying fact | vaelii develop `docs/oe-principles.md` L245–252 | [strength](lens-strength.md) |
-| P51 | A relation's comment and its uses state the same kind of fact | vaelii develop `docs/oe-principles.md` L95–101 | [declarations](lens-declarations.md) |
-| P52 | Don't promote a plan decomposition to a truth condition without warrant | vaelii develop `docs/oe-principles.md` L103–109 | [engine-boundary](lens-engine-boundary.md) |
-| P53 | Fix a cause by making its condition false, not by retracting a true rule | vaelii develop `docs/oe-principles.md` L45–53 | [engine-boundary](lens-engine-boundary.md) |
-| P54 | State the positive fact where the data is complete, rather than conclude from an `unknown` | vaelii develop `docs/oe-principles.md` L313–329; rules R14 and R18 (this document) | [engine-boundary](lens-engine-boundary.md) |
-| P55 | A rule with many antecedent literals or many terms is a review trigger | vaelii develop `docs/oe-principles.md` L85–93; rules R15 and R16 (this document) | [redundancy](lens-redundancy.md) |
-| P56 | Reify events when a rule compares one time with another | vaelii develop `docs/oe-principles.md` L355–363 | [time-events](lens-time-events.md) |
+| P48 | Each declarative sentence in a comment is a candidate fact | vaelii develop `docs/oe-principles.md` L442–447 | [rationale](lens-rationale.md) |
+| P49 | "X's Y" asserts a relation between X and Y | vaelii develop `docs/oe-principles.md` L449–454 | [rationale](lens-rationale.md) |
+| P50 | An arg constraint names a kind; a capacity that comes and goes is a time-varying fact | vaelii develop `docs/oe-principles.md` L277–284 | [strength](lens-strength.md) |
+| P51 | A relation's comment and its uses state the same kind of fact | vaelii develop `docs/oe-principles.md` L125–131 | [declarations](lens-declarations.md) |
+| P52 | Don't promote a plan decomposition to a truth condition without warrant | vaelii develop `docs/oe-principles.md` L133–139 | [engine-boundary](lens-engine-boundary.md) |
+| P53 | Fix a cause by making its condition false, not by retracting a true rule | vaelii develop `docs/oe-principles.md` L55–63 | [engine-boundary](lens-engine-boundary.md) |
+| P54 | State the positive fact where the data is complete, rather than conclude from an `unknown` | vaelii develop `docs/oe-principles.md` L331–347; rules R14 and R18 (this document) | [engine-boundary](lens-engine-boundary.md) |
+| P55 | A rule with many antecedent literals or many terms is a review trigger | vaelii develop `docs/oe-principles.md` L101–109; rules R15 and R16 (this document) | [redundancy](lens-redundancy.md) |
+| P56 | Reify events when a rule compares one time with another | vaelii develop `docs/oe-principles.md` L373–381 | [time-events](lens-time-events.md) |
 | P57 | A modelling decision names the principle that settles it, or what that principle leaves open | vaelii develop `docs/oe-principles.md` L17–25 | [rationale](lens-rationale.md) |
 | R1 | When feasible, minimize the KB/engine interface surface. | rule R1 (this document) | [engine-boundary](lens-engine-boundary.md) |
 | R8 | A symbol whose name carries most of its meaning is a candidate for a string. | rule R8 (this document) | [kinds](lens-kinds.md) |

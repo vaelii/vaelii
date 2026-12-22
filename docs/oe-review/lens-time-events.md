@@ -24,7 +24,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L279–285.
 
 ### P56: events for comparisons across time
 
-Source: vaelii develop `docs/oe-principles.md` L355–363.
+Source: vaelii develop `docs/oe-principles.md` L373–381.
 
 > *Reify events when a rule compares one time with another*
 >
