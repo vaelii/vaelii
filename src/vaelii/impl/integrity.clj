@@ -1059,7 +1059,7 @@
   "The goals any one believed answer of which decides `pred`, in `relation-property-marks`
   order, each positive and then negated."
   [pred]
-  (mapcat (fn [g] [g (list sx/not-functor g)])
+  (mapcat (fn [g] [g (sx/negate g)])
           (map #(list % pred) relation-property-marks)))
 
 (defn- decided-property?

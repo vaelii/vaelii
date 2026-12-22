@@ -14,7 +14,7 @@
                local and remote answer through the same table and cannot drift)
 
   The pure display fns (`term-role`, `reified-term?`, `readable-sentence`,
-  `indexable-terms`, `negative?`, `mint-rule-kind`, `rests-on`, `query-contexts`,
+  `indexable-terms`, `negate`, `negative?`, `mint-rule-kind`, `rests-on`, `query-contexts`,
   `assertable-strengths`, `sort-by-content`, `levels`), the bootstrap fns
   (`open-kb`, `clear!`), the in-process `write-hazards` and the process-wide
   `switch-value` take no target and delegate to `vaelii.core`.  They are here so a caller
@@ -222,6 +222,7 @@
 (def readable-sentence core/readable-sentence)
 (def indexable-terms   core/indexable-terms)
 (def levels            core/levels)
+(def negate            core/negate)
 (def negative?         core/negative?)
 (def mint-rule-kind    core/mint-rule-kind)
 (def rests-on          core/rests-on)

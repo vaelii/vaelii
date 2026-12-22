@@ -442,7 +442,7 @@
     (or (when (contains? (inherited/inherited-clashes kb) ms) :inherited)
         (when (= 2 (count ms))
           (let [[a b] (map #(:sentence (p/get-sentex recs %)) ms)]
-            (when (or (= a (list 'not b)) (= b (list 'not a))) :negation)))
+            (when (= a (sx/negate b)) :negation)))
         (let [w (unscoped-closures (reasoning/taxonomy kb))]
           (or (membership/kind-of w recs ms) (related/kind-of w recs ms)))
         (tuple/kind-of kb (synced kb) ms) (arity/kind-of kb ms))))

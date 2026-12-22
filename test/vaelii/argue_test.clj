@@ -283,3 +283,59 @@
     (let [a (v/argue kb (list ageOf Tom 3) 'CxUniverse)]
       (is (= :false (:verdict a)))
       (is (= [[(list ageOf Tom 4)]] (mapv #(mapv :sentence (:winners %)) (:defeated-by a)))))))
+
+(defn- opposite-polarity
+  "The verdict argue should give for (not P) when it gives verdict for P."
+  [verdict]
+  (case verdict
+    :true :false
+    :false :true
+    :unknown :unknown
+    :contradiction :contradiction))
+
+(def ^:private polarity-fixtures
+  "Each entry asserts facts about three fresh terms in CxUniverse, returns P, and names
+  the verdict argue must give for P there."
+  [{:name "an asserted fact" :expected :true
+    :setup (fn [kb [p x]] (v/assert kb (list p x) 'CxUniverse) (list p x))}
+   {:name "an unasserted fact" :expected :unknown
+    :setup (fn [_ [p x]] (list p x))}
+   {:name "a negated fact" :expected :false
+    :setup (fn [kb [p x]] (v/assert kb (list 'not (list p x)) 'CxUniverse) (list p x))}
+   {:name "both sides at the default" :expected :contradiction
+    :setup (fn [kb [p x]]
+             (v/assert kb (list p x) 'CxUniverse)
+             (v/assert kb (list 'not (list p x)) 'CxUniverse)
+             (list p x))}
+   {:name "a monotonic side over a default one" :expected :true
+    :setup (fn [kb [p x]]
+             (v/assert kb (list 'not (list p x)) 'CxUniverse {:strength :default})
+             (v/assert kb (list p x) 'CxUniverse {:strength :monotonic})
+             (list p x))}
+   {:name "a fact through genl" :expected :true
+    :setup (fn [kb [p x q]]
+             (v/assert kb (list q x) 'CxUniverse)
+             (v/assert kb (list 'genl q p) 'CxUniverse)
+             (list p x))}
+   {:name "a stated denial of a disjointness that a broader one re-derives" :expected :contradiction
+    :setup (fn [kb [narrow broad other]]
+             (v/assert kb (list 'unary_predicate narrow) 'CxUniverse)
+             (v/assert kb (list 'unary_predicate broad) 'CxUniverse)
+             (v/assert kb (list 'unary_predicate other) 'CxUniverse)
+             (v/assert kb (list 'genl narrow broad) 'CxUniverse {:strength :monotonic})
+             (v/assert kb (list 'disjoint broad other) 'CxUniverse)
+             (v/assert kb (list 'not (list 'disjoint narrow other)) 'CxUniverse {:strength :monotonic})
+             (list 'disjoint narrow other))}])
+
+(defn- check-polarity! [kb fixtures]
+  (doseq [{:keys [name expected setup]} fixtures]
+    (testing name
+      (tu/with-terms [a b c]
+        (let [p (setup kb [a b c])]
+          (is (= expected (:verdict (v/argue kb p 'CxUniverse))) "P's verdict")
+          (is (= (opposite-polarity expected)
+                 (:verdict (v/argue kb (list 'not p) 'CxUniverse)))
+              "(not P)'s verdict is P's with true and false swapped"))))))
+
+(tu/deftest-kb argue-gives-the-opposite-verdict-for-the-negation
+  (check-polarity! kb polarity-fixtures))

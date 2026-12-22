@@ -178,6 +178,10 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [time.md](docs/time.md#membership-fluents)
   *Migration:* none.
 
+- **`vaelii.core/negate` flips a literal.** It returns `(not P)` for `P` and `P` for
+  `(not P)`. It takes a sentence, not a sentex.
+  ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
+
 ### Fix: browser
 
 - **A term page leaves out a kind that an inert intersection rule states.** `describe`
@@ -233,6 +237,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [inference.md](docs/inference.md#a-type-an-applications-function-declares),
   [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
   *Migration:* none.
+
+- **`argue` checks the positive claim when asked about its denial.** With only
+  `(hungry Muffet)` asserted, asking about `(not (hungry Muffet))` answers `:false`
+  rather than `:unknown`. The opposing query and the comparison of proof strengths use
+  the same opposite literal.
+  ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
 
 ### Fix: integrity
 
