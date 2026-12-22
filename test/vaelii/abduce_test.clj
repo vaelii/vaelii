@@ -169,7 +169,7 @@
           (is (= [(list wabPremise N)] (:refused r)) (name what)))))))
 
 (tu/deftest-kb a-dead-end-proposes-every-granted-genl-spec-and-a-transitive-one
-  (testing "two granted specs over one dead end are both proposed, in content order"
+  (testing "two granted specs over one dead end are both proposed"
     (tu/with-terms [wabGoal wabPremise wabSecond wabSpecA wabSpecB N CxTheory]
       (a-context kb CxTheory)
       (doseq [s [wabSpecA wabSpecB]]
@@ -206,6 +206,18 @@
         (is (= #{(list wabSpec N)} (sentences r)))
         (is (empty? (:refused r)))
         (is (= :complete (:status r)))))))
+
+(tu/deftest-kb a-granted-genl-spec-past-the-depth-cap-is-not-proposed
+  (tu/with-terms [wabGoal wabMid wabPremise wabSpec N CxTheory]
+    (wab-spec! kb wabMid wabPremise wabSpec :monotonic CxTheory)
+    (a-rule kb [(list wabMid '?x)] (list wabGoal '?x) CxTheory)
+    ;; the dead end is two rule expansions deep
+    (let [r (v/abduce kb (list wabGoal N) CxTheory {:max-depth 1})]
+      (is (empty? (:hypotheses r)))
+      (is (= [(list wabPremise N)] (:refused r))))
+    (let [r (v/abduce kb (list wabGoal N) CxTheory {:max-depth 2})]
+      (is (= #{(list wabSpec N)} (sentences r)))
+      (is (empty? (:refused r))))))
 
 (defn- alien-spec-reading
   "The content reading of `abduce` for the cow story at `edge` strength over `steps`

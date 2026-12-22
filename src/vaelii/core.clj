@@ -3620,12 +3620,12 @@
 
 (defn abduce
   "What would have to be true for `goal` to be provable in `context`.
-
   Answers
 
       {:solutions   [binding-map …]     `prove`'s, unprojected, under the hypotheses
        :hypotheses  [{:sentence :context :handle} …]   irredundant; empty = proved outright
-       :refused     [sentence …]        dead ends not assumed, when none proved
+       :refused     [sentence …]        dead ends with no candidate within `:max-depth` (the
+                                        dead end or a granted `genl` spec), when none proved
        :context     CxAbductionX
        :status      :complete | :capped}
 

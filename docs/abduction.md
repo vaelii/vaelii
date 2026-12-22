@@ -161,8 +161,10 @@ a predicate was never granted:
 
 * `:status :capped` says the hypothesis cap left candidates unminted, in any round, even
   when a later round proved the goal;
-* `:refused` lists the dead ends the abducibility check would not assume, and is reported only when
-  nothing was proved, which is when a caller asks *why nothing*.
+* `:refused` lists the dead ends that yield no candidate within `:max-depth`, and is
+  reported only when nothing was proved, which is when a caller asks *why nothing*.  A dead
+  end yields none when it lies past `:max-depth`, or when `abducible?` refuses it and no
+  granted `genl` spec sentence over the same arguments is admitted.
 
 ## Isolation
 
