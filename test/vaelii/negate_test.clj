@@ -1,7 +1,7 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.negate-test
-  "A denial asks about the original claim on the other side."
+  "Tests for `negate` and for `argue` on the denial of a stored positive claim."
   (:require [clojure.test :refer [deftest is use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -12,6 +12,15 @@
   (is (= '(not (hungry Muffet)) (v/negate '(hungry Muffet))))
   (is (= '(hungry Muffet) (v/negate '(not (hungry Muffet)))))
   (is (= '(not (not a b)) (v/negate '(not a b)))))
+
+(deftest negate-canonicalizes-the-result
+  (is (= '(not (hungry Muffet)) (v/negate ['hungry 'Muffet])))
+  (is (= '(hungry Muffet) (v/negate (list 'not ['hungry 'Muffet]))))
+  (is (= '(not (hungry Muffet)) (v/negate (map identity '(hungry Muffet)))))
+  (is (list? (v/negate (map identity '(hungry Muffet)))))
+  (is (list? (v/negate (map identity '(not (hungry Muffet))))))
+  (is (list? (second (v/negate (map identity '(hungry Muffet))))))
+  (is (= '(hungry Muffet) (v/negate (list 'not (map identity '(hungry Muffet)))))))
 
 (tu/deftest-kb denial-reads-the-positive-proof
   (tu/with-terms [hungry Muffet]

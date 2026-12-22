@@ -601,7 +601,7 @@ default-chain-opts                              ; the bounds a chain run takes w
 ;; was loaded.  The key is built once per element, and the default comparator walks a key
 ;; instead of printing it (9 before 10, and no *print-* var can elide two keys to one).
 (sort-by-content keyfn [cmp] coll)              ; coll ordered by (keyfn element)
-(negate sentence)                              ; flip a literal: (not P) for P, P for (not P)
+(negate sentence)                              ; flip a literal, canonicalized: (not P) for P, P for (not P)
 (negative? sentex)                              ; is it a negative literal, (not S)?  false for a rule
 (rests-on justification)                        ; the handles it needs believed: antecedents, plus
                                                 ; the informant when that is a rule handle

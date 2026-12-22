@@ -179,7 +179,8 @@ it — `git show v0.16.0:CHANGELOG.md`.
   *Migration:* none.
 
 - **`vaelii.core/negate` flips a literal.** It returns `(not P)` for `P` and `P` for
-  `(not P)`. It takes a sentence, not a sentex.
+  `(not P)`, canonicalized to a list with interned symbols. It takes a sentence, not a
+  sentex.
   ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
 
 ### Fix: browser

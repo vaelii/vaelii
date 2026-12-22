@@ -716,9 +716,10 @@
       [(if positive :positive :negative) f])))
 
 (defn negate
-  "The opposite literal: strip one unary `not` from a denial, otherwise add one."
+  "The opposite literal: strip one unary `not` from a denial, otherwise add one; the
+  result is canonical."
   [sentence]
-  (if (negation? sentence) (second sentence) (list not-functor sentence)))
+  (canon (if (negation? sentence) (second sentence) (list not-functor sentence))))
 
 (defn negative?
   "Is `sx` a negative literal — a sentex whose sentence is `(not S)`?  The record keeps

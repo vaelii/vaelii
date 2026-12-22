@@ -548,7 +548,8 @@
   (sx/index-terms sentex))
 
 (defn negate
-  "The opposite of a literal: (not P) for P and P for (not P). Takes a sentence, not a sentex."
+  "The opposite of a literal: (not P) for P and P for (not P), canonicalized.  Takes a
+  sentence, not a sentex."
   [sentence]
   (sx/negate sentence))
 
