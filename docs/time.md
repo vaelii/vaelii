@@ -908,8 +908,7 @@ not place outside the span:
   (implies (and (happens ?e ?t1) (initiates ?e ?f ?t1) (instantBefore ?t1 ?t2)
                 (unknown (thereExists (?ender ?t)
                            (and (happens ?ender ?t) (terminates ?ender ?f ?t)
-                                (unknown (equals ?t ?t1)) (unknown (instantBefore ?t ?t1))
-                                (unknown (instantNotAfter ?t ?t1))
+                                (unknown (instantAtOrBefore ?t ?t1))
                                 (unknown (equals ?t ?t2)) (unknown (instantBefore ?t2 ?t))
                                 (unknown (instantNotBefore ?t ?t2))))))
            (holdsAt ?f ?t2)))
@@ -921,10 +920,13 @@ because something put it to sleep at three and nothing woke it in between, and i
 asleep at six because something did.
 
 A terminator blocks inertia unless the KB places it at or before the start or at or after
-the asked moment. Three readings place it: `equals` proves its moment the start or the
-asked moment, a stated or transitive `instantBefore` orders it, or `instantNotAfter` /
-`instantNotBefore` does, which the default registry answers where stated and `:point`
-answers from the whole order. A terminator the KB does not order against the span
+the asked moment. `instantAtOrBefore` places the terminator at or before the start. The default
+registry answers `instantAtOrBefore` of the start's own moment, of a stated or transitive
+`instantBefore`, of an `instantNotAfter` and of an `instantEqual`, through the `reflexive`
+and `transitive` declarations and the three `genl` edges of `instantAtOrBefore`. Three readings place it at or after the asked
+moment: `equals` proves its moment the asked moment, a stated or transitive `instantBefore`
+orders it, or `instantNotBefore` does. The default registry answers `instantNotAfter` and
+`instantNotBefore` where stated, and `:point` answers them from the whole order. A terminator the KB does not order against the span
 therefore blocks it, an `indeterminate_term` moment included, and a fluent ended at a
 moment no order places is not known to hold
 ([defenses.md](defenses.md#a-terminator-blocks-inertia-unless-the-kb-places-it-outside-the-span)).
@@ -952,7 +954,8 @@ rather than `ask`: level 6 is the registry and expands no rule, and `holdsAt` is
 ### Stratified, and admitted as written
 
 Simple event calculus is **predicate-stratified**: `holdsAt` depends negatively on
-`happens`, `terminates`, `instantBefore`, `instantNotAfter` and `instantNotBefore`, and none of those depends on `holdsAt`. The assert-time
+`happens`, `terminates`, `equals`, `instantBefore`, `instantAtOrBefore` and `instantNotBefore`, and
+through the `genl` edges of `instantAtOrBefore` on `instantNotAfter` and `instantEqual`. None of those depends on `holdsAt`. The assert-time
 check is predicate-level ([exceptions.md](exceptions.md), "Stratification"), so it admits
 the theory as written, and a cycle through negation would have been refused.
 
@@ -1006,6 +1009,59 @@ member, and with the calendar clock registered inertia holds a started fluent at
 moment the clock orders after its start. The audit asks only the moments the context names,
 so two values that hold together only at moments no fact names are not reported. See
 [equality.md](equality.md).
+
+### How long a fluent has held: `holdsSince` and `holdsFor`
+
+`holdsAt` asks about one moment. "How long has the lamp been lit" compares the present with
+the moment the stretch began, so CxChange answers it over reified events
+([oe-principles.md](oe-principles.md#events-for-comparisons-across-time)). A stretch's open
+end is the fluent's **observation watermark**, never the present. `(observedThrough F M)`
+states that every event initiating or terminating `F` is stated up to the latest known
+lower bound on the moment `M`. A clock reading `(instantNotBefore M T)` is such a bound,
+and `tightestStartBoundOf` reads the latest one:
+
+```clojure
+(observedThrough LampLit LampObservedUntil)
+(happens SwitchOn (InstantFn 2026 1 1 0 0 0))
+(initiates SwitchOn LampLit (InstantFn 2026 1 1 0 0 0))
+(instantNotBefore LampObservedUntil (InstantFn 2026 1 11 0 0 0))   ; a reading
+```
+
+`(holdsSince LampLit (InstantFn 2026 1 1 0 0 0))` and `(holdsFor LampLit (QuantityFn 10 Day))`
+follow. Three backward rules derive them:
+
+| Conclusion | From |
+|---|---|
+| `(holdsSinceThrough F S W)` | an initiation of `F` at `S`, a watermark `W` of `F` at or after `S`, and no terminator of `F` the KB fails to place at or before `S` or after `W` |
+| `(holdsSince F S)` | `(holdsSinceThrough F S W)` for some `W` |
+| `(holdsFor F D)` | `(holdsSinceThrough F S W)` and a `temporalDistance` from `S` to `W` of at least `D` |
+
+The terminator test is inertia's, closed at the watermark. A terminator at the watermark
+ends the stretch, and a later initiation starts a new one. Past the watermark a missing
+terminator means "not observed yet", not "observed none", so a stretch is measured to the
+watermark and never past it. A fluent that no `observedThrough` fact names has no stretch.
+
+A fluent observed through two moments has a watermark from each. `holdsFor` reads the
+watermark that `holdsSinceThrough` bound, so a stretch's length is measured to a watermark
+the stretch reaches. A lamp on from 1 January and off on 7 January, with watermarks on 5 and
+11 January, holds for 4 days and not 10
+(`holds_since_test/a-stretch-is-measured-to-the-watermark-that-proves-it`).
+
+The rules depend negatively on `happens`, `terminates`, `instantBefore` and
+`instantAtOrBefore`. Through the `genl` edges of `instantAtOrBefore` they depend negatively
+on `instantNotAfter` and `instantEqual`, and through the `reflexive` declaration of
+`instantAtOrBefore` on `equals`
+([exceptions.md](exceptions.md#the-graph)). A rule concluding `terminates`, or a forward
+rule concluding `equals`, from `holdsSince`, `holdsFor` or `holdsSinceThrough` closes a
+cycle through negation, and `assert` refuses it as `:not-stratified`
+(`holds_since_test/an-equality-derived-from-a-stretch-is-refused`).
+
+With the cost planner on, the three rules answer nothing. The planner answers no rows for
+a join of a stored literal and a prover-answered literal that reads the stored literal's
+binding, and `holdsSinceThrough`'s rule joins `observedThrough` with `tightestStartBoundOf`
+that way. In written order the join answers. The rules keep their natural form
+([oe-principles.md](oe-principles.md#ontology-over-quirk)), and `holds_since_test` binds the
+planner off.
 
 ### Membership fluents
 

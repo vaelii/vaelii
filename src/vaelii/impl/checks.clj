@@ -5760,6 +5760,26 @@
            ([] (with (readers) some?))
            ([g] (with (readers g) #(reads-predicate? % g)))))))))
 
+(defn- joined-rule-node
+  "The graph node of the rule stored at the handle `sentence` re-asserts in `context`, as
+  the re-assertion leaves it, or nil when no rule is stored there or the re-assertion moves
+  no engine.  The stored rule keeps its handle and its stored exceptions, and its engines
+  become the union of the two spellings' (`assert-entry/join-engines`), so the node is
+  checked whole: `negatives`, the re-assertion's own, join the stored node's."
+  [kb sentence inner context negatives]
+  (when-let [h (kb/find-sentex-handle kb inner context)]
+    (let [stored (p/get-sentex (:records kb) h)
+          joined (when (rules/rule? stored)
+                   (sx/canonical-engines (into (:engines stored)
+                                               (:engines (sx/sentex sentence context)))))]
+      (when (and joined (not= joined (:engines stored)))
+        (let [node (rule-graph-node kb h (assoc stored :engines joined))
+              negs (distinct (concat (:exception-preds node) negatives))]
+          (assoc node
+                 :label (str "rule#" h " (as re-asserted)")
+                 :exception-preds negs
+                 :closure-only (reduce disj (set (:closure-only node)) negatives)))))))
+
 (defn check-stratified
   "Throw unless adding this rule leaves the rule set stratified — see
   docs/exceptions.md.  Runs before anything is stored, so a refused rule leaves no
@@ -5796,15 +5816,16 @@
       (let [conseq  (rules/consequent-predicate inner)
             ;; an inert rule concludes nothing, as its stored node does (`rule-graph-node`)
             open?   (and (sx/variable? conseq) (rules/chains? (sx/sentex sentence context)))
-            pending {:id               ::pending
-                     :label            "the rule being asserted"
-                     :antecedent-preds antes
-                     :exception-preds  negatives
-                     :closure-only     (closure-only-predicates antes neg-queries)
-                     :backward-only?   (backward-only? (sx/sentex sentence context))
-                     :consequent-pred  (when (seq (:engines (sx/sentex sentence context)))
-                                         (when-not (sx/variable? conseq) conseq))
-                     :concludes-any?   open?}]
+            pending (or (joined-rule-node kb sentence inner context negatives)
+                        {:id               ::pending
+                         :label            "the rule being asserted"
+                         :antecedent-preds antes
+                         :exception-preds  negatives
+                         :closure-only     (closure-only-predicates antes neg-queries)
+                         :backward-only?   (backward-only? (sx/sentex sentence context))
+                         :consequent-pred  (when (seq (:engines (sx/sentex sentence context)))
+                                             (when-not (sx/variable? conseq) conseq))
+                         :concludes-any?   open?})]
         (when-let [cycle (wff/negation-cycle (reasoning/taxonomy kb)
                                              (stratification-readers kb pending)
                                              pending)]
@@ -6278,12 +6299,13 @@
     closedExtentForArg5     3})
 
 (defn cycle-closing-fact?
-  "Is `sentence` a `genl` edge or a closed-extent grant: a fact whose storing can close a
-  cycle through negation (`fact-negation-cycle`)?"
+  "Is `sentence` a `genl` edge, a `reflexive` mark or a closed-extent grant: a fact whose
+  storing can close a cycle through negation (`fact-negation-cycle`)?"
   [sentence]
   (and (sequential? sentence)
        (let [f (nm/functor sentence)]
          (or (and (= 'genl f) (= 3 (count sentence)))
+             (and (= 'reflexive f) (= 2 (count sentence)))
              (= (get closed-extent-grant-arities f) (count sentence))))))
 
 (defn grant-closable-predicates
@@ -6306,8 +6328,8 @@
   (boolean (or (seq (negative-edge-rules kb)) (seq (grant-closable-predicates kb)))))
 
 (defn cycle-closing-rules
-  "Handles of every **stored** rule concluding a `genl` edge, a closed-extent grant or a
-  sentence whose functor is a variable: the rules a firing of which
+  "Handles of every **stored** rule concluding a `genl` edge, a `reflexive` mark, a
+  closed-extent grant or a sentence whose functor is a variable: the rules a firing of which
   `fact-stratification-violation` can drop.  Empty where no cycle is possible
   (`cycle-possible?`).  Reads every context, as `stored-stratification-graph` does: the
   stratification check reads the stored rule set.  `chain/rerecord-refusals!` re-fires them
@@ -6317,14 +6339,17 @@
     []
     (let [index (:index kb)]
       (into [] (comp (mapcat #(reads/as-stored-rules-by-consequent-global index %)) (distinct))
-            (list* p/var-consequent-key 'genl (sort (keys closed-extent-grant-arities)))))))
+            (list* p/var-consequent-key 'genl 'reflexive (sort (keys closed-extent-grant-arities)))))))
 
 (defn- cycle-members
   "The handles the cycle `cycle` (a `wff/negation-cycle` path) rests on, read over `tax`.
   These are each stored rule on it, each `exceptWhen` meta-sentex naming one, every
   supporter of the `genl` edges of one path per climb, and every closed-extent grant on a
-  predicate one of its negative edges reads.  The cycle holds while each of these is stored and believed,
-  so only a removal or a belief move of one can open it."
+  predicate one of its negative edges reads.  A climb with no `genl` path reads through
+  `reflexive` marks (`wff/merge-reached`), unscoped, and adds the marks' supporters, their
+  `genl` paths' and the path's from its conclusion up to an equality relation.  The cycle
+  holds while each of these is stored and believed, so only a removal or a belief move of
+  one can open it."
   [kb tax cycle]
   (let [{:keys [rules climbs negatives]} (meta cycle)
         rhs (filterv integer? rules)]
@@ -6334,10 +6359,58 @@
                     (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b]))))
                     (filter integer?))
               climbs)
+        (into (comp (mapcat (fn [[c g]]
+                              (when (empty? (tax/genl-path-edges tax c g))
+                                (for [r (nm/sort-by-content-key identity (tax/props tax :reflexive))
+                                      :when (contains? (tax/genls-global tax r) g)]
+                                  [r g]))))
+                    (mapcat (fn [[r g]]
+                              (concat (tax/prop-supporters tax :reflexive r)
+                                      (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b])))
+                                              (tax/genl-path-edges tax r g)))))
+                    (filter integer?))
+              climbs)
+        (into (comp (mapcat (fn [[c g]]
+                              (when (empty? (tax/genl-path-edges tax c g))
+                                (some #(tax/genl-path-edges tax c %)
+                                      (nm/sort-by-content-key identity rewrite/equality-relations)))))
+                    (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b]))))
+                    (filter integer?))
+              climbs)
         (into (comp (mapcat (fn [g] (concat (tax/prop-supporters tax :closed-extent g)
                                             (tax/prop-supporters tax :closed-extent-arg g))))
                     (filter integer?))
               negatives))))
+
+(defn- concludes-merge?
+  "Does a stored rule in any context conclude `(?p …)`, an equality relation or a spec of
+  one?  Read unscoped, as the stratification graph reads every rule the KB stores."
+  [kb]
+  (let [index (:index kb)
+        tax   (reasoning/taxonomy kb)]
+    (boolean (some #(seq (reads/as-stored-rules-by-consequent-global index %))
+                   (cons p/var-consequent-key
+                         (mapcat #(tax/specs-global tax %)
+                                 (nm/sort-by-content-key identity rewrite/equality-relations)))))))
+
+(defn- reflexive-negation-cycle
+  "The cycle through negation that storing the mark `(reflexive r)` would close among the
+  **stored** rules, with `:members` in its metadata, or nil.  The mark makes every rule
+  storing a merge reach the readers of `r` and of every predicate above it
+  (`wff/merge-reached`), read unscoped.  The walk is skipped for a mark `r` already carries, and where no
+  rule has a negative edge or concludes a merge (`concludes-merge?`).  It runs over a
+  detached copy of the taxonomy holding the mark (`wff/reflexive-negation-cycle`)."
+  [kb sentence]
+  (when (and (= 'reflexive (nm/functor sentence)) (= 2 (count sentence)) (symbol? (second sentence)))
+    (let [r   (second sentence)
+          tax (reasoning/taxonomy kb)]
+      (when-not (or (tax/has-prop? tax :reflexive r) (empty? (negative-edge-rules kb))
+                    (not (concludes-merge? kb)))
+        (let [probe (tax/detached-copy tax)
+              graph (stratification-graph kb)]
+          (tax/mark-prop probe :reflexive r ::probe)
+          (when-let [cycle (wff/reflexive-negation-cycle probe (:readers graph) (:starts graph) r)]
+            (vary-meta cycle assoc :members (cycle-members kb probe cycle))))))))
 
 (defn- edge-negation-cycle
   "The cycle through negation that adding this `genl` sentence would create among the
@@ -6346,10 +6419,10 @@
 
   `wff/genl-negation-cycle` walks once, from the rules the edge's added graph edges point to,
   over a detached copy of the taxonomy, so a refused edge leaves the cached closures
-  untouched.  Three tests skip the walk, in order: the edge's upper end is already in the
-  unscoped closure of its lower end; no stored rule carries a negative edge
-  (`negative-edge-rules`); no stored rule concludes `(?p …)`, `a` or a spec of `a`.  See
-  docs/exceptions.md, \"A taxonomy edge closes a cycle too\"."
+  untouched.  The walk is skipped where `b` is in `a`'s unscoped closure, where no stored
+  rule has a negative edge, and where none concludes `(?p …)`, `a`, a spec of `a` or a merge
+  over a `reflexive` mark at or below `a` (docs/exceptions.md, \"A taxonomy edge closes a
+  cycle too\")."
   [kb sentence]
   (when (= 'genl (nm/functor sentence))
     (let [[_ a b]    sentence
@@ -6362,7 +6435,8 @@
                            (if-some [specs (tax/specs-global-within
                                             tax a (reads/stored-rule-count-global index))]
                              (boolean (some concludes? (disj specs a)))
-                             true)))]
+                             true)
+                           (and (wff/reflexive-at-or-below? tax a) (concludes-merge? kb))))]
       (when-not (or (tax/genl?-global tax a b) (empty? (negative-edge-rules kb)) (not (below?)))
         (let [probe (tax/detached-copy tax)
               graph (stratification-graph kb)]
@@ -6373,7 +6447,7 @@
 (defn- fact-negation-cycle
   "`{:cycle :rule :message :members}` for the cycle through negation that storing the fact
   `sentence` would close among the stored rules, or nil.  A `genl` edge is walked by
-  `edge-negation-cycle`.  A grant `closed-extent-grant-arities` names is walked from each
+  `edge-negation-cycle`, a `reflexive` mark by `reflexive-negation-cycle`.  A grant `closed-extent-grant-arities` names is walked from each
   stored rule it governs (`provers/closed-extent-rules`) in content order, and `:rule` is
   the handle of the first rule whose walk closes a cycle, so two such rules give one
   answer.  `:members` is `cycle-members`'.  Nil for any other sentence (docs/naf.md,
@@ -6383,30 +6457,34 @@
                 [c nil (str "the edge fans each rule's negative dependencies over the specs"
                             " below it, so break the cycle at one of the rules named, or"
                             " place the edge under a type off that path")]
-                (when (and (sequential? sentence)
-                           (= (get closed-extent-grant-arities (nm/functor sentence))
-                              (count sentence)))
-                  (let [pred (second sentence)]
-                    (->> (provers/closed-extent-rules kb pred)
-                         (keep (fn [rh] (some->> (p/get-sentex (:records kb) rh) (vector rh))))
-                         (nm/sort-by-content-key (fn [[_ rsx]] [(sx/sentence-of rsx) (:context rsx)]))
-                         (keep (fn [[rh rsx]]
-                                 (let [base    (rule-graph-node kb rh rsx)
-                                       pending (assoc base
-                                                      :label (str "rule#" rh " (under the closed extent)")
-                                                      :exception-preds
-                                                      (concat (:exception-preds base)
-                                                              (negative-predicates
-                                                               (:antecedent-preds base) [pred]))
-                                                      :closure-only (disj (:closure-only base) pred))]
-                                   (when-let [c (wff/negation-cycle (reasoning/taxonomy kb)
-                                                                    (stratification-readers kb pending)
-                                                                    pending)]
-                                     [c rh (str "the grant reads every closed (not …) antecedent"
-                                                " on that path as negation as failure, so leave"
-                                                " the predicate open, or break the cycle at one"
-                                                " of the rules named")]))))
-                         first))))]
+                (if-let [c (reflexive-negation-cycle kb sentence)]
+                  [c nil (str "the mark lets a stored merge answer the predicate and the"
+                              " predicates above it, so break the cycle at one of the rules"
+                              " named, or leave the predicate unmarked")]
+                  (when (and (sequential? sentence)
+                             (= (get closed-extent-grant-arities (nm/functor sentence))
+                                (count sentence)))
+                    (let [pred (second sentence)]
+                      (->> (provers/closed-extent-rules kb pred)
+                           (keep (fn [rh] (some->> (p/get-sentex (:records kb) rh) (vector rh))))
+                           (nm/sort-by-content-key (fn [[_ rsx]] [(sx/sentence-of rsx) (:context rsx)]))
+                           (keep (fn [[rh rsx]]
+                                   (let [base    (rule-graph-node kb rh rsx)
+                                         pending (assoc base
+                                                        :label (str "rule#" rh " (under the closed extent)")
+                                                        :exception-preds
+                                                        (concat (:exception-preds base)
+                                                                (negative-predicates
+                                                                 (:antecedent-preds base) [pred]))
+                                                        :closure-only (disj (:closure-only base) pred))]
+                                     (when-let [c (wff/negation-cycle (reasoning/taxonomy kb)
+                                                                      (stratification-readers kb pending)
+                                                                      pending)]
+                                       [c rh (str "the grant reads every closed (not …) antecedent"
+                                                  " on that path as negation as failure, so leave"
+                                                  " the predicate open, or break the cycle at one"
+                                                  " of the rules named")]))))
+                           first)))))]
     (when-let [[cycle rule remedy] found]
       {:cycle   cycle
        :rule    rule

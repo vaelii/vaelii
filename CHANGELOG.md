@@ -114,6 +114,26 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `:arity :unbounded`.
   *Breaks:* `:missing-arg`
 
+### Refusal: inference
+
+- **A rule concluding an equality closes a cycle through a reflexive read.** `(reflexive R)`
+  answers `(R a b)` where `a` and `b` name one equality class, so a stored merge adds to
+  the extent of `R` and of every predicate above it. The stratification check read no
+  `reflexive` mark, so a rule negating `R` and a forward rule concluding `equals` from
+  what the first concludes were both stored. A merge the second rule stored then withdrew
+  the first rule's conclusion, and belief depended on arrival order. Each such rule set is
+  now refused `:not-stratified` in every arrival order. The fact that arrives last is
+  refused too: a `reflexive` mark, a `genl` edge above a reflexive predicate, and a `genl`
+  edge that puts a concluded predicate under an equality relation. A derived mark or edge
+  that closes such a cycle is dropped. Re-asserting a backward-only rule as forward is
+  checked with the rule's stored exceptions. A `set/backwardRule` concluding an equality
+  stores no merge and closes no such cycle.
+  [exceptions.md](docs/exceptions.md#the-graph)
+  *Migration:* break the cycle, or conclude the equality with a `set/backwardRule` where
+  no stored merge is meant.
+  *Breaks:* a forward rule concluding `equals`, `sameAs` or `rewriteOf` from a rule that
+  negates a `reflexive` predicate
+
 ### Additive: integrity
 
 - **The `:unstated-unbounded-kind` pass names an unbounded relation's missing kind
@@ -138,6 +158,30 @@ it — `git show v0.16.0:CHANGELOG.md`.
   *Breaks:* `holdsReadyLatch`
 
 ### Additive: shipped ontology
+
+- **`core.txt` states `desires`, a relation between an agent and a proposition.**
+  `(desires ?agent ?proposition)` means that the agent wants the proposition to hold in
+  the real world. Argument 1 is an `agent`. Argument 2 is a `proposition`, so two
+  sentences that express one proposition state one desire. `(not (modal_predicate desires))`
+  keeps belief
+  projection off `desires`: what an agent believes neither creates nor meets a desire.
+  [belief.md](docs/belief.md)
+  *Migration:* none.
+
+- **CxChange measures how long a fluent has held, up to an observation watermark.**
+  `(observedThrough ?fluent ?moment)` in `time.txt` states that every event initiating
+  or terminating the fluent is stated up to the latest clock reading on `?moment`, the
+  fluent's watermark. Three backward rules in `CxChange.txt` conclude
+  `(holdsSinceThrough ?fluent ?since ?watermark)`, `(holdsSince ?fluent ?since)` and
+  `(holdsFor ?fluent ?duration)`. A stretch runs from an initiation to a watermark with
+  no terminator between, and `holdsFor` measures the stretch to the watermark that proved
+  it. `instantAtOrBefore` in `time.txt` names the at-or-before test that `holdsAt` and
+  `holdsSinceThrough` negate for a terminator at the start, and the default registry
+  answers it from its `genl` edges and its `reflexive` and `transitive` declarations.
+  `observedThrough`, `holdsSinceThrough` and `instantAtOrBefore` are eternal, and
+  `holdsSince` and `holdsFor` are time-varying.
+  [time.md](docs/time.md#how-long-a-fluent-has-held-holdssince-and-holdsfor)
+  *Migration:* none.
 
 - **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
   `temporal`: a work begins to exist when it is made and stops existing when every copy

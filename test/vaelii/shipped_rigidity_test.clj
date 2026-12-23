@@ -292,8 +292,11 @@
 
 (tu/deftest-kb the-event-calculus-relations-are-time-invariant
   (all-of-kind kb 'time_invariant_relation
-               '[holdsAt happens initiates terminates clipped clippedBefore causes]
+               '[holdsAt happens initiates terminates clipped clippedBefore causes
+                 holdsSinceThrough observedThrough]
                'CxUniverse)
+  (testing "a stretch measured to an observation watermark grows as more is observed"
+    (all-of-kind kb 'time_varying_relation '[holdsSince holdsFor] 'CxUniverse))
   (testing "CxTra's happening kinds are specs of situation"
     (all-of-kind kb 'time_invariant_relation '[tool_invocation image_viewing]
                  'CxTra)))
@@ -314,7 +317,7 @@
   ;; Each tracks a store or a mind that changes.  An implementation note is about a term,
   ;; as a comment is.
   (all-of-kind kb 'time_varying_relation
-               '[empty nonempty believes indeterminate_term placeholder_term proxy_term
+               '[empty nonempty believes desires indeterminate_term placeholder_term proxy_term
                  agg/avg agg/count agg/max agg/min
                  agg/sum]
                'CxUniverse)

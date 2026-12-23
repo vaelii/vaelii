@@ -896,6 +896,27 @@ its descendants are most of a broad ontology. Where the two
 readings differ, **over-approximate**: refusing a stratified program is annoying,
 accepting an order-dependent one is a correctness hole.
 
+**A reflexive read depends on the equality relations.** `(reflexive R)` answers `(R a b)`
+where `a` and `b` name one equality class, so a stored `rewriteOf`, `sameAs` or `equals`
+adds to the extent of `R` and of every predicate at or above `R`. A step from a rule
+concluding an equality relation therefore also reads every predicate at or above a
+`reflexive` mark (`wff/merge-reached`), and a rule negating such a predicate closes a
+cycle with a rule concluding the merge. The reflexive prover reads the stored equality
+classes, so a `set/backwardRule` concluding an equality takes no such step, as it takes
+no step into a `different` reader
+([equality.md](equality.md#interactions)). A `reflexive` mark arriving after both rules
+closes the same cycle. The mark is therefore walked like a `genl` edge
+(`wff/reflexive-negation-cycle`), and the walk starts at the readers of the marked predicate
+and the predicates above it, and closes at a rule storing a merge. A `genl` edge whose
+lower end is at or above a reflexive predicate closes the cycle too, and its walk closes
+at a rule storing a merge as well as at a rule concluding below the edge. The recovery
+pass re-derives a `reflexive` mark as it re-derives an edge (`checks/cycle-closing-fact?`).
+
+**A re-asserted rule is checked whole.** A rule stated backward-only with an `exceptWhen`
+and then stated forward keeps its handle, its stored exceptions and the union of the two
+spellings' engines. The check walks from that joined node, so the forward spelling is
+refused when the stored exception closes a cycle through the rule's own conclusion.
+
 ### The search
 
 `wff/negation-cycle` is a breadth-first walk from the rule being asserted, and looks
@@ -906,9 +927,11 @@ and closes on reaching the start again with a negative edge on the way. A cycle 
 is a cycle, so this finds what a walk along the edges finds, and a step reads an upward
 closure where a step along the edges reads every spec of each predicate a rule reads. A store written by the import path, which skips the rule checks that read the KB,
 can hold a cycle already; a walk finds it only when the rule or edge being added is on
-it. The search state is the consequent and a `negative?` flag: two rules concluding one
-predicate have the same edges into them, and a node reached with and without a negative
-edge behind it are different states, since only the negative one closes a bad cycle —
+it. The search state is the consequent, whether the rule is backward-only, and a
+`negative?` flag: two rules concluding one predicate have the same edges into them unless
+one is backward-only, which reaches no `different` reader and no reflexive read, and a node
+reached with and without a negative edge behind it are different states, since only the
+negative one closes a bad cycle —
 which is exactly what lets positive recursion reach the start node, find the flag false,
 and stop. A rule concluding `(?p …)` concludes every predicate, so every rule reads it.
 

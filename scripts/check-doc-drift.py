@@ -1729,6 +1729,7 @@ E16_GLOBAL_ALLOW = {
     ("src/vaelii/impl/checks.clj", "stored-stratification-graph"),
     ("src/vaelii/impl/checks.clj", "edge-negation-cycle"),
     ("src/vaelii/impl/checks.clj", "cycle-closing-rules"),
+    ("src/vaelii/impl/checks.clj", "concludes-merge?"),
     ("src/vaelii/impl/checks.clj", "declared-firings"),
     ("src/vaelii/impl/chain.clj", "rule-firing-report"),
     ("src/vaelii/impl/nat.clj", "corresponded-rules"),
@@ -1973,6 +1974,15 @@ E17_ALLOW = {
     ("src/vaelii/impl/wff.clj", "sees-genl-path?"),
     ("src/vaelii/impl/wff.clj", "negation-walk"),
     ("src/vaelii/impl/wff.clj", "genl-negation-cycle"),
+    # The stratification graph reads every `reflexive` mark and its closure unscoped, as
+    # it reads `genl`, and a cycle's members are the marks that walk read.
+    ("src/vaelii/impl/wff.clj", "merge-reached"),
+    ("src/vaelii/impl/checks.clj", "cycle-members"),
+    ("src/vaelii/impl/wff.clj", "merges?"),
+    ("src/vaelii/impl/wff.clj", "reflexive-at-or-below?"),
+    ("src/vaelii/impl/wff.clj", "reflexive-negation-cycle"),
+    ("src/vaelii/impl/checks.clj", "concludes-merge?"),
+    ("src/vaelii/impl/checks.clj", "reflexive-negation-cycle"),
     ("src/vaelii/impl/checks.clj", "edge-negation-cycle"),
     ("src/vaelii/impl/checks.clj", "stored-stratification-graph"),
     ("src/vaelii/impl/checks.clj", "stratification-graph-current?"),

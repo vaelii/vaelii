@@ -1570,6 +1570,20 @@
 (arg believes 1 agent)   ;; a believer holds a sentence true, an attitude of something with ends of its own
 (modal_predicate believes)
 
+(comment desires
+         "(desires ?agent ?proposition) means that ?agent wants ?proposition to hold in the real world. The desire is met when ?proposition holds in the real world, known to ?agent or not. ?agent's believing a sentence that expresses ?proposition does not meet the desire. What ?agent believes is no evidence of what ?agent desires.")
+(positiveExampleComment desires "a person who wants the lamp in the hall lit, whether or not anyone has switched it on")
+(negativeExampleComment desires "a person who believes the lamp in the hall is lit and wants nothing about the lamp")
+(borderlineExampleComment desires "an organization whose members each want the office warm, with no decision of the organization stating that want")
+(set/monotonic (instance_relation_predicate desires))
+(set/monotonic (time_varying_relation desires))
+(arg desires 1 agent)       ;; the strongest true argument constraint (docs/oe-principles.md, "strongest form"): an agent is a thing with goals or desires
+(arg desires 2 proposition) ;; what a sentence says, not the sentence: two sentences that say one thing state one desire
+(termsRelated believes desires)
+;; The projection proves a sentence in the agent's own context, which holds what the agent
+;; believes, so a modal desires would answer every belief as a desire.
+(not (modal_predicate desires))
+
 (unary_predicate binary_predicate)
 (comment binary_predicate     "A predicate of two arguments.")
 (positiveExample binary_predicate (Quote (binary_predicate parentOf)))
@@ -3021,7 +3035,7 @@
 (quotedArg matchesPattern 2 string)
 
 (comment modal_predicate
-         "(modal_predicate ?predicate) means that (?predicate ?agent ?sentence) is a belief-style projection: it holds when ?sentence holds in ?agent's context. A marker for the predicate's meaning, not an expiring permission. An undeclared predicate is never projected, so assert the marker to define knows as modal. desires and intends stay unmarked: the projection proves ?sentence in ?agent's context, which holds what ?agent believes, so a marked desires or intends would answer every belief as a desire or an intention. The engine reads the marker from the asking context; its eternal classification does not itself implement temporal projection. believes ships marked here.")
+         "(modal_predicate ?predicate) means that (?predicate ?agent ?sentence) is a belief-style projection: it holds when ?sentence holds in ?agent's context. A marker for the predicate's meaning, not an expiring permission. An undeclared predicate is never projected, so assert the marker to define knows as modal. desires is stated not modal: the projection proves ?sentence in ?agent's context, which holds what ?agent believes, so a marked desires would answer every belief as a desire. The engine reads the marker from the asking context; its eternal classification does not itself implement temporal projection. believes ships marked here.")
 (unary_predicate modal_predicate)
 (set/monotonic (eternal_predicate modal_predicate))
 (set/monotonic (genl modal_predicate predicate))
