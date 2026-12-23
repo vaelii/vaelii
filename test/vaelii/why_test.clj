@@ -212,7 +212,7 @@
 
 (tu/deftest-kb why-not-of-a-sentence-reads-the-context-the-reader-inherits-it-from
   ;;   CxUniverse
-  ;;     └─ CxGen      (dog Muffet), defeated there
+  ;;     └─ CxGen      (dog Muffet), believed there
   ;;          └─ CxSpec   stores nothing
   ;; `ask?` from CxSpec walks the genlCx edge, so `why-not` asked from CxSpec explains the
   ;; sentex CxGen stores instead of reporting it as unstored.
@@ -228,6 +228,51 @@
         (is (= CxGen (:context (v/why-not kb (list dog Muffet) CxSpec))))))
     (testing "a sentence no visible context stores is still :not-stored"
       (is (= :not-stored (:reason (v/why-not kb (list dog 'NoSuchThing) CxSpec)))))))
+
+(tu/deftest-kb why-not-of-a-sentence-reads-the-readers-own-belief
+  (tu/with-terms [prefers User Pnpm CxUser CxProject CxTask]
+    (v/assert kb (list 'genlCx CxUser 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxProject CxUser) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxTask CxProject) 'CxUniverse)
+    (let [h (v/assert kb (list prefers User Pnpm) CxUser)
+          e (v/assert kb (list 'except (list 'sentexHandle h)) CxProject)]
+      (testing "the except hides the inherited sentence at the context stating it and below"
+        (is (false? (v/ask? kb (list prefers User Pnpm) CxProject)))
+        (is (false? (v/ask? kb (list prefers User Pnpm) CxTask)))
+        (is (false? (v/believed? kb h CxTask))))
+      (testing "the sentence arity reads belief at the queried context"
+        (doseq [c [CxProject CxTask]]
+          (let [wn (v/why-not kb (list prefers User Pnpm) c)]
+            (is (false? (:believed? wn)) (pr-str c))
+            (is (= :excepted (:reason wn)) (pr-str c))
+            (is (= [e] (:exceptions wn)) (pr-str c))
+            (is (= h (:handle wn)) (pr-str c))
+            (is (= CxUser (:context wn)) (pr-str c)))))
+      (testing "an ist sentence reads the same"
+        (let [wn (v/why-not kb (list 'ist CxTask (list prefers User Pnpm)) 'CxUniverse)]
+          (is (false? (:believed? wn)))
+          (is (= :excepted (:reason wn)))))
+      (testing "the storing context still believes it, and the handle arity reads there"
+        (is (true? (:believed? (v/why-not kb (list prefers User Pnpm) CxUser))))
+        (is (true? (:believed? (v/why-not kb h))))))))
+
+(tu/deftest-kb why-not-of-a-sentence-names-a-defeat-placed-at-the-reader
+  (tu/with-terms [prefers User Pnpm CxUser CxTask]
+    (v/assert kb (list 'genlCx CxUser 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxTask CxUser) 'CxUniverse)
+    (let [h (v/assert kb (list prefers User Pnpm) CxUser)
+          d (v/assert kb (list 'not (list prefers User Pnpm)) CxTask {:strength :monotonic})]
+      (testing "the defeat in force at the reader takes the inherited fact out of belief there"
+        (is (false? (v/ask? kb (list prefers User Pnpm) CxTask)))
+        (is (false? (v/believed? kb h CxTask))))
+      (testing "the sentence arity reports the defeat at the queried context"
+        (let [wn (v/why-not kb (list prefers User Pnpm) CxTask)]
+          (is (false? (:believed? wn)))
+          (is (= :defeated (:reason wn)))
+          (is (= [d] (mapv :handle (:contradicted-by wn))))
+          (is (= CxUser (:context wn)))))
+      (testing "the storing context still believes it"
+        (is (true? (:believed? (v/why-not kb (list prefers User Pnpm) CxUser))))))))
 
 ;; ---- the two are complements -------------------------------------------
 

@@ -1723,12 +1723,12 @@ The docstring of each var below holds its contract; the rest of what it said is 
 |---|---|---|
 | `:not-stored` | no sentex has this handle | — |
 | `:superseded` | an equality merge restated it under its class representative; it lost no argument and retracting the equality gives it straight back | `:superseded-by` `:rewrites` |
-| `:defeated` | the target of a placed `defeat` in force at its own context, whose handles `:defeats` names and whose nogoods convict through the declarations `:grounds` names, as a clash report's do | `:contradicted-by` `:defeats` `:grounds` |
-| `:withdrawn` | IN in the network, and not believed at its own context because every justification rests on a handle a placed `defeat` in force there hides; each `:withdrawn-by` entry names that handle, its context, the `:defeat` and the defeat's context under `:vantage` (docs/nmtms.md) | `:withdrawn-by` |
+| `:defeated` | the target of a placed `defeat` in force at the reading context (the sentex's own context for the handle arity, `context` for the sentence arity), whose handles `:defeats` names and whose nogoods convict through the declarations `:grounds` names, as a clash report's do | `:contradicted-by` `:defeats` `:grounds` |
+| `:withdrawn` | IN in the network, and not believed at the reading context because every justification rests on a handle a placed `defeat` in force there hides; each `:withdrawn-by` entry names that handle, its context, the `:defeat` and the defeat's context under `:vantage` (docs/nmtms.md) | `:withdrawn-by` |
 | `:inert` | a tuple whose length breaks its functor's, or a fact whose argument fails its declared argument type, stored and held OUT (docs/nmtms.md); or not a premise, with a mint held void while `arity/mintable-type?` refuses its type (docs/argtypes.md, "Where it does not mint"). `:conviction` is the argument check's problem map, the one `try-assert` throws as `:definitional-clash` (docs/argtypes.md). `:binding` names the length the tuple breaks, `{:length n}` or `{:min m}`, the predicate `:via` binds it and the binding handles under `:grounds` (docs/taxonomy.md, "Arity"). For a held mint, `:support` lists the justifications as `:unsupported` does, each held mint's `:verdict` `:inert` | `:binding` for a tuple, `:conviction` for an argument, `:support` for a mint |
 | `:forced-conclusion` | not a premise, and a supporting justification is a firing held void, at its own context, for concluding a forced-monotonic literal from antecedents or matched literals that are not forced-monotonic (docs/nmtms.md). Each `:convicted` entry names the `:rule` and, under `:not-forced-monotonic`, the antecedent and matched-literal predicates a `forced_monotonic_predicate` declaration would make forced-monotonic; `:support` lists the other justifications as `:unsupported` does | `:convicted` `:support` |
-| `:unsupported` | not a premise, and no supporting justification reads `:supports` at its own context: each entry's `:verdict` is `justification-verdicts`' reason, and `:missing` lists the handles it rests on that are OUT in the network | `:support` with `:verdict` and `:missing` |
-| `:excepted` | a rule applied and its `exceptWhen` query held: under forward chaining its conclusion is stored with a guard defeat, through `:monotonic` and `:default` blockers alike (docs/exceptions.md). Or the handle is IN in the network and an `except` in force at its own context hides it or a handle every justification of it rests on; `:exceptions` names the excepts of the handle itself | `:rule` `:exception` `:via` for a rule; `:exceptions` for an `except` |
+| `:unsupported` | not a premise, and no supporting justification reads `:supports` at the reading context: each entry's `:verdict` is `justification-verdicts`' reason, and `:missing` lists the handles it rests on that are OUT in the network | `:support` with `:verdict` and `:missing` |
+| `:excepted` | a rule applied and its `exceptWhen` query held: under forward chaining its conclusion is stored with a guard defeat, through `:monotonic` and `:default` blockers alike (docs/exceptions.md). Or the handle is IN in the network and an `except` in force at the reading context hides it or a handle every justification of it rests on; `:exceptions` names the excepts of the handle itself | `:rule` `:exception` `:via` for a rule; `:exceptions` for an `except` |
 | `:closed-extent` | *(sentence arity only)* nothing stored or derived says so, **and** `(closed_extent_predicate P)` is visible here, or a `(closedExtentForArg P n v)` whose position `n` the sentence fills with `v` — so the KB is not silent about it, it says the extent is complete and this is not in it | — |
 
 A believed handle yields `{:believed? true}` and no `:reason`.  An empty `:support`
@@ -1750,8 +1750,11 @@ is never stored, so there is nothing to pass to the handle arity.  A stored sent
 delegates to that arity.  A sentence `context` stores
 nothing for is looked for in the contexts `context` inherits from, most specific first
 (`inherited-sentex-handle`), since `ask?` and `believed?` answer from those too.  Neither
-stored, inherited nor excepted is `:not-stored`.  It takes an `(ist Ctx S)` sentence, asking after S in Ctx and
-reporting it under that context (`ist-goal`).
+stored, inherited nor excepted is `:not-stored`.  The answer reads belief at `context`:
+an inherited sentex an `except` or a placed `defeat` hides there answers `:excepted` or
+`:defeated`, and `:context` names the context that stores it.  It takes an
+`(ist Ctx S)` sentence, asking after S in Ctx and reporting it under that context
+(`ist-goal`).
 
 **The sentence arity names an unmentioned predicate.**  A goal whose functor no stored
 sentex and no registry prover mentions answers `()` exactly as a true "no" does, so the

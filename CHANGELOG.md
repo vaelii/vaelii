@@ -274,6 +274,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [integrity.md](docs/integrity.md#what-an-undeclared-term-finding-means)
   *Migration:* none.
 
+### Fix: core
+
+- **`why-not` of a sentence reads the context it is asked about.** `(why-not kb sentence
+  context)` reported `:believed? true` for a sentex stored in a context `context` inherits
+  from when an `except` or a placed `defeat` hid it at `context`, while `ask?` and
+  `believed?` answered false there. It now reads belief at `context` and answers
+  `:excepted` or `:defeated`; `:context` still names the context that stores the sentex.
+  [api.md](docs/api.md#contract-notes-why-not)
+  *Migration:* none.
+
 ### Internal: tooling
 
 - **CI records each test's outcome and time as greenshift history.** On a push to `main`

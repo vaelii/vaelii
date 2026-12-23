@@ -6283,16 +6283,19 @@
 
 (defn- why-not-handle
   "`why-not` of a stored handle — the original arity, factored out so the sentence
-  arity can delegate to it."
-  [kb handle]
+  arity can delegate to it.  `reader` is the context whose belief the answer explains;
+  nil reads the context the sentex is stored in.  `:context` in the answer is the
+  storing context."
+  [kb handle reader]
   (let [sx       (sentex kb handle)
         base     {:handle handle :sentence (readable-sentence sx) :context (:context sx)}
-        excepted (delay (excepted-argument kb (:sentence base) (:context sx)))]
+        reader   (or reader (:context sx))
+        excepted (delay (excepted-argument kb (:sentence base) reader))]
     (cond
       (nil? sx)         (assoc base :believed? false :reason :not-stored)
-      ;; belief as the sentex's own context reads it: IN, and not hidden there by an
-      ;; except or a scoped defeat (`res/believed-at?`)
-      (res/believed-at? kb handle (:context sx)) (assoc base :believed? true)
+      ;; belief as `reader` reads it: IN, and not hidden there by an except or a scoped
+      ;; defeat (`res/believed-at?`)
+      (res/believed-at? kb handle reader) (assoc base :believed? true)
       ;; a firing an exception blocks is stored with a guard defeat
       ;; (docs/exceptions.md), and excepted is the more specific answer than the rest
       (some? @excepted)
@@ -6310,10 +6313,10 @@
                               {:sentence r
                                :handle   (kb/find-sentex-handle kb r (:context sx))
                                :rewrites (jtms/supersession (reasoning/tms kb) handle)}))
-      ;; the loser of a placed nogood whose defeat is in force at its own context: the
+      ;; the loser of a placed nogood whose defeat is in force at the reading context: the
       ;; other members of each such nogood, and the defeats
-      (seq (exc/defeats-of kb handle (:context sx)))
-      (let [ds (exc/defeats-of kb handle (:context sx))]
+      (seq (exc/defeats-of kb handle reader))
+      (let [ds (exc/defeats-of kb handle reader)]
         (assoc base :believed? false :reason :defeated
                :contradicted-by (contradicted-by-entries
                                  kb (into [] (comp (mapcat #(apply concat (exc/defeat-member-sets kb %)))
@@ -6323,21 +6326,21 @@
                                           ds))
                :grounds (clashes/defeat-grounds kb ds)
                :defeats ds))
-      ;; IN in the network and removed from belief at its own context by a placed defeat
-      ;; that context sees, of it or of what it rests on
+      ;; IN in the network and removed from belief at the reading context by a placed
+      ;; defeat it sees, of it or of what it rests on
       (and (jtms/in? (reasoning/tms kb) handle)
-           (seq (exc/defeats-hiding kb handle (:context sx))))
+           (seq (exc/defeats-hiding kb handle reader)))
       (assoc base :believed? false :reason :withdrawn
              :withdrawn-by (mapv (fn [d]
                                    (let [o (sentex kb (kb/defeat-target (:sentence (sentex kb d))))]
                                      {:handle (:id o) :sentence (readable-sentence o)
                                       :context (:context o) :vantage (:context (sentex kb d))
                                       :defeat d}))
-                                 (exc/defeats-hiding kb handle (:context sx))))
+                                 (exc/defeats-hiding kb handle reader)))
       (and (jtms/in? (reasoning/tms kb) handle)
-           (exc/excepted-in-network? kb handle (:context sx)))
+           (exc/excepted-in-network? kb handle reader))
       (assoc base :believed? false :reason :excepted
-             :exceptions (mapv :handle (:exceptions (exc/exception-status kb handle (:context sx)))))
+             :exceptions (mapv :handle (:exceptions (exc/exception-status kb handle reader))))
       ;; held OUT by the labeller: a tuple whose length breaks its functor's, or a fact
       ;; whose argument fails its declared type (docs/nmtms.md); or a rule held unbelieved
       ;; by an open application its context respells nowhere (docs/nat.md)
@@ -6348,7 +6351,7 @@
           b (assoc :binding b)
           v (assoc :conviction v)))
       :else
-      (let [vs      (exc/justification-verdicts kb handle (:context sx))
+      (let [vs      (exc/justification-verdicts kb handle reader)
             void?   #(= :void (get vs (:id %)))
             js      (supporting-justifications kb handle)
             support (vec (for [j (remove void? js)]
@@ -6371,7 +6374,7 @@
                                          (if (jtms/forced? (reasoning/tms kb) :void (:id j))
                                            (decide/unforced-antecedents kb r (checks/union-reading kb) b a)
                                            (decide/unforced-antecedents
-                                            kb r (exc/forced-reading kb (:context sx)) b a)))}))
+                                            kb r (exc/forced-reading kb reader) b a)))}))
                                   (filter void? js)))
           (some #(= :inert (:verdict %)) support)
           (assoc base :believed? false :reason :inert :support support)
@@ -6513,16 +6516,27 @@
                       cands)]
       (peek (first (sort-by (comp nm/print-key first) (seq (or (seq most) cands))))))))
 
+(defn- why-not-reader
+  "The context whose belief a sentence-arity `why-not` answer reads for `handle`:
+  `context` when it sees the context storing the sentex, else nil, which reads the
+  storing context."
+  [kb handle context]
+  (when (and (symbol? context)
+             (not (sx/variable? context))
+             (when-let [sx (sentex kb handle)]
+               (tax/sees? (reasoning/taxonomy kb) context (:context sx))))
+    context))
+
 (defn why-not
   "Why does the KB *not* believe `handle`?  The complement of `why`, as data:
   `{:handle h :sentence S :context C :believed? false :reason <keyword> …}`, with one
   `:reason` per way a handle goes unbelieved (`:not-stored`, `:superseded`, `:defeated`,
   `:withdrawn`, `:inert`, `:forced-conclusion`, `:unsupported`, `:excepted`,
   `:closed-extent`).  A believed handle yields `{:believed? true}`.  A nil handle is
-  `:not-stored`; a non-handle is refused (`:bad-handle`).  The sentence arity adds
-  `:unmentioned`, the goal's unmentioned predicates with the contexts that store them;
-  `{:nearest n}` adds the n closest rules (`why-not-opt-keys`).  docs/api.md, \"Contract notes: `why-not`\"."
-  ([kb handle] (why-not-handle kb (the-handle handle "why-not")))
+  `:not-stored`; a non-handle is refused (`:bad-handle`).  The sentence arity reads
+  `context` and adds `:unmentioned`, the goal's unmentioned predicates with the contexts
+  that store them; `{:nearest n}` adds the n closest rules (`why-not-opt-keys`).  docs/api.md, \"Contract notes: `why-not`\"."
+  ([kb handle] (why-not-handle kb (the-handle handle "why-not") nil))
   ([kb sentence context]
    (let [[sentence context kb] (checked-ist-goal kb sentence context)
          ;; the stored spelling of a ground reifiable NAT is its constant, looked up where
@@ -6530,13 +6544,13 @@
          s (nat-read/maybe-reify-for-read kb sentence context true)
          h (kb/find-sentex-handle kb s (stored-context kb s context))]
      (if h
-       (why-not-handle kb h)
+       (why-not-handle kb h (why-not-reader kb h context))
        (if-let [exc (excepted-argument kb sentence context)]
          (merge {:handle h :sentence sentence :context context :believed? false
                  :reason :excepted}
                 exc)
          (if-let [h (inherited-sentex-handle kb sentence context)]
-           (why-not-handle kb h)
+           (why-not-handle kb h (why-not-reader kb h context))
            (let [u (quality/unmentioned kb sentence context)]
              (cond-> {:handle nil :sentence sentence :context context :believed? false
                       ;; a closed extent is the more specific answer: the KB says the extent is
