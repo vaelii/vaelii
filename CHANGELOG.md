@@ -155,8 +155,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `(holdsSinceThrough ?fluent ?since ?watermark)`, `(holdsSince ?fluent ?since)` and
   `(holdsFor ?fluent ?duration)`. A stretch runs from an initiation to a watermark with
   no terminator between, and `holdsFor` measures the stretch to the watermark that proved
-  it. `observedThrough` and `holdsSinceThrough` are eternal, and `holdsSince` and
-  `holdsFor` are time-varying.
+  it. `instantAtOrBefore` in `time.txt` names the at-or-before test that `holdsAt` and
+  `holdsSinceThrough` negate for a terminator at the start, and the default registry
+  answers it from its `genl` edges and its `reflexive` and `transitive` declarations.
+  `observedThrough`, `holdsSinceThrough` and `instantAtOrBefore` are eternal, and
+  `holdsSince` and `holdsFor` are time-varying.
   [time.md](docs/time.md#how-long-a-fluent-has-held-holdssince-and-holdsfor)
   *Migration:* none.
 

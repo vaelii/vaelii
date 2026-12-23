@@ -908,8 +908,7 @@ not place outside the span:
   (implies (and (happens ?e ?t1) (initiates ?e ?f ?t1) (instantBefore ?t1 ?t2)
                 (unknown (thereExists (?ender ?t)
                            (and (happens ?ender ?t) (terminates ?ender ?f ?t)
-                                (unknown (equals ?t ?t1)) (unknown (instantBefore ?t ?t1))
-                                (unknown (instantNotAfter ?t ?t1))
+                                (unknown (instantAtOrBefore ?t ?t1))
                                 (unknown (equals ?t ?t2)) (unknown (instantBefore ?t2 ?t))
                                 (unknown (instantNotBefore ?t ?t2))))))
            (holdsAt ?f ?t2)))
@@ -921,10 +920,13 @@ because something put it to sleep at three and nothing woke it in between, and i
 asleep at six because something did.
 
 A terminator blocks inertia unless the KB places it at or before the start or at or after
-the asked moment. Three readings place it: `equals` proves its moment the start or the
-asked moment, a stated or transitive `instantBefore` orders it, or `instantNotAfter` /
-`instantNotBefore` does, which the default registry answers where stated and `:point`
-answers from the whole order. A terminator the KB does not order against the span
+the asked moment. `instantAtOrBefore` places it at or before the start: the default
+registry answers `instantAtOrBefore` of the start's own moment, of a stated or transitive
+`instantBefore` and of an `instantNotAfter`, through its `reflexive` and `transitive`
+declarations and its two `genl` edges. Three readings place it at or after the asked
+moment: `equals` proves its moment the asked moment, a stated or transitive `instantBefore`
+orders it, or `instantNotBefore` does. The default registry answers `instantNotAfter` and
+`instantNotBefore` where stated, and `:point` answers them from the whole order. A terminator the KB does not order against the span
 therefore blocks it, an `indeterminate_term` moment included, and a fluent ended at a
 moment no order places is not known to hold
 ([defenses.md](defenses.md#a-terminator-blocks-inertia-unless-the-kb-places-it-outside-the-span)).
@@ -952,7 +954,8 @@ rather than `ask`: level 6 is the registry and expands no rule, and `holdsAt` is
 ### Stratified, and admitted as written
 
 Simple event calculus is **predicate-stratified**: `holdsAt` depends negatively on
-`happens`, `terminates`, `instantBefore`, `instantNotAfter` and `instantNotBefore`, and none of those depends on `holdsAt`. The assert-time
+`happens`, `terminates`, `equals`, `instantBefore`, `instantAtOrBefore` and `instantNotBefore`, and
+through `instantAtOrBefore`'s `genl` edge on `instantNotAfter`. None of those depends on `holdsAt`. The assert-time
 check is predicate-level ([exceptions.md](exceptions.md), "Stratification"), so it admits
 the theory as written, and a cycle through negation would have been refused.
 
@@ -1044,8 +1047,8 @@ the stretch reaches. A lamp on from 1 January and off on 7 January, with waterma
 11 January, holds for 4 days and not 10
 (`holds_since_test/a-stretch-is-measured-to-the-watermark-that-proves-it`).
 
-The rules depend negatively on `happens`, `terminates`, `equals`, `instantBefore` and
-`instantNotAfter`. A rule concluding `terminates` from `holdsSince`, `holdsFor` or
+The rules depend negatively on `happens`, `terminates`, `instantBefore` and
+`instantAtOrBefore`, and through `instantAtOrBefore`'s `genl` edge on `instantNotAfter`. A rule concluding `terminates` from `holdsSince`, `holdsFor` or
 `holdsSinceThrough` closes a cycle through negation, and `assert` refuses it as
 `:not-stratified`.
 

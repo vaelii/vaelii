@@ -2430,19 +2430,24 @@ is asked.
 A rule that blocks only on a terminator known to lie strictly inside the span answers
 `holdsAt` across a terminator whose moment the KB has not ordered against the span, and
 that answer claims more than the KB knows: the fluent may have ended before the asked
-moment. Inertia blocks on every terminator that `instantBefore`, `instantNotAfter` or
-`instantNotBefore` does not place outside the span, so `holdsAt` holds only where each
+moment. Inertia blocks on every terminator that `instantAtOrBefore`, `instantBefore`, `instantNotBefore`
+or `equals` does not place outside the span, so `holdsAt` holds only where each
 known terminator is known to lie outside it
 ([time.md](time.md#change-over-time-events-fluents-and-inertia)).
 
-The rule reads `instantBefore` beside the two non-strict orders, and `(unknown (equals …))`
-for a terminator at the span's own moment. `different` in that place proves nothing of an
+The rule reads `(unknown (instantAtOrBefore …))` at the start, and `instantBefore`,
+`instantNotBefore` and `(unknown (equals …))` at the asked moment. `different` in place of
+`equals` proves nothing of an
 `indeterminate_term` moment, so a terminator there would never block. A forward rule deriving `instantNotAfter` from
 `instantBefore` states `(genl instantBefore instantNotAfter)` as a rule, which the
 integrity sweep reports as a gap, and its stored conclusions enter the point network as
 stated links and change the culprits it names. Declaring the two non-strict orders
 `reflexive` and `transitive` makes the default registry answer them, and only `:point`
 answers a derived relation (`point_test/without-the-prover-only-the-declared-transitivity-answers`).
+`instantAtOrBefore` carries the `genl` edges from `instantBefore` and `instantNotAfter` and
+the `reflexive` and `transitive` declarations. The default registry therefore answers
+`instantAtOrBefore` inside the `unknown`, and `instantNotAfter` and the point network keep
+the links and answers they have.
 
 
 ## Operations and the daemon

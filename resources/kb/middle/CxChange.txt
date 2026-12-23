@@ -35,9 +35,7 @@
                 (unknown (thereExists (?ender ?instant)
                                       (and (happens ?ender ?instant)
                                            (terminates ?ender ?fluent ?instant)
-                                           (unknown (equals ?instant ?instant1))
-                                           (unknown (instantBefore ?instant ?instant1))
-                                           (unknown (instantNotAfter ?instant ?instant1))
+                                           (unknown (instantAtOrBefore ?instant ?instant1))
                                            (unknown (equals ?instant ?instant2))
                                            (unknown (instantBefore ?instant2 ?instant))
                                            (unknown (instantNotBefore ?instant ?instant2))))))
@@ -84,23 +82,20 @@
 ;; A terminator at the watermark ends the stretch there.  holdsAt's inertia test closes at
 ;; the point it asks about, and leaves out a terminator at that point.  This test closes
 ;; at the watermark and counts a terminator there, so the two tests are not one join.
-;; The test reads
-;; (unknown (equals ...)) and not different, because different is not provable of an
-;; indeterminate_term moment, and a terminator at such a moment must end the stretch.
+;; The test negates instantAtOrBefore and does not read different, because different is
+;; not provable of an indeterminate_term moment, and a terminator at such a moment must
+;; end the stretch.
 ;; A stretch is measured to the watermark and never past it: past the watermark a missing
 ;; terminator means "not observed yet", not "observed none" (docs/oe-principles.md,
 ;; "avoid unknown").  A fluent that no observedThrough fact names has no stretch.
 ;;
 ;; happens appears twice because the initiation and each terminator are separate events,
-;; each dated by its own happens fact.  instantNotAfter appears twice.  The start must
-;; fall at or before the watermark.  A terminator at or before the start lies outside
-;; the span.  instantBefore appears twice.  A terminator before the start lies outside
-;; the span.  A terminator after the watermark is not observed yet.
+;; each dated by its own happens fact.
 ;;
-;; The rules depend negatively on happens, terminates, equals, instantBefore and
-;; instantNotAfter.  A rule concluding terminates from holdsSinceThrough, holdsSince or
-;; holdsFor therefore closes a cycle through negation, and assert refuses it as
-;; :not-stratified.
+;; The rules depend negatively on happens, terminates, instantBefore and instantAtOrBefore,
+;; and through instantAtOrBefore's genl edge on instantNotAfter.  A rule concluding
+;; terminates from holdsSinceThrough, holdsSince or holdsFor therefore closes a cycle
+;; through negation, and assert refuses it as :not-stratified.
 (set/backwardRule
  (implies (and (happens ?start ?since)
                (initiates ?start ?fluent ?since)
@@ -110,9 +105,7 @@
                (unknown (thereExists (?ender ?ended)
                           (and (happens ?ender ?ended)
                                (terminates ?ender ?fluent ?ended)
-                               (unknown (equals ?ended ?since))
-                               (unknown (instantBefore ?ended ?since))
-                               (unknown (instantNotAfter ?ended ?since))
+                               (unknown (instantAtOrBefore ?ended ?since))
                                (unknown (instantBefore ?watermark ?ended))))))
           (holdsSinceThrough ?fluent ?since ?watermark)))
 
