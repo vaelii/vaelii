@@ -226,6 +226,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Fix: inference
 
+- **A stored claim against an inherited claim of a negating predicate is reported.**
+  `inherit/negating-claims` pairs a stored positive claim with a preserved claim of a
+  predicate a `negates` declaration sets against it, reached at the same argument list;
+  `inherit/negates-support-handles` adds the declaration and the `genl` climbs to the
+  nogood. `contradictions` and `conflicts` now report the clash that `argue` already
+  answered, and `why` names the inherited claim and its reading.
+  [inherit.md](docs/inherit.md)
+  *Migration:* none.
+
 - **A result type of a structural application answers only where the value exists.** A
   `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible
   existence factors at the query context's time when `k` is existence-bounded there. The

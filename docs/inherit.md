@@ -357,6 +357,31 @@ stated at `(P b a)` itself is a stored converse, which the `asymmetric` family p
 `reference_test/a-converse-an-inherited-claim-reaches-under-a-super-predicate-s-mark-is-out`
 holds this in every arrival order, with the mark on `touchesX` and on `nudgesX`.
 
+**A negating predicate's claim.** A stored positive claim `(Q a …)` and a claim
+`(R a …)` of a predicate a `negates` declaration sets against `Q`, reached at the same
+argument list by preservation, cannot both hold. `inherit/negating-claims` names the
+preserved claim and its reading, and `inherit/negates-support-handles` adds the `negates`
+declaration and the `genl` climbs that place each predicate on its side. The members are
+the stored claim, the inherited claim's stated source and its reading reasons, the
+declaration and the predicate climbs. The inherited claim is read at any class, since the
+two predicates are not specificity-related; `decide/verdict` weighs the members as for
+any inherited nogood. A claim stated at the tuple itself is the tuple-mark family's pair,
+not this one.
+
+```clojure
+;; every sentence {:strength :monotonic}
+(genl merge_after_review merge_to_main)
+(transitiveInArg may 2 genl)
+(negates prohibitsAction may)
+(may Agent merge_after_review)                 ; reaches (may Agent merge_to_main)
+(prohibitsAction Agent merge_to_main)          ; stored, and cannot hold beside it
+```
+
+`inherited_clash_test/a-negates-clash-with-an-inherited-upward-claim-is-reported` and
+`a-negates-clash-with-an-inherited-downward-claim-is-reported` hold this for both
+directions; `a-stored-prohibition-beside-an-inherited-may-clashes-in-contradictions`
+holds it on the shipped `may`.
+
 **A membership of a separated type.** A stored `(S x)` denies `(P x)` when a separation
 the reader sees holds `S` and `P` apart, since no term is a member of two separated types
 ([taxonomy.md](taxonomy.md#disjointness)). `inherit/separated-claims` names the known-true
@@ -638,7 +663,10 @@ sentences that move a preserved predicate's verdicts, which the re-check reads
 claim on the predicate, a fact on the relation — a `genl` or `genlCx` edge included
 — `(transitive R)`, `(asymmetric P)`, and a permuting mark: `(symmetric P)`,
 `(commutative P)`, `(commutativeInArgs P …)` or `(commutativeInArgAndRest P n)`, since
-the matcher reads a claim in every argument order its predicate's marks permit; and a
+the matcher reads a claim in every argument order its predicate's marks permit; a
+`negates` declaration, which moves both sides and their spec subtrees, and a claim on a
+predicate a `negates` declaration sets against a preserved predicate, which moves the
+other side's spec subtree (`inherit/moved-in`); and a
 membership of a type a separation holds apart from `P`, a denial in `claims`, and a
 separation or `genl` edge that moves which types those are (`inherit/separation-moved`). A `genl`
 edge, or its denial, moves fewer: only the predicates with a claim, on the predicate or

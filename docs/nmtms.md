@@ -962,10 +962,12 @@ three, and a read runs the last at its reader:
      stored `(typeLargerThan maine_coon chihuahua)` does under an `asymmetric` mark on
      `typeLargerThan` or a super-predicate of it (`inherit/converse-claim`), and as a stored
      membership `(S x)` does when a separation holds `S` apart from a preserved `P`
-     whose claim reaches `(P x)` (`inherit/separated-claims`). The
+     whose claim reaches `(P x)` (`inherit/separated-claims`), and as a claim of a
+     predicate a `negates` declaration sets against the stored claim's predicate does
+     (`inherit/negating-claims`). The
      members are the stored claim and everything the reading rests on: the general claim,
      the declaration that permits the move, the relation edges the reach travelled, and
-     any `(transitive R)` or `(symmetric …)` the reading hangs on. An inherited claim has
+     any `(transitive R)`, `(symmetric …)` or `negates` declaration the reading hangs on. An inherited claim has
      no sentex to defeat instead of its reasons, so `decide/verdict` weighs that set as it
      weighs any other. Priority is the rebuttal range. Discovery reads the settle's
      region and what it re-opens, since a `genl` edge changes what reaches whose tuple
