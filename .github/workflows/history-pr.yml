@@ -9,9 +9,10 @@ name: history-pr
 # WHY `workflow_run`. A pull_request run's token reads and never writes, which is the
 # right token for code from the pull request, and it cannot publish. A `workflow_run`
 # run takes this file from the default branch and runs in the base repository with its
-# token. It runs NO CODE FROM THE PULL REQUEST: the checkout is the default branch's tip,
-# the only programs run are that tip's scripts and the pinned, checksummed greenshift,
-# and the pull request's run hands over only its verdict files, which
+# token. It runs NO CODE FROM THE PULL REQUEST: the checkouts are the default branch's tip
+# and vaelii/.github at the SHA that tip's authorship.yml pins, the only programs run are
+# that tip's scripts, the pinned check-authorship.py and the pinned, checksummed
+# greenshift, and the pull request's run hands over only its verdict files, which
 # scripts/ci-verdicts-junit.sh reads as bytes. Never check out the pull request's head,
 # run a file from its artifacts, or interpolate its branch name into a script: each one
 # hands the write token to the pull request.
@@ -32,11 +33,33 @@ name: history-pr
 # `greenshift history publish --pending --test-workflow` saves the run at
 # refs/greenshift/pending-pr/<run id>-<attempt>, and the default branch's next publish
 # in test.yml folds it into refs/greenshift/history. greenshift checks the event payload
-# itself and refuses any run that is not a same-repository pull request's run of
-# test.yml, so a fast or draft workflow never records.
+# itself and refuses any run that is not a pull request's run of test.yml, so a fast or
+# draft workflow never records. It refuses a fork's run unless `--vouched-fork` names
+# that run's head repository.
 #
-# Only pull requests from a branch of this repository: a fork's verdict lines are data
-# its author wrote, and a recorded run is published to everyone who reads the history.
+# A FORK'S RUN IS RECORDED ONLY WHEN THE `trust` JOB VOUCHES FOR IT. A fork's verdict
+# lines are data its author wrote, and a recorded run is published to everyone who reads
+# the history. The fork's own `authorship` and `DCO` results prove nothing here: a fork's
+# pull_request run uses the fork's copy of authorship.yml, and its workflow can post a
+# job named DCO. So `trust` asks again, from base-branch code, through
+# scripts/ci-fork-trust.sh, whose header lists the conditions. The head repository must
+# be on the step's TRUST_FORKS allowlist, checked before any API read. The script runs
+# vaelii/.github's check-authorship.py, at the SHA the default branch's authorship.yml
+# pins, with `--pr` against the pull request's commits and the roster at its base ref.
+# It requires the head commit to be the one the run tested, before and after that check,
+# and it reads the DCO app's own check run on that commit. The pull request must be a
+# draft when it is matched and still a draft after that check. Draft limits which runs
+# are recorded and is not a trust boundary; the allowlist and the authorship check are
+# the trust. A run from a branch of this repository
+# skips `trust`.
+#
+# The roster check reads a commit's author and committer fields and its trailers, not its
+# signatures, and GitHub resolves an author's account from the commit's email, so a
+# forker can commit under a rostered contributor's email. The allowlist names fork
+# repositories, which a commit cannot claim. A fork's recorded run is as trusted as the
+# allowlist and the authorship merge gate together, and the worst a spoofed run can do
+# is reorder greenshift's test selection.
+#
 # The owner test is test.yml's: off in forks and copies of this repository, where the
 # `GREENSHIFT_CI` variable set to `true` opts in.
 #
@@ -56,14 +79,74 @@ env:
   HISTORY_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
 
 jobs:
-  # test.yml's `history`: a read-only token, a fresh store per leg, uploaded as a data
-  # artifact. `actions: read` downloads the pull request run's artifacts.
-  history:
-    name: history
+  # Whether a fork's run is recorded. Read-only, and no code from the pull request: the
+  # checkouts are the default branch's tip and vaelii/.github at authorship.yml's pin.
+  # `vouched` is the fork's full name when scripts/ci-fork-trust.sh vouches, else empty.
+  trust:
+    name: trust
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_repository.full_name != github.repository &&
+      (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      vouched: ${{ steps.vouch.outputs.vouched }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the authorship action pin from authorship.yml
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(sed -n 's|^ *- uses: vaelii/\.github/actions/authorship@\([^ ]*\).*$|\1|p' .github/workflows/authorship.yml)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "::error::authorship.yml does not pin vaelii/.github/actions/authorship to one commit SHA"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: vaelii/.github
+          ref: ${{ steps.pin.outputs.sha }}
+          path: .authorship-action
+          persist-credentials: false
+
+      - name: Vouch for the fork's run
+        id: vouch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TRUST_REPO: ${{ github.repository }}
+          TRUST_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRUST_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          TRUST_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          TRUST_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TRUST_CHECKER: .authorship-action/actions/authorship/check-authorship.py
+          TRUST_FORKS: lain-construct/vaelii
+        run: scripts/ci-fork-trust.sh
+
+  # test.yml's `history`: a read-only token, a fresh store per leg, uploaded as a data
+  # artifact. `actions: read` downloads the pull request run's artifacts. A run from a
+  # branch of this repository goes ahead with `trust` skipped, which is why the condition
+  # holds `!cancelled()`. A fork's run goes ahead only when `trust` vouched for its head
+  # repository.
+  history:
+    name: history
+    needs: trust
+    if: >-
+      github.event.workflow_run.event == 'pull_request' && !cancelled() &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') &&
+      (github.event.workflow_run.head_repository.full_name == github.repository ||
+       (needs.trust.result == 'success' &&
+        needs.trust.outputs.vouched == github.event.workflow_run.head_repository.full_name)) &&
       (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -159,7 +242,7 @@ jobs:
   # shared group it could cancel a push's publish waiting to start.
   history-publish:
     name: history-publish
-    needs: history
+    needs: [trust, history]
     if: ${{ !cancelled() && needs.history.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -203,18 +286,24 @@ jobs:
 
       # A pending-pr ref is keyed by the run id and attempt alone and holds exactly one
       # run, so greenshift 0.12.0 saves one leg per pull request run attempt: the memory
-      # leg, else the disk leg when the memory leg recorded nothing.
+      # leg, else the disk leg when the memory leg recorded nothing. A fork's run passes
+      # `--vouched-fork` with the head repository `trust` vouched for; a run from a
+      # branch of this repository passes none.
       - name: Validate and save as pending history
         if: ${{ steps.artifact.outcome == 'success' }}
         shell: bash
         env:
           GREENSHIFT_HISTORY_TOKEN: ${{ github.token }}
+          VOUCHED: ${{ needs.trust.outputs.vouched }}
         run: |
           set -euo pipefail
+          vouched=()
+          if [[ -n "$VOUCHED" ]]; then vouched=(--vouched-fork "$VOUCHED"); fi
           for db in data/history-memory.sqlite data/history-disk.sqlite; do
             [ -f "$db" ] || continue
             "$RUNNER_TEMP/greenshift" history publish --pending \
               --test-workflow .github/workflows/test.yml \
+              "${vouched[@]}" \
               --remote "$HISTORY_REMOTE" --db "$db"
             break
           done

@@ -344,6 +344,7 @@
   min-context-parents "[[kb c]]",
   min-genls "[[kb t] [kb t context]]",
   mint-rule-kind "[[s]]",
+  negate "[[sentence]]",
   negative? "[[sentex]]",
   open-kb "[[] [opts]]",
   owed-releases "[[kb]]",

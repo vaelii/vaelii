@@ -18,24 +18,27 @@
 
 (defn- setting!
   "Place context `ctx` under CxWell, make `kind` a happening kind and each of `doers`
-  causal there, and return `ctx`."
+  an agent there, and return `ctx`."
   [kb ctx kind doers]
   (v/assert kb (list 'genlCx ctx 'CxWell) 'CxUniverse)
   (v/assert kb (list 'genl kind 'happening) ctx)
-  (doseq [d doers] (v/assert kb (list 'causal d) ctx))
+  (doseq [d doers] (v/assert kb (list 'agent d) ctx))
   ctx)
 
 ;; Each reader answers a boolean, so a failing `is` prints the question and not the KB.
 (tu/deftest-kb may-and-can-are-declared-like-able
   (doseq [p '[able may can]]
     (is (tu/holds-ask (list 'binary_predicate p) 'CxUniverse) (str p " is binary"))
-    (is (tu/holds-ask (list 'arg p 1 'causal) 'CxUniverse) (str p " takes a causal doer first"))
     (is (tu/holds-ask (list 'genlArg p 2 'happening) 'CxUniverse)
         (str p " takes a happening kind second"))
     (is (tu/holds-ask (list 'time_varying_relation p) 'CxUniverse)
         (str p " is time-varying"))
     (is (= 1 (count (v/sentexes-matching kb (list 'comment p '?c) 'CxUniverse)))
-        (str p " carries one comment"))))
+        (str p " carries one comment")))
+  (testing "able takes any causal doer first, and may and can take an agent"
+    (is (tu/holds-ask '(arg able 1 causal) 'CxUniverse))
+    (is (tu/holds-ask '(arg may 1 agent) 'CxUniverse))
+    (is (tu/holds-ask '(arg can 1 agent) 'CxUniverse))))
 
 (tu/deftest-kb ability-and-permission-together-conclude-can
   (tu/with-terms [CxRota kayaking Alice]
@@ -83,3 +86,24 @@
       (v/assert kb (list 'may Bob kayaking) ctx)
       (is (not (tu/holds-ask (list 'can Alice kayaking) ctx)))
       (is (not (tu/holds-ask (list 'can Bob kayaking) ctx))))))
+
+(tu/deftest-kb a-stored-prohibition-beside-an-inherited-may-clashes-in-contradictions
+  ;; `may` carries permission up the kind hierarchy, and a stored prohibition of the
+  ;; general kind is a negating counterpart the contradiction report sees, as `argue`
+  ;; already does.
+  (tu/with-terms [CxRota prohibitsP specific general Alice]
+    (let [ctx (setting! kb CxRota specific [Alice])]
+      (v/assert kb (list 'binary_predicate prohibitsP) 'CxUniverse)
+      (v/assert kb (list 'genl general 'happening) ctx)
+      (v/assert kb (list 'genl specific general) ctx {:strength :monotonic})
+      (v/assert kb (list 'negates prohibitsP 'may) 'CxUniverse)
+      (v/assert kb (list 'may Alice specific) ctx)
+      (v/assert kb (list prohibitsP Alice general) ctx)
+      (testing "the inherited permission is believed"
+        (is (tu/holds-ask (list 'may Alice general) ctx)))
+      (testing "the contradiction report names the inherited permission"
+        (let [r (first (filter #(= :inherited (:kind %)) (v/contradictions kb)))]
+          (is (some? r))
+          (is (= (list 'may Alice general) (:sentence (:inherited r))))))
+      (testing "argue reads the clash too"
+        (is (= :contradiction (:verdict (v/argue kb (list 'may Alice general) ctx))))))))

@@ -8,7 +8,7 @@
 # them:
 #
 #   ui_rule   the browser's framed-region title, set into a rule with the region's
-#             counts at the right:  ── lint ─────────────────── 14 checks · 3 lanes ──
+#             counts at the right:  ── lint ─────────────────── 15 checks · 3 lanes ──
 #   ui_bar    the statusline's gauge: ━━━━━━━━╾────── filled in a colour, the rest in
 #             the edge colour; the rainbow palette fills it with the spectrum, as the
 #             logo's rung is drawn

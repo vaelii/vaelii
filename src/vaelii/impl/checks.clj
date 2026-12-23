@@ -3357,7 +3357,7 @@
         f    (when (sequential? body) (nm/functor body))]
     (when (and (symbol? f) (not= sx/not-functor f)
                (or neg? (not (decide/forced-literal? kb s))))
-      (let [cmp   (if neg? body (list sx/not-functor body))
+      (let [cmp   (sx/negate s)
             args  (vec (nm/args body))
             class (res/holding-class kb)
             ;; a match on `q` entails the complement through `q ⊑ f` (a positive

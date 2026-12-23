@@ -116,7 +116,7 @@
                (sx/ground-term? sentence)
                (tax/has-prop? (reasoning/taxonomy kb) :abducible pred context)
                (nil? (special/inadmissible kb sentence context))
-               (empty? (res/matches-visible kb (list 'not sentence) context)))))))
+               (empty? (res/matches-visible kb (sx/negate sentence) context)))))))
 
 ;; ---- the search -----------------------------------------------------------
 
@@ -126,6 +126,21 @@
   DFS arrival or hash order."
   [sentences]
   (nm/sort-by-content-key nm/print-key compare sentences))
+
+(defn- spec-candidates
+  "The sentences of `sentence`'s granted `genl` specs over the same arguments that
+  `abducible?` admits in `context`.  Empty unless `sentence`'s predicate is ungranted: a
+  dead end on an ungranted predicate can be satisfied by a granted spec predicate the KB
+  relates to it by `genl` edges visible from `context`, at either edge strength."
+  [kb sentence context]
+  (let [pred (when (seq? sentence) (nm/functor sentence))]
+    (when (and (symbol? pred)
+               (not (sx/variable? pred))
+               (not (tax/has-prop? (reasoning/taxonomy kb) :abducible pred context)))
+      (let [tax (reasoning/taxonomy kb)]
+        (->> (disj (tax/specs tax pred context) pred)
+             (map #(sx/canon (cons % (rest sentence))))
+             (filter #(abducible? kb % context)))))))
 
 (defn- attempt
   "One `res/prove` of `goals` in `actx` with `res/*dead-end*` bound —
@@ -137,19 +152,30 @@
     {:solutions sols :dead-ends @ends}))
 
 (defn- triage
-  "Split `dead-ends` into `:candidates` (within `:max-depth` and `abducible?`) and
-  `:refused`, each distinct, in content order, with the already-`minted` removed.
+  "Split `dead-ends` into `:candidates` and `:refused`, each distinct, in content order,
+  with the already-`minted` removed.  A dead end within `:max-depth` is a candidate when
+  `abducible?` admits it, or, on an ungranted predicate, when `abducible?` admits one of
+  its granted `genl` spec sentences; one that yields a spec candidate is not also refused.
 
   Equal `[goal depth]` pairs collapse before the abducibility check: a search reports a
   dead end per arrival, so a subgoal a converging rule graph reaches a thousand times
   would otherwise run the check a thousand times."
   [kb actx {:keys [max-depth]} minted dead-ends]
-  (let [{yes true no false}
-        (group-by (fn [[g depth]] (and (or (nil? max-depth) (<= depth max-depth))
-                                       (abducible? kb g actx)))
-                  (distinct dead-ends))
-        clean (fn [pairs] (->> pairs (map first) (remove minted) distinct in-content-order))]
-    {:candidates (clean yes) :refused (clean no)}))
+  (let [within?  (fn [[_ depth]] (or (nil? max-depth) (<= depth max-depth)))
+        classify (fn [pair]
+                   (let [g (first pair)]
+                     (cond
+                       (not (within? pair))   {:refused g}
+                       (abducible? kb g actx) {:candidates [g]}
+                       :else
+                       (let [specs (spec-candidates kb g actx)]
+                         (if (seq specs)
+                           {:candidates specs}
+                           {:refused g})))))
+        split    (map classify (distinct dead-ends))
+        clean    (fn [sentences] (->> sentences (remove minted) distinct in-content-order))]
+    {:candidates (clean (mapcat :candidates split))
+     :refused    (clean (keep :refused split))}))
 
 (defn- mint
   "Assert one hypothesis in `actx` at `:default` with its provenance, and answer its

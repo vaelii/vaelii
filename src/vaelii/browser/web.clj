@@ -5306,8 +5306,7 @@
                 [(v/find-sentexes kb q)]
                 [(v/sentexes-matching kb q 'CxEverything)
                  (try (vec (take (inc vantage-scan)
-                                 (v/sentexes-matching kb (if (= 'not (first q)) (second q) (list 'not q))
-                                                      'CxEverything)))
+                                 (v/sentexes-matching kb (v/negate q) 'CxEverything)))
                       (catch clojure.lang.ExceptionInfo _ []))])
         taken (mapv #(into [] (take (inc vantage-scan)) %) reads)]
     {:matches (into [] (comp (mapcat #(take vantage-scan %)) (distinct)) taken)

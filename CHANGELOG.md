@@ -126,6 +126,17 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [integrity.md](docs/integrity.md#what-an-unstated-unbounded-kind-finding-means)
   *Migration:* none.
 
+### Breaking: shipped ontology
+
+- **`holdsReadyLatch` is removed.** `CxTra` no longer declares it, and
+  `resources/renames/unreleased.edn` retires it. Whose call a pull request waits on is
+  read from the merge grant: a ready pull request, not yet merged, of a repository where
+  `(able ?x (MergeAccessFn ?repository))` holds waits on ?x.
+  *Migration:* replace a query of `(holdsReadyLatch ?x ?r)` and a draft with
+  `(able ?x (MergeAccessFn ?r))`, `(pullRequestOf ?r ?n ?pr)` and `(ready_pr ?pr)`; a
+  stored `holdsReadyLatch` fact can be retracted.
+  *Breaks:* `holdsReadyLatch`
+
 ### Additive: shipped ontology
 
 - **A conceptual work is temporal.** `CxTra.txt` places `conceptual_work` below
@@ -160,6 +171,68 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [contexts.md](docs/contexts.md#the-context-topology)
   *Migration:* none.
 
+- **`agent` is a causal thing that acts for ends of its own.** `abstract.txt` declares
+  `agent` below `causal`, time-invariant, and places `person`, `organization` and `animal`
+  below it. `person` and `organization` reach `causal` through `agent`, so their direct
+  `genl` edges to `causal` are gone. `(disjoint agent situation)` replaces
+  `(disjoint person situation)`, so an organization is now separated from every situation
+  as well. A thermostat, a plant turning toward the sun and a market are its negative
+  examples: each is goal-directed or causal without ends of its own. `agent` names a
+  kind, not a state, so a person asleep or in a coma is still one. The disjointness audit over the starter reads 46,056
+  pairs, 37,950 disjoint (82.40%) and 3,459 unknown (7.51%).
+  *Migration:* none.
+- **`party` is an agent that can hold rights and obligations.** `abstract.txt` declares
+  `party` below `agent`, time-invariant, and places `person` and `organization` below it,
+  so their direct `genl` edges to `agent` are gone. `owns` takes a `party` first, which
+  states the differentia: an animal or a software agent is an agent and not a party.
+  `person`'s comment says what a person is, a human or a sentient construct standing in
+  social relations, rather than defining a person by agency.
+  *Migration:* none.
+- **Argument positions that hold an acting party take `agent`.** Position 1 of
+  `memberOf`, `custodianOf`, `may`, `can`, `believes`, `agentHasTool` and `agentClaims`
+  declares `agent`, and so does position 2 of `performedBy`. An organization can be a
+  member or a custodian. A permission, a belief, a tool's use, a claim and an
+  intentional initiation each belong to something acting for ends of its own. `able` keeps `causal`,
+  and `can`, declared `(intersection can able may)`, takes `may`'s `agent`. The `CxTra`
+  rule reading `able` from a tool is guarded by `(agent ?agent)` rather than
+  `(causal ?agent)`.
+  *Migration:* none.
+- **`doneBy` and `runsOn` take a `causal` second argument.** A doer brings a happening
+  about, so it is a cause, whether a person, a machine or a storm; a host does the
+  executing, whether a computer or running software. Both positions declared
+  `thing`. [oe-defenses.md](docs/oe-defenses.md) states the doer's defence over `causal`.
+  *Migration:* none.
+- **A perceiver is `causal`.** Position 1 of `perceives`, `sees`, `seeImage` and
+  `watchVideo` declares `causal` instead of `thing`: an acausal thing perceives nothing,
+  and `agent` admits organizations, which have no senses.
+  *Migration:* none.
+- **`software_agent` is running software that acts for ends of its own.** `CxTra`
+  declares `(intersection software_agent agent running_software)`, time-invariant. A
+  repair program that wants a failing build green is one; a cron job and a webhook are
+  not.
+  *Migration:* none.
+- **A registered koinii participant is an `agent`.** `CxRegistry` places
+  `registered_agent` below `agent` instead of `thing`, so a registered id reads `agent`
+  and `causal` where `CxRegistry` is seen, and takes `agent`'s separations from
+  `situation`, `substance` and, by default, `plant`.
+  *Migration:* none.
+- **`agent` is disjoint from `substance`, and from `plant` by default.**
+  `(disjoint agent substance)` is monotonic: a creature made of gas or of liquid metal is
+  an individual made of that stuff, not a portion of it. `(disjoint agent plant)` is a
+  default in CxUniverse, because Groot in *Guardians of the Galaxy* is a tree that acts for
+  ends of his own, and `CxRealWorld` restates it monotonic, as it does
+  `(disjoint animal vehicle)`. The two close 16 unknown pairs each for `agent` and
+  `person`: `substance` and its nine specs, `plant` and its five.
+  *Migration:* none.
+- **`agent` is disjoint by default from `vehicle`, `building`, `container`, `furniture`
+  and `clothing`.** Fiction has a member of each pair (KITT, the Casita in *Encanto*, the
+  Luggage, the enchanted furniture in *Beauty and the Beast*, the Sorting Hat), so each is
+  a default in CxUniverse and `CxRealWorld` restates it monotonic. An animal is an agent,
+  so a fiction that holds an animal that is also a vehicle, like the Catbus, now denies
+  `(disjoint agent vehicle)` as well as `(disjoint animal vehicle)`.
+  *Migration:* a fiction that states an animal or person is also one of these five kinds
+  denies the `agent` pair too.
+
 ### Additive: inference
 
 - **The membership-fluent audit reports a moment where one subject holds two types a
@@ -177,6 +250,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#189](https://github.com/vaelii/vaelii/issues/189))
   [time.md](docs/time.md#membership-fluents)
   *Migration:* none.
+
+- **`vaelii.core/negate` flips a literal.** It returns `(not P)` for `P` and `P` for
+  `(not P)`, canonicalized to a list with interned symbols. It takes a sentence, not a
+  sentex.
+  ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
 
 ### Fix: browser
 
@@ -221,6 +299,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Fix: inference
 
+- **A stored claim against an inherited claim of a negating predicate is reported.**
+  `inherit/negating-claims` pairs a stored positive claim with a preserved claim of a
+  predicate a `negates` declaration sets against it, reached at the same argument list;
+  `inherit/negates-support-handles` adds the declaration and the `genl` climbs to the
+  nogood. `contradictions` and `conflicts` now report the clash that `argue` already
+  answered, and `why` names the inherited claim and its reading.
+  [inherit.md](docs/inherit.md)
+  *Migration:* none.
+
 - **A result type of a structural application answers only where the value exists.** A
   `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible
   existence factors at the query context's time when `k` is existence-bounded there. The
@@ -234,6 +321,30 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
   *Migration:* none.
 
+- **`argue` checks the positive claim when asked about its denial.** With only
+  `(hungry Muffet)` asserted, asking about `(not (hungry Muffet))` answers `:false`
+  rather than `:unknown`. The opposing query and the comparison of proof strengths use
+  the same opposite literal.
+  ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
+
+- **`argue` on the denial of a defeated sentence answers `:true` and cites the defeat.**
+  When neither side is provable and the placed defeats of `(negate asent)` are in force at
+  the argued context, the verdict is `:true`. `:for-why` is then a why graph rooted at
+  `asent`, not a premise, whose support entries name each defeat's winners and grounds.
+  ([#352](https://github.com/vaelii/vaelii/issues/352))
+  [nmtms.md](docs/nmtms.md#observation-beats-expectation), [api.md](docs/api.md)
+  *Migration:* none.
+
+- **`abduce` offers the granted `genl` specs of an ungranted dead end.** A dead end on a
+  predicate no `abducible_predicate` grants also proposes, as candidates, the sentences
+  of its granted `genl` specs over the same arguments, at either edge strength. A spec
+  sentence is a candidate only when `abducible?` admits it in the scratch context, and
+  the dead end is not also listed in `:refused`; a dead end with no such candidate stays
+  refused.
+  ([#342](https://github.com/vaelii/vaelii/issues/342))
+  [abduction.md](docs/abduction.md#the-loop)
+  *Migration:* none.
+
 ### Fix: integrity
 
 - **`kb-integrity`'s `:undeclared-term` check reads a context by its spelling.** A `Cx…`
@@ -243,6 +354,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   used constant outside `cx/` and `nat/` with no stated membership is still reported.
   ([#326](https://github.com/vaelii/vaelii/issues/326))
   [integrity.md](docs/integrity.md#what-an-undeclared-term-finding-means)
+  *Migration:* none.
+
+### Fix: core
+
+- **`why-not` of a sentence reads the context it is asked about.** `(why-not kb sentence
+  context)` reported `:believed? true` for a sentex stored in a context `context` inherits
+  from when an `except` or a placed `defeat` hid it at `context`, while `ask?` and
+  `believed?` answered false there. It now reads belief at `context` and answers
+  `:excepted` or `:defeated`; `:context` still names the context that stores the sentex.
+  [api.md](docs/api.md#contract-notes-why-not)
   *Migration:* none.
 
 ### Internal: tooling

@@ -122,7 +122,8 @@
                                    c)))
         cs     (into [] (mapcat #(concat (keep (fn [f] (f kb sen %))
                                                [inherit/clashing-claim inherit/converse-claim])
-                                         (when sep? (inherit/separated-claims kb sen %))))
+                                         (when sep? (inherit/separated-claims kb sen %))
+                                         (inherit/negating-claims kb sen %)))
                      askers)]
     (when (or (seq cs) (seq denial))
       {:pred     (nm/functor (kb/body-under-not sen))
@@ -267,6 +268,7 @@
         tax    (reasoning/taxonomy kb)
         extent (memoize #(reads/as-stored-with-functor (:index kb) %))
         preds  (into #{} (map first) pairs)
+        negating (inherit/negating-predicates kb preds)
         ;; a functor whose channels read no argument answers once per call
         by-f   (memoize #(inherit/moved-channels kb (list %) pairs any?))
         ;; preserved along a relation above `genl`, which `inherit/edge-reach` does not read
@@ -299,6 +301,8 @@
                          ;; a `genl` edge between predicates makes one's claims the other's, and
                          ;; carries a mark over to a sub-predicate (`tax/props-over`)
                          whole (cond-> (into whole (remove #(contains? cross %)) other)
+                                 edge?
+                                 (into negating)
                                  edge?
                                  (into (filter preds) (mapcat #(tax/genls-global tax %) (nm/args body)))
                                  ends
@@ -434,12 +438,14 @@
         kept    (if fresh? {} (persistent! (reduce dissoc! (transient entries) dropped)))
         idx     (:index kb)
         preds   (into #{} (map first) pairs)
+        negating (inherit/negating-predicates kb preds)
         ;; the whole store's claims are the preserved predicates' stored extents and the
         ;; memberships those can deny, read off the index rather than off a record per
         ;; region handle
         ask     (-> (set dropped)
                     (into (if whole?
                             (concat (mapcat #(reads/as-stored-with-functor idx %) preds)
+                                    (mapcat #(reads/as-stored-with-functor idx %) negating)
                                     (separated-reach kb preds))
                             handles))
                     (into reached)
@@ -457,6 +463,7 @@
                                   (when (jtms/in? tms h)
                                     (when-let [s (p/get-sentex recs h)]
                                       (when (or (contains? preds (nm/functor (kb/body-under-not (:sentence s))))
+                                                (contains? negating (nm/functor (kb/body-under-not (:sentence s))))
                                                 (separated-membership? kb (:sentence s)))
                                         (when-let [e (preserving-entry kb s)] [h e]))))))
                           ;; sorted so the queries run in a reproducible order
