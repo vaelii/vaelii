@@ -40,6 +40,9 @@
 #                 the per-file budget in scripts/doc-size-baseline.txt
 #   - perf-owed   scripts/test_perf_owed.py, the tests of the selector behind
 #                 `lein perf --owed` and `lein gate`'s perf owed lines
+#   - fork-trust  scripts/test_ci_fork_trust.py, the tests of the script behind
+#                 history-pr.yml's `trust` job, against the authorship checker that
+#                 CI_FORK_TRUST_CHECKER names.  Skipped locally without it; fails on CI
 #
 #   lein lint               # the clean report
 #   VERBOSE=1 lein lint     # also dump each check's full output, pass or fail
@@ -141,6 +144,8 @@ summary() {
                 scope="$(grep -oE '[0-9]+ files' <<<"$t")"; verdict="at budget"
                 note="$(awk '{ print $1 " docstring + " $5 " comment lines" }' <<<"$t")" ;;
     perf-owed)  scope="$(grep -oE '^Ran [0-9]+ tests' "$o" | sed 's/^Ran //')"; verdict="pass" ;;
+    fork-trust) scope="$(grep -oE '^Ran [0-9]+ tests' "$o" | sed 's/^Ran //')"; verdict="pass"
+                if grep -q '^fork-trust: skipped' "$o"; then scope="no checker"; verdict="skipped"; fi ;;
   esac
   printf '%s\t%s\t%s\n' "$scope" "$verdict" "$note"
 }
@@ -150,7 +155,7 @@ summary() {
 row_text() {
   local scope verdict note col="$U_OK"
   IFS=$'\t' read -r scope verdict note < <(summary "$1" "$2")
-  [[ "$verdict" == "at budget" ]] && col="$U_INK"
+  [[ "$verdict" == "at budget" || "$verdict" == "skipped" ]] && col="$U_INK"
   printf '%s %s·%s %s%s%s' "$(ui_nums "$(ui_pad "$scope" 18)")" "$U_MUTED" "$U_OFF" "$col" "$verdict" "$U_OFF"
   [[ -n "$note" ]] && printf ' %s·%s %s' "$U_MUTED" "$U_OFF" "$(ui_nums "$note")"
   return 0
@@ -346,7 +351,7 @@ kondo_version_note() {
 #
 #   A  cljfmt, reflect, shellcheck                  ~53s
 #   B  kondo, unused                                ~57s
-#   C  the other nine                               ~55s
+#   C  the other ten                                ~55s
 #
 # Wall clock is the longest lane's, where a serial run's was the sum.  A lane that
 # outgrows the other two is the signal to rebalance.
@@ -376,6 +381,23 @@ prose_check() {
   return "$rc"
 }
 
+# The fork-trust row needs vaelii/.github's check-authorship.py, which lint.yml checks out
+# at the commit SHA authorship.yml names.  A local run without CI_FORK_TRUST_CHECKER skips
+# the row and says how to supply the checker.  On CI an unset CI_FORK_TRUST_CHECKER fails
+# the row, so a missing checkout cannot pass as a skip.
+# shellcheck disable=SC2317,SC2329  # invoked through check's "$@"
+fork_trust_check() {
+  if [[ -n "${CI_FORK_TRUST_CHECKER:-}" ]]; then
+    python3 scripts/test_ci_fork_trust.py
+    return
+  fi
+  if [[ -n "${CI:-}" ]]; then
+    echo "fork-trust: CI_FORK_TRUST_CHECKER is unset on CI, so lint.yml's vaelii/.github checkout is missing"
+    return 1
+  fi
+  echo "fork-trust: skipped; set CI_FORK_TRUST_CHECKER to a copy of vaelii/.github's actions/authorship/check-authorship.py"
+}
+
 lane_c() {
   check glossary   -- bash scripts/lint-glossary.sh
   check versions   -- bash scripts/lint-versions.sh
@@ -386,12 +408,14 @@ lane_c() {
   check derived    -- python3 scripts/check-derived-state.py
   check doc-size   -- python3 scripts/check-doc-size.py
   check perf-owed  -- python3 scripts/test_perf_owed.py
+  check fork-trust -- fork_trust_check
 }
 
 # Every check `report` waits for.  Checks it first sees in the same poll print in
 # this order.
 readonly -a CHECKS=(glossary versions links drift conflicts
-                    kondo cljfmt shellcheck reflect unused prose derived doc-size perf-owed)
+                    kondo cljfmt shellcheck reflect unused prose derived doc-size perf-owed
+                    fork-trust)
 
 lint_run() {
   emit "$(ui_rule "$COLS" lint "${#CHECKS[@]} checks · 3 lanes · $(revision_brief)")"
