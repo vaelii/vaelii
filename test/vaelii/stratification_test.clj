@@ -184,6 +184,86 @@
                                   (list path '?x '?z))
                   CxRec))))
 
+(defn- refusal
+  "The :type assert throws for `sentence` in `context`, or :stored when assert stores it."
+  [kb sentence context]
+  (tu/refusal-type #(v/assert kb sentence context) :stored))
+
+(defn- reflexive-reader
+  "A rule concluding `(concluded ?x ?y)` where `(base ?x ?y)` holds and `(read ?x ?y)`
+  is unknown.  `(reflexive read)` answers `(read a b)` where `a` and `b` name one
+  equality class, so the rule reads the stored merges (docs/exceptions.md, \"The
+  graph\")."
+  [base read concluded]
+  (vr/rule-sentence [(list base '?x '?y) (list 'unknown (list read '?x '?y))]
+                    (list concluded '?x '?y)))
+
+(defn- equality-rule
+  "A rule concluding `(equality ?x ?y)` from `(from ?x ?y)`, forward-only or
+  backward-only."
+  [from equality direction]
+  (list (if (= :backward direction) 'set/backwardRule 'set/forwardRule)
+        (list 'implies (list from '?x '?y) (list equality '?x '?y))))
+
+(tu/deftest-kb a-rule-concluding-an-equality-closes-a-cycle-through-a-reflexive-read
+  (doseq [order [:reader-first :equality-first]]
+    (tu/with-terms [baseP nearP qP CxRefl]
+      (v/assert kb (list 'reflexive nearP) CxRefl)
+      (let [reader (reflexive-reader baseP nearP qP)
+            merge  (equality-rule qP 'equals :forward)
+            [a b]  (if (= :reader-first order) [reader merge] [merge reader])]
+        (testing "a merge of what the reader concludes can make the reader's unknown fail"
+          (is (= :stored (refusal kb a CxRefl)) (str order))
+          (is (= :not-stratified (refusal kb b CxRefl)) (str order)))))))
+
+(tu/deftest-kb a-reflexive-read-reaches-every-predicate-above-the-reflexive-one
+  (tu/with-terms [baseP nearP looseP qP CxRefl]
+    (v/assert kb (list 'reflexive nearP) CxRefl)
+    (v/assert kb (list 'genl nearP looseP) CxRefl)
+    (testing "looseP holds the reflexive pairs of nearP through the genl edge"
+      (is (= :stored (refusal kb (reflexive-reader baseP looseP qP) CxRefl)))
+      (is (= :not-stratified (refusal kb (equality-rule qP 'sameAs :forward) CxRefl))))))
+
+(tu/deftest-kb without-the-reflexive-declaration-the-same-two-rules-are-stratified
+  (tu/with-terms [baseP nearP qP CxRefl]
+    (is (= :stored (refusal kb (reflexive-reader baseP nearP qP) CxRefl)))
+    (is (= :stored (refusal kb (equality-rule qP 'equals :forward) CxRefl)))))
+
+(tu/deftest-kb a-backward-only-equality-rule-closes-no-cycle-through-a-reflexive-read
+  (doseq [order [:reader-first :equality-first]]
+    (tu/with-terms [baseP nearP qP CxRefl]
+      (v/assert kb (list 'reflexive nearP) CxRefl)
+      (let [reader (reflexive-reader baseP nearP qP)
+            merge  (equality-rule qP 'equals :backward)
+            [a b]  (if (= :reader-first order) [reader merge] [merge reader])]
+        (testing "the reflexive prover reads stored merges, and a backward-only rule stores none"
+          (is (= [:stored :stored] [(refusal kb a CxRefl) (refusal kb b CxRefl)])
+              (str order)))))))
+
+(tu/deftest-kb a-backward-only-equality-rule-does-not-hide-a-forward-one
+  (doseq [backward-wide? [false true]]
+    (tu/with-terms [baseP nearP qP mP wP CxRefl]
+      (v/assert kb (list 'reflexive nearP) CxRefl)
+      (let [narrow (list 'implies (list mP '?x '?y) (list 'equals '?x '?y))
+            wide   (list 'implies (list 'and (list mP '?x '?y) (list wP '?x '?y))
+                         (list 'equals '?x '?y))
+            [bw fw] (if backward-wide? [wide narrow] [narrow wide])]
+        (v/assert kb (list 'set/backwardRule bw) CxRefl)
+        (v/assert kb (list 'set/forwardRule fw) CxRefl)
+        (v/assert kb (reflexive-reader baseP nearP qP) CxRefl)
+        (testing "each spelling puts a different one of the two equality rules first"
+          (is (= :not-stratified
+                 (refusal kb (vr/rule-sentence [(list qP '?x '?y)] (list mP '?x '?y)) CxRefl))
+              (str "backward-wide? " backward-wide?)))))))
+
+(tu/deftest-kb a-genl-edge-under-an-equality-relation-closes-a-cycle-through-a-reflexive-read
+  (tu/with-terms [baseP nearP qP zSame CxRefl]
+    (v/assert kb (list 'reflexive nearP) CxRefl)
+    (is (= :stored (refusal kb (reflexive-reader baseP nearP qP) CxRefl)))
+    (is (= :stored (refusal kb (equality-rule qP zSame :forward) CxRefl)))
+    (testing "the edge makes every zSame conclusion a merge"
+      (is (= :not-stratified (refusal kb (list 'genl zSame 'sameAs) CxRefl))))))
+
 ;; ---- a refused rule stores nothing ---------------------------------------
 
 (tu/deftest-kb a-refused-rule-leaves-no-partial-state

@@ -166,6 +166,19 @@
   (testing "the refused rule stores nothing, and the stretch is counted as before"
     (is (for-days? 10))))
 
+(tu/deftest-kb an-equality-derived-from-a-stretch-is-refused
+  ;; holdsSinceThrough negates instantAtOrBefore, which is reflexive, and a stored merge
+  ;; of two moments makes instantAtOrBefore true of them
+  (lamp-kb! kb)
+  (doseq [stretch '[(holdsSinceThrough ?run ?since ?watermark)
+                    (holdsSince ?run ?since)
+                    (holdsFor ?run ?duration)]]
+    (is (= :not-stratified
+           (refusal kb (list 'set/forwardRule
+                             (list 'implies stretch '(equals ?run LampMarkExample)))
+                    record))
+        (pr-str stretch))))
+
 (tu/deftest-kb a-terminator-derived-from-independent-facts-counts
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])

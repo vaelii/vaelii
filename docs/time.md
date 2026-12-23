@@ -1048,9 +1048,12 @@ the stretch reaches. A lamp on from 1 January and off on 7 January, with waterma
 (`holds_since_test/a-stretch-is-measured-to-the-watermark-that-proves-it`).
 
 The rules depend negatively on `happens`, `terminates`, `instantBefore` and
-`instantAtOrBefore`, and through `instantAtOrBefore`'s `genl` edge on `instantNotAfter`. A rule concluding `terminates` from `holdsSince`, `holdsFor` or
-`holdsSinceThrough` closes a cycle through negation, and `assert` refuses it as
-`:not-stratified`.
+`instantAtOrBefore`. Through `instantAtOrBefore`'s `genl` edge they depend negatively on
+`instantNotAfter`, and through its `reflexive` declaration on `equals`
+([exceptions.md](exceptions.md#the-graph)). A rule concluding `terminates`, or a forward
+rule concluding `equals`, from `holdsSince`, `holdsFor` or `holdsSinceThrough` closes a
+cycle through negation, and `assert` refuses it as `:not-stratified`
+(`holds_since_test/an-equality-derived-from-a-stretch-is-refused`).
 
 With the cost planner on, the three rules answer nothing. The planner answers no rows for
 a join of a stored literal and a prover-answered literal that reads the stored literal's

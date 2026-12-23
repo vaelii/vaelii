@@ -114,6 +114,23 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `:arity :unbounded`.
   *Breaks:* `:missing-arg`
 
+### Refusal: inference
+
+- **A rule concluding an equality closes a cycle through a reflexive read.** `(reflexive R)`
+  answers `(R a b)` where `a` and `b` name one equality class, so a stored merge adds to
+  the extent of `R` and of every predicate above it. The stratification check read no
+  `reflexive` mark, so a rule negating `R` and a forward rule concluding `equals` from
+  what the first concludes were both stored. A merge the second rule stored then withdrew
+  the first rule's conclusion, and belief depended on arrival order. Each such rule set is
+  now refused `:not-stratified` in every arrival order, and so is a `genl` edge that puts
+  a concluded predicate under an equality relation. A `set/backwardRule` concluding an
+  equality stores no merge and closes no such cycle.
+  [exceptions.md](docs/exceptions.md#the-graph)
+  *Migration:* break the cycle, or conclude the equality with a `set/backwardRule` where
+  no stored merge is meant.
+  *Breaks:* a forward rule concluding `equals`, `sameAs` or `rewriteOf` from a rule that
+  negates a `reflexive` predicate
+
 ### Additive: integrity
 
 - **The `:unstated-unbounded-kind` pass names an unbounded relation's missing kind

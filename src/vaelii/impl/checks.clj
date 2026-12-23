@@ -6323,8 +6323,11 @@
   "The handles the cycle `cycle` (a `wff/negation-cycle` path) rests on, read over `tax`.
   These are each stored rule on it, each `exceptWhen` meta-sentex naming one, every
   supporter of the `genl` edges of one path per climb, and every closed-extent grant on a
-  predicate one of its negative edges reads.  The cycle holds while each of these is stored and believed,
-  so only a removal or a belief move of one can open it."
+  predicate one of its negative edges reads.  A climb from an equality relation with no
+  `genl` path reads through `reflexive` marks (`wff/merge-reached`), read unscoped as the
+  graph reads them, and adds their supporters and their `genl` paths'.  The cycle holds
+  while each of these is stored and believed, so only a removal or a belief move of one
+  can open it."
   [kb tax cycle]
   (let [{:keys [rules climbs negatives]} (meta cycle)
         rhs (filterv integer? rules)]
@@ -6332,6 +6335,17 @@
         (into (comp (mapcat #(provers/stored-exception-metas kb %)) (map :id)) rhs)
         (into (comp (mapcat (fn [[c g]] (tax/genl-path-edges tax c g)))
                     (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b]))))
+                    (filter integer?))
+              climbs)
+        (into (comp (mapcat (fn [[c g]]
+                              (when (empty? (tax/genl-path-edges tax c g))
+                                (for [r (nm/sort-by-content-key identity (tax/props tax :reflexive))
+                                      :when (contains? (tax/genls-global tax r) g)]
+                                  [r g]))))
+                    (mapcat (fn [[r g]]
+                              (concat (tax/prop-supporters tax :reflexive r)
+                                      (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b])))
+                                              (tax/genl-path-edges tax r g)))))
                     (filter integer?))
               climbs)
         (into (comp (mapcat (fn [g] (concat (tax/prop-supporters tax :closed-extent g)
