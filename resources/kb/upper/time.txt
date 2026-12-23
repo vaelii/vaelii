@@ -496,8 +496,8 @@
 (arg instantNotAfter 2 time_point)
 
 (comment instantAtOrBefore
-         "(instantAtOrBefore ?instant1 ?instant2) means that ?instant1 falls at or before ?instant2, the same moment or an earlier one. An instantBefore, instantNotAfter or instantEqual fact over the two moments makes instantAtOrBefore hold of them through a genl edge. Two terms in one equality class make instantAtOrBefore hold of them through instantAtOrBefore's reflexive declaration.")
-(implementationNote instantAtOrBefore "The default registry answers instantAtOrBefore from its genl edges and from its reflexive and transitive declarations. An unknown query expands no rule, so the default registry is what answers instantAtOrBefore inside one (docs/naf.md). The default registry answers instantNotAfter only where an instantNotAfter fact is stated, and the :point reasoner answers instantNotAfter from the whole order.")
+         "(instantAtOrBefore ?instant1 ?instant2) means that ?instant1 falls at or before ?instant2, the same moment or an earlier one: instantBefore, instantNotAfter or instantEqual of the two moments, or one term for both.")
+(implementationNote instantAtOrBefore "The default registry answers instantAtOrBefore from its genl edges from instantBefore, instantNotAfter and instantEqual, from its reflexive declaration, which holds of two terms in one equality class, and from its transitive declaration. An unknown query expands no rule, so the default registry is what answers instantAtOrBefore inside one (docs/naf.md). The default registry answers instantNotAfter only where an instantNotAfter fact is stated, and the :point reasoner answers instantNotAfter from the whole order.")
 (set/monotonic (instance_relation_predicate instantAtOrBefore))
 (set/monotonic (eternal_predicate instantAtOrBefore))
 (set/monotonic (reflexive instantAtOrBefore))
