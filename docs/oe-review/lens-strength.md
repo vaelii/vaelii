@@ -122,7 +122,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L304–315.
 
 ### P50: kinds in arg constraints
 
-Source: vaelii develop `docs/oe-principles.md` L245–252.
+Source: vaelii develop `docs/oe-principles.md` L277–284.
 
 > *An arg constraint names a kind; a capacity that comes and goes is a time-varying fact*
 >

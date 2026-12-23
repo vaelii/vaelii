@@ -36,7 +36,7 @@ Rule R12:
 
 ### P34: truth, not provability
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L301–304.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L319–322.
 
 > *Whether a sentence is true doesn't depend on how the engine proves it*
 >
@@ -94,7 +94,7 @@ Rule R3:
 
 ### P52: steps don't prove the goal
 
-Source: vaelii develop `docs/oe-principles.md` L103–109.
+Source: vaelii develop `docs/oe-principles.md` L133–139.
 
 > *Don't promote a plan decomposition to a truth condition without warrant*
 >
@@ -106,7 +106,7 @@ Source: vaelii develop `docs/oe-principles.md` L103–109.
 
 ### P53: falsify the antecedent
 
-Source: vaelii develop `docs/oe-principles.md` L45–53.
+Source: vaelii develop `docs/oe-principles.md` L55–63.
 
 > *Fix a cause by making its condition false, not by retracting a true rule*
 >
@@ -120,7 +120,7 @@ Source: vaelii develop `docs/oe-principles.md` L45–53.
 
 ### P54: avoid unknown
 
-Source: vaelii develop `docs/oe-principles.md` L313–329; rules R14 and R18 ([README.md](README.md#rules)).
+Source: vaelii develop `docs/oe-principles.md` L331–347; rules R14 and R18 ([README.md](README.md#rules)).
 
 > *State the positive fact where the data is complete, rather than conclude from an `unknown`*
 >

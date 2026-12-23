@@ -26,7 +26,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L85–93.
 
 ### P18: no silent side effects
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L187–198; rule R6 ([README.md](README.md#rules)).
+Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L203–214; rule R6 ([README.md](README.md#rules)).
 
 > *Make an edit's consequences explicit*
 >
@@ -80,7 +80,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L352–357.
 
 ### P51: one relation, one kind of fact
 
-Source: vaelii develop `docs/oe-principles.md` L95–101.
+Source: vaelii develop `docs/oe-principles.md` L125–131.
 
 > *A relation's comment and its uses state the same kind of fact*
 >
