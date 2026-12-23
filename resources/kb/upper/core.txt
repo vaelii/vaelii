@@ -1264,6 +1264,7 @@
 (ontology_predicate genlCx)
 (ontology_predicate orthogonalMetatypes)
 (ontology_predicate partitionedByType)
+(ontology_predicate separatedByType)
 (ontology_predicate negates)
 (not (ontology_predicate temporallyDisjoint))
 (not (ontology_predicate minCommonGenl))
@@ -1646,6 +1647,12 @@
 (unary_predicate disjoint_metatype)
 (set/monotonic (time_agnostic_relation disjoint_metatype))
 (not (eternal_predicate disjoint_metatype))
+;; The definition the comment states, as an inert rule: two different members of the
+;; metatype are disjoint.  Neither engine runs it.  The disjointness test consults the
+;; member set and stores no (disjoint …) sentex per pair, so a forward copy would write out
+;; the quadratic clique the mark exists to avoid (taxonomy/mark-disjoint-metatype).
+(set/inertRule (implies (and (disjoint_metatype ?metatype) (?metatype ?type1) (?metatype ?type2) (different ?type1 ?type2))
+                        (disjoint ?type1 ?type2)))
 
 (comment orthogonal
          "(orthogonal ?type1 ?type2) means three things together: the two types are not disjoint, ?type1 is not a genl of ?type2, and ?type2 is not a genl of ?type1. It does not say that anything is an instance of both, and it exempts the pair from no separation. The declared spelling of the :orthogonal subsumption status, which otherwise needs a shared instance as its witness; the declaration names no such instance and derives none. Symmetric, so the two spellings of one pair store as one sentex. A separation of the pair the reader sees, through a disjoint, a partition or separating declaration, a disjoint_metatype or a sibling_disjoint parent over the two or over a supertype of each, contradicts the declaration, and so do a genl edge between the two in either direction and the one type named twice. siblingDisjointException is a genl of it, so an exception answers (orthogonal ?type1 ?type2) too.")
@@ -3895,17 +3902,34 @@
 (not (eternal_predicate partitionedByType))
 (arg partitionedByType 1 unary_predicate)
 (arg partitionedByType 2 at_least_metatype)
-;; A generator generates the strict membership rule placing each member under the whole.  It
-;; skips a thing whole: thing is a genl of every type, so the edge would say nothing, as
-;; (typeGenl empty thing) says nothing.  The separation half concludes the clique mark
-;; rather than a disjoint per pair: one mark separates every pair of members, where a pair
-;; rule stores one disjoint per pair and needs (different ?part1 ?part2).
-(implies (and (partitionedByType ?whole ?classifier) (different ?whole thing))
-         (set/forwardRule (implies (?classifier ?part) (genl ?part ?whole))))
-(set/forwardRule (implies (partitionedByType ?whole ?classifier) (disjoint_metatype ?classifier)))
 (implementationNote partitionedByType "No rule draws the coverage half, so a partition stated beside each fact carries it. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
 (implementationNote partitionedByType "The genl rule skips a thing whole. With (partitionedByType thing temporality_type) deriving (genl atemporal thing) beside the partition, a text export reloaded in content order holds fewer argAndRestGenl justifications of that edge than the KB loaded in authored order: https://github.com/vaelii/vaelii/issues/173")
 (termsRelated partition partitionedByType)
+(comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no two members share an instance. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing. partitionedByType adds the coverage half. separating states the same separation over a named part list rather than over a classifier's members.")
+(positiveExampleComment separatedByType "plant_class under plant: an oak is never a rose, and a fern, of no plant class, violates nothing")
+(negativeExampleComment separatedByType "a classifier of social roles under person: one person can be an employee and a parent at once")
+(binary_predicate separatedByType)
+(set/monotonic (time_agnostic_relation separatedByType))
+(not (eternal_predicate separatedByType))
+(arg separatedByType 1 unary_predicate)
+(arg separatedByType 2 at_least_metatype)
+;; A partition of a whole by a classifier is a separation of it by the same classifier, so
+;; partitionedByType is a sub-relation.  The two rules below read a partitionedByType fact
+;; through the edge, so they are stated once, on the weaker relation.  Nothing runs the
+;; other way: a separation with no coverage is no partition.
+(set/monotonic (genl partitionedByType separatedByType))
+;; The two rules state the definition.  A generator generates the strict membership rule
+;; placing each member under the whole.  It skips a thing whole: thing is a genl of every
+;; type, so the edge would say nothing, as (typeGenl empty thing) says nothing.  The
+;; separation concludes the clique mark rather than a disjoint per pair: one mark separates
+;; every pair of members, where a pair rule stores one disjoint per pair and needs
+;; (different ?part1 ?part2).  The mark's own definition is the inert rule under
+;; disjoint_metatype.
+(implies (and (separatedByType ?whole ?classifier) (different ?whole thing))
+         (set/forwardRule (implies (?classifier ?part) (genl ?part ?whole))))
+(set/forwardRule (implies (separatedByType ?whole ?classifier) (disjoint_metatype ?classifier)))
+(termsRelated separating separatedByType)
+(termsRelated partitionedByType separatedByType)
 (unary_predicate type)
 (at_least_metatype disjoint_metatype)
 ;; Stated rather than left to (arg typeGenl 1 at_least_metatype) to mint, so the typeGenl

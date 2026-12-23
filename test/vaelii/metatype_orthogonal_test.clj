@@ -163,6 +163,114 @@
     (doseq [a members, b members :when (neg? (compare a b))]
       (is (true? (v/disjoint? kb a b ctx)) (str a " and " b " are disjoint")))))
 
+;; ---- separatedByType and the disjoint_metatype definition ------------------
+
+(defn- clashes-naming
+  "The contradictions and conflicts the last settle left whose sides name one of `terms`."
+  [kb terms]
+  (filter (fn [c] (some #(some terms (flatten (seq (:sentence %)))) (:sides c)))
+          (concat (v/contradictions kb) (v/conflicts kb))))
+
+(defn- separated-by-type-setup!
+  "Place types A and B under whole C, make them the two members of a metatype, and state
+  `rel` (separatedByType or partitionedByType) of C and the metatype."
+  [kb rel C classifier A B]
+  (v/assert kb (list 'genl C 'tangible) 'CxUniverse)
+  (v/assert kb (list 'metatype classifier) 'CxUniverse)
+  (v/assert kb (list classifier A) 'CxUniverse)
+  (v/assert kb (list classifier B) 'CxUniverse)
+  (v/assert kb (list rel C classifier) 'CxUniverse))
+
+(tu/deftest-kb the-disjoint-metatype-definition-is-an-inert-rule
+  (let [h (v/handle-of kb '(set/inertRule
+                            (implies (and (disjoint_metatype ?metatype) (?metatype ?type1)
+                                          (?metatype ?type2) (different ?type1 ?type2))
+                                     (disjoint ?type1 ?type2)))
+                       'CxUniverse)]
+    (is (some? h) "core.txt states the definition")
+    (when h
+      (is (v/believed? kb h))
+      (is (= #{} (:engines (v/sentex kb h))) "and neither engine runs it")))
+  (tu/with-terms [hue_kind red blue]
+    (v/assert kb (list 'genl red 'tangible) 'CxUniverse)
+    (v/assert kb (list 'genl blue 'tangible) 'CxUniverse)
+    (v/assert kb (list 'metatype hue_kind) 'CxUniverse)
+    (v/assert kb (list hue_kind red) 'CxUniverse)
+    (v/assert kb (list hue_kind blue) 'CxUniverse)
+    (v/assert kb (list 'disjoint_metatype hue_kind) 'CxUniverse)
+    (is (true? (v/disjoint? kb red blue 'CxUniverse)) "the clique is consulted")
+    (is (empty? (concat (v/sentexes-matching kb (list 'disjoint red blue) '?ctx)
+                        (v/sentexes-matching kb (list 'disjoint blue red) '?ctx)))
+        "and the inert rule writes no disjoint per pair")))
+
+(tu/deftest-kb the-separated-by-type-definition-is-two-running-rules
+  (doseq [rule ['(implies (and (separatedByType ?whole ?classifier) (different ?whole thing))
+                          (set/forwardRule (implies (?classifier ?part) (genl ?part ?whole))))
+                '(set/forwardRule (implies (separatedByType ?whole ?classifier)
+                                           (disjoint_metatype ?classifier)))]]
+    (let [h (v/handle-of kb rule 'CxUniverse)]
+      (is (some? h) (str "core.txt states " (pr-str rule)))
+      (when h
+        (is (v/believed? kb h))
+        (is (seq (:engines (v/sentex kb h))) "and the rule runs"))))
+  (is (not (v/handle-of kb '(set/forwardRule (implies (partitionedByType ?whole ?classifier)
+                                                      (disjoint_metatype ?classifier)))
+                        'CxUniverse))
+      "partitionedByType states no copy of the rule; it reads the separatedByType one"))
+
+(tu/deftest-kb a-classifier-separating-a-whole-places-and-separates-its-members
+  (tu/with-terms [stuff_whole stuff_kind wet dry]
+    (separated-by-type-setup! kb 'separatedByType stuff_whole stuff_kind wet dry)
+    (is (true? (v/genl? kb wet stuff_whole 'CxUniverse)))
+    (is (true? (v/genl? kb dry stuff_whole 'CxUniverse)))
+    (is (true? (v/disjoint? kb wet dry 'CxUniverse)) "the separation reads the derived clique mark")
+    (is (true? (v/ask? kb (list 'disjoint_metatype stuff_kind) 'CxUniverse)))
+    (is (empty? (forced-conclusions-naming kb #{wet dry})))))
+
+(tu/deftest-kb a-partition-by-type-is-a-separation-by-type
+  (is (true? (v/genl? kb 'partitionedByType 'separatedByType 'CxUniverse)))
+  (is (not (v/genl? kb 'separatedByType 'partitionedByType 'CxUniverse))
+      "a separation with no coverage is no partition")
+  (tu/with-terms [stuff_whole stuff_kind wet dry]
+    (separated-by-type-setup! kb 'partitionedByType stuff_whole stuff_kind wet dry)
+    (is (true? (v/ask? kb (list 'separatedByType stuff_whole stuff_kind) 'CxUniverse)))
+    (is (true? (v/genl? kb wet stuff_whole 'CxUniverse)) "the separatedByType rules place it")
+    (is (true? (v/disjoint? kb wet dry 'CxUniverse)) "and separate its members")))
+
+(tu/deftest-kb an-individual-in-two-separated-members-is-a-clash
+  (tu/with-terms [stuff_whole stuff_kind wet dry Puddle]
+    (separated-by-type-setup! kb 'separatedByType stuff_whole stuff_kind wet dry)
+    (v/assert kb (list wet Puddle) 'CxUniverse)
+    (is (empty? (clashes-naming kb #{Puddle})) "one member is no clash")
+    (v/assert kb (list dry Puddle) 'CxUniverse)
+    (is (= [:disjoint] (mapv :kind (clashes-naming kb #{Puddle}))))))
+
+(tu/deftest-kb a-separation-by-type-concludes-no-coverage
+  ;; The witness for the missing coverage: A and B are disjoint subtypes of C, and one
+  ;; known C is explicitly in neither.  The separation still holds, and only a partition
+  ;; makes that C a clash.
+  (tu/with-terms [stuff_whole stuff_kind wet dry Pebble Dune]
+    (separated-by-type-setup! kb 'separatedByType stuff_whole stuff_kind wet dry)
+    (v/assert kb (list stuff_whole Pebble) 'CxUniverse)
+    (testing "a whole instance with no member known is placed in none"
+      (is (not (v/ask? kb (list wet Pebble) 'CxUniverse)))
+      (is (not (v/ask? kb (list dry Pebble) 'CxUniverse))))
+    (v/assert kb (list 'not (list wet Pebble)) 'CxUniverse)
+    (testing "ruling out one member proves nothing of the other"
+      (is (not (v/ask? kb (list dry Pebble) 'CxUniverse))))
+    (v/assert kb (list 'not (list dry Pebble)) 'CxUniverse)
+    (testing "a whole instance stated in neither member violates nothing"
+      (is (empty? (clashes-naming kb #{Pebble})))
+      (is (true? (v/disjoint? kb wet dry 'CxUniverse)) "and the members stay separated"))
+    (testing "the control: the same witness under a partition is a clash"
+      (tu/with-terms [grain_whole grain_kind fine coarse]
+        (separated-by-type-setup! kb 'partitionedByType grain_whole grain_kind fine coarse)
+        (v/assert kb (list 'partition grain_whole fine coarse) 'CxUniverse)
+        (v/assert kb (list grain_whole Dune) 'CxUniverse)
+        (v/assert kb (list 'not (list fine Dune)) 'CxUniverse)
+        (v/assert kb (list 'not (list coarse Dune)) 'CxUniverse)
+        (is (seq (clashes-naming kb #{Dune})))))))
+
 ;; ---- logical and quantitative -------------------------------------------------
 
 (tu/deftest-kb logical-linguistic-and-quantitative-are-separated-under-nowhere-never

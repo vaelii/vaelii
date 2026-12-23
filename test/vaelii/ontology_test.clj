@@ -706,7 +706,7 @@
   deliberately NOT here: they constrain a relation's OWN argument or classify the relation
   itself, and the type they name is checked from the DATA context that asserts a tuple —
   every data context sits below CxUniverse and sees the whole upper layer."
-  '#{genl disjoint typeGenl genlInverse intersection partitionedByType
+  '#{genl disjoint typeGenl genlInverse intersection partitionedByType separatedByType
      covering separating partition orthogonal})
 
 (tu/deftest-kb no-authored-type-relation-names-a-term-its-own-context-cannot-see

@@ -1067,7 +1067,7 @@ stored exception answers `(orthogonal a b)` and is read as one. See
 
 ## P
 
-**`partitionedByType`** ![kb](../.github/badges/cat-kb.svg): `(partitionedByType ?whole ?classifier)` says that the members of a classifier partition a whole, e.g. `(partitionedByType tangible origin_type)` for `made` and `natural`. core.txt rules place each member under the whole and separate every two members. No rule draws the coverage half, so a `partition` stated beside the fact carries it. See [taxonomy.md](taxonomy.md).
+**`partitionedByType`** ![kb](../.github/badges/cat-kb.svg): `(partitionedByType ?whole ?classifier)` says that the members of a classifier partition a whole, e.g. `(partitionedByType tangible origin_type)` for `made` and `natural`. `(genl partitionedByType separatedByType)` lets the `separatedByType` rules place each member under the whole and separate every two members. No rule draws the coverage half, so a `partition` stated beside the fact carries it. See [taxonomy.md](taxonomy.md).
 
 **`partOf`** ![kb](../.github/badges/cat-kb.svg): `(partOf ?part ?whole)` says that one thing is a part of another, of any kind. `partOf` is transitive and reflexive, both its positions declare `thing`, and the KB states that it is not antisymmetric. `tangiblePartOf`, `permanentPartOf`, `partOfRegion`, `subSituationOf` and `subintervalOf` are below it by `genl`, so a fact of any of the five answers `partOf`. A `partOfRegion` or `subintervalOf` tuple the RCC-8 or interval network entails answers `partOf` too, and a proper one answers `properPartOf`. Its proper reading is `properPartOf`. Every spec of `partOf` is reflexive or below `properPartOf`. See [taxonomy.md](taxonomy.md).
 
@@ -1399,6 +1399,8 @@ readable form for display and matching. A `core.txt` collection too, `sentence`.
 **Sentex** ![kb](../.github/badges/cat-kb.svg): The unit of knowledge — a
 *sentence* plus the *context* it holds in. Every sentex is in exactly one
 context; a rule is a sentex too. See [contexts.md](contexts.md).
+
+**`separatedByType`** ![kb](../.github/badges/cat-kb.svg): `(separatedByType ?whole ?classifier)` says that each member of a classifier is a subtype of a whole and that no two members share an instance. It claims no coverage, so an instance of the whole in no member violates nothing. core.txt rules place each member under the whole and conclude `(disjoint_metatype ?classifier)`, which separates every two members. `(genl partitionedByType separatedByType)` makes every partition by a classifier a separation by it. See [taxonomy.md](taxonomy.md).
 
 **`settle`** ![tms](../.github/badges/cat-tms.svg): The post-chaining fixpoint
 that relabels belief, resolves each nogood on defeat-class, and re-evaluates
