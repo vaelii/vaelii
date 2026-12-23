@@ -308,22 +308,23 @@ Pass:
 
 ### S5: an argument typed by a capacity that comes and goes
 
-`watches` is not a `time_varying_relation`, so the type its argument constraint names is rigid (P50).
+`watched` and `looksAt` are made-up relations, and `seer` is a made-up type. `watched` is an `eternal_predicate`, so the type its argument constraint names must be rigid (P50).
 
 Flag:
 
 ```clojure
 (genl seer person)
 (comment seer "A person who can see.")
-(arg watches 1 seer)
+(set/monotonic (eternal_predicate watched))
+(arg watched 1 seer)
 ```
 
-`seer` is time-varying: a person who goes blind goes on existing. `(arg watches 1 seer)` concludes `seer` of every first argument of `watches`, including a person who watched a film last year and has since gone blind. The only differentia of `seer` is "can see".
+`seer` is time-varying: a person who goes blind goes on existing. `(arg watched 1 seer)` concludes `seer` of every first argument of `watched`, including a person who watched a film last year and has since gone blind. The only differentia of `seer` is "can see".
 
 Pass:
 
 ```clojure
-(arg watches 1 person)
+(arg watched 1 person)
 (able Ann seeing)
 ```
 

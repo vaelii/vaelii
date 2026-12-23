@@ -34,7 +34,7 @@ Source: [README.md](README.md#rules), rule R11.
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> every file under `resources/kb/upper/` loads into CxUniverse, so put each fact in the upper file whose subject it belongs to, beside its neighbours.
+> Every file under `resources/kb/upper/` loads into CxUniverse, so put each fact in the upper file whose subject it belongs to, beside its neighbours.
 
 ### X1: contexts.md: The context topology (CxUniverse, the middle theories, opt-in theories)
 

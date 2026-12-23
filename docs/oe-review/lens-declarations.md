@@ -162,7 +162,7 @@ Source: [`docs/argtypes.md` § Relation-wide declarations and the runtime bounda
 > [no silent side effects](../oe-principles.md#no-silent-side-effects) applies to predicates of
 > arity 2 and up.
 
-### A2: argtypes.md: The covering constraints: typing a variable-arity tail
+### A2: argtypes.md: The covering constraints: typing an unbounded-arity tail
 
 Source: [`docs/argtypes.md` § The covering constraints: typing an unbounded-arity tail](../argtypes.md#the-covering-constraints-typing-an-unbounded-arity-tail).
 

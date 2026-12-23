@@ -163,7 +163,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > Prefer genl edges to intersections for placement: an intersection's membership rule fires on every term below it (#103 minted 459 nowhere_never memberships).
 
-### A7: argtypes.md: The quoted twin; what a quoted form is
+### A7: argtypes.md: The quoted twin; what a quoted form is; scope
 
 Source: [`docs/argtypes.md` § The quoted twin](../argtypes.md#the-quoted-twin); [`docs/argtypes.md` § What a quoted form is](../argtypes.md#what-a-quoted-form-is); [`docs/argtypes.md` § Scope](../argtypes.md#scope).
 
