@@ -251,6 +251,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [time.md](docs/time.md#membership-fluents)
   *Migration:* none.
 
+- **`vaelii.core/negate` flips a literal.** It returns `(not P)` for `P` and `P` for
+  `(not P)`, canonicalized to a list with interned symbols. It takes a sentence, not a
+  sentex.
+  ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
+
 ### Fix: browser
 
 - **A term page leaves out a kind that an inert intersection rule states.** `describe`
@@ -294,6 +299,15 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Fix: inference
 
+- **A stored claim against an inherited claim of a negating predicate is reported.**
+  `inherit/negating-claims` pairs a stored positive claim with a preserved claim of a
+  predicate a `negates` declaration sets against it, reached at the same argument list;
+  `inherit/negates-support-handles` adds the declaration and the `genl` climbs to the
+  nogood. `contradictions` and `conflicts` now report the clash that `argue` already
+  answered, and `why` names the inherited claim and its reading.
+  [inherit.md](docs/inherit.md)
+  *Migration:* none.
+
 - **A result type of a structural application answers only where the value exists.** A
   `ResultTypeProver` goal and a forward rule's `(k ?x)` join check the value's visible
   existence factors at the query context's time when `k` is existence-bounded there. The
@@ -307,6 +321,30 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [nat.md](docs/nat.md#typing-an-application-that-is-never-minted)
   *Migration:* none.
 
+- **`argue` checks the positive claim when asked about its denial.** With only
+  `(hungry Muffet)` asserted, asking about `(not (hungry Muffet))` answers `:false`
+  rather than `:unknown`. The opposing query and the comparison of proof strengths use
+  the same opposite literal.
+  ([#350](https://github.com/vaelii/vaelii/issues/350)) [api.md](docs/api.md)
+
+- **`argue` on the denial of a defeated sentence answers `:true` and cites the defeat.**
+  When neither side is provable and the placed defeats of `(negate asent)` are in force at
+  the argued context, the verdict is `:true`. `:for-why` is then a why graph rooted at
+  `asent`, not a premise, whose support entries name each defeat's winners and grounds.
+  ([#352](https://github.com/vaelii/vaelii/issues/352))
+  [nmtms.md](docs/nmtms.md#observation-beats-expectation), [api.md](docs/api.md)
+  *Migration:* none.
+
+- **`abduce` offers the granted `genl` specs of an ungranted dead end.** A dead end on a
+  predicate no `abducible_predicate` grants also proposes, as candidates, the sentences
+  of its granted `genl` specs over the same arguments, at either edge strength. A spec
+  sentence is a candidate only when `abducible?` admits it in the scratch context, and
+  the dead end is not also listed in `:refused`; a dead end with no such candidate stays
+  refused.
+  ([#342](https://github.com/vaelii/vaelii/issues/342))
+  [abduction.md](docs/abduction.md#the-loop)
+  *Migration:* none.
+
 ### Fix: integrity
 
 - **`kb-integrity`'s `:undeclared-term` check reads a context by its spelling.** A `Cx…`
@@ -316,6 +354,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   used constant outside `cx/` and `nat/` with no stated membership is still reported.
   ([#326](https://github.com/vaelii/vaelii/issues/326))
   [integrity.md](docs/integrity.md#what-an-undeclared-term-finding-means)
+  *Migration:* none.
+
+### Fix: core
+
+- **`why-not` of a sentence reads the context it is asked about.** `(why-not kb sentence
+  context)` reported `:believed? true` for a sentex stored in a context `context` inherits
+  from when an `except` or a placed `defeat` hid it at `context`, while `ask?` and
+  `believed?` answered false there. It now reads belief at `context` and answers
+  `:excepted` or `:defeated`; `:context` still names the context that stores the sentex.
+  [api.md](docs/api.md#contract-notes-why-not)
   *Migration:* none.
 
 ### Internal: tooling

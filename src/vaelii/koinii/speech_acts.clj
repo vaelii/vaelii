@@ -145,7 +145,7 @@
       (throw (ex-info (str "koinii: cannot dispute handle " (pr-str target-handle)
                            " — it names no record in this KB")
                       {:type :koinii/no-such-handle :handle target-handle})))
-    (v/assert kb (list 'not (v/sentence-of sx)) ctx {:creator agent})
+    (v/assert kb (v/negate (v/sentence-of sx)) ctx {:creator agent})
     (act-on-handle! kb agent 'disputes target-handle)))
 
 ;; ---- retraction: the engine operation named as a move --------------------

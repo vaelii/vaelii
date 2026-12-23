@@ -30,10 +30,11 @@ the context granting it. See [abduction.md](abduction.md).
 **Abduction** ![inference](../.github/badges/cat-inference.svg): `abduce` —
 what would have to be true for a goal to be provable. Runs the DFS backward
 chainer, observes the subgoals it could neither match nor expand
-(`res/*dead-end*`), and mints the ones the abducibility check admits as `:default` premises in a
-scratch context hung below the asking context, so an ignored call leaves the
-KB as it found it and every answer names its assumptions. See
-[abduction.md](abduction.md).
+(`res/*dead-end*`), and mints the ones the abducibility check admits as `:default`
+premises in a scratch context hung below the asking context.  A dead end on an
+ungranted predicate also offers its granted `genl` specs over the same arguments.
+An ignored call leaves the KB as it found it and every answer names its
+assumptions. See [abduction.md](abduction.md).
 
 **Agenda** ![inference](../.github/badges/cat-inference.svg): The work a search or a
 chaining run has queued and not yet done. The node engine's agenda is a frontier, a node

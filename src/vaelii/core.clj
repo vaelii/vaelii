@@ -547,6 +547,12 @@
   [sentex]
   (sx/index-terms sentex))
 
+(defn negate
+  "The opposite of a literal: (not P) for P and P for (not P), canonicalized.  Takes a
+  sentence, not a sentex."
+  [sentence]
+  (sx/negate sentence))
+
 (defn negative?
   "Is `sentex` a negative literal — a sentex whose sentence is `(not S)`?  Canonical form
   leaves at most one `not`, at the head, so the head decides it.  False for a rule, which
@@ -3614,12 +3620,12 @@
 
 (defn abduce
   "What would have to be true for `goal` to be provable in `context`.
-
   Answers
 
       {:solutions   [binding-map …]     `prove`'s, unprojected, under the hypotheses
        :hypotheses  [{:sentence :context :handle} …]   irredundant; empty = proved outright
-       :refused     [sentence …]        dead ends not assumed, when none proved
+       :refused     [sentence …]        dead ends with no candidate within `:max-depth` (the
+                                        dead end or a granted `genl` spec), when none proved
        :context     CxAbductionX
        :status      :complete | :capped}
 
@@ -6277,16 +6283,19 @@
 
 (defn- why-not-handle
   "`why-not` of a stored handle — the original arity, factored out so the sentence
-  arity can delegate to it."
-  [kb handle]
+  arity can delegate to it.  `reader` is the context whose belief the answer explains;
+  nil reads the context the sentex is stored in.  `:context` in the answer is the
+  storing context."
+  [kb handle reader]
   (let [sx       (sentex kb handle)
         base     {:handle handle :sentence (readable-sentence sx) :context (:context sx)}
-        excepted (delay (excepted-argument kb (:sentence base) (:context sx)))]
+        reader   (or reader (:context sx))
+        excepted (delay (excepted-argument kb (:sentence base) reader))]
     (cond
       (nil? sx)         (assoc base :believed? false :reason :not-stored)
-      ;; belief as the sentex's own context reads it: IN, and not hidden there by an
-      ;; except or a scoped defeat (`res/believed-at?`)
-      (res/believed-at? kb handle (:context sx)) (assoc base :believed? true)
+      ;; belief as `reader` reads it: IN, and not hidden there by an except or a scoped
+      ;; defeat (`res/believed-at?`)
+      (res/believed-at? kb handle reader) (assoc base :believed? true)
       ;; a firing an exception blocks is stored with a guard defeat
       ;; (docs/exceptions.md), and excepted is the more specific answer than the rest
       (some? @excepted)
@@ -6304,10 +6313,10 @@
                               {:sentence r
                                :handle   (kb/find-sentex-handle kb r (:context sx))
                                :rewrites (jtms/supersession (reasoning/tms kb) handle)}))
-      ;; the loser of a placed nogood whose defeat is in force at its own context: the
+      ;; the loser of a placed nogood whose defeat is in force at the reading context: the
       ;; other members of each such nogood, and the defeats
-      (seq (exc/defeats-of kb handle (:context sx)))
-      (let [ds (exc/defeats-of kb handle (:context sx))]
+      (seq (exc/defeats-of kb handle reader))
+      (let [ds (exc/defeats-of kb handle reader)]
         (assoc base :believed? false :reason :defeated
                :contradicted-by (contradicted-by-entries
                                  kb (into [] (comp (mapcat #(apply concat (exc/defeat-member-sets kb %)))
@@ -6317,21 +6326,21 @@
                                           ds))
                :grounds (clashes/defeat-grounds kb ds)
                :defeats ds))
-      ;; IN in the network and removed from belief at its own context by a placed defeat
-      ;; that context sees, of it or of what it rests on
+      ;; IN in the network and removed from belief at the reading context by a placed
+      ;; defeat it sees, of it or of what it rests on
       (and (jtms/in? (reasoning/tms kb) handle)
-           (seq (exc/defeats-hiding kb handle (:context sx))))
+           (seq (exc/defeats-hiding kb handle reader)))
       (assoc base :believed? false :reason :withdrawn
              :withdrawn-by (mapv (fn [d]
                                    (let [o (sentex kb (kb/defeat-target (:sentence (sentex kb d))))]
                                      {:handle (:id o) :sentence (readable-sentence o)
                                       :context (:context o) :vantage (:context (sentex kb d))
                                       :defeat d}))
-                                 (exc/defeats-hiding kb handle (:context sx))))
+                                 (exc/defeats-hiding kb handle reader)))
       (and (jtms/in? (reasoning/tms kb) handle)
-           (exc/excepted-in-network? kb handle (:context sx)))
+           (exc/excepted-in-network? kb handle reader))
       (assoc base :believed? false :reason :excepted
-             :exceptions (mapv :handle (:exceptions (exc/exception-status kb handle (:context sx)))))
+             :exceptions (mapv :handle (:exceptions (exc/exception-status kb handle reader))))
       ;; held OUT by the labeller: a tuple whose length breaks its functor's, or a fact
       ;; whose argument fails its declared type (docs/nmtms.md); or a rule held unbelieved
       ;; by an open application its context respells nowhere (docs/nat.md)
@@ -6342,7 +6351,7 @@
           b (assoc :binding b)
           v (assoc :conviction v)))
       :else
-      (let [vs      (exc/justification-verdicts kb handle (:context sx))
+      (let [vs      (exc/justification-verdicts kb handle reader)
             void?   #(= :void (get vs (:id %)))
             js      (supporting-justifications kb handle)
             support (vec (for [j (remove void? js)]
@@ -6365,7 +6374,7 @@
                                          (if (jtms/forced? (reasoning/tms kb) :void (:id j))
                                            (decide/unforced-antecedents kb r (checks/union-reading kb) b a)
                                            (decide/unforced-antecedents
-                                            kb r (exc/forced-reading kb (:context sx)) b a)))}))
+                                            kb r (exc/forced-reading kb reader) b a)))}))
                                   (filter void? js)))
           (some #(= :inert (:verdict %)) support)
           (assoc base :believed? false :reason :inert :support support)
@@ -6507,16 +6516,27 @@
                       cands)]
       (peek (first (sort-by (comp nm/print-key first) (seq (or (seq most) cands))))))))
 
+(defn- why-not-reader
+  "The context whose belief a sentence-arity `why-not` answer reads for `handle`:
+  `context` when it sees the context storing the sentex, else nil, which reads the
+  storing context."
+  [kb handle context]
+  (when (and (symbol? context)
+             (not (sx/variable? context))
+             (when-let [sx (sentex kb handle)]
+               (tax/sees? (reasoning/taxonomy kb) context (:context sx))))
+    context))
+
 (defn why-not
   "Why does the KB *not* believe `handle`?  The complement of `why`, as data:
   `{:handle h :sentence S :context C :believed? false :reason <keyword> …}`, with one
   `:reason` per way a handle goes unbelieved (`:not-stored`, `:superseded`, `:defeated`,
   `:withdrawn`, `:inert`, `:forced-conclusion`, `:unsupported`, `:excepted`,
   `:closed-extent`).  A believed handle yields `{:believed? true}`.  A nil handle is
-  `:not-stored`; a non-handle is refused (`:bad-handle`).  The sentence arity adds
-  `:unmentioned`, the goal's unmentioned predicates with the contexts that store them;
-  `{:nearest n}` adds the n closest rules (`why-not-opt-keys`).  docs/api.md, \"Contract notes: `why-not`\"."
-  ([kb handle] (why-not-handle kb (the-handle handle "why-not")))
+  `:not-stored`; a non-handle is refused (`:bad-handle`).  The sentence arity reads
+  `context` and adds `:unmentioned`, the goal's unmentioned predicates with the contexts
+  that store them; `{:nearest n}` adds the n closest rules (`why-not-opt-keys`).  docs/api.md, \"Contract notes: `why-not`\"."
+  ([kb handle] (why-not-handle kb (the-handle handle "why-not") nil))
   ([kb sentence context]
    (let [[sentence context kb] (checked-ist-goal kb sentence context)
          ;; the stored spelling of a ground reifiable NAT is its constant, looked up where
@@ -6524,13 +6544,13 @@
          s (nat-read/maybe-reify-for-read kb sentence context true)
          h (kb/find-sentex-handle kb s (stored-context kb s context))]
      (if h
-       (why-not-handle kb h)
+       (why-not-handle kb h (why-not-reader kb h context))
        (if-let [exc (excepted-argument kb sentence context)]
          (merge {:handle h :sentence sentence :context context :believed? false
                  :reason :excepted}
                 exc)
          (if-let [h (inherited-sentex-handle kb sentence context)]
-           (why-not-handle kb h)
+           (why-not-handle kb h (why-not-reader kb h context))
            (let [u (quality/unmentioned kb sentence context)]
              (cond-> {:handle nil :sentence sentence :context context :believed? false
                       ;; a closed extent is the more specific answer: the KB says the extent is
@@ -7635,13 +7655,51 @@
   "Argumentation stub for the both-provable case: a `:monotonic` justification beats a
   `:default` one.  Returns `:true` if the positive side wins, `:false` if the negative
   side wins, or nil if the clash cannot be resolved this way (leaving `:contradiction`)."
-  [kb asent context]
+  [kb asent opposite context]
   (let [pos (argue-defeat-class kb asent context)
-        neg (argue-defeat-class kb (list 'not asent) context)]
+        neg (argue-defeat-class kb opposite context)]
     (cond
       (and (= pos :monotonic) (= neg :default)) :true
       (and (= pos :default) (= neg :monotonic)) :false
       :else nil)))
+
+(defn- argue-defeat-why
+  "A `why` graph for `sentence` at `context` grounded in `reports`, the placed defeats of
+  its opposite (`clashes/defeats-against`).  The root node is `sentence`, not a premise,
+  with one `:support` entry per report.  Each entry rests on the report's winners and
+  grounds, each expanded through `why`.  The root's `:defeat-class` is the strongest
+  class those premises confer."
+  [kb sentence context reports]
+  (let [side     (fn [m] (select-keys m [:handle :sentence :context]))
+        because  (fn [r]
+                   (->> (concat (:winners r) (:grounds r))
+                        (map side)
+                        (nm/sort-by-content-key (juxt :sentence :context) nm/compare-form)
+                        (mapv :handle)))
+        class-of (fn [hs]
+                   (if (and (seq hs) (every? #(= :monotonic (defeat-class kb %)) hs))
+                     :monotonic
+                     :default))
+        supports (mapv (fn [r]
+                         (let [hs (because r)]
+                           {:informant 'defeat
+                            :strength  (class-of hs)
+                            :verdict   :supports
+                            :because   hs}))
+                       reports)
+        nodes    (into {}
+                       (mapcat (fn [h] (:nodes (why kb h)))
+                               (distinct (mapcat :because supports))))
+        root     {:handle       nil
+                  :sentence     (sx/canon sentence)
+                  :context      context
+                  :believed?    true
+                  :defeat-class (if (some #(= :monotonic (:strength %)) supports)
+                                  :monotonic
+                                  :default)
+                  :premise?     false
+                  :support      supports}]
+    {:root nil :nodes (assoc nodes nil root)}))
 
 (def argue-opt-keys
   "Every key `argue` reads: `query-opt-keys`, and `:content?`, which names every sentex in
@@ -7650,24 +7708,23 @@
 
 (defn argue
   "Four-valued epistemic status of a ground assertion.  Queries both `asent` and its
-  explicit negation `(not asent)` and returns a map:
+  opposite `(negate asent)` and returns a map:
 
       {:verdict     :true | :false | :unknown | :contradiction
-       :for         <results for asent, when provable>
-       :against     <results for (not asent), when provable>
-       :for-why     <`why`'s graph for asent, when stored and believed>
-       :against-why <`why`'s graph for (not asent), when stored and believed>
-       :for-derivation     <the search's proof tree, or below a positive depth one leaf>
-       :against-derivation <the same, for (not asent)>
-       :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods
-                    that defeat a stored asent at context>}
+       :for         <results for asent, when provable>; :against <the same for (negate asent)>
+       :for-why     <`why`'s graph for asent: stored and believed, or grounded in the placed defeats of (negate asent)>
+       :against-why <`why`'s graph for (negate asent), when stored and believed>
+       :for-derivation     <the search's proof tree, or below a positive depth one leaf; :against-derivation, the same for (negate asent)>
+       :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods that defeat a stored asent at context>}
 
   A side carries at most one of `:for-why` and `:for-derivation`, and a derivation leaf a
-  `SupportingProver` answered names the sentexes it was read from (`:supports`).  Without
-  opts it uses `ask`; pass `{:max-depth N}` for rules to fire.  `opts` is
-  `argue-opt-keys`; another key is refused (`:unknown-option`).  When both sides are
-  provable the verdict is `:contradiction` unless a `:monotonic` justification beats a
-  `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
+  `SupportingProver` answered names the sentexes it was read from (`:supports`).  An `asent`
+  whose opposite has a placed defeat in force at `context` is `:true` when neither side is
+  provable and `asent` has no placed defeat; `:for-why` is then rooted at `asent` and names
+  the defeat's winners and grounds.  Without opts it uses `ask`; `{:max-depth N}` fires
+  rules.  `opts` is `argue-opt-keys`; another key is refused (`:unknown-option`).  When
+  both sides are provable the verdict is `:contradiction` unless a `:monotonic`
+  justification beats a `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
   ([kb asent context] (argue kb asent context nil))
   ([kb asent context opts]
    (opts/check! opts argue-opt-keys "argue"
@@ -7681,7 +7738,7 @@
        (cond-> r
          (:for r)     (update :for #(nm/sort-by-content-key order %))
          (:against r) (update :against #(nm/sort-by-content-key order %))))
-     (let [neg       (list 'not asent)
+     (let [neg       (sx/negate asent)
            dl        (budget/deadline opts)
            for-r     (argue-results kb asent context (remaining-clock opts dl))
            against-r (argue-results kb neg context (remaining-clock opts dl))
@@ -7698,6 +7755,8 @@
            against-d (when (and neg? (not against-j))
                        (argue-derivation kb neg context (remaining-clock opts dl) against-r))
            defeats   (when-not pos? (not-empty (clashes/defeats-against kb asent context)))
+           opposite-defeats (when (and (not pos?) (not neg?))
+                              (not-empty (clashes/defeats-against kb neg context)))
            base      (cond-> {}
                        pos?      (assoc :for for-r)
                        neg?      (assoc :against against-r)
@@ -7709,8 +7768,12 @@
        (cond
          (and pos? (not neg?)) (assoc base :verdict :true)
          (or defeats (and neg? (not pos?))) (assoc base :verdict :false)
-         (and (not pos?) (not neg?)) (assoc base :verdict :unknown)
-         :else (if-let [resolved (argue-resolve-contradiction kb asent context)]
+         (and (not pos?) (not neg?))
+         (if opposite-defeats
+           (assoc base :for-why (argue-defeat-why kb asent context opposite-defeats)
+                  :verdict :true)
+           (assoc base :verdict :unknown))
+         :else (if-let [resolved (argue-resolve-contradiction kb asent neg context)]
                  (assoc base :verdict resolved)
                  (assoc base :verdict :contradiction)))))))
 

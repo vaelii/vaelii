@@ -75,8 +75,8 @@ concurrency:
 # The greenshift release the `history` and `history-publish` jobs install, pinned by
 # checksum, and the repository the history is published to.
 env:
-  GREENSHIFT_RELEASE: 'v0.12.0'
-  GREENSHIFT_SHA256: 'b4fd1954141c6a68a75618c6c34eba88be78a11974c9395e8f7ad5d778080752'
+  GREENSHIFT_RELEASE: 'v0.13.0'
+  GREENSHIFT_SHA256: 'c1c633dcba278f940f9b849c1e08e38bde542e563446481c4f1c06faabf60b32'
   HISTORY_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
 
 jobs:

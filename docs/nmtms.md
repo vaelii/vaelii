@@ -962,10 +962,12 @@ three, and a read runs the last at its reader:
      stored `(typeLargerThan maine_coon chihuahua)` does under an `asymmetric` mark on
      `typeLargerThan` or a super-predicate of it (`inherit/converse-claim`), and as a stored
      membership `(S x)` does when a separation holds `S` apart from a preserved `P`
-     whose claim reaches `(P x)` (`inherit/separated-claims`). The
+     whose claim reaches `(P x)` (`inherit/separated-claims`), and as a claim of a
+     predicate a `negates` declaration sets against the stored claim's predicate does
+     (`inherit/negating-claims`). The
      members are the stored claim and everything the reading rests on: the general claim,
      the declaration that permits the move, the relation edges the reach travelled, and
-     any `(transitive R)` or `(symmetric …)` the reading hangs on. An inherited claim has
+     any `(transitive R)`, `(symmetric …)` or `negates` declaration the reading hangs on. An inherited claim has
      no sentex to defeat instead of its reasons, so `decide/verdict` weighs that set as it
      weighs any other. Priority is the rebuttal range. Discovery reads the settle's
      region and what it re-opens, since a `genl` edge changes what reaches whose tuple
@@ -2339,6 +2341,12 @@ content order), and `:loser` and `:winners`, each `{:handle :sentence :context
 | `(conflicts kb {:defeats? true})` | every decided nogood beside the conflicts, in content order (`clashes/conflicts-and-defeats-of`) |
 | the change feed's `:defeats` | the decided nogoods whose `(contradicts …)` or `defeat` the settle placed ([feed.md](feed.md#a-defeat-arrives-as-a-report)) |
 | `argue`'s `:defeated-by` | the decided nogoods that defeat a stored asent at the argued context, with the verdict `:false` (`clashes/defeats-against`) |
+
+`argue` reads a defeat for either side.  A defeat of a stored `asent` gives the verdict
+`:false` and `:defeated-by`.  When neither side is provable and the placed defeats of
+`(negate asent)` are in force at the argued context, the verdict is `:true`.  `:for-why`
+is then a why graph rooted at `asent`, not a premise, whose support entries name each
+defeat's winners and grounds (`argue-defeat-why`).
 
 A nogood whose placements defeat different members stays a dilemma carrying `:vantages`
 ([Vantages that disagree](#vantages-that-disagree)), and a defeat report is read only for
