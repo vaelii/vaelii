@@ -12,7 +12,7 @@
 
 ### P06: look before you mint
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L49–52.
+Source: [`docs/oe-principles.md` § look before you mint](../oe-principles.md#look-before-you-mint).
 
 > *Search everywhere before minting a term*
 >
@@ -22,7 +22,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L49–52.
 
 ### P08: factor out commonalities
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
+Source: [`docs/oe-principles.md` § factor out commonalities](../oe-principles.md#factor-out-commonalities).
 
 > *Name recurring meta-type combinations once*
 >
@@ -34,7 +34,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
 
 ### P09: reify a repeated join
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L86–99; rule R17 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § reify a repeated join](../oe-principles.md#reify-a-repeated-join); rule R17 ([README.md](README.md#rules)).
 
 > *Reify a query of several literals that gets asked often*
 >
@@ -56,7 +56,7 @@ Rule R17:
 
 ### P16: DRY
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L177–186.
+Source: [`docs/oe-principles.md` § DRY](../oe-principles.md#dry).
 
 > *One thing, one representation*
 >
@@ -72,7 +72,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/
 
 ### P17: state it once
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L188–201.
+Source: [`docs/oe-principles.md` § state it once](../oe-principles.md#state-it-once).
 
 > *Don't state what the KB already derives*
 >
@@ -92,7 +92,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/
 
 ### P55: large rules are a smell
 
-Source: vaelii develop `docs/oe-principles.md` L101–109; rules R15 and R16 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § large rules are a smell](../oe-principles.md#large-rules-are-a-smell); rules R15 and R16 ([README.md](README.md#rules)).
 
 > *A rule with many antecedent literals or many terms is a review trigger*
 >

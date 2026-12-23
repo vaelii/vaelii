@@ -12,7 +12,7 @@
 
 ### P05: check where both sides are visible
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L45–47.
+Source: [`docs/oe-principles.md` § check where both sides are visible](../oe-principles.md#check-where-both-sides-are-visible).
 
 > *Check a `…Specified` invariant in the most general contexts that see both assertions*
 >
@@ -38,9 +38,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 ### X1: contexts.md: The context topology (CxUniverse, the middle theories, opt-in theories)
 
-Source: vaelii v0.36.0 `docs/contexts.md` L92–269.
-
-L176–180:
+Source: [`docs/contexts.md` § The context topology](../contexts.md#the-context-topology).
 
 > CxWell stays free of any
 >   temperature, so a context below CxWell serves a story set on Mars as well as one set in a
@@ -48,17 +46,13 @@ L176–180:
 >   context under both CxWell and CxNormalPhysicalConditions reads the everyday theories at
 >   room temperature.
 
-L185–187:
-
 > A context
 >   opts in by placing itself under CxTra, and a context that does not see CxTra reads
 >   none of its relations or kinds.
 
 ### X3: contexts.md: The context topology (CxWell, sync, middle contexts); the shipped KB is schema only; adding a context
 
-Source: vaelii v0.36.0 `docs/contexts.md` L283–357.
-
-L309–315:
+Source: [`docs/contexts.md` § The context topology](../contexts.md#the-context-topology); [`docs/contexts.md` § The shipped KB is schema only](../contexts.md#the-shipped-kb-is-schema-only); [`docs/contexts.md` § Adding a context](../contexts.md#adding-a-context).
 
 > A premise an author writes into CxUniverse naming only shipped terms is
 > retracted at the next sync, and a shipped premise held at another strength is restated at
@@ -68,18 +62,12 @@ L309–315:
 > CxUniverse. An author's own vocabulary goes in a context of the author's own
 > ([Adding a context](../contexts.md#adding-a-context)), which sync does not read.
 
-L317–318:
-
 > **A middle context sees no other middle context, so a term two of them extend belongs
 > in CxUniverse.**
-
-L338–340:
 
 > The starter ships **no individuals and no facts** — only types, relation definitions,
 > and the theory rules. Contingent data (a cast, worked examples, the Aesop fables)
 > belongs **below CxWell** and lives in the tests that need it
-
-L350–356:
 
 > Universal vocabulary goes into CxUniverse itself, which every context sees. Sync locks
 > CxUniverse's premises about the engine's own terms to the upper files and leaves a
@@ -91,9 +79,7 @@ L350–356:
 
 ### X4: contexts.md: Context placement of justifications
 
-Source: vaelii v0.36.0 `docs/contexts.md` L547–597.
-
-L557–559:
+Source: [`docs/contexts.md` § Context placement of justifications](../contexts.md#context-placement-of-justifications).
 
 > A universal rule
 > firing on specific facts lands its conclusion in the specific context. A rule names no
@@ -101,14 +87,10 @@ L557–559:
 
 ### X5: contexts.md: ist: find or create in a context
 
-Source: vaelii v0.36.0 `docs/contexts.md` L822–897.
-
-L853–855:
+Source: [`docs/contexts.md` § ist: find or create in a context](../contexts.md#ist-find-or-create-in-a-context).
 
 > **A rule is refused `ist` in every position.** `(ist Ctx S)` as an antecedent, an
 > `exceptWhen` query, a NAF body or a consequent is `:not-well-formed`
-
-L878–883:
 
 > The reading a rule wants is that `S` be **visible** in some context, and the two
 > mechanisms below state it: `(decontextualized_predicate P)` takes every `(P ...)` into
@@ -119,15 +101,11 @@ L878–883:
 
 ### X6: contexts.md: decontextualized_predicate
 
-Source: vaelii v0.36.0 `docs/contexts.md` L898–1182.
-
-L931–933:
+Source: [`docs/contexts.md` § decontextualized_predicate: a fact that belongs to the KB, not to one theory](../contexts.md#decontextualized_predicate-a-fact-that-belongs-to-the-kb-not-to-one-theory).
 
 > A declaration in one theory
 > therefore publishes a sibling theory's `(P ...)` extent KB-wide, so the mark belongs in a
 > schema context, not a contingent one.
-
-L1049–1054:
 
 > **No domain relation carries either**, and two things hold that line:
 >
@@ -135,8 +113,6 @@ L1049–1054:
 >   in the context that states it, and a story, a jurisdiction or a hypothesis is entitled
 >   to state one the rest of the KB does not share. A mark on `marriedTo` makes every
 >   fiction's marriage a claim of the whole KB.
-
-L1132–1136:
 
 > An agent context therefore sees the definitional layer, and
 > contingent facts it should not inherit belong in CxWell or below
@@ -146,22 +122,16 @@ L1132–1136:
 
 ### X7: contexts.md: eternal_predicate
 
-Source: vaelii v0.36.0 `docs/contexts.md` L1183–1253.
-
-L1187:
+Source: [`docs/contexts.md` § eternal_predicate: a fact stated in a time slice holds in what it slices](../contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices).
 
 > The context receiving the copy decides whether `P` is eternal.
-
-L1193–1194:
 
 > A membership or a denial in a context the slice sees and `C`
 > does not decides nothing about the copy.
 
 ### X8: contexts.md: Context-scoped constraint checks
 
-Source: vaelii v0.36.0 `docs/contexts.md` L1311–1351.
-
-L1313–1315:
+Source: [`docs/contexts.md` § Context-scoped constraint checks](../contexts.md#context-scoped-constraint-checks).
 
 > `arg` arg checks and disjointness checks are **not global**: when asserting in
 > context K they consider only constraints and type memberships *visible from* K
@@ -169,9 +139,7 @@ L1313–1315:
 
 ### X9: contexts.md: The consumers, and what each of them may reach
 
-Source: vaelii v0.36.0 `docs/contexts.md` L1352–1624.
-
-L1619–1622:
+Source: [`docs/contexts.md` § The consumers, and what each of them may reach](../contexts.md#the-consumers-and-what-each-of-them-may-reach).
 
 > The arity rules in
 >   `kb/upper/core.txt` name no context. An `(arity myRel 2)` stated in any context is

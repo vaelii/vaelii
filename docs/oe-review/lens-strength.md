@@ -14,7 +14,7 @@ Two directions meet in this lens. An argument constraint names the tightest type
 
 ### P02: strongest form
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L17–27; rule R7 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § strongest form](../oe-principles.md#strongest-form); rule R7 ([README.md](README.md#rules)).
 
 > *State knowledge in its strongest form*
 >
@@ -35,7 +35,7 @@ Rule R7:
 
 ### P03: room for theory revision
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L29–36.
+Source: [`docs/oe-principles.md` § room for theory revision](../oe-principles.md#room-for-theory-revision).
 
 > *Don't weaken a fact for a counterexample nobody has found*
 >
@@ -49,7 +49,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L29–36.
 
 ### P07: tightest parent
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L54–57.
+Source: [`docs/oe-principles.md` § tightest parent](../oe-principles.md#tightest-parent).
 
 > *Parent types: the tightest true one*
 >
@@ -59,7 +59,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L54–57.
 
 ### P21: walk down
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L170–175.
+Source: [`docs/oe-principles.md` § walk down](../oe-principles.md#walk-down).
 
 > *Tighten genls by walking down*
 >
@@ -71,7 +71,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L170–175.
 
 ### P22: broad under thing
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L177–180.
+Source: [`docs/oe-principles.md` § broad under thing](../oe-principles.md#broad-under-thing).
 
 > *Few direct specs of thing, all broad*
 >
@@ -81,7 +81,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L177–180.
 
 ### P23: match the siblings
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L182–184.
+Source: [`docs/oe-principles.md` § match the siblings](../oe-principles.md#match-the-siblings).
 
 > *Keep a type consistent with its siblings*
 >
@@ -89,7 +89,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L182–184.
 
 ### P40: default or enumerate
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L293–302.
+Source: [`docs/oe-principles.md` § default or enumerate](../oe-principles.md#default-or-enumerate).
 
 > *Default + exception vs. enumeration*
 >
@@ -104,7 +104,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L293–302.
 
 ### P41: catbus principle
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L304–315.
+Source: [`docs/oe-principles.md` § catbus principle](../oe-principles.md#catbus-principle).
 
 > *Monotonic until a real fiction needs the overlap*
 >
@@ -122,15 +122,15 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L304–315.
 
 ### P50: kinds in arg constraints
 
-Source: vaelii develop `docs/oe-principles.md` L277–284.
+Source: [`docs/oe-principles.md` § kinds in arg constraints](../oe-principles.md#kinds-in-arg-constraints).
 
 > *An arg constraint names a kind; a capacity that comes and goes is a time-varying fact*
 >
 > **genlPrinciple:** no teleology
 >
-> An arg constraint says what every filler of an argument is, so the type it names is rigid, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. State the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. An arg constraint concludes its type of every filler, so a constraint that names a capacity type concludes the capacity of a filler that has lost it.
+> An arg constraint concludes its type in each context that sees the fact and the constraint ([argtypes.md](../argtypes.md#where-a-mint-is-placed)). A fact of a `time_varying_relation` stated in a time slice holds in that slice and in the slices under it. The arg constraint of a time-varying relation therefore concludes its type only in the slices where the fact holds, and that type may be time-varying. A fact of a `time_invariant_relation` holds at every time its fillers exist. A `time_agnostic_relation` can have an eternal spec, as `parentOf` has genetic `parentOf`, and `genl` concludes the general relation wherever a fact of the spec holds. A fact of an `eternal_predicate` stated in a time slice is copied into the context the slice slices, so every slice of that context sees the fact ([contexts.md](../contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)). The arg constraint of a relation that is not time-varying therefore names a rigid type, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. On a relation that is not time-varying, state the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. So `(arg parentOf 1 alive)` would conclude a dead genetic parent alive in every slice.
 >
-> **Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant. Where the type is time-varying, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
+> **Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant, unless the constrained relation is a `time_varying_relation`. Where a relation that is not time-varying has an argument typed by a time-varying type, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
 >
 > **Examples:** a person in a coma is still an agent. Agency is the kind, and acting right now is a time-varying fact about the person, so an argument that takes an agent names the agent kind. A per-sense type such as `seer` would be anti-rigid, because someone who goes blind goes on existing. The only differentia `seer` has is "can see", and `(able ?x seeing)` already states that (see **abilities factor out** and **differentia from near-misses**).
 
@@ -148,7 +148,7 @@ Source: [README.md](README.md#rules), catch C1.
 
 ### D10: defence: Metal is solid by default, and mercury is the stated exception
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L96–102.
+Source: [`docs/oe-defenses.md` § Metal is solid by default, and mercury is the stated exception](../oe-defenses.md#metal-is-solid-by-default-and-mercury-is-the-stated-exception).
 
 > **Alternative:** state that every metal is solid, or leave `metal_stuff`'s state of matter unstated.
 >
@@ -164,22 +164,16 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 ### I1: inference.md: Predicate subsumption in matching; an edge's reading
 
-Source: vaelii v0.36.0 `docs/inference.md` L823–1004.
-
-L862:
+Source: [`docs/inference.md` § Predicate subsumption in matching](../inference.md#predicate-subsumption-in-matching).
 
 > **Only a `:monotonic` edge contraposes.**
-
-L951–952:
 
 > A `genl` edge carries no `exceptWhen`, so a denial is
 > the exception a `:default` edge takes for one term.
 
 ### I2: inference.md: A `monotonic` antecedent reads the routes held at `:monotonic`
 
-Source: vaelii v0.36.0 `docs/inference.md` L1425–1452.
-
-L1427–1429:
+Source: [`docs/inference.md` § A `monotonic` antecedent reads the routes held at `:monotonic`](../inference.md#a-monotonic-antecedent-reads-the-routes-held-at-monotonic).
 
 > `(monotonic (genl x y))` holds for each pair the `genl` closure joins through edges a
 > reader holds at `:monotonic`. A `:default` edge does not contrapose, so a rule that
@@ -187,9 +181,7 @@ L1427–1429:
 
 ### Y1: taxonomy.md: genl: the type hierarchy; two uses of genl
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L28–58.
-
-L34–36:
+Source: [`docs/taxonomy.md` § genl: the type hierarchy](../taxonomy.md#genl-the-type-hierarchy).
 
 > A `genl` between two predicates
 > spelled camelCase is forced-monotonic, never a loser and undeniable; a `genl` between
@@ -197,9 +189,7 @@ L34–36:
 
 ### Y3: taxonomy.md: The closure is not materialized (cycles refused)
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L349–486.
-
-L384–386:
+Source: [`docs/taxonomy.md` § The closure is not materialized — it is answered on demand](../taxonomy.md#the-closure-is-not-materialized--it-is-answered-on-demand).
 
 > A type cycle claims its types are coextensive, and one
 >   stray edge from a general type down to a specific one would make every type between
@@ -207,9 +197,7 @@ L384–386:
 
 ### Y4: taxonomy.md: Strength of a subsumption path
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L862–945.
-
-L864–868:
+Source: [`docs/taxonomy.md` § Strength of a subsumption path](../taxonomy.md#strength-of-a-subsumption-path).
 
 > A `genl` edge asserted `{:strength :default}` is defeasible, so a reachability has a
 > strength. When a fact reaches an antecedent of a *different* functor (`(fatherOf Tom Bob)`
@@ -231,7 +219,7 @@ L864–868:
 10. For each rule that reads a denial through `genl` edges, check the edges' strength. Only a `:monotonic` edge contraposes.
 11. For each argument typed by a syntactic type (`sentence`, `expression`, `symbol`, a string type, or a quoted form), ask whether the relation holds of the expression itself or of what the expression means. `sentence` names a closed formula, a syntactic object; `proposition` names what a sentence expresses. A position that holds what someone states, wants, claims, intends or requires, or what must hold, wants `proposition` or a spec of it, not `sentence`. A relation about the wording itself — quoting it, parsing it, storing a formula — keeps `sentence`. When the relation is about meaning, a syntactic type makes two wordings of one content into two different values, and a fact proved about one wording does not reach the other. Name the content type the argument wants, or raise a `question` to mint one.
 12. For each type constraint or `genl` the diff marks provisional or "tightest found", walk down from the named type and name the tighter type that every true filler belongs to, or the type to mint with its differentia. The mark is allowed; the finding is the looser type it marks, not the mark itself.
-13. For each argument constraint, check that the type it names is time-invariant. A capacity type, such as a type of things that can see or that act right now, is time-varying: a member loses the capacity and goes on existing. Name the kind the fillers belong to, and state the capacity as a time-varying fact (P50).
+13. For each argument constraint on a relation that is not a `time_varying_relation`, check that the type it names is time-invariant. A capacity type, such as a type of things that can see or that act right now, is time-varying: a member loses the capacity and goes on existing. Name the kind the fillers belong to, and state the capacity as a time-varying fact (P50). An argument constraint on a `time_varying_relation` may name a time-varying type, because the constraint concludes its type only in the slices where the fact holds (P50).
 
 ## A finding contains
 
@@ -320,6 +308,8 @@ Pass:
 
 ### S5: an argument typed by a capacity that comes and goes
 
+`watches` is not a `time_varying_relation`, so the type its argument constraint names is rigid (P50).
+
 Flag:
 
 ```clojure
@@ -338,3 +328,12 @@ Pass:
 ```
 
 The argument takes the kind, and the capacity is a time-varying `able` fact.
+
+Pass, a time-varying type on a time-varying relation:
+
+```clojure
+(set/monotonic (time_varying_relation looksAt))
+(arg looksAt 1 awake)
+```
+
+`looksAt` is a `time_varying_relation`, so a `looksAt` fact stated in a time slice holds in that slice and in the slices under it. `(arg looksAt 1 awake)` concludes `awake` of the looker only in those slices. `awake` is time-varying (`life.txt`), and a thing that looks at something is awake while it looks.
