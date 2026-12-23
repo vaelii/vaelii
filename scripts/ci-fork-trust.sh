@@ -18,13 +18,16 @@
 #      not vouched for: a newer head's checks say nothing about the older run. The pull
 #      request is a draft. Draft limits which runs are recorded and is not a trust
 #      boundary, since a fork's author can mark a pull request draft; the allowlist and
-#      the authorship check are the trust. Its base ref is recorded for (c).
+#      the authorship check are the trust. Its base ref is recorded for (b) and (c).
 #   b. vaelii/.github's check-authorship.py, at TRUST_CHECKER, exits 0 for
-#      `--pr <number> --repo TRUST_REPO`. The checker reads the commits and AUTHORS.roster
-#      at the pull request's base ref over the API. `--pr` is always passed: without it,
-#      on an event with no top-level pull_request, the checker exits 0 having read
-#      nothing. Exit 1 is a rejected identity, exit 2 a pull request that could not be
-#      checked, and neither vouches.
+#      `--pr <number> --repo TRUST_REPO --base <base> --head-sha TRUST_HEAD_SHA`. The
+#      checker reads the commits and AUTHORS.roster at the base ref recorded in (a) over
+#      the API. `--pr` is always passed: without it, on an event with no top-level
+#      pull_request, the checker exits 0 having read nothing. `--head-sha` requires the
+#      commit list to be one page ending at TRUST_HEAD_SHA, so a head pushed while the
+#      list is read cannot substitute other commits for the ones tested. Exit 1 is a
+#      rejected identity, exit 2 a pull request that could not be checked, and neither
+#      vouches.
 #   c. After (b) the pull request is still open, its head is still TRUST_HEAD_SHA, its
 #      base ref is unchanged and it is still a draft, so the commits checked are the
 #      commits tested.
@@ -111,7 +114,8 @@ base=$(jq -r '.[0].base.ref // ""' <<<"$pulls") || refuse "pull request #$number
 # b. The authorship check, over the pull request's commits and its base ref's AUTHORS.roster.
 status=0
 GITHUB_TOKEN=$token GITHUB_API_URL=$api_url \
-  python3 "$TRUST_CHECKER" --pr "$number" --repo "$TRUST_REPO" >&2 || status=$?
+  python3 "$TRUST_CHECKER" --pr "$number" --repo "$TRUST_REPO" \
+    --base "$base" --head-sha "$TRUST_HEAD_SHA" >&2 || status=$?
 case $status in
   0) ;;
   1) refuse "the authorship check rejected pull request #$number (check-authorship.py exited 1)" ;;

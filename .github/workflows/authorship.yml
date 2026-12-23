@@ -62,4 +62,4 @@ jobs:
       # No checkout: the action reads the commits, the profiles and the list
       # over the API, and the list it reads is the base branch's rather than
       # this pull request's.
-      - uses: vaelii/.github/actions/authorship@a973b4674126344fa7fb870c20d637c9d68b9022  # vaelii/.github@main, 2026-08-24
+      - uses: vaelii/.github/actions/authorship@445595f62f7c710ac91cf9caddb0503d148308f3  # vaelii/.github@main, 2026-12-23

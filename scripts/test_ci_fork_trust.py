@@ -30,7 +30,14 @@ AUTHORS_FILE = "ada-example\nfork-owner-example  fork-owner@example.com\n"
 LIST = f"/repos/{REPO}/pulls?state=open&head={OWNER}%3A{BRANCH}&per_page=100"
 META = f"/repos/{REPO}/pulls/{PR}"
 COMMITS = f"/repos/{REPO}/pulls/{PR}/commits?per_page=100"
-AUTHORS_AT_BASE = f"/repos/{REPO}/contents/.github/AUTHORS.roster?ref={BASE}"
+MAIN = "main"
+
+
+def authors_at(ref):
+    return f"/repos/{REPO}/contents/.github/AUTHORS.roster?ref={ref}"
+
+
+AUTHORS_AT_BASE = authors_at(BASE)
 
 
 def checks_page(sha, page):
@@ -43,9 +50,9 @@ def pull(sha=SHA, head_repo=FORK, number=PR, draft=True, state="open", base=BASE
             "head": {"sha": sha, "ref": BRANCH, "repo": {"full_name": head_repo}}}
 
 
-def commit(login="fork-owner-example", email="fork-owner@example.com"):
+def commit(login="fork-owner-example", email="fork-owner@example.com", sha=SHA):
     side = {"name": "Fork Owner", "email": email}
-    return {"sha": SHA, "author": {"login": login}, "committer": {"login": login},
+    return {"sha": sha, "author": {"login": login}, "committer": {"login": login},
             "commit": {"author": side, "committer": side,
                        "message": "a change\n\nSigned-off-by: Fork Owner <fork-owner@example.com>"}}
 
@@ -304,9 +311,30 @@ class ForkTrust(unittest.TestCase):
 
     def test_pull_request_base_changing_during_the_check_is_not_vouched(self):
         routes = base_routes()
-        routes[META] = [ok(pull()), ok(pull(base="main"))]
+        routes[META] = [ok(pull()), ok(pull(base=MAIN))]
         seen = self.assert_not_vouched(routes, "base branch")
         self.assertEqual(seen.count(META), 2)
+        self.assertIn(AUTHORS_AT_BASE, seen)
+
+    def test_checker_reads_the_authors_file_at_the_recorded_base_ref(self):
+        routes = base_routes()
+        routes[LIST] = [ok([pull(base=MAIN)])]
+        routes[META] = [ok(pull(base=MAIN))]
+        routes[authors_at(MAIN)] = [(200, AUTHORS_FILE)]
+        vouched, stdout, rc, seen = self.run_trust(routes)
+        self.assertEqual((vouched, rc), (FORK, 0), stdout)
+        self.assertIn(authors_at(MAIN), seen)
+        self.assertNotIn(AUTHORS_AT_BASE, seen)
+
+    def test_commits_ending_at_another_head_are_not_vouched(self):
+        routes = base_routes()
+        routes[COMMITS] = [ok([commit(sha=NEWER)])]
+        self.assert_not_vouched(routes, "could not be checked")
+
+    def test_commit_list_over_one_page_is_not_vouched(self):
+        routes = base_routes()
+        routes[COMMITS] = [ok([commit() for _ in range(101)])]
+        self.assert_not_vouched(routes, "could not be checked")
 
     def test_pull_request_without_a_base_ref_is_not_vouched(self):
         routes = base_routes()
