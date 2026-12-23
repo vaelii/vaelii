@@ -37,8 +37,9 @@ def checks_page(sha, page):
     return f"/repos/{REPO}/commits/{sha}/check-runs?check_name=DCO&filter=all&per_page=100&page={page}"
 
 
-def pull(sha=SHA, head_repo=FORK, number=PR, draft=True):
-    return {"number": number, "title": "a change", "base": {"ref": BASE}, "draft": draft,
+def pull(sha=SHA, head_repo=FORK, number=PR, draft=True, state="open", base=BASE):
+    return {"number": number, "title": "a change", "state": state, "base": {"ref": base},
+            "draft": draft,
             "head": {"sha": sha, "ref": BRANCH, "repo": {"full_name": head_repo}}}
 
 
@@ -295,6 +296,31 @@ class ForkTrust(unittest.TestCase):
         seen = self.assert_not_vouched(routes, "draft")
         self.assertEqual(seen.count(META), 2)
 
+    def test_pull_request_closed_during_the_check_is_not_vouched(self):
+        routes = base_routes()
+        routes[META] = [ok(pull()), ok(pull(state="closed"))]
+        seen = self.assert_not_vouched(routes, "closed")
+        self.assertEqual(seen.count(META), 2)
+
+    def test_pull_request_base_changing_during_the_check_is_not_vouched(self):
+        routes = base_routes()
+        routes[META] = [ok(pull()), ok(pull(base="main"))]
+        seen = self.assert_not_vouched(routes, "base branch")
+        self.assertEqual(seen.count(META), 2)
+
+    def test_pull_request_without_a_base_ref_is_not_vouched(self):
+        routes = base_routes()
+        routes[LIST] = [ok([pull(base="")])]
+        seen = self.assert_not_vouched(routes, "base ref")
+        self.assertNotIn(COMMITS, seen)
+
+    def test_check_run_with_no_app_is_ignored(self):
+        routes = base_routes()
+        run = check_run()
+        run["app"] = None
+        routes[checks_page(SHA, 1)] = [ok(runs(run))]
+        self.assert_not_vouched(routes, "DCO")
+
     def test_fork_not_on_the_allowlist_is_not_vouched_and_reads_nothing(self):
         seen = self.assert_not_vouched(base_routes(), "TRUST_FORKS",
                                        TRUST_FORKS="other-example/proj ada-example/proj")
@@ -315,6 +341,12 @@ class ForkTrust(unittest.TestCase):
 
     def test_malformed_input_is_not_vouched(self):
         self.assert_not_vouched(base_routes(), "TRUST_HEAD_SHA", TRUST_HEAD_SHA="not-a-sha")
+        self.assert_not_vouched(base_routes(), "TRUST_REPO", TRUST_REPO="not-a-repo")
+        self.assert_not_vouched(base_routes(), "TRUST_HEAD_REPO", TRUST_HEAD_REPO="not-a-repo")
+        self.assert_not_vouched(base_routes(), "TRUST_HEAD_OWNER",
+                                unset=("TRUST_HEAD_OWNER",))
+        self.assert_not_vouched(base_routes(), "TRUST_HEAD_BRANCH",
+                                unset=("TRUST_HEAD_BRANCH",))
         self.assert_not_vouched(base_routes(), "TRUST_CHECKER",
                                 TRUST_CHECKER=os.path.join(self.tmp, "missing.py"))
 

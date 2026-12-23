@@ -19,7 +19,9 @@ name: history-pr
 #
 # WHAT IS RECORDED. A run of test.yml whose event was `pull_request` and whose conclusion
 # is `success` or `failure`; a cancelled run is not recorded, as test.yml's `history` job
-# records none (`!cancelled()`). Each leg is full or partial as the push path decides it
+# records none (`!cancelled()`). The run's workflow path must be
+# `.github/workflows/test.yml`, so another workflow named `test` that a pull request adds
+# is not recorded. Each leg is full or partial as the push path decides it
 # (scripts/ci-history-ingest.sh): a leg with a shard missing, a JVM that stopped before
 # the last namespace, or a nonzero exit with no failure recorded goes in with
 # `--partial`, which `greenshift select` never counts as a full run. A run that uploaded
@@ -48,10 +50,12 @@ name: history-pr
 # pins, with `--pr` against the pull request's commits and the roster at its base ref.
 # It requires the head commit to be the one the run tested, before and after that check,
 # and it reads the DCO app's own check run on that commit. The pull request must be a
-# draft when it is matched and still a draft after that check. Draft limits which runs
-# are recorded and is not a trust boundary; the allowlist and the authorship check are
-# the trust. A run from a branch of this repository
-# skips `trust`.
+# draft when it is matched, and still open, still on the same head and base refs, and
+# still a draft after that check. Draft limits which runs are recorded and is not a
+# trust boundary; the allowlist and the authorship check are the trust. A run from a
+# branch of this repository skips `trust`. The event's head repository must be
+# non-empty, and `history` requires the vouched value to be non-empty, so a payload
+# without a head repository matches no run.
 #
 # The roster check reads a commit's author and committer fields and its trailers, not its
 # signatures, and GitHub resolves an author's account from the commit's email, so a
@@ -86,7 +90,9 @@ jobs:
     name: trust
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/test.yml' &&
       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') &&
+      github.event.workflow_run.head_repository.full_name != '' &&
       github.event.workflow_run.head_repository.full_name != github.repository &&
       (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true')
     runs-on: ubuntu-latest
@@ -142,10 +148,12 @@ jobs:
     name: history
     needs: trust
     if: >-
-      github.event.workflow_run.event == 'pull_request' && !cancelled() &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/test.yml' && !cancelled() &&
       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') &&
       (github.event.workflow_run.head_repository.full_name == github.repository ||
        (needs.trust.result == 'success' &&
+        needs.trust.outputs.vouched != '' &&
         needs.trust.outputs.vouched == github.event.workflow_run.head_repository.full_name)) &&
       (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true')
     runs-on: ubuntu-latest

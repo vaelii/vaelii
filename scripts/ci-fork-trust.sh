@@ -18,15 +18,16 @@
 #      not vouched for: a newer head's checks say nothing about the older run. The pull
 #      request is a draft. Draft limits which runs are recorded and is not a trust
 #      boundary, since a fork's author can mark a pull request draft; the allowlist and
-#      the authorship check are the trust.
+#      the authorship check are the trust. Its base ref is recorded for (c).
 #   b. vaelii/.github's check-authorship.py, at TRUST_CHECKER, exits 0 for
 #      `--pr <number> --repo TRUST_REPO`. The checker reads the commits and AUTHORS.roster
 #      at the pull request's base ref over the API. `--pr` is always passed: without it,
 #      on an event with no top-level pull_request, the checker exits 0 having read
 #      nothing. Exit 1 is a rejected identity, exit 2 a pull request that could not be
 #      checked, and neither vouches.
-#   c. The pull request's head is still TRUST_HEAD_SHA after (b), so the commits checked
-#      are the commits tested, and the pull request is still a draft.
+#   c. After (b) the pull request is still open, its head is still TRUST_HEAD_SHA, its
+#      base ref is unchanged and it is still a draft, so the commits checked are the
+#      commits tested.
 #   d. The newest check run named DCO on TRUST_HEAD_SHA posted by the DCO app (app slug
 #      `dco`) concluded `success`. A check run from any other app is ignored, whatever
 #      its name: a fork's own workflow can post a job named DCO.
@@ -83,10 +84,12 @@ repo_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
 # The fork allowlist, before any API read. An empty or unset list vouches for nothing.
 read -ra forks <<<"${TRUST_FORKS:-}"
 (( ${#forks[@]} > 0 )) || refuse "TRUST_FORKS lists no fork repository"
+shopt -s nocasematch
 listed=0
 for fork in "${forks[@]}"; do
-  if [[ "${fork,,}" == "${TRUST_HEAD_REPO,,}" ]]; then listed=1; break; fi
+  if [[ "$fork" == "$TRUST_HEAD_REPO" ]]; then listed=1; break; fi
 done
+shopt -u nocasematch
 (( listed )) || refuse "$TRUST_HEAD_REPO is not in TRUST_FORKS"
 
 # a. The one open pull request this run belongs to, at the commit it tested.
@@ -102,6 +105,8 @@ number=$(jq -r '.[0].number | numbers' <<<"$pulls") || refuse "the pull request 
   refuse "pull request #$number's head is not the commit this run tested"
 [[ "$(jq -r '.[0].draft == true' <<<"$pulls")" == true ]] ||
   refuse "pull request #$number is not a draft"
+base=$(jq -r '.[0].base.ref // ""' <<<"$pulls") || refuse "pull request #$number has no base ref"
+[[ -n "$base" ]] || refuse "pull request #$number has no base ref"
 
 # b. The authorship check, over the pull request's commits and its base ref's AUTHORS.roster.
 status=0
@@ -116,8 +121,12 @@ esac
 
 # c. The commits checked are the commits tested.
 meta=$(get "/repos/$TRUST_REPO/pulls/$number") || refuse "pull request #$number could not be re-read"
+[[ "$(jq -r '.state // ""' <<<"$meta")" == open ]] ||
+  refuse "pull request #$number closed during the authorship check"
 [[ "$(jq -r '.head.sha // ""' <<<"$meta")" == "$TRUST_HEAD_SHA" ]] ||
   refuse "pull request #$number's head moved during the authorship check"
+[[ "$(jq -r '.base.ref // ""' <<<"$meta")" == "$base" ]] ||
+  refuse "pull request #$number's base branch changed during the authorship check"
 [[ "$(jq -r '.draft == true' <<<"$meta")" == true ]] ||
   refuse "pull request #$number left draft during the authorship check"
 
