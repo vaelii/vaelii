@@ -24,7 +24,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L9–15.
 
 ### P13: meaning, not name
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe-principles.md` L135–138.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe-principles.md` L151–154.
 
 > *Comments state the meaning, not the term again*
 >
@@ -44,7 +44,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L322–325.
 
 ### P44: OE over code over text
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L407–414.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L423–430.
 
 > *Prefer representation over code over prose*
 >
@@ -73,7 +73,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
 
 ### P48: state the comment
 
-Source: vaelii develop `docs/oe-principles.md` L344–349.
+Source: vaelii develop `docs/oe-principles.md` L442–447.
 
 > *Each declarative sentence in a comment is a candidate fact*
 >
@@ -85,7 +85,7 @@ Source: vaelii develop `docs/oe-principles.md` L344–349.
 
 ### P49: possessives are relations
 
-Source: vaelii develop `docs/oe-principles.md` L351–356.
+Source: vaelii develop `docs/oe-principles.md` L449–454.
 
 > *"X's Y" asserts a relation between X and Y*
 >

@@ -2033,6 +2033,13 @@ E17_ALLOW = {
     # reads the closure that test reads.
     ("src/vaelii/impl/context_nat.clj", "reconcile-pair"),
     ("src/vaelii/impl/inherit.clj", "moved-in"),
+    # The candidate spec set is a superset over readers; `claims` and `positions` are
+    # scoped to the asking context.
+    ("src/vaelii/impl/inherit.clj", "negating-claims"),
+    # Discovery's trigger over every context, a superset over readers.
+    ("src/vaelii/impl/inherit.clj", "negating-predicates"),
+    # Unscoped over-approximating readings for discovery's vantages (docs/inherit.md).
+    ("src/vaelii/impl/inherit.clj", "denial-readings"),
     ("src/vaelii/impl/inherit.clj", "witness?"),
     # a preservation along genlCx is a claim about the context topology, read with no
     # `except` holes (docs/inherit.md, "From whose vantage")

@@ -63,6 +63,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # lint.sh's fork-trust row tests scripts/ci-fork-trust.sh against vaelii/.github's
+      # check-authorship.py, at the SHA authorship.yml pins, as history-pr.yml's `trust`
+      # job runs it.
+      - name: Read the authorship action pin from authorship.yml
+        id: authorship-pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(sed -n 's|^ *- uses: vaelii/\.github/actions/authorship@\([^ ]*\).*$|\1|p' .github/workflows/authorship.yml)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "::error::authorship.yml does not pin vaelii/.github/actions/authorship to one commit SHA"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: vaelii/.github
+          ref: ${{ steps.authorship-pin.outputs.sha }}
+          path: .authorship-action
+          persist-credentials: false
+
       - name: Set up JDK 25
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78  # v6.2.0
         with:
@@ -102,4 +122,6 @@ jobs:
       # `lein lint` here is the same `lein lint` a contributor runs, and its exit
       # status is already non-zero iff any check failed.
       - name: Lint
+        env:
+          CI_FORK_TRUST_CHECKER: .authorship-action/actions/authorship/check-authorship.py
         run: lein lint

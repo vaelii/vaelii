@@ -12,7 +12,7 @@
 
 ### P15: classify before you constrain
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L108–119; vaelii develop `docs/oe-principles.md` L148–159.
+Source: vaelii v0.36.0 `docs/oe-principles.md` L108–119; vaelii develop `docs/oe-principles.md` L164–175.
 
 > *Classify before you constrain*
 >
