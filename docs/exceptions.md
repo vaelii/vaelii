@@ -904,7 +904,18 @@ concluding an equality relation therefore also reads every predicate at or above
 cycle with a rule concluding the merge. The reflexive prover reads the stored equality
 classes, so a `set/backwardRule` concluding an equality takes no such step, as it takes
 no step into a `different` reader
-([equality.md](equality.md#interactions)).
+([equality.md](equality.md#interactions)). A `reflexive` mark arriving after both rules
+closes the same cycle. The mark is therefore walked like a `genl` edge
+(`wff/reflexive-negation-cycle`), and the walk starts at the readers of the marked predicate
+and the predicates above it, and closes at a rule storing a merge. A `genl` edge whose
+lower end is at or above a reflexive predicate closes the cycle too, and its walk closes
+at a rule storing a merge as well as at a rule concluding below the edge. The recovery
+pass re-derives a `reflexive` mark as it re-derives an edge (`checks/cycle-closing-fact?`).
+
+**A re-asserted rule is checked whole.** A rule stated backward-only with an `exceptWhen`
+and then stated forward keeps its handle, its stored exceptions and the union of the two
+spellings' engines. The check walks from that joined node, so the forward spelling is
+refused when the stored exception closes a cycle through the rule's own conclusion.
 
 ### The search
 

@@ -93,8 +93,8 @@
 ;; each dated by its own happens fact.
 ;;
 ;; The rules depend negatively on happens, terminates, instantBefore and instantAtOrBefore.
-;; Through instantAtOrBefore's genl edge they depend negatively on instantNotAfter, and
-;; through its reflexive declaration on equals.  A rule concluding terminates, or a forward
+;; Through instantAtOrBefore's genl edges they depend negatively on instantNotAfter and
+;; instantEqual, and through instantAtOrBefore's reflexive declaration on equals.  A rule concluding terminates, or a forward
 ;; rule concluding equals, from holdsSinceThrough, holdsSince or holdsFor therefore closes
 ;; a cycle through negation, and assert refuses it as :not-stratified.
 (set/backwardRule

@@ -920,10 +920,10 @@ because something put it to sleep at three and nothing woke it in between, and i
 asleep at six because something did.
 
 A terminator blocks inertia unless the KB places it at or before the start or at or after
-the asked moment. `instantAtOrBefore` places it at or before the start: the default
+the asked moment. `instantAtOrBefore` places the terminator at or before the start. The default
 registry answers `instantAtOrBefore` of the start's own moment, of a stated or transitive
-`instantBefore` and of an `instantNotAfter`, through its `reflexive` and `transitive`
-declarations and its two `genl` edges. Three readings place it at or after the asked
+`instantBefore`, of an `instantNotAfter` and of an `instantEqual`, through the `reflexive`
+and `transitive` declarations and the three `genl` edges of `instantAtOrBefore`. Three readings place it at or after the asked
 moment: `equals` proves its moment the asked moment, a stated or transitive `instantBefore`
 orders it, or `instantNotBefore` does. The default registry answers `instantNotAfter` and
 `instantNotBefore` where stated, and `:point` answers them from the whole order. A terminator the KB does not order against the span
@@ -955,7 +955,7 @@ rather than `ask`: level 6 is the registry and expands no rule, and `holdsAt` is
 
 Simple event calculus is **predicate-stratified**: `holdsAt` depends negatively on
 `happens`, `terminates`, `equals`, `instantBefore`, `instantAtOrBefore` and `instantNotBefore`, and
-through `instantAtOrBefore`'s `genl` edge on `instantNotAfter`. None of those depends on `holdsAt`. The assert-time
+through the `genl` edges of `instantAtOrBefore` on `instantNotAfter` and `instantEqual`. None of those depends on `holdsAt`. The assert-time
 check is predicate-level ([exceptions.md](exceptions.md), "Stratification"), so it admits
 the theory as written, and a cycle through negation would have been refused.
 
@@ -1048,8 +1048,9 @@ the stretch reaches. A lamp on from 1 January and off on 7 January, with waterma
 (`holds_since_test/a-stretch-is-measured-to-the-watermark-that-proves-it`).
 
 The rules depend negatively on `happens`, `terminates`, `instantBefore` and
-`instantAtOrBefore`. Through `instantAtOrBefore`'s `genl` edge they depend negatively on
-`instantNotAfter`, and through its `reflexive` declaration on `equals`
+`instantAtOrBefore`. Through the `genl` edges of `instantAtOrBefore` they depend negatively
+on `instantNotAfter` and `instantEqual`, and through the `reflexive` declaration of
+`instantAtOrBefore` on `equals`
 ([exceptions.md](exceptions.md#the-graph)). A rule concluding `terminates`, or a forward
 rule concluding `equals`, from `holdsSince`, `holdsFor` or `holdsSinceThrough` closes a
 cycle through negation, and `assert` refuses it as `:not-stratified`

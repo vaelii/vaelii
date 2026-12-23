@@ -2444,8 +2444,8 @@ integrity sweep reports as a gap, and its stored conclusions enter the point net
 stated links and change the culprits it names. Declaring the two non-strict orders
 `reflexive` and `transitive` makes the default registry answer them, and only `:point`
 answers a derived relation (`point_test/without-the-prover-only-the-declared-transitivity-answers`).
-`instantAtOrBefore` carries the `genl` edges from `instantBefore` and `instantNotAfter` and
-the `reflexive` and `transitive` declarations. The default registry therefore answers
+`instantAtOrBefore` carries the `genl` edges from `instantBefore`, `instantNotAfter` and
+`instantEqual` and the `reflexive` and `transitive` declarations. The default registry therefore answers
 `instantAtOrBefore` inside the `unknown`, and `instantNotAfter` and the point network keep
 the links and answers they have.
 

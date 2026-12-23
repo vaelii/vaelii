@@ -179,6 +179,30 @@
                     record))
         (pr-str stretch))))
 
+(tu/deftest-kb a-terminator-at-a-moment-instantEqual-to-the-start-leaves-the-stretch-unbroken
+  ;; the default registry alone, no :point, over moments no calendar names
+  (v/add-reasoner kb :tightest-start-bound)
+  (v/assert kb (list 'context record) 'CxUniverse)
+  (v/assert kb (list 'genlCx record 'CxChange) 'CxUniverse)
+  (doseq [s '[(fluent LampLitExample)
+              (time_point LampOnAtExample) (time_point LampAskedAtExample)
+              (time_point LampWatermarkExample) (time_point LampObservedUntilExample)
+              (time_point LampOffAtExample)
+              (instantBefore LampOnAtExample LampAskedAtExample)
+              (instantBefore LampAskedAtExample LampWatermarkExample)
+              (instantNotAfter LampOnAtExample LampWatermarkExample)
+              (observedThrough LampLitExample LampObservedUntilExample)
+              (instantNotBefore LampObservedUntilExample LampWatermarkExample)
+              (happens SwitchOnExample LampOnAtExample)
+              (initiates SwitchOnExample LampLitExample LampOnAtExample)
+              (happens SwitchOffExample LampOffAtExample)
+              (terminates SwitchOffExample LampLitExample LampOffAtExample)
+              (instantEqual LampOffAtExample LampOnAtExample)]]
+    (v/assert kb s record))
+  (testing "instantEqual places the terminator at the start, outside the span"
+    (is (holds? '(holdsSinceThrough LampLitExample LampOnAtExample LampWatermarkExample)))
+    (is (= true (v/query? kb '(holdsAt LampLitExample LampAskedAtExample) record {:max-depth 4})))))
+
 (tu/deftest-kb a-terminator-derived-from-independent-facts-counts
   (lamp-kb! kb)
   (switched-on! kb 'SwitchOnExample [2026 1 1])

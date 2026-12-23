@@ -20,7 +20,13 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.checks :as checks]
+            [vaelii.impl.protocols :as p]
+            [vaelii.impl.provers :as provers]
             [vaelii.impl.rules :as vr]
+            [vaelii.impl.taxonomy :as tax]
+            [vaelii.impl.types.reasoning :as reasoning]
+            [vaelii.impl.wff :as wff]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -263,6 +269,91 @@
     (is (= :stored (refusal kb (equality-rule qP zSame :forward) CxRefl)))
     (testing "the edge makes every zSame conclusion a merge"
       (is (= :not-stratified (refusal kb (list 'genl zSame 'sameAs) CxRefl))))))
+
+(tu/deftest-kb a-reflexive-mark-arriving-last-closes-the-cycle
+  (doseq [[direction expected] [[:forward :not-stratified] [:backward :stored]]]
+    (tu/with-terms [baseP nearP qP CxRefl]
+      (is (= :stored (refusal kb (reflexive-reader baseP nearP qP) CxRefl)))
+      (is (= :stored (refusal kb (equality-rule qP 'equals direction) CxRefl)))
+      (testing "the mark lets the stored merges answer nearP"
+        (is (= expected (refusal kb (list 'reflexive nearP) CxRefl)) (str direction))))))
+
+(tu/deftest-kb a-genl-edge-above-a-reflexive-predicate-arriving-last-closes-the-cycle
+  (doseq [[direction expected] [[:forward :not-stratified] [:backward :stored]]]
+    (tu/with-terms [baseP nearP looseP qP CxRefl]
+      (v/assert kb (list 'reflexive nearP) CxRefl)
+      (is (= :stored (refusal kb (reflexive-reader baseP looseP qP) CxRefl)))
+      (is (= :stored (refusal kb (equality-rule qP 'sameAs direction) CxRefl)))
+      (testing "the edge puts the reflexive pairs of nearP into looseP"
+        (is (= expected (refusal kb (list 'genl nearP looseP) CxRefl)) (str direction))))))
+
+(tu/deftest-kb a-derived-reflexive-mark-closing-the-cycle-is-dropped
+  (tu/with-terms [baseP nearP qP marked_relation CxRefl]
+    (v/assert kb (list 'set/forwardRule (list 'implies (list marked_relation '?p)
+                                              (list 'reflexive '?p)))
+              CxRefl)
+    (v/assert kb (reflexive-reader baseP nearP qP) CxRefl)
+    (v/assert kb (equality-rule qP 'equals :forward) CxRefl)
+    (is (= :stored (refusal kb (list marked_relation nearP) CxRefl)))
+    (testing "the fact is stored and the mark it derives is not"
+      (is (not (tax/has-prop? (reasoning/taxonomy kb) :reflexive nearP))))))
+
+(tu/deftest-kb a-refused-derived-edge-returns-when-the-path-to-the-equality-relation-breaks
+  (tu/with-terms [baseP nearP qP zSame mid seed_kind CxRefl]
+    (v/assert kb (list 'reflexive nearP) CxRefl)
+    (v/assert kb (reflexive-reader baseP nearP qP) CxRefl)
+    (v/assert kb (equality-rule qP zSame :forward) CxRefl)
+    (let [first-edge (v/assert kb (list 'genl zSame mid) CxRefl)
+          derived?   #(tax/genl?-global (reasoning/taxonomy kb) mid 'sameAs)]
+      (v/assert kb (list 'set/forwardRule (list 'implies (list seed_kind '?x)
+                                                (list 'genl mid 'sameAs)))
+                CxRefl)
+      (v/assert kb (list seed_kind 'SeedExample) CxRefl)
+      (testing "the derived edge would make every zSame conclusion a merge"
+        (is (not (derived?))))
+      (v/retract! kb first-edge)
+      (testing "with zSame off the path to sameAs the derived edge is stored"
+        (is (derived?))))))
+
+(defn- engines-of [kb h] (:engines (p/get-sentex (:records kb) h)))
+
+(defn- stored-cycle
+  "The cycle through negation the stored rule at `h` lies on, read off the stored graph."
+  [kb h]
+  (let [node (#'checks/rule-graph-node kb h (p/get-sentex (:records kb) h))]
+    (wff/negation-cycle (reasoning/taxonomy kb) (#'checks/stratification-readers kb nil) node)))
+
+(tu/deftest-kb promoting-an-excepted-rule-to-forward-is-checked-whole
+  (tu/with-terms [baseP nearP CxRefl]
+    (let [mark     (v/assert kb (list 'reflexive nearP) CxRefl)
+          rule     (list 'implies (list baseP '?x '?y) (list 'equals '?x '?y))
+          backward (list 'exceptWhen (list nearP '?x '?y)
+                         (list 'set/defaultRule (list 'set/backwardRule rule)))
+          forward  (list 'set/defaultRule (list 'set/forwardRule rule))]
+      (is (= :stored (refusal kb backward CxRefl)))
+      (let [h (v/handle-of kb rule CxRefl)]
+        (is (= :stored (refusal kb (list 'set/defaultRule (list 'set/backwardRule rule)) CxRefl))
+            "the backward spelling again promotes nothing")
+        (is (= :not-stratified (refusal kb forward CxRefl)))
+        (testing "the refused promotion leaves the stored rule as it was"
+          (is (= h (v/handle-of kb rule CxRefl)))
+          (is (= #{:backward} (disj (engines-of kb h) :one-justification)))
+          (is (seq (provers/rule-exceptions kb h)))
+          (is (nil? (stored-cycle kb h))))
+        (testing "without the mark the same promotion stores on the same handle"
+          (v/retract! kb mark)
+          (is (= h (v/assert kb forward CxRefl)))
+          (is (contains? (engines-of kb h) :forward)))))))
+
+(tu/deftest-kb an-excepted-backward-rule-after-the-forward-one-is-refused
+  (tu/with-terms [baseP nearP CxRefl]
+    (v/assert kb (list 'reflexive nearP) CxRefl)
+    (let [rule (list 'implies (list baseP '?x '?y) (list 'equals '?x '?y))]
+      (is (= :stored (refusal kb (list 'set/defaultRule (list 'set/forwardRule rule)) CxRefl)))
+      (is (= :not-stratified
+             (refusal kb (list 'exceptWhen (list nearP '?x '?y)
+                               (list 'set/defaultRule (list 'set/backwardRule rule)))
+                      CxRefl))))))
 
 ;; ---- a refused rule stores nothing ---------------------------------------
 

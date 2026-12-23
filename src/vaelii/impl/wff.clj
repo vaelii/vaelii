@@ -530,6 +530,21 @@
   (when (some rewrite/equality-relations up)
     (not-empty (into #{} (mapcat #(tax/genls-global tax %)) (tax/props tax :reflexive)))))
 
+(defn- merges?
+  "Does rule node `node` store a merge: is it not backward-only, and does it conclude
+  every predicate or one whose global closure, read unscoped as the graph reads `genl`,
+  holds an equality relation?"
+  [tax node]
+  (and (not (:backward-only? node))
+       (or (:concludes-any? node)
+           (when-let [c (:consequent-pred node)]
+             (boolean (some rewrite/equality-relations (tax/genls-global tax c)))))))
+
+(defn reflexive-at-or-below?
+  "Is some `reflexive` mark on `p` or on a predicate below it, read unscoped?"
+  [tax p]
+  (boolean (some #(contains? (tax/genls-global tax %) p) (tax/props tax :reflexive))))
+
 (defn- negation-walk
   "Breadth-first over the dependency graph's edges reversed, from `starts` (`[node
   negative?]` pairs in content order), to the first state `closes?` (node, negative?)
@@ -628,6 +643,19 @@
        (nm/sort-by-content-key :content)
        (mapv (fn [r] [r (boolean (some above (:exception-preds r)))]))))
 
+(defn- closed-path
+  "The `forward-path` of an edge walk's `chain`, closed by the edge from its start, which
+  reads `r?` of the closing rule's conclusion `c`."
+  [chain r? c]
+  (let [[start] chain
+        closing (if (= 1 (count chain)) start (nth (peek chain) 2))
+        neg     (first (filter r? (:exception-preds start)))
+        read    (or neg (first (filter r? (:antecedent-preds start))))]
+    (-> (forward-path chain)
+        (conj (str (name (if neg :excepts-on :depends-on)) " " c) (:label closing))
+        (vary-meta (fn [m] (cond-> (update m :climbs conj [c read])
+                             neg (update :negatives conj neg)))))))
+
 (defn genl-negation-cycle
   "The cycle through negation the edge `(genl sub super)` closes, described as
   `negation-cycle` describes one, or nil.  `tax` holds the edge already; `readers` is the
@@ -644,9 +672,11 @@
    (let [up      (tax/genls-global tax super)
          above   (into up (merge-reached tax up))
          starts  (starts-of above)
+         merge?  (reflexive-at-or-below? tax sub)
          below?  (fn [node]
                    (or (:concludes-any? node)
-                       (some-> (:consequent-pred node) (->> (tax/genls-global tax)) (contains? sub))))
+                       (some-> (:consequent-pred node) (->> (tax/genls-global tax)) (contains? sub))
+                       (and merge? (merges? tax node))))
          ;; what a start reads of `up` when the closing rule is backward-only, which no
          ;; `:closure-only` or `merge-reached` read reaches (`negation-walk`)
          reads   (fn [start backward-only?]
@@ -668,15 +698,26 @@
                        (walk stored #(and (below? %) (:backward-only? %)))))]
      (when chain
        (let [[start] chain
-             closing (if (= 1 (count chain)) start (nth (peek chain) 2))
-             r?      (reads start (:backward-only? closing))
-             neg     (first (filter r? (:exception-preds start)))
-             read    (or neg (first (filter r? (:antecedent-preds start))))
-             c       (if (:concludes-any? closing) sub (:consequent-pred closing))]
-         (-> (forward-path chain)
-             (conj (str (name (if neg :excepts-on :depends-on)) " " c) (:label closing))
-             (vary-meta (fn [m] (cond-> (update m :climbs conj [c read])
-                                  neg (update :negatives conj neg))))))))))
+             closing (if (= 1 (count chain)) start (nth (peek chain) 2))]
+         (closed-path chain (reads start (:backward-only? closing))
+                      (if (:concludes-any? closing) sub (:consequent-pred closing))))))))
+
+(defn reflexive-negation-cycle
+  "The cycle through negation the mark `(reflexive r)` closes, described as
+  `negation-cycle` describes one, or nil.  `tax` holds the mark already.  The mark adds
+  graph edges from each rule reading a predicate in `genls-global(r)` to each rule storing
+  a merge (`merges?`), so the walk starts at those readers and closes at such a rule.  The
+  closure is read unscoped, as the graph reads `genl`.
+  `starts-of` maps the closure to the walk's starts (`negation-starts`)."
+  [tax readers starts-of r]
+  (let [above (tax/genls-global tax r)
+        chain (negation-walk tax readers (starts-of above)
+                             (fn [node negative?] (and negative? (merges? tax node))))]
+    (when chain
+      (let [[start] chain
+            closing (if (= 1 (count chain)) start (nth (peek chain) 2))]
+        (closed-path chain above
+                     (if (:concludes-any? closing) 'equals (:consequent-pred closing)))))))
 
 (defn cycle-description
   "Render a `negation-cycle` path as one line, for an error message."

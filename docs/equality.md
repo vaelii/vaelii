@@ -844,7 +844,7 @@ displaced it.
   cycle through a `different` reader. A `reflexive` declaration reads the same stored
   classes. A rule negating a predicate at or above a `reflexive` one therefore depends
   negatively on the three relations. A rule concluding an equality closes a cycle through
-  it unless the rule is backward-only ([exceptions.md](exceptions.md#the-graph)).
+  the reflexive read unless the rule is backward-only ([exceptions.md](exceptions.md#the-graph)).
   `checks/negative-edge-rules` reads the re-check index beside the antecedent index, so
   a stored `different` rule keeps a `genl` edge's stratification walk on, and a cycle a
   later taxonomy edge closes beneath it is refused.

@@ -122,9 +122,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
   `reflexive` mark, so a rule negating `R` and a forward rule concluding `equals` from
   what the first concludes were both stored. A merge the second rule stored then withdrew
   the first rule's conclusion, and belief depended on arrival order. Each such rule set is
-  now refused `:not-stratified` in every arrival order, and so is a `genl` edge that puts
-  a concluded predicate under an equality relation. A `set/backwardRule` concluding an
-  equality stores no merge and closes no such cycle.
+  now refused `:not-stratified` in every arrival order. The fact that arrives last is
+  refused too: a `reflexive` mark, a `genl` edge above a reflexive predicate, and a `genl`
+  edge that puts a concluded predicate under an equality relation. A derived mark or edge
+  that closes such a cycle is dropped. Re-asserting a backward-only rule as forward is
+  checked with the rule's stored exceptions. A `set/backwardRule` concluding an equality
+  stores no merge and closes no such cycle.
   [exceptions.md](docs/exceptions.md#the-graph)
   *Migration:* break the cycle, or conclude the equality with a `set/backwardRule` where
   no stored merge is meant.
