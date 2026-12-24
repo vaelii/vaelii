@@ -6,4 +6,3 @@
 ;; point reads. Loaded into CxUniverse with the rest of kb/upper/.
 (set/forwardRule (implies (args ?relation ?type) (argAndRest ?relation 1 ?type)))
 (set/inertRule (implies (argAndRest ?relation 1 ?type) (args ?relation ?type)))
-(implementationNote args "The rule deriving argAndRest from args is a forward rule, so the engine reads only argAndRest at position 1. The rule deriving args from argAndRest at position 1 is inert, so an argAndRest grant mints no args twin and the two rules never feed each other.")
