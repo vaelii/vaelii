@@ -2,7 +2,7 @@
 
 - **Covers:** the rationale lens: reasons, comments, represented definitions and banked decisions, the questions it asks of a diff, and its regression cases.
 - **Not here:** how a review runs, the finding format and the other lenses → [README.md](README.md). The principles in full → [oe-principles.md](../oe-principles.md) and [oe-defenses.md](../oe-defenses.md).
-- **Assumes:** you know `comment`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
+- **Assumes:** you know `comment`, `implementationNote`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
 
 - **Scope:** whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked.
 - **Principles:** 13: P01, P13, P43, P44, P45, P48, P49, P58, P46, P57, B04, B05, N4.
@@ -103,15 +103,15 @@ Source: [`docs/oe-principles.md` § implementation details out of comment](../oe
 >
 > **genlPrinciple:** OE over code over text
 >
-> A `comment` states what a term means (see **meaning, not name**). An implementation detail states how the engine or the KB text carries that meaning out: which prover answers a goal, whether a conclusion is stored, which code realizes a move. A rewrite of the implementation can keep every promise the term makes and still make the detail false. Nothing in the KB checks a comment against the code, so the false detail stays in the comment.
+> A `comment` states what a term means (see **meaning, not name**). An implementation detail states how the engine or the KB text carries that meaning out: which prover answers a goal, whether a conclusion is stored, whether a rule runs forward, backward or inert, which code realizes a move. A comment that restates the term's own declaration ("declared transitive") is covered by **state it once**: the declaration already says it. A rewrite of the implementation can keep every promise the term makes and still make the detail false. Nothing in the KB checks a comment against the code, so the false detail stays in the comment.
 >
 > An implementation detail in a comment also breaks factoring. The comment is the one place that states the term's meaning, and the detail ties that meaning to one implementation. A change to the implementation then edits the meaning's text, though the meaning has not changed. A sibling term that reuses the comment for another domain copies a detail its own implementation may not share.
 >
-> Err on the side of removing an implementation detail. A detail that deserves to exist goes in `(implementationNote <term> "…")`. `implementationNote` is a sibling of `comment`, and no inference path reads it. The cost is a second place to look: a reader who wants the mechanism reads the term's implementation note or the code.
+> Err on the side of removing an implementation detail: an implementation note goes stale just as the detail would, and nothing checks the note against the code either. A detail goes in `(implementationNote <term> "…")` where a reader of the term needs it and the code does not show it, such as a limit of the implementation. `implementationNote` is a sibling of `comment`, and no inference path reads it. The cost is a second place to look: a reader who wants the mechanism reads the term's implementation note or the code.
 >
 > **Example:** `tangiblePartOf`'s comment says "A part of a part is a part." That sentence stays true however the engine answers a chain of parthood. The term's implementation note says that the transitive prover answers a chain of parthood at query time and stores no conclusion of it (abstract.txt). A forward rule that stored each conclusion would make the note's sentence false and keep the comment's sentence true.
 >
-> **Audit:** for each sentence a PR adds to or changes in a `comment`, ask: "If the implementation were rewritten tomorrow and kept its promises, would this sentence still be true?" A sentence that stays true may stay in the `comment`. A sentence that goes false is deleted, or moved to an `implementationNote` if it deserves to exist.
+> **Audit:** for each sentence a PR adds to or changes in a `comment`, ask: "If the implementation were rewritten tomorrow and kept the term's promises, would this sentence still be true?" A sentence that stays true may stay in the `comment`. A sentence that goes false is deleted, or moved to an `implementationNote` if a reader of the term needs it.
 
 ### P46: bank the decision
 
