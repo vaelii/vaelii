@@ -2777,7 +2777,7 @@
    (meetsArgConstraints ?function . ?args))
   (reify (?function . ?args))))
 
-(implementationNote reify "Eager reification is a KB rule, not an engine feature: core.txt's general reify rule concludes (reify (?function . ?args)) for an eagerly_reifiable_function whose arguments meet its argument constraints, and a derived (reify ?term) mints ?term as any conclusion naming an application does. No engine check reads reify itself.")
+(implementationNote reify "Until reify has engine support, eager reification is a KB rule. A derived (reify ?term) mints ?term as any conclusion naming an application does. No engine check reads reify.")
 
 (implementationNote meetsArgConstraints "No generator answers meetsArgConstraints over a whole argument list. A forward rule in core.txt concludes it only for a unary eagerly_reifiable_function, from each arg declaration at position 1 alone rather than from all of them together, and it ignores argGenl. eager_reify_test's ^:red tests state the general reading.")
 
