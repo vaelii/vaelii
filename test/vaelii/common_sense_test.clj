@@ -85,7 +85,13 @@
     (is (v/ask? kb '(partType penguin wing)))
     (is (empty? (v/sentexes-matching kb '(partType penguin wing) '?ctx))))
   (testing "and the second position generalizes to nothing"
-    (is (not (v/ask? kb '(partType bird body_part))))))
+    (is (not (v/ask? kb '(partType bird body_part)))))
+  (testing "a subkind's stated exception defeats the inherited default"
+    (is (v/ask? kb '(partType butterfly wing)))
+    (is (not (v/ask? kb '(partType caterpillar wing))))
+    (is (not (v/ask? kb '(partType ant wing))))
+    (is (not (v/ask? kb '(partType human fur))))
+    (is (v/ask? kb '(partType dog fur)))))
 
 ;; ---- what follows from how a thing is used ------------------------------
 
