@@ -3831,12 +3831,10 @@
 (arg typeGenl 1 at_least_metatype)
 (arg typeGenl 2 unary_predicate)
 (comment typeGenl "Higher-order genl: (typeGenl ?classifier ?genl) means every instance of ?classifier is a spec of ?genl.")
-;; The meaning the comment states, as an inert rule: every instance of ?classifier is
-;; under ?genl.  A running form would also read the false
-;; (typeGenl disjoint_metatype at_least_metatype), so the rule is inert until that fact is
-;; corrected: https://github.com/vaelii/vaelii/issues/362
+;; The meaning the comment states, as an inert rule.  The implementationNote on genl says
+;; why the rule is inert.
 (set/inertRule (implies (and (typeGenl ?classifier ?genl) (?classifier ?t)) (genl ?t ?genl)))
-(implementationNote genl "The rule stating typeGenl's meaning is inert. The note is stated on genl, the functor of the rule's consequent, because the browser reads an inert rule's reasons from there. A running form would also read the false (typeGenl disjoint_metatype at_least_metatype) and place every species under at_least_metatype: https://github.com/vaelii/vaelii/issues/362")
+(implementationNote genl "The rule stating typeGenl's meaning is inert. The note is stated on genl, the functor of the rule's consequent, because the browser reads an inert rule's reasons from there. A running form would also read the false (typeGenl disjoint_metatype at_least_metatype) and make every species an instance of at_least_metatype: https://github.com/vaelii/vaelii/issues/362")
 
 ;; successorTypeOrder steps up the metatype-order ladder one order at a time, lower order
 ;; first.  Its genlInverse edge to typeGenl reads each fact as the typeGenl fact with the
@@ -3946,18 +3944,17 @@
 ;; rule, a classifier stated by separatedByType alone would read as unspecified there.
 (set/forwardRule (implies (separatedByType ?whole ?classifier) (typeGenl ?classifier ?whole)))
 (set/forwardRule (implies (separatedByType ?whole ?classifier) (disjoint_metatype ?classifier)))
-;; The converse of the two rules above, as an inert rule.  A disjoint holds at any time
-;; (the comment on disjoint), so a typeGenl and a disjoint_metatype mark together entail
-;; the separation.  The rule is inert because a stated typeGenl places nothing (the
-;; implementationNote on typeGenl), and a running converse would place members through
-;; the generator.
+;; The converse of the two rules above, as an inert rule.  A disjoint keeps two
+;; memberships apart whatever their times (the comment on disjoint), so a typeGenl and a
+;; disjoint_metatype mark together entail the separation.  The implementationNote on
+;; separatedByType says why the rule is inert.
 (set/inertRule (implies (and (typeGenl ?classifier ?whole) (disjoint_metatype ?classifier))
                         (separatedByType ?whole ?classifier)))
-(implementationNote separatedByType "The rule concluding separatedByType from a typeGenl and a disjoint_metatype mark is inert. A stated typeGenl places nothing, and a running converse would place the classifier's members through the generator.")
+(implementationNote separatedByType "The rule concluding separatedByType from a typeGenl and a disjoint_metatype mark is inert. A running form would read the false (disjoint_metatype stuff_type_by_state_of_matter) and conclude the false (separatedByType substance stuff_type_by_state_of_matter): https://github.com/vaelii/vaelii/issues/364")
 ;; No …Specified declaration fits the separatedByType classifiers (state the expected
-;; data first).  Not every disjoint_metatype separates a whole: stuff_type_by_state_of_matter
-;; does not, so no type's members are each expected to carry a separatedByType fact.
-;; (predAllSpecified typeGenl at_least_metatype) already expects each classifier's typeGenl.
+;; data first).  The inert converse yields each disjoint_metatype's separation from its
+;; typeGenl, so (predAllSpecified typeGenl at_least_metatype) already expects every
+;; separation there is.
 (termsRelated typeGenl separatedByType)
 (termsRelated separating separatedByType)
 (termsRelated partitionedByType separatedByType)
@@ -3991,9 +3988,6 @@
 (set/monotonic (time_invariant_relation type))
 (set/monotonic (time_invariant_relation metatype))
 (set/monotonic (time_invariant_relation meta_metatype))
-(set/monotonic (genl type fixed_order_type))
-(set/monotonic (genl metatype fixed_order_type))
-(set/monotonic (genl meta_metatype fixed_order_type))
 (set/monotonic (typeGenl disjoint_metatype at_least_metatype))
 ;; The two steps of the ladder.  Through the genlInverse edge they answer
 ;; (typeGenl metatype type) and (typeGenl meta_metatype metatype), which are not stated.

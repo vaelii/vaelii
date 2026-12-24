@@ -219,6 +219,11 @@
 (genlArg diachronicallyDisjoint 1 thing)
 (genlArg diachronicallyDisjoint 2 thing)
 (genl disjoint diachronicallyDisjoint)
+;; Weighed and declined: a diachronicallyDisjoint pair can share an instance at
+;; different times.  caterpillar and butterfly are diachronicallyDisjoint, and one insect
+;; is each in turn.
+(set/monotonic (not (genl diachronicallyDisjoint disjoint)))
+(termsRelated disjoint diachronicallyDisjoint)
 
 (comment during
          "(during ?interval1 ?interval2) means that ?interval1 falls wholly inside ?interval2, beginning strictly after it and ending strictly before it.")

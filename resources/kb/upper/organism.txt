@@ -29,7 +29,6 @@
 
 (unary_predicate amphibian)
 (comment amphibian "A cold-blooded animal that begins life in water and breathes through its skin.")
-(set/monotonic (genl amphibian vertebrate))
 (set/monotonic (vertebrate_class amphibian))
 
 (comment animal "An organism that moves and senses; disjoint from plant.")
@@ -60,7 +59,6 @@
 
 (unary_predicate bird)
 (comment bird "An animal with feathers. Flight is an ability of the kind, held by default and denied of penguins, rather than a property of each bird.")
-(set/monotonic (genl bird vertebrate))
 (set/monotonic (vertebrate_class bird))
 
 (comment butterfly "A winged insect: the adult stage of a lepidopteran, which was a caterpillar first.")
@@ -108,7 +106,6 @@
 
 (unary_predicate fish)
 (comment fish "An animal that lives and breathes in water.")
-(set/monotonic (genl fish vertebrate))
 (set/monotonic (vertebrate_class fish))
 
 (unary_predicate flower)
@@ -247,7 +244,6 @@
 
 (unary_predicate mammal)
 (comment mammal "An animal that nurses its young.")
-(set/monotonic (genl mammal vertebrate))
 (set/monotonic (vertebrate_class mammal))
 
 (unary_predicate mouse)
@@ -301,7 +297,6 @@
 
 (unary_predicate reptile)
 (comment reptile "A cold-blooded, scaled animal.")
-(set/monotonic (genl reptile vertebrate))
 (set/monotonic (vertebrate_class reptile))
 
 (unary_predicate rose)
@@ -346,7 +341,7 @@
 
 (unary_predicate vertebrate_class)
 (comment vertebrate_class
-         "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. A disjoint_metatype, so its members are pairwise disjoint and nothing has to say so pair by pair: five members separate ten pairs, and the separation is inherited by every subtype — which is what makes a penguin and a dog disjoint without a word being written about either.")
+         "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. A partition of vertebrate, so its members are pairwise disjoint, every vertebrate is of one class, and nothing has to say so pair by pair: five members separate ten pairs, and the separation is inherited by every subtype — which is what makes a penguin and a dog disjoint without a word being written about either.")
 (genlArg vertebrate_class 1 vertebrate)
 (metatype vertebrate_class)
 (set/monotonic (time_invariant_relation vertebrate_class))

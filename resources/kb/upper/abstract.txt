@@ -789,8 +789,11 @@
 (stuff_type_by_substance wood)
 
 ;; typeGenl and separatedByType relate the substance metatypes to `substance` itself, both of them this file's.
-;; stuff_type_by_state_of_matter keeps the typeGenl rather than separatedByType.  A
-;; portion of stuff changes phase and goes on existing, so one portion is an instance of
-;; two members at different times, and the any-time separation is false of the members.
+;; stuff_type_by_state_of_matter states no separatedByType.  A portion of stuff changes
+;; phase and goes on existing, so one portion is an instance of two members at different
+;; times, and the any-time separation is false of the members.  The
+;; (disjoint_metatype stuff_type_by_state_of_matter) above is false for the same reason,
+;; and with this typeGenl it entails that false separation through the inert converse
+;; under separatedByType: https://github.com/vaelii/vaelii/issues/364
 (set/monotonic (typeGenl stuff_type_by_state_of_matter substance))
 (set/monotonic (separatedByType substance stuff_type_by_substance))

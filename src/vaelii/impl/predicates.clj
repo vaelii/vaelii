@@ -1851,10 +1851,11 @@
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}
               :notes (str "higher-order genl: (typeGenl ?classifier ?genl) means every instance"
-                          " of ?classifier genls to ?genl. Not yet engine-enforced; intended to"
-                          " derive (genl ?x ?genl) from (?classifier ?x) once rule support lands.")}
-             (str "aspirational: a higher-order genl constraint whose rule-based derivation"
-                  " depends on engine support for higher-order patterns. No inference path."))]
+                          " of ?classifier is a spec of ?genl. core.txt states that meaning as a"
+                          " set/inertRule beside the declaration.")}
+             (str "inert rule: the rule stating typeGenl's meaning stays inert until the false"
+                  " (typeGenl disjoint_metatype at_least_metatype) is corrected (#362)."
+                  " No inference path."))]
      ['successorTypeOrder
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}
