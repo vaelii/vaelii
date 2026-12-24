@@ -46,9 +46,8 @@
 
 (tu/deftest-kb an-argument-meeting-the-constraint-has-its-application-reified
   (is (true? (v/ask? kb '(reify (TestReadingFn TestWidget)) U)))
-  (is (true? (v/ask? kb '(comment (TestReadingFn TestWidget)
-                                  "@hack: temporary implementation of `reify` until it has engine support")
-                     U)))
+  (is (empty? (v/prove kb '(comment (TestReadingFn TestWidget) ?c) U))
+      "reification writes no comment onto the reified term")
   (is (not (v/ask? kb '(reify (TestReadingFn TestReadingFn)) U)))
   (is (empty? (v/contradictions kb))))
 
