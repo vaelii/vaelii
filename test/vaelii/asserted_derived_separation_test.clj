@@ -1,18 +1,12 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.asserted-derived-separation-test
-  "A believed separation is treated the same whether it is stated or derived. In CxTop,
-  `(genl type_a type_c)` and `(disjoint type_c type_b)` derive `(disjoint type_a type_b)`
-  through `genl` (taxonomy.md, \"Disjointness\"). CxBelow sits under CxTop and states
-  `(not (disjoint type_a type_b))`. Everything is `:monotonic`, so the denial meets the
-  separation as two monotonic beliefs that cannot both hold, and `conflicts` reports the
-  pair.
-
-  The control states the separation and is green. The `^:red` tests derive it instead,
-  in both arrival orders, and support it both ways at once: today a derived separation
-  is answered by `ask?` in CxBelow beside the believed denial, and no conflict is
-  reported. Conflict detection should not depend on how the separation is supported;
-  only explanations and retraction should."
+  "A believed separation is treated the same whether it is stated or derived (#371).
+  In CxTop, `(genl type_a type_c)` and `(disjoint type_c type_b)` derive
+  `(disjoint type_a type_b)`; CxBelow, under CxTop, states a monotonic
+  `(not (disjoint type_a type_b))`. The control states the separation and `conflicts`
+  reports the pair. The `^:red` tests derive it instead, in both arrival orders and with
+  both supports at once, and expect the same conflict."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))

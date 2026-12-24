@@ -1,19 +1,12 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.backward-answer-arg-test
-  "A believed fact is treated the same whether it is asserted or derived, including what
-  its argument declarations make of it. `(arg fooPred 1 type_a)` is declared,
-  `type_a` and `type_b` are disjoint, and `X` is a `type_b`. Under the shipped (entailing)
-  reading of `arg` (argtypes.md), `try-assert` refuses `(fooPred X Y)` as `:arg-type`;
-  plain `assert` stores it believed, derives `(type_a X)` from the declaration, and the
-  separation reports `(type_a X)` against `(type_b X)`. A forward rule concluding the
-  fact does the same.
-
-  A backward rule concluding the same fact answers `prove` with it, but the answer
-  entails nothing: `(type_a X)` is not provable and no clash is reported. The `^:red`
-  test asks that a backward answer carry its argument entailment as the stored fact
-  does. Under the constraint-only reading both paths already agree (the fact is held
-  inert and the backward answer is withheld); backward_test covers that."
+  "A believed fact carries its argument entailment whether it is asserted or derived
+  (#372). `(arg fooPred 1 type_a)`, `type_a` and `type_b` disjoint, `X` a `type_b`,
+  entailing reading of `arg`: `try-assert` refuses `(fooPred X Y)`; an asserted or
+  forward-derived `(fooPred X Y)` derives `(type_a X)` and the clash is reported. The
+  `^:red` tests ask the same of a fact a backward rule proves, asked before or after
+  the fact itself."
   (:require [clojure.test :refer [is use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
