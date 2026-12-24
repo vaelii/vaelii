@@ -12,7 +12,7 @@
 
 ### P12: different-type genl
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L85–93.
+Source: [`docs/oe-principles.md` § different-type genl](../oe-principles.md#different-type-genl).
 
 > *Beware predicate genls between differently typed args*
 >
@@ -26,7 +26,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L85–93.
 
 ### P18: no silent side effects
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L147–156; vaelii develop `docs/oe-principles.md` L203–214; rule R6 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § no silent side effects](../oe-principles.md#no-silent-side-effects); rule R6 ([README.md](README.md#rules)).
 
 > *Make an edit's consequences explicit*
 >
@@ -48,7 +48,7 @@ Rule R6:
 
 ### P19: don't skip the predicate
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L158–160; [README.md](README.md#principles-with-no-upstream-chapter), P19 builder rule.
+Source: [`docs/oe-principles.md` § don't skip the predicate](../oe-principles.md#dont-skip-the-predicate); [README.md](README.md#principles-with-no-upstream-chapter), P19 builder rule.
 
 > *Don't skip the predicate*
 >
@@ -60,7 +60,7 @@ P19 builder rule:
 
 ### P32: no naked terms
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L243–245.
+Source: [`docs/oe-principles.md` § no naked terms](../oe-principles.md#no-naked-terms).
 
 > *Hypothesized vocabulary comes with its definitional assertions*
 >
@@ -68,7 +68,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L243–245.
 
 ### P47: state the expected data first
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L352–357.
+Source: [`docs/oe-principles.md` § state the expected data first](../oe-principles.md#state-the-expected-data-first).
 
 > *Before adding instance data, state which data the KB expects*
 >
@@ -80,7 +80,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L352–357.
 
 ### P51: one relation, one kind of fact
 
-Source: vaelii develop `docs/oe-principles.md` L125–131.
+Source: [`docs/oe-principles.md` § one relation, one kind of fact](../oe-principles.md#one-relation-one-kind-of-fact).
 
 > *A relation's comment and its uses state the same kind of fact*
 >
@@ -92,7 +92,7 @@ Source: vaelii develop `docs/oe-principles.md` L125–131.
 
 ### D04: defence: `transitiveInArg` points the way Cyc's does
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L40–46.
+Source: [`docs/oe-defenses.md` § `transitiveInArg` points the way Cyc's does](../oe-defenses.md#transitiveinarg-points-the-way-cycs-does).
 
 > **Alternative:** give `transitiveInArg` and `transitiveInArgInverse` the directions opposite to Cyc's `transitiveViaArg` and `transitiveViaArgInverse`.
 >
@@ -102,7 +102,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L40–46.
 
 ### D06: defence: An event's doer is causal, and an intentional doer is an agent
 
-Source: vaelii Unreleased `docs/oe-defenses.md` L60–66.
+Source: [`docs/oe-defenses.md` § An event's doer is causal, and an intentional doer is an agent](../oe-defenses.md#an-events-doer-is-causal-and-an-intentional-doer-is-an-agent).
 
 > **Alternative:** type `doneBy`'s second argument as `agent`, `animal` or `organism`, so that only something that can act brings an event about.
 >
@@ -150,9 +150,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 ### A1: argtypes.md: Relation-wide declarations; a unary predicate carries no `arg` declaration
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L13–111.
-
-L78–86:
+Source: [`docs/argtypes.md` § Relation-wide declarations and the runtime boundary](../argtypes.md#relation-wide-declarations-and-the-runtime-boundary).
 
 > A unary predicate's `genl` edges conclude its argument's types, so a unary predicate
 > declares no argument position, and its argument's type is `thing`.
@@ -164,21 +162,17 @@ L78–86:
 > [no silent side effects](../oe-principles.md#no-silent-side-effects) applies to predicates of
 > arity 2 and up.
 
-### A2: argtypes.md: The covering constraints: typing a variable-arity tail
+### A2: argtypes.md: The covering constraints: typing an unbounded-arity tail
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L112–164.
+Source: [`docs/argtypes.md` § The covering constraints: typing an unbounded-arity tail](../argtypes.md#the-covering-constraints-typing-an-unbounded-arity-tail).
 
-L114–117:
-
-> A variable-arity relation whose tail
+> An unbounded-arity relation whose tail
 > repeats one role has no largest position to name, and `(args R T)` types the whole
 > admitted tail instead: every accepted position of `R` is an instance of `T`.
 
 ### A3: argtypes.md: Constraint and entailment readings; typing a position `thing`
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L165–244.
-
-L195–208:
+Source: [`docs/argtypes.md` § Constraint and entailment readings](../argtypes.md#constraint-and-entailment-readings); [`docs/argtypes.md` § What this is not](../argtypes.md#what-this-is-not).
 
 > **An `arg`-family declaration may type an argument `thing`.** `(arg P n thing)` says that
 > position `n` holds a term of any kind and that no narrower type is right for it. It
@@ -197,9 +191,7 @@ L195–208:
 
 ### A4: argtypes.md: An argument constraint derives; inert arguments and rules
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L245–451.
-
-L275–278:
+Source: [`docs/argtypes.md` § An argument constraint derives; `try-assert` refuses a separated argument](../argtypes.md#an-argument-constraint-derives-try-assert-refuses-a-separated-argument).
 
 > A
 > climb over a `:default` edge is an edge reading the declared membership undercuts
@@ -208,9 +200,7 @@ L275–278:
 
 ### A5: argtypes.md: The rules that govern what is drawn
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L680–812.
-
-L698–703:
+Source: [`docs/argtypes.md` § The rules that govern what is drawn](../argtypes.md#the-rules-that-govern-what-is-drawn).
 
 > Each argument position
 > of arity 2 and up in the shipped ontology is declared, except the ones `ontology_test`'s
@@ -221,9 +211,7 @@ L698–703:
 
 ### A6: argtypes.md: The conditional form; `argArg`; `interArgEqual`; `interArgs`
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L1187–1346.
-
-L1189–1193:
+Source: [`docs/argtypes.md` § The conditional form](../argtypes.md#the-conditional-form); [`docs/argtypes.md` § A type another argument names: `argArg`](../argtypes.md#a-type-another-argument-names-argarg); [`docs/argtypes.md` § A type conditioned on an argument value: `interArgEqual`](../argtypes.md#a-type-conditioned-on-an-argument-value-interargequal); [`docs/argtypes.md` § Suffix homogeneity: `interArgs` and `interArgAndRest`](../argtypes.md#suffix-homogeneity-interargs-and-interargandrest).
 
 > `(interArg P n T m U)` says that when argument `n` is a `T`, argument `m` must be a
 > `U` — the claim `arg` cannot make, since `(arg eats 2 meat)` demands meat of every
@@ -231,44 +219,38 @@ L1189–1193:
 
 ### N1: naming.md: Naming invariants: the role table and notes
 
-Source: vaelii v0.36.0 `docs/naming.md` L1–70.
-
-L26–27:
+Source: [`docs/naming.md` § Naming invariants](../naming.md#naming-invariants); [`docs/naming.md` § Notes](../naming.md#notes).
 
 > **Types are unary predicates.** Write `(dog Muffet)`, not `(isa Muffet Dog)`.
 >   `thing` is the root of the `genl` hierarchy.
 
 ### N3: naming.md: Advice: the sentence that breaks no invariant and still means nothing
 
-Source: vaelii v0.36.0 `docs/naming.md` L334–355.
-
-L337–339:
+Source: [`docs/naming.md` § Advice: the sentence that breaks no invariant and still means nothing](../naming.md#advice-the-sentence-that-breaks-no-invariant-and-still-means-nothing).
 
 > `(isa Muffet Dog)` breaks nothing (`isa` is a well-formed predicate and
 > both arguments well-formed individuals), so it stores a two-place relation nothing reads
 
 ### N5: naming.md: Temporaries in tests
 
-Source: vaelii v0.36.0 `docs/naming.md` L439–455.
-
-L446:
+Source: [`docs/naming.md` § Temporaries in tests](../naming.md#temporaries-in-tests).
 
 > Writing the base with an underscore is how a test says "a type, and only a type".
 
 ### Y2: taxonomy.md: Relations and arity policy
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L59–139.
+Source: [`docs/taxonomy.md` § Relations and arity policy](../taxonomy.md#relations-and-arity-policy).
 
-L90–92:
-
-> `arityMin` states the lower bound of a variable-arity relation. Prefer
-> variable arity for a repeatable, homogeneously typed argument role.
+> `arityMin` states the lower bound of an
+> `unbounded_arity` relation, and its argument 1 takes an `unbounded_arity` relation. A
+> bounded range of lengths is deliberately unsupported. A relation whose length may be any of
+> several bounded values takes optional arguments, and a rule over it is written once per
+> length. A relation with optional arguments is split into fixed-arity relations instead,
+> one per argument it may take.
 
 ### Y7: taxonomy.md: Predicate metadata
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L1557–1915.
-
-L1818–1820:
+Source: [`docs/taxonomy.md` § Predicate metadata](../taxonomy.md#predicate-metadata).
 
 > **`D` and `R` are not arguments of the mark.** `(arg P 1 D)` and `(arg P 2 R)` already
 >   state the domain and the range, so the rules read them from there. A predicate declaring
@@ -276,9 +258,7 @@ L1818–1820:
 
 ### Y8: taxonomy.md: The predicate meta-ontology
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L1916–1954.
-
-L1927–1929:
+Source: [`docs/taxonomy.md` § The predicate meta-ontology](../taxonomy.md#the-predicate-meta-ontology).
 
 > **The five arity classes separate each other**, as one
 > `(separating fixed_arity unary binary ternary quaternary quinary)` declaration in
@@ -286,15 +266,11 @@ L1927–1929:
 
 ### Y10: taxonomy.md: Two argument constraints; arity; checks against each other and against a rule's variables
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L2015–2313.
-
-L2017–2022:
+Source: [`docs/taxonomy.md` § Two argument constraints](../taxonomy.md#two-argument-constraints).
 
 > `(arg P n T)` asks argument *n* to be an **instance** of T; `(genlArg P n T)` asks
 > it to be a **subtype** — `arg` one level up. An `instance_relation_predicate` takes
 > the first, a `type_relation_predicate` the second
-
-L2190–2192:
 
 > **A position the predicate does not have** — `(arg parentOf 5 animal)` where
 >   `parentOf` is declared binary. The constraint would never fire, so it reads as
@@ -302,9 +278,7 @@ L2190–2192:
 
 ### Y11: taxonomy.md: What is cached; what each constraint does in each arrival order
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L2314–2460.
-
-L2435–2438:
+Source: [`docs/taxonomy.md` § What is cached, what is not, and why](../taxonomy.md#what-is-cached-what-is-not-and-why).
 
 > **A declaration the arity strands is a sweep finding, not a ledger one.** `assert`
 > stores `(arg parentOf 3 person)` whatever binds `parentOf`'s length. Once a length is
@@ -318,14 +292,14 @@ L2435–2438:
 3. For each new function, check for its corresponding predicate (`functionCorrespondingPredicate` or the binary form) and that predicate's own declarations, in the same commit.
 4. Then read every rule in the diff. A rule that builds or matches a function's applications, where the corresponding predicate could carry the rule, is a finding even when the corresponding predicate is declared.
 5. For each `(genl P Q)` between predicates, compare argument types. P typed more broadly than Q widens types, and a guarded rule replaces the edge.
-6. For each `unbounded_arity_predicate`, check that every position takes one type and that no position is optional. Unbounded arity suits a list of same-type arguments, as `different` and `commutativeInArgs` are; an optional argument gets a fixed-arity predicate of its own (vaelii `docs/oe-principles.md` L287–291, P39).
+6. For each `unbounded_arity_predicate`, check that every position takes one type and that no position is optional. Unbounded arity suits a list of same-type arguments, as `different` and `commutativeInArgs` are; an optional argument gets a fixed-arity predicate of its own (vaelii [`docs/oe-principles.md` § unbounded arity for same-type lists](../oe-principles.md#unbounded-arity-for-same-type-lists), P39).
 7. For each batch of instance facts, check for a `…Specified` statement naming the facts the KB expects, or a stated reason why none fits.
 8. Check each spelling against its role and arity: snake_case for a type (arity 1), camelCase for a relation (arity 2 and up), `Fn` for a function, `Cx` for a context. vaelii has no `isa`, `genls` or `argIsa`.
 9. For each `(arg P n thing)`, flag it and ask for the reason the position holds of anything. It passes when the relation genuinely applies to every kind of thing (as `sameAs`, `nameString`, `different` and `natFormula` do); otherwise name the tightest type the KB's uses support. See B07.
 10. Check `arg` against `genlArg` for the predicate's relation kind, and every declared position against the predicate's arity.
 11. For each new upper-ontology term in an upstream draft, check its entry in `src/vaelii/impl/predicates.clj`.
 12. Before flagging a block for lacking a metatype, check whether that metatype's own `genl` chain admits the term's arity. A metatype under `binary_predicate`, such as `instance_relation_predicate`, applies only to a predicate of arity 2 (P32). The block's omission of that metatype is correct for a predicate of another arity, and is not a finding.
-13. For each new relation, read what its comment, and the comments and code that use it, say follows when it holds: what counts as done, blocked, owed, permitted or achieved. Check whether that consequence depends on a participant who is neither an argument of the relation nor fixed by the context the relation is stated in, such as whose plan, whose obligation or whose view it is. Two such participants would then share one fact, and a fact one of them adopted would bind the other (vaelii `docs/oe-principles.md` L230–241, P31). The fix names the missing participant as an argument, with its arg constraint (P32), or states the relation in a context per participant.
+13. For each new relation, read what its comment, and the comments and code that use it, say follows when it holds: what counts as done, blocked, owed, permitted or achieved. Check whether that consequence depends on a participant who is neither an argument of the relation nor fixed by the context the relation is stated in, such as whose plan, whose obligation or whose view it is. Two such participants would then share one fact, and a fact one of them adopted would bind the other (vaelii [`docs/oe-principles.md` § differentia from near-misses](../oe-principles.md#differentia-from-near-misses), P31). The fix names the missing participant as an argument, with its arg constraint (P32), or states the relation in a context per participant.
 14. For each relation the diff adds or uses, name the kind of fact the relation's comment defines, then the kind each use states. A use of a second kind is a finding. The fix splits the relation into one relation per kind, each with its own comment and arg constraints (P51).
 15. For each arg-constraint change that widens a position's type, whatever its stated reason, list each kind of filler the new type admits. A kind is one the relation's comment names, where the kinds the comment names cover the new type. Otherwise a kind is a part of a partition of `thing` that the new type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. Find the diff's sentence saying what the relation means for each kind. A missing sentence is a finding. A sentence that names nothing specific to its kind, or that would be true of any filler, counts as missing. Sentences that state different kinds of fact are a finding, and the fix is a role relation or one relation per kind, not a wider type (B14, P51). A widening whose stated reason is a clash on a test fixture is a finding about the relation's meaning until each kind has its sentence.
 16. For each argument position the diff adds or widens, list the kinds of filler its type admits. A kind is one the relation's comment names, where the kinds the comment names cover the position's type. Otherwise a kind is a part of a partition of `thing` that the position's type spans. Where the type spans more than one such partition, the diff names the partition it counts by, and the partition into `tangible` and `intangible` is the default. Where the position admits more than one kind, read the tests that exercise the relation, including tests outside the diff. Check that the tests have one fixture per kind. Each fixture asserts its own kind, and its test checks that the KB does not derive the fixture into any other kind the position admits (B13).

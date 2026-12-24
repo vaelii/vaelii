@@ -12,7 +12,7 @@
 
 ### P10: nesting values aren't individuals
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L71–75.
+Source: [`docs/oe-principles.md` § nesting values aren't individuals](../oe-principles.md#nesting-values-arent-individuals).
 
 > *If values want a hierarchy, they aren't individuals*
 >
@@ -22,7 +22,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L71–75.
 
 ### P11: unions are a smell
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L77–83; rule R4 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § unions are a smell](../oe-principles.md#unions-are-a-smell); rule R4 ([README.md](README.md#rules)).
 
 > *A union type or a disjunctive argument usually marks a needed refactor*
 >
@@ -38,7 +38,7 @@ Rule R4:
 
 ### P14: no natural-language reading
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L100–106.
+Source: [`docs/oe-principles.md` § no natural-language reading](../oe-principles.md#no-natural-language-reading).
 
 > *A modelling choice never rests on how a natural language reads*
 >
@@ -50,7 +50,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L100–106.
 
 ### P20: abilities factor out
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L162–168.
+Source: [`docs/oe-principles.md` § abilities factor out](../oe-principles.md#abilities-factor-out).
 
 > *A predicate named for an ability splits into `able` and an activity*
 >
@@ -62,7 +62,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L162–168.
 
 ### P27: does it have rules?
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L201–204.
+Source: [`docs/oe-principles.md` § does it have rules?](../oe-principles.md#does-it-have-rules).
 
 > *Include X in concept Y? Compare what's true of each side*
 >
@@ -72,7 +72,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L201–204.
 
 ### P28: no teleology
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L206–216.
+Source: [`docs/oe-principles.md` § no teleology](../oe-principles.md#no-teleology).
 
 > *No teleology in a type's definition*
 >
@@ -90,7 +90,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L206–216.
 
 ### P29: beware entity
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L218–222.
+Source: [`docs/oe-principles.md` § beware entity](../oe-principles.md#beware-entity).
 
 > *Beware "entity" (a discrete, countable object)*
 >
@@ -100,7 +100,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L218–222.
 
 ### P31: differentia from near-misses
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L230–241.
+Source: [`docs/oe-principles.md` § differentia from near-misses](../oe-principles.md#differentia-from-near-misses).
 
 > *Find a type's differentia from its complement*
 >
@@ -118,7 +118,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L230–241.
 
 ### P42: no OE calligraphy
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L317–320.
+Source: [`docs/oe-principles.md` § no OE calligraphy](../oe-principles.md#no-oe-calligraphy).
 
 > *True and useful, not OE calligraphy*
 >
@@ -134,7 +134,7 @@ Source: [README.md](README.md#rules), rule R8.
 
 ### D05: defence: Abilities are event kinds, not an `ability` type
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L51–57.
+Source: [`docs/oe-defenses.md` § Abilities are event kinds, not an `ability` type](../oe-defenses.md#abilities-are-event-kinds-not-an-ability-type).
 
 > **Alternative:** an `ability` type whose instances are abilities (flying, swimming), related to their holders by `able`.
 >
@@ -144,7 +144,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L51–57.
 
 ### D08: defence: Biology properties have genls
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L78–84.
+Source: [`docs/oe-defenses.md` § Biology properties have genls](../oe-defenses.md#biology-properties-have-genls).
 
 > **Alternative:** keep `alive`, `dead`, `mortal`, `asleep`, `awake`, `breathes_air` and `warm_blooded` free of genls, on the rule that a property is not a type.
 >
@@ -154,7 +154,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L78–84.
 
 ### D09: defence: A kind may sit below a property
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L87–93.
+Source: [`docs/oe-defenses.md` § A kind may sit below a property](../oe-defenses.md#a-kind-may-sit-below-a-property).
 
 > **Alternative:** let a biology property have a genl but no spec, on the rule that a property is said of a kind and so nothing may be placed under it.
 >
@@ -194,7 +194,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 8. For each new predicate or type named `can…` or `able…`, rewrite the term as `able`, `may` or `can` with an activity term.
 9. For each naming, argument-order or modelling choice, check that the stated reason cites KB content. A reason that cites how the name reads in English is a finding.
 10. For each boundary question the diff settles ("is X a Y?"), list the facts and rules true of each side. A side with nothing of its own is not worth representing.
-11. For each new relation whose comment defines it by a condition, ask whether the condition is necessary, sufficient, or both. A relation defined only by a necessary condition cannot express alternatives: several conditions, any one of which would satisfy it. A relation defined only by a sufficient condition cannot express joint requirements: several conditions that must all hold together. Name the case the relation cannot express, and check that the comment states that limit and what it costs, or that the KB has a companion relation for the other case (vaelii `docs/oe-principles.md` L230–241, P31).
+11. For each new relation whose comment defines it by a condition, ask whether the condition is necessary, sufficient, or both. A relation defined only by a necessary condition cannot express alternatives: several conditions, any one of which would satisfy it. A relation defined only by a sufficient condition cannot express joint requirements: several conditions that must all hold together. Name the case the relation cannot express, and check that the comment states that limit and what it costs, or that the KB has a companion relation for the other case (vaelii [`docs/oe-principles.md` § differentia from near-misses](../oe-principles.md#differentia-from-near-misses), P31).
 
 ## A finding contains
 

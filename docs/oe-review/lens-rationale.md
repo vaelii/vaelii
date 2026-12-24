@@ -12,7 +12,7 @@
 
 ### P01: give the rationale
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L9–15.
+Source: [`docs/oe-principles.md` § give the rationale](../oe-principles.md#give-the-rationale).
 
 > *State the context and reason with every principle and design decision*
 >
@@ -24,7 +24,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L9–15.
 
 ### P13: meaning, not name
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe-principles.md` L151–154.
+Source: [`docs/oe-principles.md` § meaning, not name](../oe-principles.md#meaning-not-name).
 
 > *Comments state the meaning, not the term again*
 >
@@ -34,7 +34,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L95–98; vaelii develop `docs/oe
 
 ### P43: references in seeAlso
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L322–325.
+Source: [`docs/oe-principles.md` § references in seeAlso](../oe-principles.md#references-in-seealso).
 
 > *References go in seeAlso/termsRelated, not comment prose*
 >
@@ -44,7 +44,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L322–325.
 
 ### P44: OE over code over text
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/oe-principles.md` L423–430.
+Source: [`docs/oe-principles.md` § OE over code over text](../oe-principles.md#oe-over-code-over-text).
 
 > *Prefer representation over code over prose*
 >
@@ -58,7 +58,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332; vaelii develop `docs/
 
 ### P45: represent the definition
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
+Source: [`docs/oe-principles.md` § represent the definition](../oe-principles.md#represent-the-definition).
 
 > *State a new term's definition as rules, not only in its comment*
 >
@@ -73,7 +73,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
 
 ### P48: state the comment
 
-Source: vaelii develop `docs/oe-principles.md` L442–447.
+Source: [`docs/oe-principles.md` § state the comment](../oe-principles.md#state-the-comment).
 
 > *Each declarative sentence in a comment is a candidate fact*
 >
@@ -85,7 +85,7 @@ Source: vaelii develop `docs/oe-principles.md` L442–447.
 
 ### P49: possessives are relations
 
-Source: vaelii develop `docs/oe-principles.md` L449–454.
+Source: [`docs/oe-principles.md` § possessives are relations](../oe-principles.md#possessives-are-relations).
 
 > *"X's Y" asserts a relation between X and Y*
 >
@@ -97,7 +97,7 @@ Source: vaelii develop `docs/oe-principles.md` L449–454.
 
 ### P46: bank the decision
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
+Source: [`docs/oe-principles.md` § bank the decision](../oe-principles.md#bank-the-decision).
 
 > *If you think about something and decide not to do it, bank that decision*
 >
@@ -109,7 +109,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
 
 ### P57: name the settling principle
 
-Source: vaelii develop `docs/oe-principles.md` L17–25.
+Source: [`docs/oe-principles.md` § name the settling principle](../oe-principles.md#name-the-settling-principle).
 
 > *A modelling decision names the principle that settles it, or what that principle leaves open*
 >
@@ -135,11 +135,9 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 ### N4: naming.md: Reserved words
 
-Source: vaelii v0.36.0 `docs/naming.md` L356–438.
+Source: [`docs/naming.md` § Reserved words](../naming.md#reserved-words).
 
-L358–364:
-
-> These are about a **word**: the prose
+> …These are about a **word**: the prose
 > vocabulary the docs, the docstrings and the KB comments are held to.
 >
 > Every noun in the tree names something at exactly one of four strata. A word carrying two

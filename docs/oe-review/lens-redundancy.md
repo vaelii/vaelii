@@ -12,7 +12,7 @@
 
 ### P06: look before you mint
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L49–52.
+Source: [`docs/oe-principles.md` § look before you mint](../oe-principles.md#look-before-you-mint).
 
 > *Search everywhere before minting a term*
 >
@@ -22,7 +22,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L49–52.
 
 ### P08: factor out commonalities
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
+Source: [`docs/oe-principles.md` § factor out commonalities](../oe-principles.md#factor-out-commonalities).
 
 > *Name recurring meta-type combinations once*
 >
@@ -34,7 +34,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
 
 ### P09: reify a repeated join
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L86–99; rule R17 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § reify a repeated join](../oe-principles.md#reify-a-repeated-join); rule R17 ([README.md](README.md#rules)).
 
 > *Reify a query of several literals that gets asked often*
 >
@@ -49,6 +49,8 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe
 > A join repeated across rules is the same smell as one repeated inside a rule. A rule whose antecedent restates another rule's antecedent, or the body of a definition, copies a decision the KB already makes in one place. When the decision changes, every copy has to change with it. A copy nobody finds still gives an answer the KB no longer gives anywhere else. The fix names the concept the copied literals join and derives it once, or reads the existing rule that owns the decision. Where the engine cannot read that rule from the copy's position, the gap is an engine limitation to file as an issue. A forward join over a predicate concluded only backward is one such position. Keeping the copy is a workaround that weakens the ontology, so it needs an explicit decision (see **ontology over quirk**). A kept copy carries a comment naming the rule it restates and the issue that tracks the gap.
 >
 > **Audit (across rules):** for every new or changed rule whose antecedent restates another rule's antecedent or a definition's body, name the existing rule that owns the decision, or a case where the two should answer differently. Ask: "If we changed how this decision takes effect, how many rules would we have to edit?" More than one means the decision was copied. For every new domain-specific term, ask: "If I created a sibling of this term for another domain, how much would I have to duplicate?" Anything more than the sibling's own kind term and its own defining facts and rules needs a stated reason.
+>
+> **Example:** a rule concluded that a noticed defect had a cause on record at the time it was noticed. Its antecedent restated, literal for literal, the inertia test that concludes `holdsAt`: an initiating event before the noticing, and no terminating event that the KB does not place at or before that event or at or after the noticing. A change to how a terminating event takes effect would then need edits to both rules. The decision belongs to the inertia rules alone.
 
 Rule R17:
 
@@ -56,7 +58,7 @@ Rule R17:
 
 ### P16: DRY
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/oe-principles.md` L177–186.
+Source: [`docs/oe-principles.md` § DRY](../oe-principles.md#dry).
 
 > *One thing, one representation*
 >
@@ -72,7 +74,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130; vaelii develop `docs/
 
 ### P17: state it once
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/oe-principles.md` L188–201.
+Source: [`docs/oe-principles.md` § state it once](../oe-principles.md#state-it-once).
 
 > *Don't state what the KB already derives*
 >
@@ -92,7 +94,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145; vaelii develop `docs/
 
 ### P55: large rules are a smell
 
-Source: vaelii develop `docs/oe-principles.md` L101–109; rules R15 and R16 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § large rules are a smell](../oe-principles.md#large-rules-are-a-smell); rules R15 and R16 ([README.md](README.md#rules)).
 
 > *A rule with many antecedent literals or many terms is a review trigger*
 >
