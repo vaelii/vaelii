@@ -350,7 +350,10 @@
 (genlArg vertebrate_class 1 vertebrate)
 (metatype vertebrate_class)
 (set/monotonic (time_invariant_relation vertebrate_class))
-(set/monotonic (separatedByType vertebrate vertebrate_class))
+(set/monotonic (partitionedByType vertebrate vertebrate_class))
+;; No rule draws partitionedByType's coverage half, so the partition states the coverage (the
+;; implementationNote on partitionedByType).
+(set/monotonic (partition vertebrate amphibian bird fish mammal reptile))
 
 (unary_predicate wolf)
 (comment wolf "A wild canine predator — the danger the boy falsely cries about.")

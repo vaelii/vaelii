@@ -5,10 +5,10 @@
   makes every member of a classifier orthogonal to one type, `orthogonalMetatypes`
   makes every member of each named metatype orthogonal to every member of the others,
   `separatedByType` places every member of a classifier under a whole and separates the
-  members, and `partitionedByType` is a genl of it.  Each is a core.txt rule generator, so the pairs it concludes
-  are derived and the KB does not state them.  The upper types `logical` and
-  `quantitative` and the documentation predicate `implementationNote` are tested here
-  too."
+  members, and `partitionedByType` is a spec of `separatedByType` that reads its rules.
+  The pairs these relations conclude are derived, and the KB does not state them.  The
+  upper types `logical` and `quantitative` and the documentation predicate
+  `implementationNote` are tested here too."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -156,7 +156,8 @@
   (doseq [[w c members ctx] '[[tangible origin_type [made natural] CxUniverse]
                               [thing spatiality_type [spatial aspatial] CxUniverse]
                               [thing temporality_type [temporal atemporal] CxUniverse]
-                              [fixed_order_type type_type_by_order [type metatype meta_metatype] CxUniverse]]]
+                              [fixed_order_type type_type_by_order [type metatype meta_metatype] CxUniverse]
+                              [vertebrate vertebrate_class [amphibian bird fish mammal reptile] CxUniverse]]]
     (is (true? (v/ask? kb (list 'partitionedByType w c) ctx)))
     (doseq [m members]
       (is (true? (v/genl? kb m w ctx)) (str m " is under " w)))
@@ -219,11 +220,35 @@
                                                       (disjoint_metatype ?classifier)))
                         'CxUniverse))
       "partitionedByType states no copy of the rule; it reads the separatedByType one")
-  (is (not (v/handle-of kb '(set/forwardRule (implies (and (typeGenl ?classifier ?whole)
-                                                           (disjoint_metatype ?classifier))
-                                                      (separatedByType ?whole ?classifier)))
-                        'CxUniverse))
-      "no converse: a stated typeGenl places nothing, so it concludes no separation"))
+  (let [h (v/handle-of kb '(implies (and (typeGenl ?classifier ?whole)
+                                         (disjoint_metatype ?classifier))
+                                    (separatedByType ?whole ?classifier))
+                       'CxUniverse)]
+    (is (or (nil? h) (= #{} (:engines (v/sentex kb h))))
+        "no running converse: a stated typeGenl places nothing, so it concludes no separation")))
+
+(tu/deftest-kb the-typeGenl-meaning-and-the-separation-converse-are-inert-rules
+  (doseq [rule ['(set/inertRule (implies (and (typeGenl ?classifier ?genl) (?classifier ?t))
+                                         (genl ?t ?genl)))
+                '(set/inertRule (implies (and (typeGenl ?classifier ?whole)
+                                              (disjoint_metatype ?classifier))
+                                         (separatedByType ?whole ?classifier)))]]
+    (let [h (v/handle-of kb rule 'CxUniverse)]
+      (is (some? h) (str "core.txt states " (pr-str rule)))
+      (when h
+        (is (v/believed? kb h))
+        (is (= #{} (:engines (v/sentex kb h))) "and neither engine runs it"))))
+  (is (not (v/genl? kb 'folk_species 'at_least_metatype 'CxUniverse))
+      "the false (typeGenl disjoint_metatype at_least_metatype) places no species")
+  (tu/with-terms [stuff_whole stuff_kind wet dry]
+    (v/assert kb (list 'genl stuff_whole 'tangible) 'CxUniverse)
+    (v/assert kb (list 'metatype stuff_kind) 'CxUniverse)
+    (v/assert kb (list stuff_kind wet) 'CxUniverse)
+    (v/assert kb (list 'typeGenl stuff_kind stuff_whole) 'CxUniverse)
+    (v/assert kb (list 'disjoint_metatype stuff_kind) 'CxUniverse)
+    (is (not (v/genl? kb wet stuff_whole 'CxUniverse)) "a stated typeGenl places nothing")
+    (is (not (v/ask? kb (list 'separatedByType stuff_whole stuff_kind) 'CxUniverse))
+        "and with the clique mark it concludes no separation")))
 
 (tu/deftest-kb a-classifier-separating-a-whole-places-and-separates-its-members
   (tu/with-terms [stuff_whole stuff_kind wet dry]
@@ -240,7 +265,7 @@
   (tu/with-terms [stuff_whole stuff_kind wet dry CxStuffA CxStuffB]
     (doseq [cx [CxStuffA CxStuffB]] (v/assert kb (list 'genlCx cx 'CxWell) 'CxUniverse))
     (doseq [t [stuff_whole wet dry]] (v/assert kb (list 'genl t 'tangible) 'CxUniverse))
-    (v/assert kb (list 'metatype stuff_kind) 'CxUniverse)
+    (v/assert kb (list 'metatype stuff_kind) CxStuffA)
     (v/assert kb (list stuff_kind wet) CxStuffA)
     (v/assert kb (list stuff_kind dry) CxStuffA)
     (v/assert kb (list 'separatedByType stuff_whole stuff_kind) CxStuffA)
@@ -263,6 +288,12 @@
       (is (true? (v/ask? kb s 'CxUniverse)) (pr-str s))
       (is (not-any? #(v/premise? kb (:id %)) (v/sentexes-matching kb s '?ctx))
           (str (pr-str s) " is not stated"))))
+  (testing "a restated classifier's typeGenl is derived at :monotonic, so predAllSpecified reads it"
+    (doseq [s ['(typeGenl folk_species organism) '(typeGenl relation_kind binary_predicate)]]
+      (let [sx (v/sentexes-matching kb s 'CxUniverse)]
+        (is (seq sx) (pr-str s))
+        (is (not-any? #(v/premise? kb (:id %)) sx) (str (pr-str s) " is not stated"))
+        (is (some #(= :monotonic (v/defeat-class kb (:id %))) sx) (str (pr-str s) " is :monotonic")))))
   (testing "the generator stores a folk species' edge to organism, which no premise states"
     (let [sx (v/sentexes-matching kb '(genl oak organism) 'CxUniverse)]
       (is (seq sx))

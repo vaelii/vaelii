@@ -789,5 +789,8 @@
 (stuff_type_by_substance wood)
 
 ;; typeGenl and separatedByType relate the substance metatypes to `substance` itself, both of them this file's.
+;; stuff_type_by_state_of_matter keeps the typeGenl rather than separatedByType.  A
+;; portion of stuff changes phase and goes on existing, so one portion is an instance of
+;; two members at different times, and the any-time separation is false of the members.
 (set/monotonic (typeGenl stuff_type_by_state_of_matter substance))
 (set/monotonic (separatedByType substance stuff_type_by_substance))
