@@ -249,6 +249,15 @@
       (is (= [] (disagreements (conj base-l [:except 19 'CxL])
                                (chain-edit [['(aboveR B3 A3) 'CxW M]])))))))
 
+(deftest an-except-no-reader-under-sub-sees-agrees
+  (let [base (into base-l [['(genlCx CxFar CxUniverse) 'CxUniverse M]
+                           ['(plainR Fx Fy) 'CxFar nil]
+                           [:except 6 'CxFar]])]
+    (is (= [] (disagreements base (chain-edit [['(aboveR B0 A0) 'CxW M]
+                                               ['(fnR F1 H1) 'CxW M]
+                                               ['(declR E0 Dthing) 'CxW M]
+                                               ['(plainR Wx Wy) 'CxW nil]]))))))
+
 (deftest a-defeat-the-edge-places-agrees
   (testing "two default memberships the edge makes clash under a disjointness"
     (let [base (into base-l [['(dog_t Rex) 'CxL :default]])]

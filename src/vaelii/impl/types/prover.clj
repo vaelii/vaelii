@@ -74,6 +74,31 @@
   (support-sources    [prover])
   (solve-with-support [prover kb goal context]))
 
+(defprotocol BackingProver
+  "A prover whose answers come from a source the KB does not store — a federated prover.
+  `backs?` answers whether it backs `pred` at `context`, from its own configuration and
+  with no network call.  `shadowing-channels` asks it so no prover claiming completeness
+  100 runs alone on a backed predicate, and closed-world negation over a backed predicate
+  is refused."
+  (backs? [prover kb pred context]))
+
+(defprotocol BackingContexts
+  "A `BackingProver` that names the contexts it answers in, so a joint read (`ask` at a
+  variable context or `CxInference`) asks those contexts too.  A context named only in a
+  prover's configuration is in no `genlCx` edge and holds no stored fact, so the joint
+  read finds it only here.  `backed-contexts` returns the set of context symbols."
+  (backed-contexts [prover]))
+
+(defprotocol ConjunctiveProver
+  "A prover that answers two or more literals of a conjunction together in one read, such
+  as a join pushed into a source.  `claim-conjunction` returns the literals it claims at
+  `context` as `{:literals [...] :filters [...]}`, or nil: `:literals` is two or more of
+  `literals`, and `:filters` is comparison literals over their variables that the read
+  applies and the engine drops from the join.  `solve-claimed` answers the claim as
+  binding maps, projected onto the variables in `opts` `:project`."
+  (claim-conjunction [prover kb literals context])
+  (solve-claimed [prover kb claim context opts]))
+
 (defn merge-source-roles
   "Join two proof-local role readings; a local/scoped use wins over a structural use.
   Nil stays nil on the ordinary no-role path. Nonplacing sources constrain no placement

@@ -14,7 +14,10 @@
             [vaelii.core :as v]
             [vaelii.impl.chain :as chain]
             [vaelii.impl.inherit :as inherit]
+            [vaelii.impl.jtms :as jtms]
+            [vaelii.impl.protocols :as p]
             [vaelii.impl.settle :as settle]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -1126,3 +1129,386 @@
 (tu/deftest-kb ^:slow an-inherited-firing-is-believed-by-the-readers-no-contrary-reaches-in-every-order
   (is (= (into {} (map (fn [[nm _ _ believed]] [nm #{believed}])) reader-cases)
          (believing-by-case #(for [o (tu/permutations %) batch? [false true]] [o batch? true])))))
+
+(defn- covered-scenario
+  "Build the preserved predicate and one rule over it, and return `:claim1`, `:claim2`,
+  their contexts `:claim1-ctx` and `:claim2-ctx`, and `:observe`.  `claim1` licenses the
+  goal `(rel far mid)` at both preserved positions; `claim2` licenses it at position 2
+  alone and covers the reading `claim1` gives once both are stored.  `observe` reads the
+  conclusion `(seen far mid)` in `CxRight` as `[handle verdicts believed?]`."
+  [kb]
+  (tu/with-terms [rel side top far mid seen CxBase CxRight CxJoin]
+    (let [claim1  (list rel side top)
+          claim2  (list rel far top)
+          rule    (list 'implies (list rel '?x '?y) (list seen '?x '?y))
+          observe (fn []
+                    (let [h (v/handle-of kb (list seen far mid) CxRight)]
+                      [h (when h (v/justification-verdicts kb h CxRight))
+                       (boolean (and h (v/believed? kb h)))]))]
+      (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+        (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+      (v/assert kb (list 'genl far side) CxBase)
+      (v/assert kb (list 'genl mid top) CxRight)
+      (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+      (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+      (v/assert kb rule CxBase {:direction :forward})
+      {:claim1 claim1 :claim2 claim2 :claim1-ctx CxBase :claim2-ctx CxRight
+       :observe observe})))
+
+(defn- covered-witness
+  "Build the preserved predicate and one rule over it, assert the two claims in the order
+  `claim2-first?` gives, and return `[first second retracted]`: for the conclusion
+  `(seen far mid)` in `CxRight` after each step, `[handle verdicts believed?]`.
+  `claim1` licenses the goal at both preserved positions; `claim2` licenses it at position
+  2 alone and covers the reading `claim1` gives once both are stored.  `settle-path?`
+  asserts the second claim in a `with-deferred-settle` batch, so the closing settle's
+  pass drops the covered firing (`settle/apply-pass!`)."
+  ([kb claim2-first?] (covered-witness kb claim2-first? false))
+  ([kb claim2-first? settle-path?]
+   (let [{:keys [claim1 claim2 claim1-ctx claim2-ctx observe]} (covered-scenario kb)
+         first-claim  (if claim2-first? claim2 claim1)
+         first-ctx    (if claim2-first? claim2-ctx claim1-ctx)
+         second-claim (if claim2-first? claim1 claim2)
+         second-ctx   (if claim2-first? claim1-ctx claim2-ctx)]
+     (v/assert kb first-claim first-ctx)
+     (let [first (observe)]
+       (if settle-path?
+         (v/with-deferred-settle kb (v/assert kb second-claim second-ctx))
+         (v/assert kb second-claim second-ctx))
+       (let [second (observe)]
+         (v/retract! kb (v/handle-of kb claim2 claim2-ctx))
+         [first second (observe)])))))
+
+(defn- is-covered-witness-dropped
+  "Assert the three observations `covered-witness` returns.  The first has one support.
+  The second has one support, the covering reading's firing; the firing over the covered
+  reading is gone, not blocked.  The third has one support again after `claim2`, the
+  selected claim, is retracted."
+  [[[_ v1 b1] [_ v2 b2] [_ v3 b3]]]
+  (is b1 "the first claim derives the conclusion")
+  (is (= 1 (count v1)))
+  (is (= 1 (count (filter #{:supports} (vals v1)))))
+  (is b2 "the second claim keeps the conclusion believed")
+  (is (= 1 (count v2)) "the firing over the covered reading is dropped")
+  (is (= 1 (count (filter #{:supports} (vals v2)))))
+  (is (not-any? #{:blocked} (vals v2)))
+  (is b3 "retracting the selected claim revives the covered reading")
+  (is (= 1 (count v3)))
+  (is (= 1 (count (filter #{:supports} (vals v3)))))
+  (is (not-any? #{:blocked} (vals v3))))
+
+(tu/deftest-kb a-firing-over-an-inherited-reading-a-later-claim-covers-is-dropped
+  (is-covered-witness-dropped (covered-witness kb false)))
+
+(tu/deftest-kb a-firing-over-an-inherited-reading-a-later-claim-covers-is-dropped-in-the-reverse-order
+  (is-covered-witness-dropped (covered-witness kb true)))
+
+(tu/deftest-kb a-covered-firing-is-dropped-in-the-closing-settle-of-a-batch
+  (is-covered-witness-dropped (covered-witness kb false true))
+  (is-covered-witness-dropped (covered-witness kb true true)))
+
+(tu/deftest-kb a-covered-firing-stored-before-recover-is-dropped-by-recover
+  (doseq [claim2-first? [false true]]
+    (let [{:keys [claim1 claim2 claim1-ctx claim2-ctx observe]} (covered-scenario kb)
+          first-claim  (if claim2-first? claim2 claim1)
+          first-ctx    (if claim2-first? claim2-ctx claim1-ctx)
+          second-claim (if claim2-first? claim1 claim2)
+          second-ctx   (if claim2-first? claim1-ctx claim2-ctx)]
+      (binding [chain/*drop-covered?* false
+                chain/*drop-preserving-witnesses?* false]
+        (v/assert kb first-claim first-ctx)
+        (v/assert kb second-claim second-ctx))
+      (when-not claim2-first?
+        (is (= 2 (count (second (observe))))
+            "the firing over the covered reading is stored before recovery"))
+      (reset! (reasoning/owed-drops kb) #{})
+      (v/recover kb)
+      (let [[_ v2 b2] (observe)]
+        (is b2 "recover keeps the conclusion believed")
+        (is (= 1 (count v2)) "recover drops the firing over the covered reading")
+        (is (= 1 (count (filter #{:supports} (vals v2)))))
+        (is (not-any? #{:blocked} (vals v2))))
+      (v/retract! kb (v/handle-of kb claim2 claim2-ctx))
+      (let [[_ v3 b3] (observe)]
+        (is b3 "retracting the selected claim revives the covered reading")
+        (is (= 1 (count v3)))
+        (is (= 1 (count (filter #{:supports} (vals v3)))))))))
+
+(tu/deftest-kb the-covered-firings-drop-in-content-order-in-either-arrival-order
+  (doseq [first-rule [:a :z]]
+    (tu/with-terms [rel side top far mid aseen zseen CxBase CxRight CxJoin]
+      (let [claim1 (list rel side top)
+            claim2 (list rel far top)
+            rules  {:a (list 'implies (list rel '?x '?y) (list aseen '?x '?y))
+                    :z (list 'implies (list rel '?x '?y) (list zseen '?x '?y))}
+            rh     (atom {})]
+        (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+          (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+        (v/assert kb (list 'genl far side) CxBase)
+        (v/assert kb (list 'genl mid top) CxRight)
+        (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+        (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+        (let [[first-rule second-rule] (if (= :a first-rule) [:a :z] [:z :a])]
+          (swap! rh assoc first-rule
+                 (v/assert kb (rules first-rule) CxBase {:direction :forward}))
+          (v/assert kb claim1 CxBase)
+          (swap! rh assoc second-rule
+                 (v/assert kb (rules second-rule) CxBase {:direction :forward})))
+        (let [seen  (atom [])
+              drops (atom [])
+              stale chain/stale-preserving-firings
+              drop  jtms/drop-justification!]
+          (with-redefs [chain/stale-preserving-firings
+                        (fn [k jids]
+                          (let [r (stale k jids)]
+                            (when (seq r)
+                              (swap! seen conj
+                                     (mapv #(-> (p/get-justification (:records k) %) :informant)
+                                           r)))
+                            r))
+                        jtms/drop-justification!
+                        (fn [tms jid]
+                          (swap! drops conj (:informant (jtms/justification tms jid)))
+                          (drop tms jid))]
+            (v/assert kb claim2 CxRight))
+          (let [a (:a @rh) z (:z @rh)]
+            (is (seq @seen))
+            (is (every? #(= [a z] %) @seen)
+                "the stale firings are answered in content order, not handle order")
+            (is (= [a z] (filterv #{a z} @drops))
+                "and dropped in that order")))))))
+
+(tu/deftest-kb a-covered-firing-is-kept-when-the-same-settle-blocks-the-covering-claim
+  (tu/with-terms [rel side top far mid seen coverBase pair w1 w2 CxBase CxRight CxJoin]
+    (let [claim1  (list rel side top)
+          rule    (list 'implies (list rel '?x '?y) (list seen '?x '?y))
+          cover   (list 'implies (list 'and (list coverBase '?x '?y)
+                                       (list pair '?u '?v)
+                                       (list 'different '?u '?v))
+                        (list rel '?x '?y))
+          observe (fn []
+                    (let [h (v/handle-of kb (list seen far mid) CxRight)]
+                      [h (when h (v/justification-verdicts kb h CxRight))
+                       (boolean (and h (v/believed? kb h)))]))]
+      (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+        (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+      (v/assert kb (list 'genl far side) CxBase)
+      (v/assert kb (list 'genl mid top) CxRight)
+      (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+      (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+      (v/assert kb rule CxBase {:direction :forward})
+      (v/assert kb claim1 CxBase)
+      (v/assert kb cover CxRight {:direction :forward})
+      (v/assert kb (list pair w1 w2) CxRight)
+      (v/with-deferred-settle kb
+        (v/assert kb (list coverBase far top) CxRight)
+        (v/assert kb (list 'sameAs w1 w2) CxRight))
+      (let [[_ v b] (observe)]
+        (is b "the covered reading keeps the conclusion believed")
+        (is (= 1 (count v)))
+        (is (= 1 (count (filter #{:supports} (vals v)))))
+        (is (not-any? #{:blocked} (vals v)))))))
+
+(tu/deftest-kb a-covered-firing-survives-an-interrupted-edit-that-adds-the-covering-claim
+  (let [{:keys [claim1 claim2 claim1-ctx claim2-ctx observe]} (covered-scenario kb)
+        h-dummy (v/assert kb (list (tu/tmp-pred "removable") (tu/tmp-ind "Removable")) ctx)]
+    (v/assert kb claim1 claim1-ctx)
+    (let [[h0 v0] (observe)]
+      (is (true? (and h0 (v/believed? kb h0))))
+      (is (= 1 (count v0)))
+      (with-redefs [chain/check-stop!
+                    (fn [] (throw (ex-info "the edit stopped after its suspension settle"
+                                           {:type :interrupted :bound :stop?})))]
+        (is (thrown? clojure.lang.ExceptionInfo
+                     (v/edit! kb {:add [[claim2 claim2-ctx]] :remove [h-dummy]}
+                              {:max-ms 100000}))))
+      (is (nil? (v/handle-of kb claim2 claim2-ctx)) "the edit's add is rolled back")
+      (let [[h v b] (observe)]
+        (is b "the covered firing keeps the conclusion believed after the rollback")
+        (is (= h0 h) "at the handle it had before the edit")
+        (is (= 1 (count v)))
+        (is (= 1 (count (filter #{:supports} (vals v)))))))))
+
+(tu/deftest-kb an-owed-preserving-drop-is-rechecked-after-the-draining-settles-sweep
+  (tu/with-terms [rel side top far mid seen coverBase pair w1 w2 CxBase CxRight CxJoin]
+    (let [claim1  (list rel side top)
+          rule    (list 'implies (list rel '?x '?y) (list seen '?x '?y))
+          cover   (list 'implies (list 'and (list coverBase '?x '?y)
+                                       (list pair '?u '?v)
+                                       (list 'different '?u '?v))
+                        (list rel '?x '?y))
+          observe (fn []
+                    (let [h (v/handle-of kb (list seen far mid) CxRight)]
+                      [h (when h (v/justification-verdicts kb h CxRight))
+                       (boolean (and h (v/believed? kb h)))]))]
+      (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+        (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+      (v/assert kb (list 'genl far side) CxBase)
+      (v/assert kb (list 'genl mid top) CxRight)
+      (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+      (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+      (v/assert kb rule CxBase {:direction :forward})
+      (v/assert kb claim1 CxBase)
+      (v/assert kb cover CxRight {:direction :forward})
+      (v/assert kb (list pair w1 w2) CxRight)
+      (binding [chain/*drop-covered?* false
+                chain/*drop-preserving-witnesses?* false]
+        (v/assert kb (list coverBase far top) CxRight))
+      (is (= 2 (count (second (observe)))) "the covering claim covers the first reading")
+      (is (seq (chain/owed-preserving-drops kb)) "the covered firing is owed a drop")
+      (let [[h0 v0] (observe)
+            claim1-h (v/handle-of kb claim1 CxBase)
+            covered (set (keep (fn [[jid verdict]]
+                                 (when (and (= :supports verdict)
+                                            (some #{claim1-h}
+                                                  (:antecedents (p/get-justification
+                                                                 (:records kb) jid))))
+                                   jid))
+                               v0))]
+        (is (= 1 (count covered)))
+        (v/with-deferred-settle kb
+          (v/assert kb (list 'sameAs w1 w2) CxRight))
+        (let [[h v b] (observe)]
+          (is b "the covered reading keeps the conclusion believed")
+          (is (= h0 h) "at the handle it had before the drain")
+          (is (= 1 (count v)))
+          (is (= 1 (count (filter #{:supports} (vals v)))))
+          (is (every? #(contains? (set (keys v)) %) covered)
+              "and the covered firing itself, not a re-derivation")
+          (is (not-any? #{:blocked} (vals v))))))))
+
+(tu/deftest-kb a-reading-tie-orders-by-the-readings-content
+  (tu/with-terms [rel side top far mid seen CxBase CxRight CxJoin]
+    (let [claim1 (list rel side top)
+          rule   (list 'implies (list rel '?x '?y) (list seen '?x '?y))]
+      (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+        (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+      (v/assert kb (list 'genl far side) CxBase)
+      (v/assert kb (list 'genl mid top) CxRight)
+      (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+      (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+      (let [rh (v/assert kb rule CxBase {:direction :forward})]
+        (v/assert kb claim1 CxBase)
+        (let [h  (v/handle-of kb (list seen far mid) CxRight)
+              recs (:records kb)
+              tms  (reasoning/tms kb)
+              j0   (first (filter #(= rh (:informant (jtms/justification tms %)))
+                                  (jtms/supports tms h)))
+              base (p/get-justification recs j0)
+              h-zz (v/assert kb (list (tu/tmp-pred "zzz") far) CxRight)
+              h-aa (v/assert kb (list (tu/tmp-pred "aaa") far) CxRight)
+              mk   (fn [reading]
+                     (let [id (p/next-id recs)
+                           j  (jtms/->just id (:informant base) (:antecedents base)
+                                           (:consequence base) (:bindings base)
+                                           (:strength base) (:subsumptions base) reading)]
+                       (p/put-justification recs j)
+                       (jtms/add-justification tms j)
+                       id))
+              r-zz (mk {:readers #{CxBase}
+                        :rewrite-reads #{{:goal (list 'rewriteOf far top)
+                                          :handle h-zz :outputs {}}}})
+              r-aa (mk {:readers #{CxBase}
+                        :rewrite-reads #{{:goal (list 'rewriteOf far top)
+                                          :handle h-aa :outputs {}}}})]
+          (is (< h-zz h-aa) "the later-content sentex has the lower handle")
+          (binding [chain/*drop-covered?* false
+                    chain/*drop-preserving-witnesses?* false]
+            (v/assert kb (list rel far top) CxRight))
+          (is (= [r-aa r-zz] (chain/stale-preserving-firings kb [r-zz r-aa]))
+              "the tied firings order by the content of their readings")
+          (let [dropped (atom [])
+                drop    jtms/drop-justification!]
+            (with-redefs [jtms/drop-justification!
+                          (fn [tms jid] (swap! dropped conj jid) (drop tms jid))]
+              (chain/drop-stale-preserving-firings! kb [r-zz r-aa]))
+            (is (= [r-aa r-zz] @dropped) "and drop in that order")))))))
+
+(tu/deftest-kb a-preview-rollback-keeps-a-covered-firing-the-baseline-held
+  (let [{:keys [claim1 claim2 claim1-ctx claim2-ctx observe]} (covered-scenario kb)]
+    (binding [chain/*drop-covered?* false
+              chain/*drop-preserving-witnesses?* false]
+      (v/assert kb claim1 claim1-ctx)
+      (v/assert kb claim2 claim2-ctx))
+    (reset! (reasoning/owed-drops kb) #{})
+    (let [[h0 v0] (observe)]
+      (is (= 2 (count v0)) "the baseline holds both firings")
+      (v/preview kb {:remove [(v/handle-of kb claim1 claim1-ctx)]})
+      (let [[h v b] (observe)]
+        (is b "the conclusion stays believed")
+        (is (= h0 h) "the conclusion keeps its handle")
+        (is (= (set (keys v0)) (set (keys v)))
+            "the rollback keeps both firings at their handles")
+        (is (seq (chain/owed-preserving-drops kb))
+            "the rollback notes the drop it owes")))))
+
+(tu/deftest-kb a-refused-edit-rollback-keeps-a-covered-firing-the-baseline-held
+  (let [{:keys [claim1 claim2 claim1-ctx claim2-ctx observe]} (covered-scenario kb)]
+    (binding [chain/*drop-covered?* false
+              chain/*drop-preserving-witnesses?* false]
+      (v/assert kb claim1 claim1-ctx)
+      (v/assert kb claim2 claim2-ctx))
+    (reset! (reasoning/owed-drops kb) #{})
+    (let [[h0 v0] (observe)]
+      (is (= 2 (count v0)) "the baseline holds both firings")
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (v/edit! kb {:remove [(v/handle-of kb claim1 claim1-ctx)]}
+                            {:max-ms 0})))
+      (let [[h v b] (observe)]
+        (is b "the conclusion stays believed")
+        (is (= h0 h) "the conclusion keeps its handle")
+        (is (= (set (keys v0)) (set (keys v)))
+            "the rollback keeps both firings at their handles")))))
+
+(tu/deftest-kb a-tagged-preserving-rule-believes-its-conclusion-in-either-arrival-order
+  (doseq [far-first? [true false]]
+    (tu/with-terms [rel side top far mid seen CxBase CxRight CxJoin]
+      (let [claim-a (list rel far top)
+            claim-b (list rel side mid)
+            rule    (list 'set/oneJustificationRule
+                          (list 'set/forwardRule
+                                (list 'implies (list rel '?x '?y) (list seen '?x '?y))))]
+        (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+          (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+        (v/assert kb (list 'genl far side) CxBase)
+        (v/assert kb (list 'genl mid top) CxRight)
+        (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+        (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+        (v/assert kb rule CxBase)
+        (if far-first?
+          (do (v/assert kb claim-a CxBase)
+              (v/assert kb claim-b CxRight))
+          (do (v/assert kb claim-b CxRight)
+              (v/assert kb claim-a CxBase)))
+        (let [h (v/handle-of kb (list seen far mid) CxRight)]
+          (is (some? h) (str "far-first? " far-first? " the conclusion is stored"))
+          (is (boolean (and h (v/believed? kb h)))
+              (str "far-first? " far-first? " the conclusion is believed"))
+          (is (= 1 (count (when h (v/justification-verdicts kb h CxRight))))
+              (str "far-first? " far-first? " one justification")))))))
+
+(tu/deftest-kb a-tagged-preserving-rule-recovers-the-conclusion-its-stale-firing-withheld
+  (tu/with-terms [rel side top far mid seen CxBase CxRight CxJoin]
+    (let [claim-a (list rel far top)
+          claim-b (list rel side mid)
+          rule    (list 'set/oneJustificationRule
+                        (list 'set/forwardRule
+                              (list 'implies (list rel '?x '?y) (list seen '?x '?y))))]
+      (doseq [[sub sup] [[CxRight CxBase] [CxJoin CxBase] [CxJoin CxRight]]]
+        (v/assert kb (list 'genlCx sub sup) ctx {:strength :monotonic}))
+      (v/assert kb (list 'genl far side) CxBase)
+      (v/assert kb (list 'genl mid top) CxRight)
+      (v/assert kb (list 'transitiveInArgInverse rel 1 'genl) CxBase)
+      (v/assert kb (list 'transitiveInArgInverse rel 2 'genl) CxBase)
+      (v/assert kb rule CxBase)
+      (binding [chain/*drop-covered?* false
+                chain/*drop-preserving-witnesses?* false]
+        (v/assert kb claim-b CxRight)
+        (v/assert kb claim-a CxBase))
+      (reset! (reasoning/owed-drops kb) #{})
+      (v/recover kb)
+      (let [h (v/handle-of kb (list seen far mid) CxRight)]
+        (is (some? h) "recover re-places the conclusion")
+        (is (boolean (and h (v/believed? kb h))) "and believes it")
+        (is (= 1 (count (when h (v/justification-verdicts kb h CxRight))))
+            "on one justification")))))

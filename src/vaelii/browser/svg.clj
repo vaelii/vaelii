@@ -74,12 +74,30 @@
 
 (defn- rnd [x] (long (Math/round (double x))))
 
+(defn- word-pieces
+  "The pieces a word longer than `cap` breaks into: after each `_` where the piece so far
+  would overflow, and at `cap` characters inside a run with no `_`."
+  [w cap]
+  (let [segs (->> (str/split w #"(?<=_)")
+                  (remove str/blank?)
+                  (mapcat (fn [seg]
+                            (if (> (count seg) cap)
+                              (map #(apply str %) (partition-all cap seg))
+                              [seg]))))]
+    (loop [segs segs, cur "", out []]
+      (if-let [s (first segs)]
+        (if (and (pos? (count cur)) (> (+ (count cur) (count s)) cap))
+          (recur (rest segs) s (conj out cur))
+          (recur (rest segs) (str cur s) out))
+        (if (pos? (count cur)) (conj out cur) out)))))
+
 (defn wrap-text
-  "`s` as at most `lines` lines of at most `cap` characters each: broken at spaces, and
-  inside a word only where the word alone is longer than `cap`.  Text past the last line
-  is cut, and the last line then ends in an ellipsis."
+  "`s` as at most `lines` lines of at most `cap` characters each.  Lines break at spaces,
+  and inside a word only where the word alone is longer than `cap`: after each `_` where
+  the piece would overflow, and at `cap` characters inside a run with no `_`.  Text past
+  the last line is cut, and the last line then ends in an ellipsis."
   [s cap lines]
-  (let [words (mapcat (fn [w] (map #(apply str %) (partition-all cap w)))
+  (let [words (mapcat (fn [w] (if (> (count w) cap) (word-pieces w cap) [w]))
                       (remove str/blank? (str/split (str s) #" ")))
         ls    (reduce (fn [ls w]
                         (let [l (peek ls)]
@@ -185,17 +203,46 @@
   "The clear space between a group frame and the boxes it encloses."
   6)
 
+(defn- usize
+  "The extent of item `n` along the layer axis: its height top-down, its width left-right."
+  [lr? n]
+  (if lr? (:w n) (:h n)))
+
+(defn- vsize
+  "The extent of item `n` along the cross axis: its width top-down, its height left-right."
+  [lr? n]
+  (if lr? (:h n) (:w n)))
+
+(defn- vcoord
+  "The cross-axis coordinate of placed item `n`: x top-down, y left-right."
+  [lr? n]
+  (if lr? (:y n) (:x n)))
+
+(defn- plain-line
+  "Place `items` along the cross axis centred on zero, `gap` apart: a horizontal row
+  top-down, a vertical column left-right."
+  [lr? items gap]
+  (let [total (+ (reduce + 0 (map #(vsize lr? %) items))
+                 (* gap (max 0 (dec (count items)))))]
+    (first (reduce (fn [[out v] it]
+                     [(conj out (assoc it (if lr? :y :x)
+                                       (rnd (+ v (/ (vsize lr? it) 2.0)))))
+                      (+ v (vsize lr? it) gap)])
+                   [[] (- (/ total 2.0))]
+                   items))))
+
 (defn- wrap
-  "`nodes` cut into lines in order, each of at most `cap` nodes and at most `width` wide
-  with `gap` between boxes.  A node wider than `width` has a line to itself."
-  [nodes cap width gap]
+  "`nodes` cut into lines in order, each of at most `cap` nodes and at most `width` along
+  the cross axis with `gap` between boxes.  A node wider than `width` has a line to
+  itself."
+  [lr? nodes cap width gap]
   (if (empty? nodes)
     []
     (first (reduce (fn [[ls w] n]
-                     (let [l (peek ls), w' (+ w gap (:w n))]
+                     (let [l (peek ls), w' (+ w gap (vsize lr? n))]
                        (if (and (seq l) (or (>= (count l) cap) (> w' width)))
-                         [(conj ls [n]) (:w n)]
-                         [(conj (pop ls) (conj l n)) (if (seq l) w' (:w n))])))
+                         [(conj ls [n]) (vsize lr? n)]
+                         [(conj (pop ls) (conj l n)) (if (seq l) w' (vsize lr? n))])))
                    [[[]] 0] nodes))))
 
 (defn- mean [xs] (when (seq xs) (/ (reduce + 0.0 xs) (count xs))))
@@ -227,18 +274,19 @@
 
 (defn- separation
   "The least distance between the centres of two neighbouring items of one line: half of
-  each width and the gap, `group-gap` where they belong to different group blocks."
-  [a b gap group-gap]
-  (+ (/ (+ (:w a) (:w b)) 2.0)
+  each cross-axis extent and the gap, `group-gap` where they belong to different group
+  blocks."
+  [lr? a b gap group-gap]
+  (+ (/ (+ (vsize lr? a) (vsize lr? b)) 2.0)
      (if (and (or (:group a) (:group b)) (not= (:group a) (:group b))) group-gap gap)))
 
 (defn- place-line
-  "The x of each of `items`, one line in order, as near `want` (a vector of desired x) as
-  their separations allow: the mean of the leftmost and the rightmost placement that keeps
-  every separation, which keeps them too."
-  [items want gap group-gap]
+  "The cross-axis coordinate of each of `items`, one line in order, as near `want` as
+  their separations allow.  The answer is the mean of the leftmost and the rightmost
+  placement that keeps every separation."
+  [lr? items want gap group-gap]
   (let [n   (count items)
-        sep (mapv #(separation (items %) (items (inc %)) gap group-gap) (range (dec n)))
+        sep (mapv #(separation lr? (items %) (items (inc %)) gap group-gap) (range (dec n)))
         ltr (reduce (fn [xs i] (conj xs (max (want i) (+ (peek xs) (sep (dec i))))))
                     [(want 0)] (range 1 n))
         rtl (reduce (fn [xs i] (cons (min (want i) (- (first xs) (sep i))) xs))
@@ -246,12 +294,12 @@
     (mapv (fn [a b] (/ (+ a b) 2.0)) ltr rtl)))
 
 (defn- slot-lines
-  "The slots of a layered drawing, top to bottom: each layer's ordered nodes cut into lines
-  (`wrap`), each line `{:layer :first? :items}`.  A group's frame label is an item of its
-  own, before the group's first member."
-  [ordered groups cap width gap]
+  "The slots of a layered drawing along its layer axis: each layer's ordered nodes cut into
+  lines (`wrap`), each line `{:layer :first? :items}`.  A group's frame label is an item of
+  its own, before the group's first member."
+  [lr? ordered groups cap width gap]
   (vec (for [layer (sort (keys ordered))
-             [i line] (map-indexed vector (wrap (ordered layer) cap width gap))]
+             [i line] (map-indexed vector (wrap lr? (ordered layer) cap width gap))]
          {:layer layer :first? (zero? i)
           :items (vec (mapcat (fn [prev n]
                                 (let [g (:group n)]
@@ -267,75 +315,88 @@
 (defn- with-dummies
   "`slots` with a zero-width dummy item in every slot an edge passes through, and each
   edge's chain of items from its tail to its head.  A dummy goes before the first block
-  (a group, or one ungrouped item) whose centre in a plain row lies right of the point
-  where the straight line between the edge's ends crosses the slot."
-  [slots edges gap]
+  (a group, or one ungrouped item) whose centre in a plain line lies past the point where
+  the straight line between the edge's ends crosses the slot."
+  [lr? slots edges gap]
   (let [slot-of (into {} (for [[s {:keys [items]}] (map-indexed vector slots), it items]
                            [(:term it) s]))
-        x0      (into {} (for [{:keys [items]} slots, it (row items 0 0 gap)] [(:term it) (:x it)]))
+        v0      (into {} (for [{:keys [items]} slots, it (plain-line lr? items gap)]
+                           [(:term it) (vcoord lr? it)]))
         chains  (mapv (fn [i {:keys [from to]}]
                         (let [a (slot-of from), b (slot-of to), step (if (< a b) 1 -1)]
                           (vec (concat [from]
                                        (when (not= a b) (for [s (range (+ a step) b step)] [::dummy i s]))
                                        [to]))))
                       (range) edges)
-        dx      (into {} (for [ch chains
-                               :let [xa (x0 (first ch)), xb (x0 (peek ch)), k (dec (count ch))]
+        dv      (into {} (for [ch chains
+                               :let [xa (v0 (first ch)), xb (v0 (peek ch)), k (dec (count ch))]
                                [j d] (map-indexed vector (subvec ch 1 k))]
                            [d (+ xa (* (- xb xa) (/ (inc j) (double k))))]))
         insert  (fn [slots [_ _ s :as d]]
                   (update-in slots [s :items]
                              (fn [items]
-                               (let [x      (fn [it] (if (= :dummy (:kind it)) (dx (:term it)) (x0 (:term it))))
+                               (let [v      (fn [it] (if (= :dummy (:kind it)) (dv (:term it)) (v0 (:term it))))
                                      blocks (partition-by #(or (:group %) (:term %)) items)
-                                     [l r]  (split-with #(<= (mean (map x %)) (dx d)) blocks)]
+                                     [l r]  (split-with #(<= (mean (map v %)) (dv d)) blocks)]
                                  (vec (concat (apply concat l) [{:term d :kind :dummy :w 0 :h 0}]
                                               (apply concat r)))))))]
-    [(reduce insert slots (sort-by (fn [[_ i s :as d]] [s (dx d) i]) (keys dx))) chains]))
+    [(reduce insert slots (sort-by (fn [[_ i s :as d]] [s (dv d) i]) (keys dv))) chains]))
 
-(defn- x-place
-  "The x of every item of `slots`, by term.  Each slot starts as a plain row.  Four rounds
-  follow, each a downward sweep that places a slot under the mean x of its items'
-  neighbours above and an upward sweep that places it over those below (`place-line`).
-  An item with no neighbours on the side swept from stays put.  A frame label keeps its
-  separation from its group's first member."
-  [slots above below gap group-gap]
+(defn- v-place
+  "The cross-axis coordinate of every item of `slots`, by term.  Each slot starts as a
+  plain line.  Four rounds follow, each a forward sweep that places a slot at the mean
+  coordinate of its items' neighbours in the slot before and a backward sweep that places
+  it at those in the slot after (`place-line`).  An item with no neighbours on the side
+  swept from stays put.  A frame label keeps its separation from its group's first
+  member."
+  [lr? slots above below gap group-gap]
   (let [n     (count slots)
-        place (fn [xs s side]
+        place (fn [vs s side]
                 (let [items (:items (slots s))
-                      raw   (mapv #(or (mean (map xs (side (:term %)))) (xs (:term %))) items)
+                      raw   (mapv #(or (mean (map vs (side (:term %)))) (vs (:term %))) items)
                       want  (vec (map-indexed
                                   (fn [i it]
                                     (if (= :label (:kind it))
-                                      (- (raw (inc i)) (separation it (items (inc i)) gap group-gap))
+                                      (- (raw (inc i))
+                                         (separation lr? it (items (inc i)) gap group-gap))
                                       (raw i)))
                                   items))]
-                  (into xs (map (fn [it x] [(:term it) x]) items (place-line items want gap group-gap)))))]
-    (reduce (fn [xs _]
-              (as-> xs xs
-                (reduce #(place %1 %2 above) xs (range 1 n))
-                (reduce #(place %1 %2 below) xs (range (- n 2) -1 -1))))
-            (into {} (for [{:keys [items]} slots, it (row items 0 0 gap)] [(:term it) (:x it)]))
+                  (into vs (map (fn [it v] [(:term it) v]) items
+                                (place-line lr? items want gap group-gap)))))]
+    (reduce (fn [vs _]
+              (as-> vs vs
+                (reduce #(place %1 %2 above) vs (range 1 n))
+                (reduce #(place %1 %2 below) vs (range (- n 2) -1 -1))))
+            (into {} (for [{:keys [items]} slots, it (plain-line lr? items gap)]
+                       [(:term it) (vcoord lr? it)]))
             (range 4))))
 
 (defn- spread-ports
-  "Where each edge meets a node: `{[term side other] x}`, `side` :top or :bottom.  A node's
-  attachments on one side are ordered by the x of the item at their other end and spread
-  10 px apart, inside the box, so arrowheads meeting one box do not stack."
-  [placed links slot-ix]
-  (let [att (reduce (fn [m [u v]]
+  "Where each edge meets a node: `{[term side other] coordinate}`, `side` :top or :bottom
+  top-down and :left or :right left-right.  A node's attachments on one side are ordered
+  by the cross-axis coordinate of the item at their other end and spread 10 px apart,
+  inside the box, so arrowheads meeting one box do not stack."
+  [lr? placed links slot-ix]
+  (let [fwd (if lr? :right :bottom)
+        bwd (if lr? :left :top)
+        att (reduce (fn [m [u v]]
                       (let [[hi lo] (if (<= (slot-ix u) (slot-ix v)) [u v] [v u])
                             same?   (= (slot-ix u) (slot-ix v))]
-                        (-> m (update [hi :bottom] (fnil conj []) lo)
-                            (update [lo (if same? :bottom :top)] (fnil conj []) hi))))
+                        (-> m (update [hi fwd] (fnil conj []) lo)
+                            (update [lo (if same? fwd bwd)] (fnil conj []) hi))))
                     {} links)]
     (into {} (for [[[t side] others] att
-                   :let [{:keys [x w]} (placed t)
-                         os   (vec (sort-by (fn [o] [(:x (placed o)) (or (:order (placed o)) "")]) (distinct others)))
-                         k    (count os)
-                         span (min (- w 12) (* 10 (dec k)))]
+                   :let [p   (placed t)
+                         c   (vcoord lr? p)
+                         ext (vsize lr? p)
+                         os  (vec (sort-by (fn [o] [(vcoord lr? (placed o))
+                                                    (or (:order (placed o)) "")])
+                                           (distinct others)))
+                         k   (count os)
+                         span (min (- ext 12) (* 10 (dec k)))]
                    [i o] (map-indexed vector os)]
-               [[t side o] (if (= 1 k) x (rnd (+ (- x (/ span 2.0)) (* i (/ span (double (dec k)))))))]))))
+               [[t side o] (if (= 1 k) c (rnd (+ (- c (/ span 2.0))
+                                                 (* i (/ span (double (dec k)))))))]))))
 
 (defn- straighten
   "`pts` less each point on the straight line between the points either side of it."
@@ -354,40 +415,53 @@
   "The points of the edge whose items are `chain`, tail first, and the segment its label
   goes on: `{:points :gap [p q]}`.  Each segment between two slots runs from the band edge
   of one to the band edge of the next, where no box is.  A node's port reaches its band
-  edge straight up or down, and a dummy crosses its slot straight.  An edge between two
-  items of one slot dips under the slot's band.  `:gap` is the segment out of the tail's
-  slot."
-  [chain placed slot-ix port band-edge]
-  (let [legs (map
+  edge straight along the layer axis, and a dummy crosses its slot straight.  An edge
+  between two items of one slot dips past the slot's band.  `:gap` is the segment out of
+  the tail's slot."
+  [lr? chain placed slot-ix port band-edge]
+  (let [v-of    (fn [p] (vcoord lr? p))
+        u-of    (fn [p] (if lr? (:x p) (:y p)))
+        u-ext   (fn [p] (if lr? (:w p) (:h p)))
+        uv->xy  (fn [u v] (if lr? [u v] [v u]))
+        fwd-side (if lr? :right :bottom)
+        bwd-side (if lr? :left :top)
+        legs (map
               (fn [[u v]]
                 (let [su (slot-ix u), sv (slot-ix v), pu (placed u), pv (placed v)
                       same? (= su sv), down? (< su sv)
-                      su-side (if (or same? down?) :bottom :top)
-                      sv-side (cond same? :bottom down? :top :else :bottom)
-                      xu (if (= :dummy (:kind pu)) (:x pu) (port [u su-side v]))
-                      xv (if (= :dummy (:kind pv)) (:x pv) (port [v sv-side u]))
-                      end (fn [p side] (+ (:y p) (* (if (= side :bottom) 1 -1) (quot (:h p) 2))))]
-                  [(when (not= :dummy (:kind pu)) [[xu (end pu su-side)]])
+                      su-fwd? (or same? down?)
+                      sv-fwd? (or same? (not down?))
+                      xu (if (= :dummy (:kind pu)) (v-of pu)
+                             (port [u (if su-fwd? fwd-side bwd-side) v]))
+                      xv (if (= :dummy (:kind pv)) (v-of pv)
+                             (port [v (if sv-fwd? fwd-side bwd-side) u]))
+                      end-u (fn [p fwd?] (+ (u-of p) (* (if fwd? 1 -1) (quot (u-ext p) 2))))]
+                  [(when (not= :dummy (:kind pu)) [(uv->xy (end-u pu su-fwd?) xu)])
                    (if same?
-                     [[xu (+ 12 (band-edge su :bottom))] [xv (+ 12 (band-edge sv :bottom))]]
-                     [[xu (band-edge su su-side)] [xv (band-edge sv sv-side)]])
-                   (when (not= :dummy (:kind pv)) [[xv (end pv sv-side)]])]))
+                     [(uv->xy (+ 12 (band-edge su true)) xu)
+                      (uv->xy (+ 12 (band-edge sv true)) xv)]
+                     [(uv->xy (band-edge su su-fwd?) xu)
+                      (uv->xy (band-edge sv sv-fwd?) xv)])
+                   (when (not= :dummy (:kind pv)) [(uv->xy (end-u pv sv-fwd?) xv)])]))
               (partition 2 1 chain))]
     {:points (straighten (mapv first (partition-by identity (mapcat #(apply concat %) legs))))
      :gap    (second (first legs))}))
 
 (defn layered
-  "Place a layered drawing.  Each of `nodes` is measured and has a `:term`, an integer
-  `:layer` (a smaller layer is higher on the page) and a content key `:order`.  Each of
-  `edges` has `:from` and `:to` terms and whatever else the caller puts on it.  Opts:
-  `:level` (one-line rows' centre distance), `:gap`, `:cap` and `:width` past which a layer
-  wraps onto lines `:line-gap` apart, and `:bands` {layer least-height}.  `:groups` is
-  {group {:rank n :lines [s …]}}; a node's `:group` keeps it in a block `:group-gap` from
-  its neighbours, framed with the lines as its label.  Returns `{:nodes :edges :frames}`,
-  each edge with its `:points`."
-  [nodes edges {:keys [level gap cap width line-gap bands groups group-gap]
-                :or   {cap Long/MAX_VALUE width Long/MAX_VALUE line-gap 0 bands {} groups {}}}]
-  (let [group-gap (or group-gap gap)
+  "Place a layered drawing, answering `{:nodes :edges :frames}` with each edge's `:points`.
+  Each node is measured and has a `:term`, an integer `:layer` (smaller is earlier on the
+  layer axis) and a content key `:order`.  Each edge has `:from` and `:to` terms and
+  whatever else the caller puts on it.  `:orient` `:td` (default) places layers top to
+  bottom; `:lr` places them left to right.  `:level`, `:gap`, `:cap` and `:width` set the
+  spacing; a layer wraps onto lines `:line-gap` apart.  `:bands` gives {layer least extent
+  along the layer axis}, and `:groups` gives {group {:rank n :lines [s …]}}.  A node's
+  `:group` keeps a block `:group-gap` from its neighbours, framed with its lines as label."
+  [nodes edges {:keys [level gap cap width line-gap bands groups group-gap orient layer-gap]
+                :or   {cap Long/MAX_VALUE width Long/MAX_VALUE line-gap 0 bands {} groups {}
+                       orient :td}}]
+  (let [lr?       (= :lr orient)
+        group-gap (or group-gap gap)
+        layer-gap (or layer-gap (- level node-h))
         by-term   (into {} (map (juxt :term identity)) nodes)
         edges     (vec (sort-by (fn [e] [(:order (by-term (:from e))) (:order (by-term (:to e)))])
                                 (filter #(and (by-term (:from %)) (by-term (:to %))) edges)))
@@ -397,7 +471,7 @@
                           {} edges)
         ordered   (order-layers (group-by :layer nodes) nbrs
                                 (into {} (map (fn [[g v]] [g (:rank v)])) groups))
-        [slots chains] (with-dummies (slot-lines ordered groups cap width gap) edges gap)
+        [slots chains] (with-dummies lr? (slot-lines lr? ordered groups cap width gap) edges gap)
         slot-ix   (into {} (for [[s {:keys [items]}] (map-indexed vector slots), it items]
                              [(:term it) s]))
         links     (for [ch chains, [u v] (partition 2 1 ch)] [u v])
@@ -406,25 +480,29 @@
                                              [k o]   (pick hi lo)]
                                          (update m k (fnil conj []) o)))
                                      {} links))
-        xs        (x-place slots (side-of (fn [hi lo] [lo hi])) (side-of (fn [hi lo] [hi lo]))
-                           gap group-gap)
+        vs        (v-place lr? slots (side-of (fn [hi lo] [lo hi]))
+                           (side-of (fn [hi lo] [hi lo])) gap group-gap)
         band      (mapv (fn [{:keys [layer first? items]}]
-                          (max (reduce max 0 (map :h items)) (if first? (bands layer 0) 0)))
+                          (max (reduce max 0 (map #(usize lr? %) items))
+                               (if first? (bands layer 0) 0)))
                         slots)
-        ys        (reduce (fn [ys s]
-                            (conj ys (+ (peek ys) (/ (band (dec s)) 2.0)
+        us        (reduce (fn [us s]
+                            (conj us (+ (peek us) (/ (band (dec s)) 2.0)
                                         (if (= (:layer (slots (dec s))) (:layer (slots s)))
                                           line-gap
-                                          (- level node-h))
+                                          layer-gap)
                                         (/ (band s) 2.0))))
                           [0.0] (range 1 (count slots)))
-        placed    (into {} (for [[s {:keys [items]}] (map-indexed vector slots), it items]
-                             [(:term it) (assoc it :x (rnd (xs (:term it))) :y (rnd (ys s)))]))
-        band-edge (fn [s side] (rnd ((if (= side :top) - +) (ys s) (/ (band s) 2.0))))
-        port      (spread-ports placed links slot-ix)]
+        placed    (into {} (for [[s {:keys [items]}] (map-indexed vector slots), it items
+                                 :let [u (us s), v (vs (:term it))]]
+                             [(:term it) (assoc it :x (rnd (if lr? u v))
+                                                :y (rnd (if lr? v u)))]))
+        band-edge (fn [s fwd?] (rnd ((if fwd? + -) (us s) (/ (band s) 2.0))))
+        port      (spread-ports lr? placed links slot-ix)]
     {:nodes  (into [] (comp (mapcat :items) (remove :kind) (map (comp placed :term))) slots)
      :edges  (mapv (fn [e ch]
-                     (let [{:keys [points] [[ax ay] [bx by]] :gap} (route ch placed slot-ix port band-edge)]
+                     (let [{:keys [points] [[ax ay] [bx by]] :gap}
+                           (route lr? ch placed slot-ix port band-edge)]
                        (cond-> (assoc e :points points)
                          (:label e)
                          (assoc :label-at (label-beside points [[ax ay] [bx by]] (:label e))))))
@@ -436,10 +514,18 @@
                               x0  (- (reduce min (map #(- (:x %) (/ (:w %) 2.0)) members)) frame-pad)
                               x1  (+ (reduce max (map #(+ (:x %) (/ (:w %) 2.0)) members)) frame-pad)
                               lbl (placed [::label g])]]
-                    {:x (rnd x0) :y (rnd (- (ys s) (/ (band s) 2.0) frame-pad))
-                     :w (rnd (- x1 x0)) :h (long (+ (band s) (* 2 frame-pad)))
-                     :label (str/join " " lines) :lines lines
-                     :label-at [(- (:x lbl) (quot (:w lbl) 2)) (- (:y lbl) (quot (:h lbl) 2))]}))}))
+                    (if lr?
+                      (let [y0 (- (reduce min (map #(- (:y %) (/ (:h %) 2.0)) members)) frame-pad)
+                            y1 (+ (reduce max (map #(+ (:y %) (/ (:h %) 2.0)) members)) frame-pad)]
+                        {:x (rnd x0) :y (rnd y0) :w (rnd (- x1 x0)) :h (rnd (- y1 y0))
+                         :label (str/join " " lines) :lines lines
+                         :label-at [(- (:x lbl) (quot (:w lbl) 2))
+                                    (- (:y lbl) (quot (:h lbl) 2))]})
+                      {:x (rnd x0) :y (rnd (- (us s) (/ (band s) 2.0) frame-pad))
+                       :w (rnd (- x1 x0)) :h (long (+ (band s) (* 2 frame-pad)))
+                       :label (str/join " " lines) :lines lines
+                       :label-at [(- (:x lbl) (quot (:w lbl) 2))
+                                  (- (:y lbl) (quot (:h lbl) 2))]})))}))
 
 (defn column
   "Place measured `nodes` in a vertical column, stacked `gap` apart and centred on `y`.
@@ -461,34 +547,100 @@
   (reduce max 0 (for [[_ side] (group-by :side items)]
                   (+ (reduce + 0 (map (comp :h :node) side)) (* gap (dec (count side)))))))
 
+(defn- label-height
+  "The height of `text-box` for a label `s`: 13 px for one line and `small-line-h` for each
+  further line."
+  [s]
+  (+ 13 (* small-line-h (dec (count (text-lines s))))))
+
+(defn- flank-lr
+  "The left-right flank: each side's items in one horizontal row below (side -1) or above
+  (side 1) the centre.  The row's inner edge sits `reach` plus the lane's height past the
+  centre's edge.  A node's route runs from its inner edge across the lane, then to a port
+  on the centre's side.  A label sits 6 px right of the lane segment."
+  [centre items {:keys [gap reach lane-pad]}]
+  (let [{cx :x cy :y cw :w ch :h} centre
+        placed
+        (into {}
+              (for [[side its] (group-by :side items)
+                    :let [dir     (- side)
+                          lane    (+ (reduce max 0 (map #(label-height (:label %)) its))
+                                     (* 2 lane-pad))
+                          y-edge  (+ cy (* dir (+ (/ ch 2.0) reach lane)))
+                          y-near  (+ cy (* dir (+ (/ ch 2.0) reach)))
+                          lws     (mapv #(reduce max 0 (map small-text-w (text-lines (:label %)))) its)
+                          ws      (mapv (comp :w :node) its)
+                          seps    (vec (for [i (range (dec (count its)))]
+                                         (max (+ (/ (+ (ws i) (ws (inc i))) 2.0) gap)
+                                              (+ (lws i) 6 gap))))
+                          span    (+ (reduce + 0 seps)
+                                     (/ (+ (or (first ws) 0) (or (last ws) 0)) 2.0))
+                          x0      (+ (- cx (/ span 2.0)) (/ (or (first ws) 0) 2.0))
+                          xs      (vec (take (count its) (reductions + x0 seps)))
+                          k       (count its)
+                          y-centre (/ (+ y-edge y-near) 2.0)
+                          ports   (if (= 1 k)
+                                    [cx]
+                                    (for [i (range k)]
+                                      (+ (- cx (/ cw 2.0) -6)
+                                         (* i (/ (- cw 12) (double (dec k)))))))]
+                    [i it] (map-indexed vector its)
+                    :let [node     (:node it)
+                          n        (assoc node :x (rnd (xs i))
+                                          :y (rnd (+ y-edge (* dir (/ (:h node) 2.0)))))
+                          inner-y  (- (:y n) (* dir (quot (:h node) 2)))
+                          baseline (rnd (+ (- y-centre (/ (label-height (:label it)) 2.0)) 10))]]
+                [it {:node n
+                     :points [[(:x n) (rnd inner-y)]
+                              [(:x n) (rnd y-near)]
+                              [(rnd (nth ports i)) (rnd (+ cy (* dir (/ ch 2.0))))]]
+                     :label-at [(rnd (+ (:x n) 6)) baseline "start"]}]))]
+    (mapv #(merge % (placed %)) items)))
+
+(defn flank-width
+  "How wide the wider of the two flank rows of `items` (see `flank` with `:orient :lr`)
+  reaches from `cx`, doubled: the least band width that holds every node and label."
+  [items cx]
+  (let [nbox  (fn [{:keys [x y w h]}]
+                [(- x (/ w 2.0)) (- y (/ h 2.0)) (+ x (/ w 2.0)) (+ y (/ h 2.0))])
+        boxes (mapcat (fn [{:keys [node label label-at]}]
+                        (cons (nbox node) (when label [(text-box label-at label)])))
+                      items)]
+    (if (seq boxes)
+      (* 2.0 (max (- cx (reduce min (map #(nth % 0) boxes)))
+                  (- (reduce max (map #(nth % 2) boxes)) cx)))
+      0)))
+
 (defn flank
   "Place the relation flank beside the placed `centre`: each of `items` (`{:node measured
   :label s :side -1|1}`) in a column on its side, centred on the centre's height, `gap`
   apart.  Between a column and the centre is a lane as wide as that side's widest label
   plus `lane-pad` each side, then `reach` px of open space.  An item's route runs from its
   node's inner side straight across the lane, with the label over it, then to a port on
-  the centre's side; ports are spread over the side in the columns' order.  Returns the
-  items in order, each with its placed `:node`, its `:points` from the node to the centre
-  and its `:label-at`."
-  [centre items {:keys [gap reach lane-pad]}]
-  (let [{cx :x cy :y cw :w ch :h} centre
-        by-side (group-by :side items)
-        placed  (into {}
-                      (for [[side its] by-side
-                            :let [lane  (+ (reduce max 0 (map (comp small-text-w :label) its)) (* 2 lane-pad))
-                                  inner (+ cx (* side (+ (/ cw 2.0) reach lane)))
-                                  col   (column (map :node its) inner cy gap side)
-                                  k     (count its)]
-                            [i [it n]] (map-indexed vector (map vector its col))
-                            :let [py (if (= 1 k) cy
-                                         (+ (- cy (/ ch 2.0) -6) (* i (/ (- ch 12) (double (dec k))))))]]
-                        [it {:node n
-                             :points [[(rnd inner) (:y n)]
-                                      [(rnd (+ cx (* side (+ (/ cw 2.0) reach)))) (:y n)]
-                                      [(rnd (+ cx (* side (/ cw 2.0)))) (rnd py)]]
-                             :label-at [(rnd (- inner (* side lane-pad))) (- (:y n) 4)
-                                        (if (neg? side) "start" "end")]}]))]
-    (mapv #(merge % (placed %)) items)))
+  the centre's side.  With `:orient :lr` each side is a horizontal row below (side -1) or
+  above (side 1) the centre, and the label sits beside the vertical lane segment.  Returns
+  the items in order, each with its placed `:node`, `:points` and `:label-at`."
+  [centre items {:keys [gap reach lane-pad orient] :or {orient :td}}]
+  (if (= :lr orient)
+    (flank-lr centre items {:gap gap :reach reach :lane-pad lane-pad})
+    (let [{cx :x cy :y cw :w ch :h} centre
+          by-side (group-by :side items)
+          placed  (into {}
+                        (for [[side its] by-side
+                              :let [lane  (+ (reduce max 0 (map (comp small-text-w :label) its)) (* 2 lane-pad))
+                                    inner (+ cx (* side (+ (/ cw 2.0) reach lane)))
+                                    col   (column (map :node its) inner cy gap side)
+                                    k     (count its)]
+                              [i [it n]] (map-indexed vector (map vector its col))
+                              :let [py (if (= 1 k) cy
+                                           (+ (- cy (/ ch 2.0) -6) (* i (/ (- ch 12) (double (dec k))))))]]
+                          [it {:node n
+                               :points [[(rnd inner) (:y n)]
+                                        [(rnd (+ cx (* side (+ (/ cw 2.0) reach)))) (:y n)]
+                                        [(rnd (+ cx (* side (/ cw 2.0)))) (rnd py)]]
+                               :label-at [(rnd (- inner (* side lane-pad))) (- (:y n) 4)
+                                          (if (neg? side) "start" "end")]}]))]
+      (mapv #(merge % (placed %)) items))))
 
 (defn ring
   "Place measured `nodes` evenly around a circle centred at (`cx`, `cy`), starting at

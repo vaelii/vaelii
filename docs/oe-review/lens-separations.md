@@ -12,7 +12,7 @@
 
 ### P15: classify before you constrain
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L108–119.
+Source: [`docs/oe-principles.md` § classify before you constrain](../oe-principles.md#classify-before-you-constrain).
 
 > *Classify before you constrain*
 >
@@ -24,13 +24,13 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L108–119.
 >
 > **Example:** a type X with only a social genl needs a hand-written `(disjoint X Y)`. If X also has a true physical genl P, and `(disjoint P Y)` holds upstream, the disjointness derives and the hand-written line is redundant. The gap is the missing genl, not the missing constraint.
 >
-> Classify before you constrain loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
+> Classify before you constrain covers `genl` and the declarations like `genl`, `disjoint` among them. It loses to **no silent side effects** for `arg` and the declarations like `arg`: arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
 >
 > **Audit:** for every `disjoint` and every arg constraint, walk both terms up their genl chains. An explicit `disjoint` that a better classification entails is a smell. Where a better classification entails an arg constraint, add the missing genl and keep the arg constraint.
 
 ### P24: partition over disjoint
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L186–189.
+Source: [`docs/oe-principles.md` § partition over disjoint](../oe-principles.md#partition-over-disjoint).
 
 > *Can `disjoint` be a `partition`?*
 >
@@ -40,7 +40,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L186–189.
 
 ### P25: measure a removed separation
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L191–195.
+Source: [`docs/oe-principles.md` § measure a removed separation](../oe-principles.md#measure-a-removed-separation).
 
 > *Measure a removed separation before shipping it*
 >
@@ -50,7 +50,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L191–195.
 
 ### P30: what ends a member
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L224–228.
+Source: [`docs/oe-principles.md` § what ends a member](../oe-principles.md#what-ends-a-member).
 
 > *Can one thing be both? Ask what ends a member of each*
 >
@@ -60,7 +60,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L224–228.
 
 ### D01: defence: Mass and location are two axes, not one
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L11–17.
+Source: [`docs/oe-defenses.md` § Mass and location are two axes, not one](../oe-defenses.md#mass-and-location-are-two-axes-not-one).
 
 > **Alternative:** `intangible` means "has no mass", and everything without mass is one kind.
 >
@@ -70,7 +70,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L11–17.
 
 ### D03: defence: `orthogonal` for axes that cut across each other
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L29–35.
+Source: [`docs/oe-defenses.md` § `orthogonal` for axes that cut across each other](../oe-defenses.md#orthogonal-for-axes-that-cut-across-each-other).
 
 > **Alternative:** relate cross-cutting types with `disjoint` or `separating`, or leave their relationship unstated.
 >
@@ -80,7 +80,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L29–35.
 
 ### D07: defence: Food and body part overlap
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L69–75.
+Source: [`docs/oe-defenses.md` § Food and body part overlap](../oe-defenses.md#food-and-body-part-overlap).
 
 > **Alternative:** `(disjoint food body_part)`: something eaten is not a part an organism grew.
 >
@@ -90,7 +90,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L69–75.
 
 ### D11: defence: `empty` and `nonempty` partition `unary_predicate`
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L107–113.
+Source: [`docs/oe-defenses.md` § `empty` and `nonempty` partition `unary_predicate`](../oe-defenses.md#empty-and-nonempty-partition-unary_predicate).
 
 > **Alternative:** leave it implicit that a type below two disjoint types has no members.
 >
@@ -100,9 +100,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L107–113.
 
 ### Y5: taxonomy.md: Disjointness (sibling_disjoint, orthogonal, exceptions, the audit)
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L946–1358.
-
-L1001–1008:
+Source: [`docs/taxonomy.md` § Disjointness](../taxonomy.md#disjointness).
 
 > `(orthogonal X Y)` — states three things together: `X` and `Y` are not disjoint, `X` is
 >   not a `genl` of `Y`, and `Y` is not a `genl` of `X`. It does not say that anything is an
@@ -113,8 +111,6 @@ L1001–1008:
 >   `(orthogonal X Y)` says nothing of a subtype of `X` or `Y`, and a KB states each
 >   overlapping pair it means.
 
-L1299–1303:
-
 > The `:unknown` pairs are the candidates
 > for a missing `disjoint` or `orthogonal` declaration. No subsumption relates them, no
 > declaration separates them, and neither a declaration, a shared instance nor a shared
@@ -122,9 +118,7 @@ L1299–1303:
 
 ### Y6: taxonomy.md: Covering: a whole and the parts named against it; the three partitions of `thing`
 
-Source: vaelii v0.36.0 `docs/taxonomy.md` L1359–1556.
-
-L1415–1418:
+Source: [`docs/taxonomy.md` § Covering: a whole and the parts named against it](../taxonomy.md#covering-a-whole-and-the-parts-named-against-it).
 
 > Nothing fires on absence. `(W X)` with no part known stays unknown — the cover invents no
 > membership, picks no part, and reports no violation. A ruled-out part must be **known

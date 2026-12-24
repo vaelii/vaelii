@@ -94,8 +94,9 @@
 # stage is ONE chunk: its verdict, then its detail, printed together when it finishes.
 # Off a terminal the stage's command heads the chunk and a blank line sets it off.  On
 # one the chunks stack under the banner, and a running stage's rows stand live under
-# its bar.  A failing stage prints the tail of its log inline; the whole log is always
-# on disk.
+# its bar.  A failing stage prints its failure detail inline — lint its whole report,
+# perf the blocks of the checks over their bound — and any other stage the tail of its
+# log; the whole log is always on disk.
 #
 # Every one of those says which REVISION it is a verdict about — the banner, each
 # stage log's first line, and the closing pass/fail line — and the closing line says
@@ -372,7 +373,8 @@ banner () {
 # that script's *indentation contract* rather than on its wording, which is the
 # part that does not move when somebody rewrites a summary line.
 #
-# Passing stages only: a failing one prints its log tail, which is this and more.
+# Passing stages only: a failing one prints its failures or its log tail, which is this
+# and more.
 
 # lint_lines <log> prints lint.sh's report lines from its plain log, indented under the
 # stage.  lint.sh indents every check row by two, and nothing else: not its title rule,
@@ -438,25 +440,37 @@ report_stage () {              # report_stage <name> <exit-code> <seconds>
     else stage_detail "$name" | ui_strip; fi
     pass=$((pass + 1))
   else
-    local where=""; [[ $live -eq 1 ]] && where=" · $log"
+    local where="" verdict="" line
+    [[ $live -eq 1 ]] && where=" · $log"
     printf '  %s✗ %-7s FAILED (exit %d)%s %s%s%s%s\n' \
       "$RED" "$name" "$code" "$RST" "$DIM" "$(ui_dur "$t1")" "$where" "$RST"
-    printf '%s' "$DIM"
-    # What to echo under a red stage depends on what its log is.  lint.sh already
-    # prints one line per passing check and the full detail of only the FAILED
-    # ones, so the whole of that report is the useful thing — a 40-line tail cuts
+    # What to echo under a red stage depends on what its log is.  The lint script
+    # already prints one line per passing check and the full detail of only the
+    # FAILED ones, so the whole report is the useful thing.  A 40-line tail cuts
     # the earliest failed check (drift and kondo run before cljfmt) off the top and
-    # hands you the last check's rows instead, which is how a red `drift kondo`
-    # shows nothing but a cljfmt diff.  test and perf logs are thousands of lines,
-    # so those stay a tail.  `^#` drops the revision header.
-    if [[ "$name" == lint ]]; then
-      while IFS= read -r line; do printf '      %s\n' "$line"; done \
-        < <(grep -v '^#' "$log")
+    # ends on the last check's rows, which is how a red `drift kondo` shows nothing
+    # but a cljfmt diff.  Perf prints its report in plan order, so a tail shows
+    # whichever checks were planned last, not the ones that failed.  When the run
+    # printed a REGRESSED verdict, the blocks of the checks over their bound and
+    # that verdict are printed instead.  A test log is thousands of lines and
+    # stays a tail.  So does a perf log with no verdict (a crash, a refused
+    # argument), which holds no failing block to pick out.  `^#` drops the
+    # revision header.
+    [[ "$name" == perf ]] && verdict=$(perf_verdict "$log")
+    if [[ "$verdict" == *REGRESSED* ]]; then
+      perf_digest "$log" "      " failures
+      printf '%s\n' "$verdict"
     else
-      while IFS= read -r line; do printf '      %s\n' "$line"; done \
-        < <(tail -n "$TAIL_LINES" "$log")
+      printf '%s' "$DIM"
+      if [[ "$name" == lint ]]; then
+        while IFS= read -r line; do printf '      %s\n' "$line"; done \
+          < <(grep -v '^#' "$log")
+      else
+        while IFS= read -r line; do printf '      %s\n' "$line"; done \
+          < <(tail -n "$TAIL_LINES" "$log")
+      fi
+      printf '%s' "$RST"
     fi
-    printf '%s' "$RST"
     fail=$((fail + 1)); failed+=("$name")
   fi
 }
@@ -773,7 +787,11 @@ else
     # table by now, and `wait` then returns 127 for a lint that passed (a 74-minute
     # wait, 2026-10-10).  Its log's verdict line records the same outcome.
     if [[ $lint_rc -eq 127 ]]; then
-      if ui_strip "$OUT/lint.log" | grep -qE '^lint: ([0-9]+)/\1 clean'; then
+      # No backreference in the regex: ugrep and BSD grep reject `\1` in an ERE.
+      # `lint: <pass>/<total> clean` prints only when fail is 0, so pass equals
+      # total there.  A process substitution replaces the pipe: `grep -q` exits at
+      # its first match, and pipefail would report ui_strip's SIGPIPE as a red lint.
+      if grep -qE '^lint: [0-9]+/[0-9]+ clean' < <(ui_strip "$OUT/lint.log"); then
         lint_rc=0
       else
         lint_rc=1

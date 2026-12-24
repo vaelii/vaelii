@@ -254,7 +254,7 @@
   ;; The suffix form of quotedArg, as argAndRest is of arg: the start and every later
   ;; position, taken as written, the prefix below the start left to its own declarations.
   (tu/with-terms [tagAll]
-    (v/assert kb (list 'variable_arity_predicate tagAll) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate tagAll) 'CxUniverse)
     (v/assert kb (list 'arityMin tagAll 1) 'CxUniverse)
     (v/assert kb (list 'quotedArgAndRest tagAll 2 'string) 'CxUniverse)
     (testing "every position from the start is a string as a term"
@@ -294,7 +294,7 @@
   ;; whole tail is one quotedArgAndRest from position 1, so an arbitrarily long cluster is
   ;; typed without naming a largest finite position.
   (tu/with-terms [Foo Bar Baz Qux]
-    (testing "two members, and a longer cluster through the variable-arity tail"
+    (testing "two members, and a longer cluster through the unbounded-arity tail"
       (is (nil? (refusal kb (list 'termsRelated Foo Bar))))
       (is (nil? (refusal kb (list 'termsRelated Foo Bar Baz Qux)))))
     (testing "an undeclared symbol is still a denotational_term, taken as written"

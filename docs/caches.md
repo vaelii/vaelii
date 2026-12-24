@@ -179,7 +179,9 @@ The heap mark is the crash refusal, and it is separate from the guard's cache tr
 sets the old generation's collection-usage threshold at **0.92** of the pool's max and
 attaches a listener for `MEMORY_COLLECTION_THRESHOLD_EXCEEDED`, which sets
 `caches/heap-critical?`. A chaining run reads that flag before each agenda datum, before each
-firing, and before each join row under a bound. Inside `chain/*rollback-scope*` the run
+firing, and before each join row under a bound. A clock-bounded node-engine search reads it
+before each node expansion (`inference/step!`) and stops with `:timeout`
+([anytime.md](anytime.md)). Inside `chain/*rollback-scope*` the run
 refuses `:interrupted :bound :heap` and the write rolls back in the remaining 8%.
 `forward-chain` runs inside that scope under either `:on-stop` value. A replay
 (`oplog/*replaying?*`) takes no heap stop (`chain/heap-stop?`). Every other run goes
@@ -312,9 +314,10 @@ does not declare true fails as well, so the list only shrinks. A row of kind `:i
 `:cache`, computed at the write or the settle, whose `:reads` do not reach M1 and whose
 namespace does not implement `IndexStore`, keeps a belief-free index outside the
 IndexStore; the check fails it unless its `OUTSIDE_INDEX` list names it, under the same
-shrink-only rule. A row owned by `decide.arity` with no `:covered-by` fails unless the
-check's `COVERAGE_OWED` list names it, under the same shrink-only rule, and so does a
-`:covered-by` naming a check or probe that `bench/` does not define.
+shrink-only rule. A row with no `:covered-by` fails unless the check's `COVERAGE_OWED`
+list names it. The list only shrinks: a row leaves it when it gains `:covered-by` or is
+deleted, and an entry naming a row not present at the freeze fails as an addition. A
+`:covered-by` naming a check or probe that `bench/` does not define fails too.
 
 Two `Reasoning` fields hold the entries of several rows, told apart by key: `:taxonomy`
 and `:nogood-candidates`. A row locates its entries in one of them by key, as

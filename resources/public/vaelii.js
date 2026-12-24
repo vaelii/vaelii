@@ -6,8 +6,8 @@
         values; this wires the dots and keeps what they say about themselves current.
         Marking the menubar link for the current path active belongs here too, since
         the header is outside the swapped region and no server answer re-renders it.
-     2. folding a framed region away by its number — the digit in the top border, either
-        clicked or pressed, the way a terminal monitor hides a box. Which regions are
+     2. folding a region away by its caret — the disclosure button beside a region's
+        title sets `data-folded` on the nearest `[data-panel]`. Which regions are
         folded is held per path, so a page opens the way the reader left it.
      3. the `/kbs` page's option sliders, which show their own value as it moves.
      4. the browsing history: a term or sentex page carries a hidden `[data-visit]`
@@ -17,8 +17,9 @@
         pointer, the controls of the sentex page's action bar fetched from
         /sentex-actions.
      6. the concept graph's box: a zoom control over it, Ctrl/Cmd + wheel to zoom
-        about the pointer, a corner grip that resizes the box, and a drag on a node
-        that moves it and redraws the edges meeting it.
+        about the pointer, a corner grip that resizes the box, a press-drag on the
+        picture away from a node that scrolls or translates the picture, and a drag
+        on a node that moves it and redraws the edges meeting it.
      7. the font load: Vaelii Mono carries the badge glyphs, and a failed load adds the
         class that switches the stylesheet to the drawn badge.
 
@@ -112,9 +113,9 @@
 
   document.addEventListener("click", (ev) => {
     if (ev.target.closest("#sx-cancel")) return closeEditor();
-    const nbtn = ev.target.closest("button.panel-n");
-    if (nbtn) {
-      const region = nbtn.closest("[data-panel]");
+    const fold = ev.target.closest("button.panel-fold");
+    if (fold) {
+      const region = fold.closest("[data-panel]");
       if (region) { setFolded(region, !region.hasAttribute("data-folded")); return; }
     }
     if (ev.target.closest("#palette-dot")) {
@@ -182,17 +183,12 @@
 
   function setFolded(el, folded) {
     el.toggleAttribute("data-folded", folded);
-    const btn = el.querySelector("button.panel-n");
+    const btn = el.querySelector("button.panel-fold");
     if (btn) btn.setAttribute("aria-expanded", folded ? "false" : "true");
     const n = el.getAttribute("data-panel"), set = foldedSet();
     if (folded) set.add(n); else set.delete(n);
     stored(foldKey(), [...set].join(","));
   }
-
-  const fold = (n) => {
-    const el = $('[data-panel="' + n + '"]');
-    if (el) setFolded(el, !el.hasAttribute("data-folded"));
-  };
 
   // re-applied after every swap: a fetched region arrives unfolded whatever the reader
   // last said about it
@@ -201,14 +197,14 @@
     $$("[data-panel]").forEach((el) => {
       const folded = set.has(el.getAttribute("data-panel"));
       el.toggleAttribute("data-folded", folded);
-      const btn = el.querySelector("button.panel-n");
+      const btn = el.querySelector("button.panel-fold");
       if (btn) btn.setAttribute("aria-expanded", folded ? "false" : "true");
     });
   }
 
-  // Escape closes the editor; outside a field, slash focuses and selects the search
-  // and a digit folds a region.  A reader who opened the editor from a row has not
-  // moved the page, so closing it must not either.
+  // Escape closes the editor; outside a field, slash focuses and selects the search.
+  // A reader who opened the editor from a row has not moved the page, so closing it
+  // must not either.
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       const ed = $("#editor");
@@ -221,16 +217,14 @@
       if (ev.defaultPrevented || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const search = $("input.search");
       if (search) { search.focus(); search.select(); ev.preventDefault(); }
-      return;
     }
-    if (ev.altKey || ev.ctrlKey || ev.metaKey || !/^[1-9]$/.test(ev.key)) return;
-    if ($('[data-panel="' + ev.key + '"]')) { fold(ev.key); ev.preventDefault(); }
   });
 
   // ---- browsing history -------------------------------------------------
 
-  // Three lists, each in visit order with the latest visit last.  A revisit moves the
-  // entry to the end, and each list keeps its latest HISTORY_CAP entries.
+  // Three lists, each in visit order with the latest visit last; the panel draws each
+  // newest first.  A revisit moves the entry to the end, and each list keeps its latest
+  // HISTORY_CAP entries.
   const HISTORY_KEY = "vaelii-history";
   const HISTORY_CAP = 50;
   const HISTORY_KINDS = [["term", "Terms"], ["literal", "Literals"], ["rule", "Rules"]];
@@ -309,6 +303,37 @@
       .catch(() => {});
   }
 
+  // A term spans the columns its label needs, so every term starts at a 20ch column
+  // boundary; a term that does not fit in the columns left on its line starts a new line
+  // and leaves the skipped columns empty.  The grid's resolved tracks give the column
+  // width, the count and the gap.
+  function fitHistoryTerms(body) {
+    body.querySelectorAll(".history-items:not(.history-sentexes)").forEach((grid) => {
+      const tracks = getComputedStyle(grid).gridTemplateColumns.split(" ")
+        .map(parseFloat).filter((n) => n > 0);
+      if (!tracks.length) return;
+      const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+      grid.querySelectorAll(".history-item").forEach((item) => {
+        const a = item.querySelector("a");
+        const btn = item.querySelector(".history-x");
+        if (!a) return;
+        item.style.gridColumn = "";
+        // a label that fits one column has no overflow; a wider one's scrollWidth is the
+        // width of its whole text, since the anchor never wraps
+        if (a.scrollWidth <= a.clientWidth) { item.style.gridColumn = "span 1"; return; }
+        const needed = a.scrollWidth + (btn ? btn.offsetWidth : 0) +
+          (parseFloat(getComputedStyle(item).columnGap) || 0);
+        let span = 1, w = tracks[0];
+        while (w < needed && span < tracks.length) { w += gap + tracks[span]; span += 1; }
+        item.style.gridColumn = "span " + span;
+      });
+    });
+  }
+  addEventListener("resize", () => {
+    const body = document.querySelector("#history .history-body");
+    if (body) fitHistoryTerms(body);
+  });
+
   // built from elements and textContent, never from markup, since every label came out
   // of localStorage
   function renderHistory() {
@@ -319,6 +344,7 @@
     body.replaceChildren();
     HISTORY_KINDS.forEach(([kind, title]) => {
       if (!h[kind].length) return;
+      const list = h[kind].slice().reverse();
       const row = document.createElement("div");
       row.className = "history-row";
       const head = document.createElement("span");
@@ -326,22 +352,27 @@
       head.textContent = title;
       row.appendChild(head);
       // a literal or a rule is drawn by the server (`/history/sentexes`), with its badge,
-      // its colours and its belief now; the text entries below stand until it answers
+      // its colours and its belief now; a term is an ordinary link built here
       const items = document.createElement("div");
       items.className = "history-items";
       row.appendChild(items);
       if (kind !== "term") {
         items.classList.add("history-sentexes");
-        items.setAttribute("hx-get", "/history/sentexes?handles=" +
-          h[kind].map((e) => e.href.slice("/sentex/".length)).join(","));
-        items.setAttribute("hx-trigger", "load");
-        // the body's boosted-navigation target, select and swap would put the fragment
-        // in place of #main
-        items.setAttribute("hx-target", "this");
-        items.setAttribute("hx-select", "unset");
-        items.setAttribute("hx-swap", "innerHTML");
+        // the request sits on an empty child the swap replaces, so the links in the
+        // fragment inherit no hx-target, hx-select or hx-swap from the container
+        const load = document.createElement("span");
+        load.hidden = true;
+        load.setAttribute("hx-get", "/history/sentexes?handles=" +
+          list.map((e) => e.href.slice("/sentex/".length)).join(","));
+        load.setAttribute("hx-trigger", "load");
+        load.setAttribute("hx-target", "closest .history-items");
+        load.setAttribute("hx-select", "unset");
+        load.setAttribute("hx-swap", "innerHTML");
+        items.appendChild(load);
+        body.appendChild(row);
+        return;
       }
-      h[kind].forEach((e) => {
+      list.forEach((e) => {
         const item = document.createElement("span");
         item.className = "history-item";
         const a = document.createElement("a");
@@ -362,6 +393,7 @@
       body.appendChild(row);
     });
     panel.hidden = !body.children.length;
+    fitHistoryTerms(body);
     if (window.htmx) window.htmx.process(body);
   }
 
@@ -394,7 +426,7 @@
 
   const setPalette = (p) => apply("palette", p);
   const setTheme = (t) => apply("theme", t);
-  window.vaelii = { closeEditor, setPalette, setTheme, fold };
+  window.vaelii = { closeEditor, setPalette, setTheme, setFolded };
   const start = () => { reflect(); reflectFolds(); recordVisit(); renderHistory(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
@@ -797,6 +829,9 @@
     const st = box._kbGraph;
     if (!st) return;
     z = clamp(z, MIN_ZOOM, MAX_ZOOM);
+    if (st.panX || st.panY) {
+      st.panX = 0; st.panY = 0; st.svg.style.transform = "";
+    }
     if (z === st.zoom) return;
     const r = box.getBoundingClientRect();
     const before = st.svg.getBoundingClientRect();
@@ -883,6 +918,12 @@
     const svg = box.querySelector("svg.kb-graph");
     const [w, h] = svg ? natural(svg) : [];
     if (!(w > 0 && h > 0)) return;
+    const fit = box.closest(".term-fig") ? Math.min(1, box.clientWidth / w) : 1;
+    const w0 = w * fit, h0 = h * fit;
+    if (fit < 1) {
+      svg.style.width = w0 + "px";
+      svg.style.height = h0 + "px";
+    }
 
     const frame = document.createElement("div");
     frame.className = "kb-graph-frame";
@@ -904,7 +945,7 @@
     grip.title = "Drag to resize the graph box";
     frame.append(tools, grip);
 
-    box._kbGraph = { svg, zoom: 1, w, h, pct, frame, tools, grip };
+    box._kbGraph = { svg, zoom: 1, w: w0, h: h0, pct, frame, tools, grip, panX: 0, panY: 0 };
     out.addEventListener("click", () => applyZoom(box, box._kbGraph.zoom / BUTTON_STEP));
     into.addEventListener("click", () => applyZoom(box, box._kbGraph.zoom * BUTTON_STEP));
     pct.addEventListener("click", () => applyZoom(box, 1));
@@ -993,6 +1034,51 @@
   const parsePoints = (s) => (s || "").trim().split(/\s+/).filter(Boolean)
     .map((p) => p.split(",").map(Number));
 
+  // A press-drag anywhere in the box away from a node moves the whole drawing: it
+  // scrolls the box where the picture overflows and translates the svg where it fits.
+  // A touch pointer keeps the box's native scroll, and a press that starts on a node
+  // belongs to the node drag.
+  function wirePan(svg, box) {
+    if (!box) return;
+    box.addEventListener("pointerdown", (ev) => {
+      if (!box || ev.pointerType === "touch" || ev.button !== 0) return;
+      if (ev.target.closest && ev.target.closest(".g-node, a")) return;
+      ev.preventDefault();
+      const x0 = ev.clientX, y0 = ev.clientY;
+      const sl = box.scrollLeft, stp = box.scrollTop;
+      const id = ev.pointerId;
+      const st = box._kbGraph;
+      const overX = st ? st.w * st.zoom > box.clientWidth + 1 : box.scrollWidth > box.clientWidth;
+      const overY = st ? st.h * st.zoom > box.clientHeight + 1 : box.scrollHeight > box.clientHeight;
+      const px0 = st ? st.panX : 0, py0 = st ? st.panY : 0;
+      let moved = false;
+      try { box.setPointerCapture(id); } catch (e) { /* moves still reach the box */ }
+      const move = (e) => {
+        if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 4) return;
+        moved = true;
+        box.classList.add("g-panning");
+        const dx = e.clientX - x0, dy = e.clientY - y0;
+        if (overX) box.scrollLeft = sl - dx;
+        if (overY) box.scrollTop = stp - dy;
+        if (st) {
+          st.panX = overX ? 0 : px0 + dx;
+          st.panY = overY ? 0 : py0 + dy;
+          svg.style.transform = (st.panX || st.panY)
+            ? "translate(" + st.panX + "px, " + st.panY + "px)" : "";
+        }
+      };
+      const end = () => {
+        box.removeEventListener("pointermove", move);
+        box.removeEventListener("pointerup", end);
+        box.removeEventListener("pointercancel", end);
+        box.classList.remove("g-panning");
+      };
+      box.addEventListener("pointermove", move);
+      box.addEventListener("pointerup", end);
+      box.addEventListener("pointercancel", end);
+    });
+  }
+
   function down(ev, svg, st, box) {
     if (ev.pointerType === "touch" || ev.button !== 0) return;
     const scale = box && box._kbGraph ? box._kbGraph.zoom : 1;
@@ -1070,6 +1156,7 @@
     }
 
     svg._kbNodes = { nodes, edges };
+    wirePan(svg, box);
     svg.addEventListener("dragstart", (ev) => {
       if (ev.target.closest && ev.target.closest(".g-node")) ev.preventDefault();
     });

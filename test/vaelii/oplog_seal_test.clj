@@ -453,15 +453,20 @@
 
 (deftest a-restore-replays-a-preview-s-writes-and-rollback-and-none-of-its-reads
   ;; the preview's frame is replayed so the handles it allocated stay allocated and the
-  ;; records a crash inside it left are taken back; its answer went to the caller, so the
-  ;; replay takes neither the reading before it nor the dilemma reports
+  ;; records a crash inside it left are taken back.  Its answer went to the caller, so
+  ;; the replay takes neither the reading before it, the dilemma reports nor the `:read`
+  ;; function, which the frame does not carry
   (tu/with-snapshot-platform
-    (let [a (tu/tmpdir "vaelii-seal-") c (tu/tmpdir "vaelii-seal-") d (tu/tmpdir "vaelii-seal-")]
+    (let [a (tu/tmpdir "vaelii-seal-") c (tu/tmpdir "vaelii-seal-") d (tu/tmpdir "vaelii-seal-")
+          read-calls (atom 0)]
       (try
         (let [lkb (open a {:oplog? true})]
           (try
             (write-dilemma! lkb)
-            (is (seq (:contradictions (v/preview lkb {:add [['(not (animal Zeno)) 'CxUniverse]]}))))
+            (is (seq (:contradictions
+                      (v/preview lkb {:add [['(not (animal Zeno)) 'CxUniverse]]}
+                                 {:read (fn [_ _] (swap! read-calls inc) :read)}))))
+            (is (= 1 @read-calls) "the live preview calls the read")
             (v/assert lkb '(animal Thales) 'CxUniverse)
             (copy-dir! a c)
             (copy-dir! a d)
@@ -475,9 +480,36 @@
           (try
             (is (= {:restored true :frames 13} (opened restored)))
             (is (= {} @reads))
+            (is (= 1 @read-calls) "the replay calls no read")
             (is (= (reading rebuilt) (reading restored)))
             (finally (v/close! restored) (v/close! rebuilt))))
         (finally (tu/rm-rf! a) (tu/rm-rf! c) (tu/rm-rf! d))))))
+
+(deftest a-restore-replays-a-provenance-map-s-read-key
+  ;; the caller's clock keys come out of every map argument; `:read` comes out of
+  ;; `preview`'s opts map alone, so an application's provenance map keeps it
+  (tu/with-snapshot-platform
+    (let [a (tu/tmpdir "vaelii-seal-")]
+      (try
+        (let [lkb (open a {:oplog? true})]
+          (try
+            (let [h (v/assert lkb '(animal Thales) 'CxUniverse)]
+              (is (= :kept (:read (v/add-provenance lkb h {:read :kept}))))
+              (let [args (with-open [raf (RandomAccessFile. (log-path a) "r")]
+                           (let [acc (volatile! [])]
+                             (f/scan-log raf (fn [_ v]
+                                               (when (= :add-provenance (:op v))
+                                                 (vswap! acc conj (:args v)))))
+                             @acc))]
+                (is (= [{:read :kept}] (mapv peek args))
+                    "the logged frame keeps the provenance key")))
+            (finally (v/close! lkb))))
+        (restore-copy a (fn [r]
+                          (let [kb (:kb r)
+                                h  (v/handle-of kb '(animal Thales) 'CxUniverse)]
+                            (is (:restored r))
+                            (is (= :kept (:read (v/provenance kb h)))))))
+        (finally (tu/rm-rf! a))))))
 
 (deftest a-restore-replays-a-batch-that-owes-a-lazy-reader-its-re-join
   (tu/with-snapshot-platform

@@ -121,9 +121,12 @@
   "The provers the literal `g` dispatches to at `'?ctx` when every one of them is
   `provers/placeable-prover?`, else nil.  The answer changes under substitution, since
   `applicable?` tests groundness: `(zt_t ?a)` reaches the stored-fact prover alone and
-  `(zt_t ZX)` reaches `ArgTypeProver` as well."
+  `(zt_t ZX)` reaches `ArgTypeProver` as well.  A literal a `BackingContexts` prover
+  answers in one of its contexts is nil: post-hoc reads the lattice, and the fan's
+  readers include the backing contexts."
   [kb reg g]
-  (when (and (sequential? g) (not (sx/deferred-literal? g)))
+  (when (and (sequential? g) (not (sx/deferred-literal? g))
+             (empty? (provers/backing-contexts kb g)))
     (let [ps (provers/applicable-provers kb reg g '?ctx)]
       (when (and (seq ps) (every? provers/placeable-prover? ps))
         ps))))

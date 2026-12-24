@@ -10,6 +10,8 @@
   See docs/inherit.md."
   (:require [vaelii.impl.budget :as budget]
             [vaelii.impl.caches :as caches]
+            [vaelii.impl.decide :as decide]
+            [vaelii.impl.decide.tuple :as tuple]
             [vaelii.impl.except :as exc]
             [vaelii.impl.graph :as graph]
             [vaelii.impl.jtms :as jtms]
@@ -1278,25 +1280,27 @@
 (defn- strongest-claim
   "Of the surviving claims `sv` bearing on the tuple `args`, the one whose
   `strongest-reading`, capped at the claim's class, is strongest, as `[claim handles]`, or
-  nil when no reading reaches or the strongest is not known-true: a reading is as strong
-  as its weakest reason, so one resting on a `:default` declaration or edge is undercut
-  as a `:default` claim is.  Of two at one rank the first on content: the tuple, then
+  nil when no reading reaches or, under `known-true?` (the default), the strongest is not
+  known-true: a reading is as strong as its weakest reason, so one resting on a `:default`
+  declaration or edge is undercut as a `:default` claim is.  Of two at one rank the first
+  on content: the tuple, then
   the asserting context, then what the claim says, all spellings rather than handles,
   since the chosen handle lands in a reported nogood."
-  [kb by-n args sv context]
-  (when-let [[r c hs]
-             (reduce (fn [best c]
-                       (if-let [[r hs] (strongest-reading kb by-n args c context)]
-                         (let [r (min r (st/rank-of (:class c)))]
-                           (if (or (nil? best) (> r (first best))) [r c hs] best))
-                         best))
-                     nil
-                     (nm/sort-by-content-key (juxt #(nm/print-key (:tuple %))
-                                                   #(nm/name-key (:context %))
-                                                   #(nm/print-key (:sentence %)))
-                                             compare
-                                             sv))]
-    (when (st/known-true? (st/class-of-rank r)) [c hs])))
+  ([kb by-n args sv context] (strongest-claim kb by-n args sv context true))
+  ([kb by-n args sv context known-true?]
+   (when-let [[r c hs]
+              (reduce (fn [best c]
+                        (if-let [[r hs] (strongest-reading kb by-n args c context)]
+                          (let [r (min r (st/rank-of (:class c)))]
+                            (if (or (nil? best) (> r (first best))) [r c hs] best))
+                          best))
+                      nil
+                      (nm/sort-by-content-key (juxt #(nm/print-key (:tuple %))
+                                                    #(nm/name-key (:context %))
+                                                    #(nm/print-key (:sentence %)))
+                                              compare
+                                              sv))]
+     (when (or (not known-true?) (st/known-true? (st/class-of-rank r))) [c hs]))))
 
 (defn clashing-claim
   "The known-true claim that reaches `sentence`'s own tuple by preservation and denies
@@ -1332,51 +1336,144 @@
                                           (not= (:sentence %) sentence))))]
               (when-let [[c hs] (strongest-claim kb (by-position poss (count args)) args sv
                                                  context)]
-                {:sentence (if neg? body (list 'not body))
+                {:sentence (sx/negate sentence)
                  :context  context
                  :claim    (:handle c)
                  :handles  hs
                  :class    (:class c)}))))))))
 
-(defn- converse-goal
-  "`(P b a)` for a ground positive binary `sentence` `(P a b)` with `a` distinct from `b`
-  whose functor `P`, or a super-predicate of it, carries an `asymmetric` mark
-  (`tax/props-over`, read from `context`, or anywhere for `'?ctx`), else nil."
-  [kb sentence context]
-  (when (and (ground-goal? sentence) (= 3 (count sentence)))
-    (let [[pred a b] sentence
-          tax        (reasoning/taxonomy kb)]
-      (when (and (not= a b)
-                 (seq (tax/props tax :asymmetric))
-                 (seq (tax/props-over tax :asymmetric pred (when-not (= '?ctx context) context))))
-        (list pred b a)))))
+(defn- negates-support-handles
+  "Handles and contexts of the `negates` declaration for `[P R]` and the `genl` reaches
+  `q -> P` and `r -> R`, at `context` (`'?ctx` unscoped): the declaration and the edges
+  placing the stored and inherited predicates on its sides."
+  [kb q P R r context]
+  (let [tax (reasoning/taxonomy kb)
+        recs (:records kb)
+        ctx (when-not (= '?ctx context) context)
+        decl-hs (tax/visible-supporters tax (tax/negates-key P R) ctx)
+        climbs (concat (tax/general-reach-supports tax :genl q P ctx)
+                       (tax/general-reach-supports tax :genl r R ctx))
+        hs (into (set decl-hs)
+                 (comp (mapcat identity) (keep first))
+                 climbs)]
+    {:handles hs
+     :contexts (into #{} (keep #(some-> (p/get-sentex recs %) :context)) hs)}))
 
-(defn converse-claim
-  "The **known-true** claim that reaches the converse `(P b a)` of the stored `sentence`
-  `(P a b)` by preservation, while an `asymmetric` mark on `P` or on a super-predicate of
-  it holds at `context` — `{:sentence (P b a) :context :claim handle :handles [handle …]
-  :class}` — or nil.  The mark says the two tuples cannot both hold, so the inherited
-  converse and the stored tuple are a nogood as `clashing-claim`'s pair is.  A claim
-  stated at `(P b a)` itself is a stored converse, which the `asymmetric` family pairs
-  (`decide/note-candidate!`), and is excluded.  The reading and the choice among several
-  claims are `clashing-claim`'s (`strongest-claim`)."
+(defn negating-claims
+  "The preserved positive claims of a predicate a `negates` declaration sets against the
+  stored positive `sentence`'s predicate, reached at `sentence`'s tuple from another
+  tuple, as `clashing-claim` answers: one map per claim,
+  `{:sentence :context :claim handle :handles [handle …] :class}`.  A claim stated at the
+  tuple itself is excluded, since the tuple-mark family pairs two stored sentexes.  Asked
+  from `context`; `'?ctx` reads unscoped.  The candidate spec set is read unscoped as a
+  superset; `claims` and `positions` are scoped to `context`."
   [kb sentence context]
   (with-memo
-    (when-let [goal (converse-goal kb sentence context)]
-      (let [pred (nm/functor goal)
-            args (vec (nm/args goal))
-            poss (positions kb pred context)]
-        (when (seq poss)
-          (let [sv (filter #(and (= :for (:polarity %))
-                                 (st/known-true? (:class %))
-                                 (not= (:tuple %) args))
-                           (claims kb goal context true))]
-            (when-let [[c hs] (strongest-claim kb (by-position poss 2) args sv context)]
-              {:sentence goal
-               :context  context
-               :claim    (:handle c)
-               :handles  hs
-               :class    (:class c)})))))))
+    (when (ground-goal? sentence)
+      (let [q (nm/functor sentence)
+            args (vec (nm/args sentence))
+            tax (reasoning/taxonomy kb)
+            ctx (when-not (= '?ctx context) context)
+            pairs (when (tax/negates? tax) (tax/negates-over tax q ctx))]
+        (when (seq pairs)
+          (into []
+                (mapcat
+                 (fn [[P R]]
+                   (let [rs (tax/specs-global tax R)]
+                     (for [r rs
+                           :let [poss (positions kb r context)]
+                           :when (seq poss)
+                           :let [by-n (by-position poss (count args))
+                                 goal (apply list r args)
+                                 sv (filter #(and (= :for (:polarity %))
+                                                  (not= (:tuple %) args)
+                                                  (not= (:sentence %) sentence))
+                                            (surviving kb goal context))
+                                 [c hs] (when (seq sv)
+                                          (strongest-claim kb by-n args sv context false))
+                                 sups (when c (negates-support-handles kb q P R r context))]
+                           :when c]
+                       {:sentence goal
+                        :context  context
+                        :claim    (:handle c)
+                        :handles  (into (vec hs) (:handles sups))
+                        :class    (:class c)})))
+                 pairs)))))))
+
+(defn converse-claims-of
+  "The `:for` claims bearing on the ground binary `goal` `(P x y)` at `context`,
+  undisplaced.  A preserved claim (stated at another tuple) carries `:reading`, the
+  handles of its strongest reading (`claim-reading`)."
+  [kb goal context]
+  (let [args (vec (nm/args goal))]
+    (into []
+          (comp (filter #(= :for (:polarity %)))
+                (map (fn [c]
+                       (if (= (:tuple c) args)
+                         c
+                         (assoc c :reading (claim-reading kb goal c context))))))
+          (claims kb goal context))))
+
+(defn converse-declared-predicates
+  "The predicates carrying a preservation declaration visible at `context`."
+  [kb context]
+  (into #{}
+        (comp (mapcat (fn [f] (res/matches-visible kb (list f '?pred '?n '?rel) context)))
+              (keep (fn [[_ b]] (let [p (get b '?pred)] (when (symbol? p) p)))))
+        '[transitiveInArg transitiveInArgInverse]))
+
+(defn- converse-readings
+  "Each reading of a claim whose converse opposes the ground binary `sentence` by
+  preservation, read from every context at once: the claim, its reading handles and the
+  asymmetric mark's statements, with their contexts.  Empty when `sentence` is not a
+  ground binary tuple or no asymmetric mark stands over its predicate."
+  [kb sentence]
+  (let [tax  (reasoning/taxonomy kb)
+        recs (:records kb)
+        w    (decide/unscoped-closures tax)
+        cs   (tuple/opposing-converses kb w sentence '?ctx #{:asymmetric}
+                                       (fn [P x y ctx] (converse-claims-of kb (list P x y) ctx))
+                                       (fn [ctx] (when (declarations-exist? kb)
+                                                   (converse-declared-predicates kb ctx)))
+                                       {:known-true? false})
+        ctxt (fn [hs] (into #{} (keep (fn [h] (:context (p/get-sentex recs h)))) hs))]
+    (into #{}
+          (comp (filter :preserved?)
+                (map (fn [c]
+                       (let [mark (tax/prop-supporter-contexts tax :asymmetric (:mark c))
+                             hs   (into (into #{(:handle c)} (:via c)) (map first) mark)]
+                         {:handles  hs
+                          :contexts (into (ctxt hs) (map second) mark)}))))
+          cs)))
+
+(defn converse-claim
+  "The known-true claim that reaches the converse of the stored `sentence` `(P a b)` by
+  preservation, under an `asymmetric` mark on `P` or a super-predicate of it holding at
+  `context` — `{:sentence :context :claim :handles :class}` — or nil.  A claim stated at
+  the converse tuple itself is a stored converse, which the `asymmetric` family pairs,
+  and is excluded.  `tuple/opposing-converses` reads the claims and applies the known-true
+  rule; the strongest claim on content is kept."
+  [kb sentence context]
+  (with-memo
+    (when (and (ground-goal? sentence) (= 3 (count sentence))
+               (not= (second sentence) (nth sentence 2)))
+      (let [tax (reasoning/taxonomy kb)
+            w   (decide/unscoped-closures tax)
+            cs  (tuple/opposing-converses kb w sentence context #{:asymmetric}
+                                          (fn [P x y ctx] (converse-claims-of kb (list P x y) ctx))
+                                          (fn [ctx] (when (declarations-exist? kb)
+                                                      (converse-declared-predicates kb ctx))))]
+        (when-let [c (first (nm/sort-by-content-key
+                             (juxt #(nm/print-key (:tuple %))
+                                   #(nm/name-key (:context %))
+                                   #(nm/print-key (:sentence %)))
+                             compare
+                             (filter :preserved? cs)))]
+          {:sentence  (:converse c)
+           :context   context
+           :claim     (:handle c)
+           :handles   (vec (:via c))
+           :class     (:class c)})))))
 
 (defn claims-stored?
   "Does the store hold a sentex whose functor is `pred` or a predicate below it
@@ -1502,15 +1599,33 @@
                                                                                       cls hid)]
                                                 {:handles  (into #{(:handle c)} hs)
                                                  :contexts (into #{(:context c)} ctxs)}))))
-                              (claims kb goal '?ctx))))))]
+                              (claims kb goal '?ctx))))))
+          negating-reads
+          (fn []
+            (when (and (not neg?) (tax/negates? (reasoning/taxonomy kb)))
+              (let [tax (reasoning/taxonomy kb)
+                    q   (nm/functor body)
+                    args (vec (nm/args body))]
+                (for [[P R] (tax/negates-over tax q nil)
+                      r     (tax/specs-global tax R)
+                      :let  [poss (positions kb r '?ctx)]
+                      :when (seq poss)
+                      :let  [by-n (by-position poss (count args))
+                             goal (apply list r args)
+                             sup  (negates-support-handles kb q P R r '?ctx)]
+                      c     (->> (claims kb goal '?ctx)
+                                 (filter #(and (= :for (:polarity %))
+                                               (not= (:tuple %) args)
+                                               (not= (:sentence %) sentence)))
+                                 (mapcat #(cons % (:also %))))
+                      {:keys [hs ctxs]} (claim-supports kb by-n args c '?ctx cls hid)]
+                  {:handles  (into (into #{(:handle c)} hs) (:handles sup))
+                   :contexts (into (into #{(:context c)} ctxs) (:contexts sup))}))))]
       (if-not (ground-goal? body)
         #{}
         (-> (reads body (if neg? :for :against))
-            (into (when-let [goal (when-not neg? (converse-goal kb body '?ctx))]
-                    (let [mark (asymmetric-supporters kb (nm/functor body))]
-                      (for [r (reads goal :for), [h c] mark]
-                        (-> (update r :handles conj h)
-                            (update :contexts #(cond-> % c (conj c))))))))
+            (into (when (and (not neg?) (= 3 (count body)))
+                    (converse-readings kb body)))
             (into (when (and (not neg?) (= 2 (count body)))
                     (let [[s x] body]
                       (for [pred (separated-preserved kb s '?ctx)
@@ -1521,7 +1636,8 @@
                             r    rs
                             w    sups]
                         (-> (update r :handles into (:handles w))
-                            (update :contexts into (:contexts w))))))))))))
+                            (update :contexts into (:contexts w)))))))
+            (into (negating-reads)))))))
 
 ;; ---- enumerating what a claim licenses -----------------------------------
 
@@ -2048,6 +2164,20 @@
   [kb]
   (:pairs (declaration-index kb)))
 
+(defn negating-predicates
+  "The predicates whose stored claims a `negates` declaration can oppose with a preserved
+  claim of one of `preds`: the specs of the other side for each pair `tax/negates-over`
+  answers for a preserved predicate.  The specs are read unscoped as a superset over
+  readers."
+  [kb preds]
+  (let [tax (reasoning/taxonomy kb)]
+    (if (tax/negates? tax)
+      (into #{}
+            (comp (mapcat (fn [p] (map second (tax/negates-over tax p nil))))
+                  (mapcat #(tax/specs-global tax %)))
+            preds)
+      #{})))
+
 (defn- among
   "The members of `xs` that `in` holds, walking whichever of the two is smaller.  `in` is a
   set or a map, so membership is `contains?` on either."
@@ -2081,6 +2211,7 @@
   (cond (contains? declarations f) :declaration
         (= 'transitive f)          :transitive
         (= 'asymmetric f)          :asymmetric
+        (= 'negates f)             :negates
         (sx/permuting-mark? f)        :permuting
         :else                      :reach))
 
@@ -2093,42 +2224,50 @@
   [kb sen {:keys [by-p by-r joint]} wanted]
   (let [body (or (sx/underlying-body sen) sen)
         f    (nm/functor body)
-        arg1 (nth body 1 nil)]
+        arg1 (nth body 1 nil)
+        tx   (reasoning/taxonomy kb)]
     (when (symbol? f)
       (case (channel-of f)
         :declaration [nil (when (symbol? arg1) #{arg1})]
+        :negates     [nil (into #{} (comp (filter symbol?) (mapcat #(tax/specs-global tx %)))
+                                (nm/args body))]
         ;; the relations walked along it, and its own self relation
         :transitive  [nil (cond-> (into #{} (get by-r arg1))
                             (contains? by-p arg1) (conj arg1))]
         ;; the mark binds its spec subtree, whose converses `converse-claim` reads
         :asymmetric  [nil (when (symbol? arg1)
-                            (into #{} (among (tax/specs-global (reasoning/taxonomy kb) arg1)
+                            (into #{} (among (tax/specs-global tx arg1)
                                              by-p)))]
         ;; the permutation is applied per fanned literal on its own mark, so a mark on
         ;; a sub-predicate moves every preserved super it feeds
         :permuting   [nil (when (symbol? arg1)
-                            (into #{} (among (tax/genls-global (reasoning/taxonomy kb) arg1)
+                            (into #{} (among (tax/genls-global tx arg1)
                                              by-p)))]
-        :reach (let [preds (tax/genls-global (reasoning/taxonomy kb) f)]
+        :reach (let [preds (tax/genls-global tx f)]
                  ;; a claim on P or on a sub-predicate of it
                  [(into #{} (among preds by-p))
-                  ;; a fact on a relation some P is preserved along
-                  (into #{}
-                        (mapcat (fn [r]
-                                  (let [ps (get by-r r)]
-                                    (if-some [crosses (when (and (= 'genl f) (= 'genl r)
-                                                                 (some wanted ps))
-                                                        (crossing-claim? kb body))]
-                                      (into (set (among ps crosses)) (among ps joint))
-                                      ps))))
-                        (among preds by-r))])))))
+                  ;; a fact on a relation some P is preserved along, and negating spec subtrees
+                  (into
+                   (into #{}
+                         (mapcat (fn [r]
+                                   (let [ps (get by-r r)]
+                                     (if-some [crosses (when (and (= 'genl f) (= 'genl r)
+                                                                  (some wanted ps))
+                                                         (crossing-claim? kb body))]
+                                       (into (set (among ps crosses)) (among ps joint))
+                                       ps))))
+                         (among preds by-r))
+                   (when (tax/negates? tx)
+                     (into #{}
+                           (mapcat (fn [[_ r]] (tax/specs-global tx r)))
+                           (tax/negates-over tx f nil))))])))))
 
 (defn channels-read-arguments?
   "Does `moved-channels`' answer for a sentence with functor `f` read its arguments?  True
-  for a declaration, `transitive`, `asymmetric`, a permuting mark and `genl`; every other
-  functor's answer is a function of `f` alone."
+  for a declaration, `negates`, `transitive`, `asymmetric`, a permuting mark and `genl`;
+  every other functor's answer is a function of `f` alone."
   [f]
-  (or (contains? declarations f) (contains? '#{transitive asymmetric genl} f)
+  (or (contains? declarations f) (contains? '#{negates transitive asymmetric genl} f)
       (sx/permuting-mark? f)))
 
 (defn moved-channels

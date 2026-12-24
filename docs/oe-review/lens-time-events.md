@@ -12,7 +12,7 @@
 
 ### P38: event arg1
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L279–285.
+Source: [`docs/oe-principles.md` § event arg1](../oe-principles.md#event-arg1).
 
 > *The Davidsonian convention: the event goes in argument 1*
 >
@@ -24,7 +24,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L279–285.
 
 ### P56: events for comparisons across time
 
-Source: vaelii develop `docs/oe-principles.md` L355–363.
+Source: [`docs/oe-principles.md` § events for comparisons across time](../oe-principles.md#events-for-comparisons-across-time).
 
 > *Reify events when a rule compares one time with another*
 >
@@ -44,7 +44,7 @@ Source: [README.md](README.md#rules), rule R10.
 
 ### D02: defence: An event is temporal, and has no place as such
 
-Source: vaelii v0.36.0 `docs/oe-defenses.md` L20–26.
+Source: [`docs/oe-defenses.md` § An event is temporal, and has no place as such](../oe-defenses.md#an-event-is-temporal-and-has-no-place-as-such).
 
 > **Alternative:** `(genl event spatiotemporal)`: every event happens somewhere and somewhen.
 >
@@ -54,9 +54,7 @@ Source: vaelii v0.36.0 `docs/oe-defenses.md` L20–26.
 
 ### T1: time.md: The interval algebra; the thirteen base relations; the composition table; the point algebra
 
-Source: vaelii v0.36.0 `docs/time.md` L42–196.
-
-L45–49:
+Source: [`docs/time.md` § The interval algebra (`vaelii.impl.interval`)](../time.md#the-interval-algebra-vaeliiimplinterval); [`docs/time.md` § The thirteen base relations](../time.md#the-thirteen-base-relations); [`docs/time.md` § The composition table, and why it is checked](../time.md#the-composition-table-and-why-it-is-checked); [`docs/time.md` § Reading the KB, and reading an answer back](../time.md#reading-the-kb-and-reading-an-answer-back); [`docs/time.md` § The point algebra (`vaelii.impl.point`)](../time.md#the-point-algebra-vaeliiimplpoint).
 
 > The interval relations are declared `(arg …
 > temporal)` and the instant relations `(arg … time_point)`. `time_point` and
@@ -64,29 +62,21 @@ L45–49:
 > `temporal`, so `startOf` and `endOf` relate the two units by declaration. A temporal
 > relation between two predicates is refused rather than stored.
 
-L75–78:
-
 > `intervalEqual` is not spelled `equals`, because two distinct meetings can run
 > start to finish together without being one meeting: the claim is about extent in time and
 > must not reach the equality closure.
-
-L92–93:
 
 > `precedes` is the ordering that does not care whether the two touch, which is what people
 > usually mean by "before".
 
 ### T2: time.md: The points of a temporal thing
 
-Source: vaelii v0.36.0 `docs/time.md` L197–343.
-
-L208–213:
+Source: [`docs/time.md` § The points of a temporal thing](../time.md#the-points-of-a-temporal-thing).
 
 > The four bounds are for a start or an end known only to lie in a range — "he became
 > president sometime in 2008" — and for a thing with no sharp boundary, a period like the
 > Renaissance. A bound is a point of the thing, not a reading of what is known about it, so a
 > fact can relate one thing's bound to another thing's point
-
-L215–217:
 
 > **Facts are instant relations over the points.** `(instantBefore (EndFn Trick1) (StartFn
 > Trick2))` is an ordinary fact the point network reads, with the point term as a node.
@@ -94,9 +84,7 @@ L215–217:
 
 ### T3: time.md: The time a thing occupies
 
-Source: vaelii v0.36.0 `docs/time.md` L451–532.
-
-L453–461:
+Source: [`docs/time.md` § The time a thing occupies](../time.md#the-time-a-thing-occupies).
 
 > `(TimeOfFn X)` names the time X occupies: the moment or the stretches of time over which X
 > exists, holds or happens. It is a `time`, and a `reifiable_function` with one value per
@@ -108,8 +96,6 @@ L453–461:
 > spelling. `timeOf` stays the predicate for the other temporal things; a context is not a
 > `timeOf` subject.
 
-L470–476:
-
 > A thing's existence is stated by `startDate` and `endDate`: `(startDate X T)` says X began
 > to exist within T, and `(endDate X T)` says X ceased to exist within T. `birthDate` is a
 > spec of `startDate`, so an organism's birth answers a `startDate` goal. The two facts
@@ -118,8 +104,6 @@ L470–476:
 > the two bounds, because `timeOf` is functional and no constructor names the interval
 > between two instants.
 
-L488–491:
-
 > A relation of arity two or more states each position whose argument's existence
 > bounds a tuple with `existenceBoundedInArg`; a symmetric relation states both positions.
 > The state-bounded case is separate: `alive` and `marriedTo` are `time_varying_relation`,
@@ -127,30 +111,22 @@ L488–491:
 
 ### T4: time.md: Naming an interval: the calendar constructors
 
-Source: vaelii v0.36.0 `docs/time.md` L533–585.
-
-L557–559:
+Source: [`docs/time.md` § Naming an interval: the calendar constructors](../time.md#naming-an-interval-the-calendar-constructors).
 
 > A **range** that no calendar unit names, such as January through June 2000, is
 > `(DatetimeRangeFn "2000-01" "2000-06")`: two reduced-precision ISO strings, beginning when
 > the first one's interval begins and ending when the second one's ends.
-
-L569–570:
 
 > The time **before** and the time **after** a moment W are `(IntervalBeforeFn W)` and
 > `(IntervalAfterFn W)`. Every interval includes its start and excludes its end
 
 ### T5: time.md: A context at a time: `CxTimeFn` and the monad
 
-Source: vaelii v0.36.0 `docs/time.md` L586–769.
-
-L651–654:
+Source: [`docs/time.md` § A context at a time: `CxTimeFn` and the monad](../time.md#a-context-at-a-time-cxtimefn-and-the-monad).
 
 > `(cxTimeOf CxRealWorld Forever)` makes CxRealWorld cover
 > all time, so a fact of an existence-bounded predicate stated there is defeated, and a fact
 > of the real world at a time goes in a slice of it
-
-L711–716:
 
 > The present of the real world is the slice `(CxTimeFn CxRealWorld (IntervalAfterFn W))`:
 > every moment at or after the instant W. A fact stated in the present holds from W on. A
@@ -159,9 +135,7 @@ L711–716:
 
 ### T6: time.md: Change over time: events, fluents, and inertia
 
-Source: vaelii v0.36.0 `docs/time.md` L770–934.
-
-L776–784:
+Source: [`docs/time.md` § Change over time: events, fluents, and inertia](../time.md#change-over-time-events-fluents-and-inertia).
 
 > A narrative states four things and nothing else:
 >
@@ -172,26 +146,18 @@ L776–784:
 > (initially (IndoorsFn Whiskers))                           ; what was already the case
 > ```
 
-L785–787:
-
 > Two questions follow, and neither is ever stated. `(clipped T1 F T2)` asks whether `F` was
 > ended between the two moments, and `(clippedBefore F T)` whether a fluent that held from
 > the outset was ended before `T`. `(holdsAt F T)` asks whether `F` is the case at `T`
-
-L817–819:
 
 > **A fluent is a term, not a sentence.** `(AsleepFn Whiskers)` is a reified NAT, one
 > constant per subject, the bounded shape [nat.md](../nat.md) reserves `reifiable_function` for,
 > so `holdsAt` is an ordinary binary predicate over two terms
 
-L850–853:
-
 > `time.txt` makes `happens`, `initiates`, `terminates` and `holdsAt` `eternal_predicate`s
 > ([contexts.md](../contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)),
 > so a narrative stated in a time slice is copied into the slice's monad. Each of them
 > carries its own moment, and the slice that states one adds nothing to when it holds.
-
-L878–882:
 
 > `functional` enforces at most one value over a predicate's **bare** literals. A value
 > carried as a fluent under `initiates` never becomes a bare literal, so that closure never
@@ -199,14 +165,10 @@ L878–882:
 > truthful snapshots, not a clash. `(functional_at_instant F)` states that `F` has at most one
 > value for one subject at a **single** instant.
 
-L922–925:
-
 > An event happens at a **moment**, so a calendar term is not one: `(happens E (DayFn 2000 1
 > 15))` is refused by the argument check, a day being a `time_interval` and `happens`' second
 > argument a `time_point`. `(happens E (InstantFn 2000 1 15 0 0 0))` is the moment that day
 > begins, and `(startOf (DayFn 2000 1 15) ?i)` names it.
-
-L929–933:
 
 > `CxBiology` says an animal is awake unless it is known to be asleep, a default with an
 > exception and no notion of time. The same cat's afternoon written as events and fluents
@@ -216,39 +178,27 @@ L929–933:
 
 ### T7: time.md: Where the layers meet: the calendar clock; absolute time
 
-Source: vaelii v0.36.0 `docs/time.md` L935–1131.
-
-L965:
+Source: [`docs/time.md` § Where the layers meet](../time.md#where-the-layers-meet).
 
 > **A moment is `(InstantFn Y M D h m s)` — six integer fields, always.**
-
-L972–974:
 
 > **The convention is half-open, `[start, end)`.** A term's end is the *first* moment of
 > the next term at the same precision, so the end of 1999 and the start of 2000 are the same
 > term
 
-L1114:
-
 > A term with no offset is wall-clock time in no zone.
 
 ### X2: contexts.md: The context topology: the time-from-context example
 
-Source: vaelii v0.36.0 `docs/contexts.md` L270–282.
-
-L273–274:
+Source: [`docs/contexts.md` § The context topology](../contexts.md#the-context-topology).
 
 > These GAFs take their time
 > from the context, for example:
-
-L276–279:
 
 > ```clojure
 > (ist (CxTimeFn CxDesk (InstantFn 2026 11 3 15 30 0))
 >      (able ExamplePerson (ChannelViewFn (DiscordChannelFn "42"))))
 > ```
-
-L281–282:
 
 > The instant states the permission observation's as-of time, not a persistence
 > interval.
@@ -264,9 +214,9 @@ L281–282:
 7. For each present-tense fact, check for an exact present or an upper bound on the present's start.
 8. For each calendar term, check six-integer `InstantFn` moments, half-open intervals, `precedes` for "before" between touching terms, and `intervalEqual` rather than `equals` for coinciding extents.
 9. For each existence-bounded relation of arity 2 and up, check `existenceBoundedInArg` on every position whose argument's existence bounds the tuple.
-10. For each relation the diff declares `time_invariant_relation` (bare, or wrapped in `set/monotonic`), try to name a real case where the relation's tuple stops holding, or starts holding, for its arguments while every argument still exists, because circumstances, plans, knowledge or other facts change. A time-invariant declaration holds of its arguments at every time they exist (README D12). A real case is a known counterexample: the declaration is false, and the relation is a `time_varying_relation` instead (vaelii `docs/oe-principles.md` L29–36, P03). When no real case can be named, the declaration stands.
-11. For each comment or definition that relates when two things hold, using wording such as "cannot hold unless", "holds while", "once", "after" or "until", check that the text says whether the second thing must hold at the same moment as the first, at some earlier moment, or over what interval. The two readings name different relations. For each property declaration or argument in the diff that rests on that relation's reading, such as `asymmetric`, `transitive`, or a claim that one side can hold while the other does not, name the reading the declaration or argument needs: the declaration or argument is sound on one reading and may fail on the other. An unstated reading is a finding of kind `question` (vaelii `docs/oe-principles.md` L230–241, P31).
-12. For each new rule, ask whether its conclusion at a time depends only on facts that hold at that same time. A rule that compares one time with another, such as "how long since" or "whether anything happened in between", is a finding unless it reads reified events (`happens`) and CxChange fluents (`holdsAt`). A rule over time slices alone cannot name the earlier slice, because a rule is refused `ist` in every position (vaelii develop `docs/oe-principles.md` L355–363, P56).
+10. For each relation the diff declares `time_invariant_relation` (bare, or wrapped in `set/monotonic`), try to name a real case where the relation's tuple stops holding, or starts holding, for its arguments while every argument still exists, because circumstances, plans, knowledge or other facts change. A time-invariant declaration holds of its arguments at every time they exist (README D12). A real case is a known counterexample: the declaration is false, and the relation is a `time_varying_relation` instead (vaelii [`docs/oe-principles.md` § room for theory revision](../oe-principles.md#room-for-theory-revision), P03). When no real case can be named, the declaration stands.
+11. For each comment or definition that relates when two things hold, using wording such as "cannot hold unless", "holds while", "once", "after" or "until", check that the text says whether the second thing must hold at the same moment as the first, at some earlier moment, or over what interval. The two readings name different relations. For each property declaration or argument in the diff that rests on that relation's reading, such as `asymmetric`, `transitive`, or a claim that one side can hold while the other does not, name the reading the declaration or argument needs: the declaration or argument is sound on one reading and may fail on the other. An unstated reading is a finding of kind `question` (vaelii [`docs/oe-principles.md` § differentia from near-misses](../oe-principles.md#differentia-from-near-misses), P31).
+12. For each new rule, ask whether its conclusion at a time depends only on facts that hold at that same time. A rule that compares one time with another, such as "how long since" or "whether anything happened in between", is a finding unless it reads reified events (`happens`) and CxChange fluents (`holdsAt`). A rule over time slices alone cannot name the earlier slice, because a rule is refused `ist` in every position ([`docs/oe-principles.md` § events for comparisons across time](../oe-principles.md#events-for-comparisons-across-time), P56).
 
 ## A finding contains
 

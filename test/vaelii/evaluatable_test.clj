@@ -8,6 +8,7 @@
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.chain :as chain]
+            [vaelii.impl.plan :as plan]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.sentex :as sx]
             [vaelii.test-util :as tu]))
@@ -408,3 +409,27 @@
           (is (nil? (provers/sole-prover kb appl (list flag 1) 'CxUniverse)))))
       (testing "but not for a goal the rule's consequent does not unify with"
         (is (empty? (provers/shadowing-channels kb (list flag 3) 'CxUniverse)))))))
+
+(tu/deftest-kb an-evaluatable-on-a-built-in-prover-functor-keeps-its-own-inputs
+  (tu/with-terms [bindsExample KeyA KeyB KeyC KeyD KeyE]
+    (doseq [[k v] [[KeyA 1] [KeyB 2] [KeyC 3] [KeyD 4] [KeyE 5]]]
+      (v/assert kb (list bindsExample k v) 'CxUniverse {:strength :monotonic}))
+    (v/add-evaluatable kb 'temporalDistance (fn [_a _b c] (= c 5)) {:arity 3})
+    (v/add-evaluatable kb 'tightestStartBoundOf (fn [_a b] (= b 5)) {:arity 2})
+    (doseq [ranked? [true false]]
+      (binding [plan/*enabled* ranked?]
+        (testing (str "a three-argument check on temporalDistance, ranked " ranked?)
+          (is (= [{'?k KeyE '?x 5}]
+                 (v/query kb [(list bindsExample '?k '?x)
+                              (list 'temporalDistance 1 2 '?x)] 'CxUniverse {:max-depth 1}))))
+        (testing (str "a two-argument check on tightestStartBoundOf, ranked " ranked?)
+          (is (= [{'?k KeyE '?x 5}]
+                 (v/query kb [(list bindsExample '?k '?x)
+                              (list 'tightestStartBoundOf 1 '?x)] 'CxUniverse {:max-depth 1}))))))
+    (v/add-evaluatable kb 'temporalDistance (fn [a] (= a 1)) {:arity 1})
+    (doseq [ranked? [true false]]
+      (binding [plan/*enabled* ranked?]
+        (testing (str "a one-argument check on temporalDistance does not throw, ranked " ranked?)
+          (is (= [{'?k KeyA '?x 1}]
+                 (v/query kb [(list 'temporalDistance '?x)
+                              (list bindsExample '?k '?x)] 'CxUniverse {:max-depth 1}))))))))

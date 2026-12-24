@@ -257,14 +257,14 @@
     ;; `genl` also specializes one relation by another — (genl performedBy doneBy),
     ;; (genl partition covering) — and such a relation is a node of the genl closure without
     ;; being a type: it has no instances to share or keep apart.  A declared arity of two
-    ;; or more marks it, read from the declarations the arity check reads, and so does a
-    ;; variable_arity declaration.
+    ;; or more marks it, read from the declarations the arity check reads, and so does an
+    ;; unbounded_arity declaration.
     (tu/with-terms [doneBy performedBy coverOf partitionOf agentKind]
       (v/assert kb (list 'binary_predicate doneBy) 'CxUniverse)
       (v/assert kb (list 'binary_predicate performedBy) 'CxUniverse)
       (v/assert kb (list 'genl performedBy doneBy) 'CxUniverse)
-      (v/assert kb (list 'variable_arity_predicate coverOf) 'CxUniverse)
-      (v/assert kb (list 'variable_arity_predicate partitionOf) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity_predicate coverOf) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity_predicate partitionOf) 'CxUniverse)
       (v/assert kb (list 'genl partitionOf coverOf) 'CxUniverse)
       (v/assert kb (list 'genl agentKind 'thing) 'CxUniverse)
       (is (every? (set (v/types kb)) [doneBy coverOf]) "the relations are nodes of the genl closure")
@@ -272,7 +272,7 @@
             swept (into #{} (mapcat (juxt :a :b)) (:pairs-data a))]
         (is (contains? swept agentKind) "a type is swept")
         (is (not-any? swept [doneBy performedBy]) "a binary predicate is not")
-        (is (not-any? swept [coverOf partitionOf]) "a variable-arity predicate is not")
+        (is (not-any? swept [coverOf partitionOf]) "an unbounded-arity predicate is not")
         (is (= (:pairs a) (/ (* (:types a) (dec (:types a))) 2))
             ":types counts the nodes swept, not every genl node")))))
 
@@ -373,9 +373,9 @@
 ;; remove no separation, so the absolute floor rises. Retain that approved baseline and
 ;; unknown band under the policy above. Chimerism overlaps 44 kinds.
 ;; The percentage floors are the values the starter gives; the pair count floor catches a
-;; removal.
+;; removal. With the agent kinds: 299 types, 44,551 pairs, 36,684 disjoint, no loss.
 
-(def ^:private unknown-committed-% 7.40)
+(def ^:private unknown-committed-% 7.47)
 (def ^:private unknown-slack-pp 0.5)
 (def ^:private unknown-ceiling-% 10.0)
 
@@ -389,12 +389,12 @@
         unknown-%  (* 100.0 (/ unknown pairs))
         verdict    (dr/ratchet-verdict unknown-committed-% unknown-% unknown-slack-pp
                                        unknown-ceiling-%)]
-    (is (>= disjoint 33642)
-        (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 33642 (got %d). "
+    (is (>= disjoint 36684)
+        (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 36684 (got %d). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint))
-    (is (>= disjoint-% 82.33)
-        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.33%% (got %.2f%%). "
+    (is (>= disjoint-% 82.34)
+        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.34%% (got %.2f%%). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint-%))
     (is (:pass? verdict)

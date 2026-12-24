@@ -219,7 +219,7 @@
 ;; ---- the auto-clash detectors among the choice heads ----------------------
 
 (defn- negation-pair? [s1 s2]
-  (or (= s1 (list 'not s2)) (= s2 (list 'not s1))))
+  (= s1 (sx/negate s2)))
 
 (defn- functional-clash?
   "Two heads of a predicate `functional` at `base` that agree on the first argument and
@@ -797,7 +797,7 @@
                                  (wiring/assert-sentence kb (list 'genlCx ctx base) base {:strength :monotonic})
                                  (kb/find-or-create-sentex kb (list 'labelingOf ctx into-cx (inc i)) ctx)
                                  (doseq [s truths] (kb/find-or-create-sentex kb s ctx))
-                                 (doseq [s falses] (kb/find-or-create-sentex kb (list 'not s) ctx))
+                                 (doseq [s falses] (kb/find-or-create-sentex kb (sx/negate s) ctx))
                                  (assoc l :context ctx)))
                              optima))}
                       timing)))))

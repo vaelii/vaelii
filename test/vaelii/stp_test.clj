@@ -749,6 +749,64 @@
              (get (tu/sole-answer (v/ask kb (list 'totalDuration (list 'list A) '?d) C)) '?d)))
       (is (= '(QuantityFn 3960 Second) (bound kb (list 'temporalDistance P Q '?d)))))))
 
+(tu/deftest-kb elapsed-time-includes-the-gap-between-active-pieces
+  (v/add-prover kb (dur/duration-prover))
+  (load-time-units kb)
+  (tu/with-terms [FirstPiece SecondPiece ActiveTime FirstStart FirstEnd SecondStart SecondEnd]
+    (doseq [s [(list 'intermittent_time ActiveTime)
+               (list 'partOf FirstPiece ActiveTime)
+               (list 'partOf SecondPiece ActiveTime)
+               (list 'startOf ActiveTime FirstStart)
+               (list 'endOf ActiveTime SecondEnd)
+               (list 'startOf FirstPiece FirstStart)
+               (list 'endOf FirstPiece FirstEnd)
+               (list 'startOf SecondPiece SecondStart)
+               (list 'endOf SecondPiece SecondEnd)
+               (list 'length FirstPiece '(QuantityFn 1 Hour))
+               (list 'length SecondPiece '(QuantityFn 1 Hour))
+               (list 'temporalDistance FirstStart FirstEnd '(QuantityFn 1 Hour))
+               (list 'temporalDistance FirstEnd SecondStart '(QuantityFn 2 Hour))
+               (list 'temporalDistance SecondStart SecondEnd '(QuantityFn 1 Hour))]]
+      (v/assert kb s C))
+    (testing "the outer endpoints span four hours, including the two-hour gap"
+      (is (= '(QuantityFn 14400 Second)
+             (bound kb (list 'temporalDistance FirstStart SecondEnd '?d))))
+      (is (not (v/ask? kb (list 'temporalDistance FirstStart SecondEnd
+                                '(QuantityFn 2 Hour)) C))))
+    (testing "the two occupied pieces total two hours, excluding the gap"
+      (is (= '(QuantityFn 7200 Second)
+             (bound kb (list 'totalDuration (list 'list FirstPiece SecondPiece) '?d))))
+      (is (not (v/ask? kb (list 'totalDuration (list 'list FirstPiece SecondPiece)
+                                '(QuantityFn 4 Hour)) C))))
+    (testing "naming an interval does not implicitly select one of its endpoints"
+      (is (empty? (v/ask kb (list 'temporalDistance FirstPiece SecondPiece '?d) C)))
+      (is (empty? (v/ask kb (list 'temporalDistance ActiveTime SecondEnd '?d) C))))))
+
+(tu/deftest-kb a-component-total-does-not-merge-overlapping-time
+  (v/add-prover kb (dur/duration-prover))
+  (load-time-units kb)
+  (tu/with-terms [FirstPiece SecondPiece FirstStart SecondStart FirstEnd SecondEnd]
+    (doseq [s [(list 'startOf FirstPiece FirstStart)
+               (list 'endOf FirstPiece FirstEnd)
+               (list 'startOf SecondPiece SecondStart)
+               (list 'endOf SecondPiece SecondEnd)
+               (list 'length FirstPiece '(QuantityFn 2 Hour))
+               (list 'length SecondPiece '(QuantityFn 2 Hour))
+               (list 'temporalDistance FirstStart SecondStart '(QuantityFn 1 Hour))
+               (list 'temporalDistance SecondStart FirstEnd '(QuantityFn 1 Hour))
+               (list 'temporalDistance FirstEnd SecondEnd '(QuantityFn 1 Hour))]]
+      (v/assert kb s C))
+    (testing "two two-hour components sum to four hours even though one hour is shared"
+      (is (= '(QuantityFn 14400 Second)
+             (bound kb (list 'totalDuration (list 'list FirstPiece SecondPiece) '?d))))
+      (is (not (v/ask? kb (list 'totalDuration (list 'list FirstPiece SecondPiece)
+                                '(QuantityFn 3 Hour)) C))))
+    (testing "their outer span and shared hour are separate questions"
+      (is (= '(QuantityFn 10800 Second)
+             (bound kb (list 'temporalDistance FirstStart SecondEnd '?d))))
+      (is (= '(QuantityFn 3600 Second)
+             (bound kb (list 'overlapDuration FirstPiece SecondPiece '?d)))))))
+
 ;; ---- who is told the network cannot be satisfied --------------------------
 
 (tu/deftest-kb every-context-that-cannot-satisfy-the-constraints-is-told-so
@@ -1059,10 +1117,15 @@
 (tu/deftest-kb the-prover-ships-opt-in
   (is (not-any? #(instance? TemporalDistanceProver %) provers/default-provers))
   (testing "registered, it estimates one answer, costs a computation and is authoritative"
-    (let [p (stp/stp-prover)]
-      (is (= [1 :compute 100] [(prover-types/est-bindings p kb nil C)
-                               (prover-types/cost p kb nil C)
-                               (prover-types/completeness p kb nil C)]))))
+    (let [p    (stp/stp-prover)
+          goal '(temporalDistance Departure Arrival ?d)]
+      (is (= [1 :compute 100] [(prover-types/est-bindings p kb goal C)
+                               (prover-types/cost p kb goal C)
+                               (prover-types/completeness p kb goal C)]))
+      (testing "an open instant defers the goal and claims no completeness"
+        (let [open '(temporalDistance ?p Arrival ?d)]
+          (is (= provers/deferred-est (prover-types/est-bindings p kb open C)))
+          (is (= 50 (prover-types/completeness p kb open C)))))))
   (load-time-units kb)
   (tu/with-terms [P Q R]
     (v/assert kb (list 'temporalDistance P Q '(QuantityFn 1 Hour)) C)

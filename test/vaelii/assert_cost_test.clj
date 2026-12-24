@@ -276,11 +276,11 @@
 
 (defn- arity-declaration
   "An `(arity P 2)` declaration over a predicate carrying `declaration-relatives`
-  super-predicates.
+  super-predicates, asserted in `CxPerf` rather than CxUniverse.
 
-  An arity arriving reads the lengths stored above `P` from its parents' held answers
-  (`arity/lengths-of`), so the first declaration reads the relatives and each later one
-  reads none of them; the budget asserts that."
+  The settle's pair filter reads `arity/root-bindings` for `P` once and skips the pair
+  work because no exact binding is stored in CxUniverse; the budget asserts that the
+  closure above `P` is never walked."
   []
   (let [kb (fresh)
         s  (fn [i] (symbol (str "acadB" i)))]
@@ -730,11 +730,11 @@
               :mint 100}
     :writes  {:levels 500 :terms 400 :roots 1300 :term-names 101 :slots 201}}
 
-   ;; **No read per relative**: an arity arriving reads the lengths stored above its
-   ;; predicate from its parents' answers, which the arity length entries hold
-   ;; (`arity/lengths-of`), so the `declaration-relatives` are read once, by the first
-   ;; declaration, and each declaration then reads its own predicate's bindings, four
-   ;; `:arity-binding` reads; a change that reads one per relative moves the count here.
+   ;; **One read a declaration, no closure walk**: `(arity P 2)` is asserted in CxPerf,
+   ;; so `arity/root-bindings` finds no exact binding in CxUniverse and `sync-arity-pairs!`
+   ;; skips P before `pair-sets` reads the closure.  The one `:arity-binding` read per
+   ;; declaration is that probe.  A first-declaration `lengths-of` reads 6 through
+   ;; `exact-at` (2 for P, 1 for each unbound relative), moving the count to 106.
    ;;
    ;; `:trie-lookup` 100: `(arity P n)` is a binary tuple, and no converse mark stands
    ;; over `arity`, so it reads no converse (`decide/note-candidate!`).
@@ -752,7 +752,7 @@
    {:name    :arity-declaration
     :build   arity-declaration
     :sentexes 100
-    :reads   {:arity-binding 400 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
+    :reads   {:arity-binding 100 :argument-root 100 :argument-slot 200 :exception-index 100 :opposed 100
               :predicate-extent 1200 :rule-index 100 :term-index 200 :trie-counts 1100 :trie-lookup 100
               :mint 200}
     :writes  {:levels 500 :terms 300 :roots 1300 :term-names 1 :slots 400}}

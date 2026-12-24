@@ -134,10 +134,11 @@ believed?(W, S, C) = S is in believed(W, C)
      `disjoint` and the `genl` routes
      ([taxonomy.md](taxonomy.md#covering-a-whole-and-the-parts-named-against-it));
    - **related types**: a believed `(disjoint A B)` where `A` reaches `B` through `genl`
-     at `C`, or the reverse, and the believed edges of one route between them, members
-     all, one nogood per route; a believed `covering` naming a part that a believed
-     `disjoint` separates from its whole, and that `disjoint`, two members
-     ([nmtms.md](nmtms.md#declarations-over-related-types));
+     at `C`, or the reverse. Its members are every believed `genl` or `covering` sentence
+     stating an edge on a route between them, one nogood per declaration. A believed
+     `covering` naming a part that a believed `disjoint` separates from its whole, and
+     that `disjoint`, are two members when the cover is the only supporter between the
+     arguments ([nmtms.md](nmtms.md#declarations-over-related-types));
    - **inherited**: a stored `(not (P … A …))` beside a claim `(P … W …)` that a believed
      `(transitiveInArgInverse P n genl)` carries down a `genl` path from `W` to `A`, when
      every part of that reading is `:monotonic`; the members are the denial, the general
@@ -351,10 +352,12 @@ members of the forced-monotonic set and the mechanism that holds each are
    is stored and placed as a nogood (`checks/refuses-assert?`). A tuple an
    `irreflexive` or `anti_symmetric` mark convicts, or whose length breaks its predicate's
    arity binding, is stored for the settle to place as a nogood. A `disjoint` over
-   `genl`-related types is a nogood of the declaration and the `genl` edges of one route
-   relating its arguments, and a cover naming a part a `disjoint` separates from its
-   whole is a two-member one of the cover and the `disjoint`
-   ([nmtms.md](nmtms.md#declarations-over-related-types)).
+   `genl`-related types is a nogood of the declaration and every believed `genl` or
+   `covering` sentence stating an edge on a route relating its arguments, one nogood per
+   declaration. A cover naming a part a `disjoint` separates from its whole is a
+   two-member one of the cover and the `disjoint` when the cover is the only supporter
+   between the arguments ([nmtms.md](nmtms.md#declarations-over-related-types)). `assert`
+   stores the declaration; `try-assert` refuses the second-arriving sentence of the shape.
 4. **A merge needs monotonic evidence on every side.** A `functional` or
    `functionalInArg` collision between two symbol fillers, or an `anti_symmetric`
    converse pair of symbols, merges the two terms only when every member is

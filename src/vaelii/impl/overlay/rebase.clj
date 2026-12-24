@@ -13,8 +13,12 @@
             [clojure.set :as set]
             [taoensso.trove :as trove]
             [vaelii.impl.argtype-pass :as argpass]
+            [vaelii.impl.chain :as chain]
+            [vaelii.impl.checks :as checks]
+            [vaelii.impl.decide :as decide]
             [vaelii.impl.disk.codec :as codec]
             [vaelii.impl.disk.files :as dfiles]
+            [vaelii.impl.except :as exc]
             [vaelii.impl.integrate :as integrate]
             [vaelii.impl.io.import :as io-import]
             [vaelii.impl.io.text :as text]
@@ -24,6 +28,7 @@
             [vaelii.impl.memory :as mem]
             [vaelii.impl.naming :as nm]
             [vaelii.impl.observe :as observe]
+            [vaelii.impl.overlay.follow :as follow]
             [vaelii.impl.overlay.frozen :as frozen]
             [vaelii.impl.overlay.kv :as okv]
             [vaelii.impl.overlay.mount :as mount]
@@ -32,10 +37,12 @@
             [vaelii.impl.reads :as reads]
             [vaelii.impl.recovery :as recovery]
             [vaelii.impl.reindex :as reindex]
+            [vaelii.impl.rewrite-query :as rewrite-query]
             [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.settle :as settle]
             [vaelii.impl.special :as special]
+            [vaelii.impl.strength :as strength]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]))
 
@@ -351,7 +358,8 @@
              summary  (ostore/rebase!
                        rs
                        (fn []
-                         (some-> (mount/kv-backend-of (:index kb)) :overlay p/kv-clear!)
+                         (when-let [fork (mount/kv-backend-of (:index kb))]
+                           (okv/clear-raw! fork))
                          (argpass/clear-owed! kb)
                          (hook :emptied)
                          (refill-base! (:base-opts rs) dir meta opts fns)))]
@@ -579,6 +587,7 @@
         plan (or (:plan (ostore/remap-owed rs))
                  (let [p (assoc (remap-plan kb m) :m m)] (ostore/begin-remap! rs p) p))]
     (ostore/apply-remap! rs plan)
+    (ostore/remap-aliases! rs (:m plan))
     (ostore/owe-follow! rs (vec (sort (p/sentex-ids (:overlay rs)))))
     (ostore/begin-follow! rs (if (okv/index-cleared? fork)
                                {:rebuild? true}
@@ -602,6 +611,715 @@
                 (apply concat (vals (ostore/bookkeeping-sets rs)))
                 (let [ix (:overlay (mount/kv-backend-of (:index kb)))]
                   (when-not (okv/index-cleared? ix) (okv/own-handles ix)))))))
+
+(defn firings-owed
+  "The base handles whose rule firings the fork `kb` owes (`fire-arrivals!`), or nil."
+  [kb]
+  (when (fork? kb) (seq (ostore/firings-owed (:records kb)))))
+
+(defn fire-arrivals!
+  "Run in the fork `kb` what an assert of each base record `hs` names would run past its
+  store and index: a rule's and an `exceptWhen`'s re-check postings, each sentence's
+  re-check triggers, then a chaining run from the believed ones and a settle.  Drops the
+  owed firings."
+  [kb hs]
+  (let [rs (:records kb)]
+    (doseq [h hs :let [sx (p/get-sentex rs h)] :when sx]
+      (cond (rules/rule? sx)                     (special/index-rule-sentex kb h sx)
+            (sx/exceptWhen-meta? (:sentence sx)) (special/index-exceptWhen-meta kb sx))
+      (special/recheck-on-sentence kb (sx/sentence-of sx)))
+    (settle/rechain-seeds kb hs)
+    (settle/settle kb)
+    (ostore/firings-done! rs)))
+
+(defn- index-overlay [kb]
+  (:overlay (mount/kv-backend-of (:index kb))))
+
+(defn- fork-own-handle-with-content
+  "A handle in the fork's own index overlay holding sentex content `content`, other than
+  `except`, or nil."
+  [kb content except]
+  (let [own   (:overlay (:records kb))
+        raw   (index-overlay kb)
+        [s c] content
+        pth   (vec (sx/path (sx/sentex s c)))]
+    (when raw
+      (some (fn [h]
+              (when (and (not= h except)
+                         (let [sx (p/get-sentex own h)]
+                           (and sx (= content (ostore/sentex-content sx)))))
+                h))
+            (p/kv-members raw [:trie :handles pth])))))
+
+(defn- rewrite-fork-handles!
+  "Rewrite the fork's own records and justifications that name handle `f` to name `h`
+  instead, moving each affected justification to a new justification id."
+  [kb f h]
+  (let [rs  (:records kb)
+        own (:overlay rs)
+        idx (:index kb)
+        tms (reasoning/tms kb)
+        m   {f h}]
+    (doseq [g (sort (p/sentex-ids own))
+            :let [sx (p/get-sentex own g)]
+            :when (and sx (not= g f) (sx/names-a-handle? (sx/sentence-of sx)))]
+      (when-let [sx' (rewrite-sentex sx m)]
+        (when (not= (sx/sentence-of sx) (sx/sentence-of sx'))
+          (special/disintegrate-sentex! kb sx)
+          (p/unindex-sentex! idx sx g)
+          (let [r' (assoc sx' :id g)]
+            (p/put-sentex own r')
+            (p/index-sentex idx r' g)
+            (special/integrate-sentex kb r' g)))))
+    (let [moved (into []
+                      (keep (fn [jid]
+                              (when-let [j (p/get-justification own jid)]
+                                (let [refs (cons (:consequence j) (:antecedents j))
+                                      j'   (cond-> (assoc j
+                                                          :antecedents (mapv #(if (= % f) h %) (:antecedents j))
+                                                          :consequence (if (= (:consequence j) f) h (:consequence j)))
+                                             (integer? (:informant j)) (update :informant #(if (= % f) h %)))]
+                                  (when (and (some #(= f %) refs)
+                                             (not= j j'))
+                                    [jid j])))))
+                      (sort (p/justification-ids own)))]
+      (doseq [[jid j] moved]
+        (let [new-id (p/next-id rs)
+              j'     (assoc j :id new-id)]
+          (p/put-justification own j')
+          (doseq [x (cons (:consequence j') (jtms/rests-on j')) :when (integer? x)]
+            (jtms/ensure-node tms x 0))
+          (jtms/add-justification tms j')
+          (when (jtms/justification tms jid)
+            (jtms/drop-justification! tms jid))
+          (p/delete-justification! own jid)
+          (p/delete-provenance! own jid))))))
+
+(defn- unhide-base-postings!
+  "Drop the fork's removal records for the labels and members the new base sentex `sx` at
+  `h` posts, so a key a fork emptied shows the base members a later record brings."
+  [kb sx h]
+  (when-let [fork (mount/kv-backend-of (:index kb))]
+    (let [s  (mem/->MemoryKvBackend (atom {}))
+          si (kv/->KvIndexStore s)]
+      (p/index-sentex si sx h)
+      (doseq [[k v] (p/kv-entries s)
+              :when (set? v)
+              m v]
+        (okv/unhide-member! fork k m))))
+  nil)
+
+(defn- adopt-duplicate!
+  "Move fork handle `f`'s record to base handle `h` as an override and forward `f` to `h`,
+  so the fork reads one handle for the sentence and keeps its own handle resolving."
+  [kb f h]
+  (let [rs   (:records kb)
+        own  (:overlay rs)
+        idx  (:index kb)
+        tms  (reasoning/tms kb)
+        osx  (p/get-sentex own f)
+        bsx  (p/get-sentex (:base rs) h)
+        st   (when (or (some? (:strength osx)) (some? (:strength bsx)))
+               (strength/max (or (:strength osx) :default) (or (:strength bsx) :default)))
+        prov (p/get-provenance own f)]
+    (special/disintegrate-sentex! kb osx)
+    (p/unindex-sentex! idx osx f)
+    (p/delete-sentex! own f)
+    (p/delete-provenance! own f)
+    (let [rec' (cond-> (assoc osx :id h) st (assoc :strength st))]
+      (p/put-sentex own rec')
+      (when st (p/mark-premise own h st))
+      (when prov (p/put-provenance own h prov)))
+    (ostore/add-alias! rs f h)
+    (ostore/name-base-handle! rs h)
+    (rewrite-fork-handles! kb f h)
+    (jtms/ensure-node tms h 0)
+    (when st (jtms/add-premise tms h st))
+    (when (jtms/known-datum? tms f) (jtms/retract! tms f))
+    (tax/forget-supporter! (reasoning/taxonomy kb) f)
+    (tax/forget-supporter! (reasoning/taxonomy kb) h)
+    (let [fork (mount/kv-backend-of idx)
+          cleared? (and fork (okv/index-cleared? fork))]
+      (when cleared? (p/index-sentex idx bsx h))
+      (special/integrate-sentex kb bsx h)
+      (special/recheck-on-sentence kb (sx/sentence-of bsx))
+      (decide/note-candidate! kb bsx true)
+      (exc/note-stored! kb bsx true)
+      (kb/note-mint-rule-moved! kb bsx)
+      (kb/note-engine-rule-moved! kb bsx)
+      (tax/cache-installed! (reasoning/taxonomy kb) h)
+      (when-not cleared? (unhide-base-postings! kb bsx h)))
+    h))
+
+(defn- sync-justification!
+  "Reconcile fork TMS justification `jid` with the fork's merged record for it, returning
+  the `jtms/drop-justification!` result when one was dropped, else nil."
+  [kb jid]
+  (let [rs  (:records kb)
+        tms (reasoning/tms kb)
+        j   (p/get-justification rs jid)
+        old (jtms/justification tms jid)]
+    (cond
+      (nil? j)
+      (when old (jtms/drop-justification! tms jid))
+
+      (and old (= old (jtms/graph-just j))) nil
+
+      :else
+      (let [r (when old (jtms/drop-justification! tms jid))]
+        (if (and (p/get-sentex rs (:consequence j))
+                 (every? #(or (not (integer? %)) (p/get-sentex rs %)) (jtms/rests-on j)))
+          (do (doseq [x (cons (:consequence j) (jtms/rests-on j)) :when (integer? x)]
+                (jtms/ensure-node tms x 0))
+              (jtms/add-justification tms j))
+          nil)
+        r))))
+
+(defn- sweep-result
+  "Merge the `:removed-sentexes` and `:removed-justifications` of the results in `rs`."
+  [rs]
+  {:removed-sentexes (into [] (comp (mapcat :removed-sentexes) (distinct)) (remove nil? rs))
+   :removed-justifications (into [] (comp (mapcat :removed-justifications) (distinct)) (remove nil? rs))
+   :removed-supports (into [] (comp (mapcat :removed-supports) (distinct)) (remove nil? rs))})
+
+(defn- teardown-swept!
+  "Delete each fork-owned record or justification in `result` from the fork overlay and
+  index, reversing its special integration; base-owned ones the base already deleted."
+  [kb result]
+  (let [rs  (:records kb)
+        own (:overlay rs)]
+    (doseq [r (:removed-sentexes result)]
+      (when-let [osx (p/get-sentex own r)]
+        (let [base-sx (p/get-sentex (:base rs) r)
+              fork (mount/kv-backend-of (:index kb))]
+          (observe/keep-before! rs [:sentex r] #(p/get-sentex rs r))
+          (ostore/name-base-handle! rs r)
+          (when-let [sink integrate/*removed-sink*] (vswap! sink conj osx))
+          (p/unindex-sentex! (:index kb) osx r)
+          (p/delete-sentex! own r)
+          (p/delete-provenance! own r)
+          (integrate/sentex-cache-removed! kb osx)
+          (when base-sx
+            (when fork
+              (let [s (mem/->MemoryKvBackend (atom {}))] ; scratch index yields restored counter keys
+                (p/index-sentex (kv/->KvIndexStore s) base-sx r)
+                (okv/forget-hidden-counters!
+                 fork r (into #{} (keep (fn [[k v]] (when (number? v) k))) (p/kv-entries s)))))
+            (p/index-sentex (:index kb) base-sx r)
+            (special/integrate-sentex kb base-sx r)
+            (special/recheck-on-sentence kb (sx/sentence-of base-sx))
+            (decide/note-candidate! kb base-sx true)
+            (exc/note-stored! kb base-sx true))))
+      (swap! (reasoning/refused kb) dissoc r))
+    (doseq [jid (:removed-justifications result)]
+      (when (p/get-justification own jid)
+        (p/delete-justification! own jid)
+        (p/delete-provenance! own jid))))
+  result)
+
+(defn- cleared-indexed?
+  "Does the cleared overlay `fork` hold `sx` at handle `h`?"
+  [fork sx h]
+  (and fork
+       (p/kv-member? (:overlay fork) [:trie :handles (vec (sx/path sx))] h)))
+
+(defn- unindex-cleared!
+  "Take `sx` at `h` out of the cleared full index overlay `fork`, when it is there."
+  [kb fork sx h]
+  (when (cleared-indexed? fork sx h)
+    (reindex/unindex-one! (:index kb) (:records kb) (reasoning/taxonomy kb) sx h)))
+
+(defn- apply-events!
+  "Apply the base handle deltas `events` to the fork `kb`: reconcile the TMS with the
+  base's current records for each touched handle, adopt duplicate sentences, tear down
+  swept fork records, then reconcile taxonomy, re-check and settle.  A fork whose own
+  index half was cleared by a reindex indexes or unindexes only the handles the events
+  touched in its full merged index overlay."
+  [kb events]
+  (let [rs             (:records kb)
+        tms            (reasoning/tms kb)
+        base           (:base rs)
+        own            (:overlay rs)
+        fork           (mount/kv-backend-of (:index kb))
+        cleared-index? (boolean (some-> fork okv/index-cleared?))
+        follower       (follow/follower-of kb)
+        old-token-of   (reduce (fn [m e]
+                                 (let [tok (-> e meta :old-token)]
+                                   (if (and tok (#{:sx+ :sx- :prem :jd- :jd+} (first e)))
+                                     (let [h (second e)]
+                                       (if (contains? m h) m (assoc m h tok)))
+                                     m)))
+                               {} events)
+        old-tokens     (into [] (keep #(-> % meta :old-token)) events)
+        replaced-hs    (into #{} (keep (fn [e]
+                                         (when (and (:replaced? (meta e))
+                                                    (= :sx+ (first e)))
+                                           (second e))))
+                             events)
+        old-of         (fn [h] (when follower (follow/old-sentex follower (get old-token-of h))))
+        sx-hs  (into [] (comp (filter #(#{:sx+ :sx- :prem} (first %))) (map second) (distinct)) events)
+        jd-ids (into [] (comp (filter #(#{:jd+ :jd-} (first %))) (map second) (distinct)) events)
+        known  (into {} (map (fn [h] [h (jtms/known-datum? tms h)])) sx-hs)
+        results (volatile! [])
+        arrivals (volatile! [])
+        removed (volatile! [])
+        cleaned? (volatile! false)
+        cleanup! (fn []
+                   (when (and follower (not @cleaned?))
+                     (vreset! cleaned? true)
+                     (follow/forget-old! follower old-tokens)))]
+    (try
+      (let [minted (when cleared-index? (mint-concluded rs (concat jd-ids sx-hs)))]
+        (if (some #(= [:clear] %) events)
+          (do (reindex/reindex kb)
+              (recovery/recover kb))
+          (do
+            (doseq [jid jd-ids]
+              (when-let [r (sync-justification! kb jid)]
+                (vswap! results conj r)))
+            (doseq [h sx-hs]
+              (let [base-sx (p/get-sentex base h)
+                    merged  (p/get-sentex rs h)
+                    own-sx  (p/get-sentex own h)
+                    old-sx  (old-of h)
+                    dup     (when (and base-sx (nil? own-sx))
+                              (fork-own-handle-with-content kb (ostore/sentex-content base-sx) h))]
+                (cond
+                  (and base-sx (nil? own-sx) dup)
+                  (do (adopt-duplicate! kb dup h)
+                      (vswap! arrivals conj h))
+
+                  merged
+                  (let [base-gone? (and (nil? base-sx) own-sx
+                                        (some #(= [:sx- h] %) events))
+                        st        (when-not (contains? @(:released rs) h)
+                                    (or (:strength merged) (:strength base-sx)))
+                        prem?     (some? st)
+                        new?      (not (get known h))
+                        inert?    (recovery/inert-marked? kb h)]
+                    (when base-gone?
+                      (when-let [ov fork] (okv/forget-base-member! ov h))
+                      (when-not cleared-index?
+                        (p/index-sentex (:index kb) own-sx h))
+                      (special/integrate-sentex kb own-sx h)
+                      (special/recheck-on-sentence kb (sx/sentence-of own-sx))
+                      (decide/note-candidate! kb own-sx true)
+                      (exc/note-stored! kb own-sx true)
+                      (kb/note-mint-rule-moved! kb own-sx)
+                      (kb/note-engine-rule-moved! kb own-sx)
+                      (tax/cache-installed! (reasoning/taxonomy kb) h))
+                    (when new? (checks/force-sentex! kb merged))
+                    (cond
+                      (and prem? (not inert?)) (jtms/add-premise tms h (or st :default))
+                      (and (jtms/premise? tms h) (not prem?)) (jtms/suspend-premise tms h)
+                      (and (not inert?) (not (jtms/known-datum? tms h))) (jtms/ensure-node tms h 0))
+                    (when (and new? (not base-gone?))
+                      (when cleared-index?
+                        (p/index-sentex (:index kb) merged h)
+                        (when (and (nil? (:strength merged)) (rules/rule? merged))
+                          (special/index-rule-sentex kb h merged)))
+                      (when-not cleared-index? (unhide-base-postings! kb merged h))
+                      (if (:strength merged)
+                        (do (special/integrate-sentex kb merged h)
+                            (special/recheck-on-sentence kb (sx/sentence-of merged)))
+                        (special/derived-sentex-added kb merged h))
+                      (decide/note-candidate! kb merged true)
+                      (exc/note-stored! kb merged true)
+                      (kb/note-mint-rule-moved! kb merged)
+                      (kb/note-engine-rule-moved! kb merged)
+                      (tax/cache-installed! (reasoning/taxonomy kb) h)
+                      (vswap! arrivals conj h))
+                    (when (and (contains? replaced-hs h) (not base-gone?))
+                      (kb/forget-mint-rules! kb)
+                      (kb/forget-engine-rules! kb))
+                    (when (and (not cleared-index?) base-sx own-sx
+                               (not= (ostore/sentex-content base-sx) (ostore/sentex-content own-sx)))
+                      (let [already? (cleared-indexed? fork own-sx h)]
+                        (p/unindex-sentex! (:index kb) base-sx h)
+                        (when (rules/rule? base-sx)
+                          (rules/unindex-rule! (:index kb) h
+                                               (rules/antecedent-keys (:antecedent base-sx))
+                                               (rules/consequent-index-pred base-sx)
+                                               (rules/consequent-heads base-sx)
+                                               (:context base-sx))
+                          (special/retire-rule-recheck-keys! (:index kb) (:records kb)
+                                                             (reasoning/taxonomy kb) h)
+                          (rewrite-query/note-consumer! kb :antecedents h false)
+                          (rewrite-query/note-consumer! kb :watched h false))
+                        (when-not already?
+                          (p/index-sentex (:index kb) own-sx h))
+                        (when (rules/rule? own-sx)
+                          (special/index-rule-sentex kb h own-sx))))
+                    (when (and cleared-index? (nil? own-sx) (not base-gone?) old-sx
+                               (not= (ostore/sentex-content old-sx) (ostore/sentex-content merged)))
+                      (unindex-cleared! kb fork old-sx h)
+                      (kb/note-mint-rule-moved! kb old-sx)
+                      (kb/note-engine-rule-moved! kb old-sx)
+                      (kb/note-mint-rule-moved! kb merged)
+                      (kb/note-engine-rule-moved! kb merged)
+                      (when-not new?
+                        (p/index-sentex (:index kb) merged h)
+                        (when (rules/rule? merged)
+                          (special/index-rule-sentex kb h merged)))))
+
+                  :else
+                  (do
+                    (when (and cleared-index? old-sx (nil? own-sx))
+                      (unindex-cleared! kb fork old-sx h))
+                    (kb/forget-mint-rules! kb)
+                    (kb/forget-engine-rules! kb)
+                    (when-let [ov (and (nil? base-sx) fork)] (okv/forget-base-member! ov h))
+                    (when (and (nil? base-sx) own-sx)
+                      (when-not cleared-index?
+                        (p/index-sentex (:index kb) own-sx h))
+                      (special/integrate-sentex kb own-sx h)
+                      (special/recheck-on-sentence kb (sx/sentence-of own-sx))
+                      (decide/note-candidate! kb own-sx true)
+                      (exc/note-stored! kb own-sx true))
+                    (when (and (jtms/known-datum? tms h)
+                               (or (jtms/premise? tms h) (empty? (jtms/supports tms h))))
+                      (vswap! results conj (jtms/retract! tms h)))
+                    (when-let [tx (reasoning/taxonomy kb)]
+                      (tax/forget-supporter! tx h))
+                    (swap! (reasoning/refused kb) dissoc h)
+                    (vswap! removed conj h)))))
+            (when cleared-index?
+              (doseq [h minted :let [sx (p/get-sentex rs h)] :when sx]
+                (special/post-mint! (:index kb) (sx/sentence-of sx) (:context sx) h)))
+            (let [result (sweep-result (conj @results nil))
+                  jd-removed (into [] (comp (filter #(= :jd- (first %))) (map second)) events)
+                  removed-hs (:removed-sentexes result)
+                  removed-jids (into [] (distinct) (concat (:removed-justifications result) jd-removed))
+                  sx-removed (into [] (comp (filter #(= :sx- (first %))) (map second)) events)
+                  old-sxs (into [] (distinct)
+                                (keep (fn [h] (when (and (get known h)
+                                                         (nil? (p/get-sentex own h)))
+                                                (old-of h)))
+                                      (concat removed-hs sx-removed)))
+                  old-jids (into {} (keep (fn [jid]
+                                            (when (nil? (p/get-justification own jid))
+                                              (when-let [j (old-of jid)] [jid j]))))
+                                 removed-jids)
+                  gone (into [] (distinct) (concat (integrate/swept-records kb removed-hs) old-sxs))]
+              (let [seeds-v (volatile! nil)
+                    rederive-v (volatile! nil)
+                    prov-before (into {} (keep (fn [osx]
+                                                 (let [h (:id osx)
+                                                       pv (p/get-provenance own h)]
+                                                   (when pv [h pv]))) old-sxs))]
+                (try
+                  (doseq [[_ j] old-jids] (p/put-justification own j))
+                  (doseq [osx old-sxs] (p/put-sentex own osx))
+                  (vreset! seeds-v (special/resubsumption-seeds kb gone removed-jids))
+                  (vreset! rederive-v (special/edge-descended-justifications kb gone removed-jids))
+                  (special/note-removed-firings! kb removed-jids)
+                  (special/retire-unjustified-mints! kb result)
+                  (finally
+                    (doseq [[jid _] old-jids]
+                      (when (p/get-justification own jid) (p/delete-justification! own jid)))
+                    (doseq [osx old-sxs]
+                      (let [h (:id osx)]
+                        (when (p/get-sentex own h)
+                          (p/delete-sentex! own h))
+                        (if-let [pv (get prov-before h)]
+                          (p/put-provenance own h pv)
+                          (p/delete-provenance! own h))))))
+                (let [seeds @seeds-v
+                      rederive @rederive-v]
+                  (doseq [osx old-sxs]
+                    (integrate/sentex-cache-removed! kb osx))
+                  (teardown-swept! kb result)
+                  (let [touched (into (set (jtms/touched tms))
+                                      (concat sx-hs (mapcat :removed-sentexes [result])))
+                        touched (disj touched nil)]
+                    (when-let [tx (reasoning/taxonomy kb)]
+                      (special/reconcile-belief-change kb touched)
+                      (tax/restore-depths tx))
+                    (when (seq @removed)
+                      (special/recheck-every-exception kb))
+                    (let [released (settle/rechain-owed kb @(reasoning/recheck kb))]
+                      (when (seq @arrivals)
+                        (settle/rechain-seeds kb @arrivals))
+                      (settle/settle kb)
+                      (let [seed-list (cond-> (vec seeds)
+                                        (seq rederive) (into (special/rederive-descended kb rederive)))]
+                        (when (seq released) (settle/rechain-exception-rules kb released))
+                        (when (seq seed-list)
+                          (binding [chain/*report-no-placement?* false]
+                            (settle/rechain-seeds kb seed-list)))
+                        (when (or (seq released) (seq seed-list))
+                          (settle/settle kb)))))))))))
+      (catch Throwable t
+        (try (cleanup!)
+             (catch Throwable t2 (.addSuppressed t t2)))
+        (throw t))
+      (finally
+        (cleanup!))))
+  nil)
+
+(defn- apply-deltas!
+  "Drain the fork `kb`'s queued base deltas under its rebase lock's write side and
+  apply them, looping until the queue is empty."
+  [kb _]
+  (when-let [f (follow/follower-of kb)]
+    (ostore/excluding-readers (:records kb)
+                              (fn []
+                                (loop []
+                                  (when-let [events (seq (follow/drain! f))]
+                                    (apply-events! kb events))
+                                  (when (seq @(:queue f))
+                                    (recur)))))))
+
+(defn set-base-kb!
+  "Record `base` as the base KB value of fork `kb`, for `merge!`."
+  [kb base]
+  (when-let [f (follow/follower-of kb)]
+    (follow/set-base-kb! f base))
+  kb)
+
+(defn base-of
+  "The base KB value fork `kb` was forked from, or nil."
+  [kb]
+  (follow/base-kb-of kb))
+
+(defn- base-teardown!
+  "Tear down what a base network removal `res` swept, as `retract-storage!` does, and
+  return `{:seeds :rederive}` for the settle's re-chain."
+  [base res retracted]
+  (let [rs    (:records base)
+        gone  (integrate/swept-records base (:removed-sentexes res) retracted)
+        seeds (special/resubsumption-seeds base gone (:removed-justifications res))
+        owed  (special/edge-descended-justifications base gone (:removed-justifications res))]
+    (special/note-removed-firings! base (:removed-justifications res))
+    (doseq [sx gone]
+      (integrate/sentex-removed! base sx))
+    (doseq [jid (:removed-justifications res)]
+      (when (p/get-justification rs jid)
+        (p/delete-justification! rs jid)))
+    (special/retire-unjustified-mints! base res)
+    (when (and retracted (not (some #{retracted} (:removed-sentexes res))))
+      (special/note-unpremised! base retracted))
+    {:seeds seeds :rederive owed}))
+
+(defn- base-retract-handle!
+  "Retract premise `h` in `base` and tear down what its sweep removes."
+  [base h]
+  (let [rs  (:records base)
+        tms (reasoning/tms base)]
+    (if (p/get-sentex rs h)
+      (do (p/unmark-premise! rs h)
+          (base-teardown! base (jtms/retract! tms h) h))
+      {:seeds [] :rederive []})))
+
+(defn- base-add-moved!
+  "Store fork sentex `osx` at handle `h` in `base` and index it; integrate it unless its
+  provenance marks it inert."
+  [base h osx prov]
+  (let [rs   (:records base)
+        idx  (:index base)
+        tms  (reasoning/tms base)
+        rec  (assoc osx :id h)
+        st   (:strength rec)]
+    (p/put-sentex rs rec)
+    (p/index-sentex idx rec h)
+    (let [inert? (and (true? (:inert prov)) (nil? (:strength rec)))]
+      (when-not inert?
+        (checks/force-sentex! base rec)
+        (when st
+          (p/mark-premise rs h st)
+          (jtms/add-premise tms h st))
+        (when-not st (jtms/ensure-node tms h 0))
+        (special/integrate-sentex base rec h)
+        (special/recheck-on-sentence base (sx/sentence-of rec))
+        (decide/note-candidate! base rec true)
+        (exc/note-stored! base rec true)
+        (kb/note-mint-rule-moved! base rec)
+        (kb/note-engine-rule-moved! base rec)
+        (tax/cache-installed! (reasoning/taxonomy base) h)))
+    (when prov (p/put-provenance rs h prov))
+    h))
+
+(defn- base-add-moved-justification!
+  "Store fork justification `j` in `base` and add it to `base`'s network."
+  [base j]
+  (let [rs  (:records base)
+        tms (reasoning/tms base)]
+    (when-not (p/get-justification rs (:id j))
+      (p/put-justification rs j)
+      (doseq [x (cons (:consequence j) (jtms/rests-on j)) :when (integer? x)]
+        (jtms/ensure-node tms x 0))
+      (jtms/add-justification tms j)))
+  nil)
+
+(defn- base-apply-override!
+  "Apply fork sentex `osx` over the base record at `h`."
+  [base h osx prov]
+  (let [rs   (:records base)
+        idx  (:index base)
+        tms  (reasoning/tms base)
+        bsx  (p/get-sentex rs h)
+        same? (= (ostore/sentex-content osx) (ostore/sentex-content bsx))
+        inert? (and (true? (:inert prov)) (nil? (:strength osx)))]
+    (if same?
+      (if inert?
+        (let [r (when (jtms/known-datum? tms h)
+                  (when (:strength bsx) (p/unmark-premise! rs h))
+                  (jtms/retract! tms h))
+              out? (or (nil? r) (not (jtms/raw-in? tms h)))]
+          (when r
+            (integrate/apply-removals!
+             base (update r :removed-sentexes #(vec (remove #{h} %)))))
+          (when out?
+            (integrate/sentex-cache-removed! base bsx)
+            (p/put-sentex rs (assoc osx :id h))
+            (when prov (p/put-provenance rs h prov))))
+        (let [st (:strength osx)]
+          (when (and (some? st) (not= st (:strength bsx)))
+            (checks/force-sentex! base (assoc bsx :strength st))
+            (p/mark-premise rs h st)
+            (jtms/add-premise tms h st))
+          (when prov (p/put-provenance rs h prov))))
+      (do
+        (special/disintegrate-sentex! base bsx)
+        (p/unindex-sentex! idx bsx h)
+        (when (:strength bsx)
+          (p/unmark-premise! rs h)
+          (if inert?
+            (integrate/apply-removals! base (jtms/retract! tms h))
+            (jtms/suspend-premise tms h)))
+        (let [rec (assoc osx :id h)
+              st  (:strength rec)]
+          (p/put-sentex rs rec)
+          (p/index-sentex idx rec h)
+          (when-not inert?
+            (checks/force-sentex! base rec)
+            (when st
+              (p/mark-premise rs h st)
+              (jtms/add-premise tms h st))
+            (special/integrate-sentex base rec h)
+            (special/recheck-on-sentence base (sx/sentence-of rec))
+            (decide/note-candidate! base rec true)
+            (exc/note-stored! base rec true)
+            (kb/note-mint-rule-moved! base rec)
+            (kb/note-engine-rule-moved! base rec)
+            (tax/cache-installed! (reasoning/taxonomy base) h))
+          (when prov (p/put-provenance rs h prov))))))
+  nil)
+
+(defn- base-add-provenance!
+  "Write the fork's provenance-only entries and deletions into `base`."
+  [base own rs]
+  (let [b-r   (:records base)
+        wr    (ostore/provenance-written rs)
+        tomb  @(:pv-tombstoned rs)]
+    (doseq [h (into (set wr) (p/justification-ids own))
+            :when (or (contains? wr h) (p/get-justification own h))]
+      (when-let [v (p/get-provenance own h)]
+        (when-not (and (true? (:inert v)) (jtms/raw-in? (reasoning/tms base) h))
+          (p/put-provenance b-r h v))))
+    (doseq [h (disj (set tomb) (set wr))]
+      (p/delete-provenance! b-r h)))
+  nil)
+
+(defn- merge-locked!
+  "`merge!`'s body, run under the fork's rebase write side."
+  [kb base]
+  (let [rs        (:records kb)
+        own       (:overlay rs)
+        fork      (mount/kv-backend-of (:index kb))
+        b-r       (:records base)
+        tms       (reasoning/tms base)
+        aliases   @(:aliases rs)
+        own-sxs   (into [] (keep (fn [h] (when-let [sx (p/get-sentex own h)] [h sx])))
+                        (sort (p/sentex-ids own)))
+        own-jds   (into [] (keep (fn [j] (when-let [r (p/get-justification own j)] [j r])))
+                        (sort (p/justification-ids own)))
+        moved     (volatile! [])
+        retracted (volatile! 0)
+        overrides (volatile! 0)
+        seeds     (volatile! [])
+        rederive  (volatile! [])]
+    (doseq [[h sx] own-sxs]
+      (let [prov (p/get-provenance own h)]
+        (if (p/get-sentex b-r h)
+          (do (base-apply-override! base h sx prov) (vswap! overrides inc))
+          (do (base-add-moved! base h sx prov) (vswap! moved conj h)))))
+    (doseq [[_ j] own-jds]
+      (base-add-moved-justification! base j))
+    (base-add-provenance! base own rs)
+    (doseq [h (sort @(:sx-tombstoned rs))]
+      (when (p/get-sentex b-r h)
+        (let [{s :seeds r :rederive} (base-retract-handle! base h)]
+          (vswap! seeds into s)
+          (vswap! rederive into r)
+          (vswap! retracted inc))))
+    (doseq [jid (sort @(:jd-tombstoned rs))]
+      (when (p/get-justification b-r jid)
+        (let [res (jtms/drop-justification! tms jid)]
+          (p/delete-justification! b-r jid)
+          (let [{s :seeds r :rederive} (base-teardown! base res nil)]
+            (vswap! seeds into s)
+            (vswap! rederive into r)))))
+    (doseq [h (sort @(:released rs))]
+      (when (and (not (contains? @(:sx-tombstoned rs) h))
+                 (:strength (p/get-sentex b-r h))
+                 (not (:strength (p/get-sentex own h))))
+        (p/unmark-premise! b-r h)
+        (jtms/suspend-premise tms h)))
+    (let [touched (into (set (jtms/touched tms)) (concat @moved
+                                                         (map first own-sxs)
+                                                         @(:sx-tombstoned rs)))
+          released (settle/rechain-owed base @(reasoning/recheck base))]
+      (special/reconcile-belief-change base touched)
+      (tax/restore-depths (reasoning/taxonomy base))
+      (settle/settle base)
+      (let [seed-list (cond-> (vec @seeds)
+                        (seq @rederive) (into (special/rederive-descended base @rederive)))
+            seed-list (into seed-list @moved)]
+        (when (seq released) (settle/rechain-exception-rules base released))
+        (when (seq seed-list)
+          (binding [chain/*report-no-placement?* false] (settle/rechain-seeds base seed-list)))
+        (settle/settle base)))
+    (ostore/rebase! rs (fn []
+                         (when fork (okv/clear-raw-keeping-olds! fork))
+                         nil))
+    (doseq [[f h] aliases] (ostore/add-alias! rs f h))
+    {:sentexes (count @moved)
+     :justifications (count own-jds)
+     :overrides @overrides
+     :retracted @retracted}))
+
+(defn merge!
+  "Move fork `kb`'s own records into `base` at the handles they hold, apply the fork's
+  retractions, releases and overrides to `base`, derive again in `base`, and empty the
+  fork's own half so it keeps following its base.  Returns a summary map.  Runs under the
+  fork's rebase write side, releasing and reacquiring the thread's read holds when the
+  caller already holds the read side."
+  [kb base]
+  (let [^java.util.concurrent.locks.ReentrantReadWriteLock l
+        (some-> (:records kb) :rebase-lock)
+        holds (when l (.getReadHoldCount l))]
+    (cond
+      (nil? l) (merge-locked! kb base)
+      (pos? (long holds))
+      (let [rl (.readLock l)]
+        (dotimes [_ holds] (.unlock rl))
+        (try (ostore/excluding-readers (:records kb) #(merge-locked! kb base))
+             (finally (dotimes [_ holds] (.lock rl)))))
+      :else (ostore/excluding-readers (:records kb) #(merge-locked! kb base)))))
+
+(defn- install-follower!
+  "Attach `kb`'s follower to the base record store it mounted over, and give it the
+  function that applies its queued deltas."
+  [kb]
+  (when-let [f (follow/follower-of kb)]
+    (follow/install! f kb apply-deltas!)
+    (follow/set-old-index! f (mount/kv-backend-of (:index kb)))
+    (follow/clear-old! f)
+    (follow/set-old-needed! f (constantly true))
+    (when-let [base-rec (:base (:records kb))]
+      (follow/register! base-rec f)))
+  kb)
 
 (defn follow-base!
   "Bring the index of `kb`, a durable fork, to the base its mount accepted.  Apply the step
@@ -627,24 +1345,5 @@
             (ostore/begin-follow! rs {:ops (follow-ops kb arrivals)})
             (apply!)))
         (when (and (:durable? rs) (not (ostore/names-complete? rs)))
-          (record-all-named! kb))))))
-
-(defn firings-owed
-  "The base handles whose rule firings the fork `kb` owes (`fire-arrivals!`), or nil."
-  [kb]
-  (when (fork? kb) (seq (ostore/firings-owed (:records kb)))))
-
-(defn fire-arrivals!
-  "Run in the fork `kb` what an assert of each base record `hs` names would run past its
-  store and index: a rule's and an `exceptWhen`'s re-check postings, each sentence's
-  re-check triggers, then a chaining run from the believed ones and a settle.  Drops the
-  owed firings."
-  [kb hs]
-  (let [rs (:records kb)]
-    (doseq [h hs :let [sx (p/get-sentex rs h)] :when sx]
-      (cond (rules/rule? sx)                     (special/index-rule-sentex kb h sx)
-            (sx/exceptWhen-meta? (:sentence sx)) (special/index-exceptWhen-meta kb sx))
-      (special/recheck-on-sentence kb (sx/sentence-of sx)))
-    (settle/rechain-seeds kb hs)
-    (settle/settle kb)
-    (ostore/firings-done! rs)))
+          (record-all-named! kb)))))
+  (install-follower! kb))

@@ -174,6 +174,13 @@
   [conn context]
   (call conn :all-functional-at-instant-violations [context]))
 
+(defn ^:daemon-op all-membership-fluent-violations
+  "Audit every binary fluent function with a membership fluent filler believed in
+  `context`, and return `{f #{violation…} …}` — a function that clashes nowhere is
+  omitted, so an empty map is a clean sweep."
+  [conn context]
+  (call conn :all-membership-fluent-violations [context]))
+
 (defn ^:daemon-op all-specified-violations
   "Audit every binary `predAllSpecified` and `predSpecifiedAll` declaration visible in
   `context`, each stored one in every known reader seeing its GAF and an ordinary defining
@@ -662,6 +669,13 @@
   ([conn t] (call conn :max-specs [t]))
   ([conn t context] (call conn :max-specs [t context])))
 
+(defn ^:daemon-op membership-fluent-violations
+  "The moments in `context` at which one subject holds two types a declaration separates,
+  carried as membership fluents `(f subject type)` of the binary fluent function `f`, as a
+  set of maps `{:function f :subject s :instant t :types #{a b} :kind k}`."
+  [conn f context]
+  (call conn :membership-fluent-violations [f context]))
+
 (defn ^:daemon-op metatype-members
   "The member types of disjoint metatype `m` — the set whose every pair `disjoint?` holds
   of, closed under genl."
@@ -804,14 +818,14 @@
 
 (defn ^:daemon-op relation-arity
   "The exact number of places that binds `term`, its own or one inherited through `genl`,
-  or nil when no exact length binds it (a `variable_arity` relation, or none stored)."
+  or nil when no exact length binds it (an `unbounded_arity` relation, or none stored)."
   [conn term]
   (call conn :relation-arity [term]))
 
 (defn ^:daemon-op relation?
   "Is `term` a relation of two or more places by what the KB stores of it, visible from
   `context` (default `?ctx`, every context): an `(arity P n)` declaration or exact-arity
-  class membership of two or more, or a `variable_arity` membership, or, where none of
+  class membership of two or more, or an `unbounded_arity` membership, or, where none of
   these answers, a length of two or more inherited through `genl`."
   ([conn term] (call conn :relation? [term]))
   ([conn term context] (call conn :relation? [term context])))

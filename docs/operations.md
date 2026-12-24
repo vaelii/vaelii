@@ -731,10 +731,11 @@ VAELII_API_TOKEN=… lein serve 4200 /var/lib/vaelii --listen 0.0.0.0   # off-ma
   (`:complete`, `:truncated`, or `:incomplete` when a transitive goal with both ends open
   answered its extent) and the run's counters, under the same depth ceiling as
   `:query` ([api.md](api.md)).
-- **Six reads are served beside a read on the wire that answers the same kind of
+- **Eight reads are served beside a read on the wire that answers the same kind of
   question**: `:find-sentexes-all` beside `:find-sentexes`,
   `:subsumption-status` and `:subsumption-statuses` beside `:genl?` and `:disjoint?`,
-  `:functional-at-instant-violations` and `:all-functional-at-instant-violations` beside
+  `:functional-at-instant-violations`, `:all-functional-at-instant-violations`,
+  `:membership-fluent-violations` and `:all-membership-fluent-violations` beside
   the `predAllSpecified` pair `:specified-violations` and `:all-specified-violations`,
   and `:last-program`, the question the edge solver was last asked, beside `:conflicts`.
 - **Export runs on the daemon's host** (`:export`), and only under `VAELII_REQUEST_PATHS`
@@ -784,8 +785,9 @@ VAELII_API_TOKEN=… lein serve 4200 /var/lib/vaelii --listen 0.0.0.0   # off-ma
   | `close!` | 2 | It ends the process's ownership of the store; the socket that asked would be answering from a KB that no longer has one |
   | `seal` | 2 | It writes the images of an operation log `open-kb`'s `:oplog?` attached, and the daemon opens without one; the cadence of seals is the opener's |
   | `write-hazards`, `store-state`, `rebuild-progress` | 2 | Each reads the state that opening the store left. The daemon opens with `open-kb`'s default, `{:recover? :trust}`, so each answers the same value for the whole of its service, and the repair each one names (`recover`, `reindex`, a reload) is a row above. A write into an unrecovered KB is refused `:unrecovered-kb` over the wire as in process |
-  | `add-prover`, `add-evaluatable`, `add-reasoner`, `set-solver` | 1, 2 | The prover registry and the edge solver are held in the process's memory. `add-prover` and `add-evaluatable` take a function, and `add-reasoner` and `set-solver` answer the KB value. The daemon registers the reasoners its store records when it opens ([storage.md](storage.md#the-reasoner-set)) |
+  | `add-prover`, `remove-prover`, `registered-provers`, `add-evaluatable`, `add-reasoner`, `set-solver` | 1, 2 | The prover registry and the edge solver are held in the process's memory. `add-prover` and `add-evaluatable` take a function, `remove-prover` takes a prover value, `registered-provers` answers prover values, and `add-reasoner` and `set-solver` answer the KB value. The daemon registers the reasoners its store records when it opens ([storage.md](storage.md#the-reasoner-set)) |
   | `fork` | 1 | It answers a KB value |
+  | `merge!` | 2 | It moves a fork's writes into the base KB the fork was taken from, which is not the KB a daemon serves; it empties the fork's own half and derives again in the base under no request's lock |
   | `with-deferred-settle` | 1 | It is a macro over a body of forms, and `:assert-many` is the batch a request sends |
   | `watch`, `unwatch`, `watchers` | 1 | `watch` takes a callback. The feed crosses as a subscription with a cursor, `serve/feed-ops` (above) |
   | `load-text!`, `load-foreign!` | 1 | Each reads a path, which over a wire names a file on the daemon's disk while reading like one on the caller's (the export bullet above). Text goes over the CLI |
@@ -1604,7 +1606,7 @@ CI sets these too; nothing in a deployment does.
 | `VAELII_FULL_KB_WORK` | `scripts/test-full-kb.sh:0+` | a directory on the same volume as KB-DIR | `testbench/full-kb` | Where `lein test-full-kb` puts each run's clone of KB-DIR, deleted after the run. Outside `target/`, so a `lein clean` during a run does not delete the KB the test JVM has open. KB-DIR itself is what the run upgrades. The clone is an APFS clone, so another volume turns it into a full copy. The script's `VAELII_HEAP` default is `44g`. |
 | `VAELII_TEST_LOG_LEVEL` | `project.clj:130+` | `error` `warn` `info` `debug` `trace`; blank is unset | `error` | The floor the `:test` profile installs the engine's logging at, through `set-log-level` itself. |
 | `VAELII_TEST_NS_COUNTS` | `project.clj:150+` | the boolean vocabulary | `false` | Prints one `NSCOUNT <namespace> <assertions>` line per test namespace. Two runs diffed name the namespace whose count moved, which is what `test-backends.sh`'s assertion-count check cannot say on its own. |
-| `VAELII_TEST_VERDICTS` | `project.clj:150+` | the boolean vocabulary | `false` | Prints one `TESTVERDICT <ns/name> pass\|fail` line per test var. `lein test-red` sets it and fails on a `^:red` test that passes. |
+| `VAELII_TEST_VERDICTS` | `project.clj:150+` | the boolean vocabulary | `false` | Prints one `TESTVERDICT <ns/name> <outcome> <ms>` line per test var, the outcome `pass`, `fail`, `error` or `skip`, and one `TESTVERDICT-END <namespaces>` line once the run is over. `lein test-red` sets it and fails on a `^:red` test that passes. The `memory` and `disk-log` CI shards set it, and test.yml's `history` job records the lines. |
 | `VAELII_TEST_NS_REPEAT` | `project.clj:150+` | a whole number from 1 to 100 | `1` | Runs each test namespace that many times in a row in the one JVM. CI's `weights` rerun sets it to 3 (`scripts/lib/ns-timings.sh`). |
 | `VAELII_SETTLE_HOUR` | `test/vaelii/settle_hour_test.clj:0+` | `1` or unset | unset (the settle test prints that it skipped) | Runs `settle-of-the-full-kb-within-an-hour`, the `^:full-kb` test that opens `VAELII_FULL_KB_DIR` without belief, settles it with `settle-record-edits!`, prints each phase's minutes and fails past 60. Opt-in beyond the selector because `full_kb_test` opens the same clone with belief and two full-size KBs do not fit one heap: `VAELII_SETTLE_HOUR=1 lein test-full-kb <store> :only vaelii.settle-hour-test`. A postgres store is refused. |
 | `VAELII_SETTLE_REMOVE` | `test/vaelii/settle_hour_test.clj:0+` | a count | `0` | How many stored premises the settle test removes through `edit-records!` before it settles, so the sweep has seeds. |
@@ -1635,7 +1637,7 @@ CI sets these too; nothing in a deployment does.
 | `SUITE_PROGRESS` | `scripts/lib/suite-marks.sh:40+` | `marks` `lines` `auto` | `auto` | How `lein test-backends`, `test-sweeps`, `test-shuffle`, `test-red`, `test-multi-jvm` and `test-fuzz` report a namespace as it finishes: `marks` is one row per run that a terminal repaints (a bar, the run's clock, the namespace running and the count failing), `lines` is one named, counted and timed line each — what a log, a pipe or CI gets, since cursor motion in a file is noise. `auto` reads the terminal. **Not frozen.** |
 | `TEST_MATRIX_OUT` | `scripts/test-matrix.sh:50+` | a directory | `logs/test-matrix/run-<pid>` | Where `lein test-matrix` writes one log per configuration, plus `summary.tsv`; per-run, with `latest` pointing at the newest. Under `logs/` (gitignored), not `target/`, so a concurrent `lein clean` cannot delete a live run; old run dirs are pruned to the last `MATRIX_KEEP_RUNS` (20), sparing any touched in the last 24h. **Not frozen.** |
 | `MATRIX_JOBS` | `scripts/test-matrix.sh:50+` | a whole number | cores outside the Efficiency tier − 2, on Apple Silicon at most 3/4 of all cores, less the vaelii JVMs already running (`scripts/lib/slots.sh`) | How many of the fourteen configurations run at once. One run takes about 4/3 cores, so more slots than the cores hold buys nothing and costs a JVM each. Unset, the running matrix re-reads that rule with its own JVMs left out, each time a configuration ends and every `MATRIX_SLOTS_EVERY` seconds. `lein test-matrix --set-jobs <n>` sets the running matrix's count and stops that re-read; its scheduler re-reads the set count every pass. Either way a raise launches more at once, and a lower launches nothing new until fewer are running. **Not frozen.** |
-| `MATRIX_OWED_MAX` | `scripts/test-matrix.sh:50+` | a whole number; `0` disables | `4` | The most configurations `lein test-matrix --owed` starts: the ones a changed file names itself first, then the ones a group word brought in, each half in the (shuffled) launch order; the rest are on the `not run:` line. A queued owed run is capped the same way. **Not frozen.** |
+| `MATRIX_OWED_MAX` | `scripts/test-matrix.sh:50+` | a whole number; `0` disables | `0` | The most configurations `lein test-matrix --owed` starts; `0` starts every owed configuration. A whole number caps the run at that count: the ones a changed file names itself first, then the ones a group word brought in, each half in the (shuffled) launch order; the rest are on the `not run:` line. A queued owed run is capped the same way. **Not frozen.** |
 | `MATRIX_RED_COOLDOWN` | `scripts/lib/slots.sh:200+` | seconds; `0` disables | `1800` | How long after a red `lein test-matrix` run no matrix starts or queues. The refusal (exit 75) names the red run's directory, its failing tests per configuration with a one-test re-run command each, who requested it, and the queued requests it dropped; the red run drops the queue, and a green run lifts the cooldown. A red run whose HEAD moved, or whose `src/` or `test/` went dirty, starts no cooldown and drops no queue; an `--owed` one queues itself again. **Not frozen.** |
 | `MATRIX_YIELD` | `scripts/test-matrix.sh:50+` | `0` disables | `1` | Whether a running `lein test-matrix --owed` ends at its first configuration verdict when a request is queued behind it. On a green verdict it stops the configurations still running, queues its own baseline and exits 75, and the next matrix runs every queued baseline's owed set at the primary's HEAD; on a red one it halts as a red run. A configuration a yield leaves without a verdict runs first in the next owed run that owes it, and that run does not yield before the configuration has a verdict. A run named by group or configuration never yields. **Not frozen.** |
 | `TEST_MATRIX_SEED` | `scripts/test-matrix.sh:50+` | a whole number | a fresh one per run | The seed the launch order is shuffled with. `lein test-matrix` shuffles by default, so a run stopped early — by `--fail-fast`, by ^C, by the box — has covered a random subset of the configurations rather than the same prefix every time; the seed is printed with the header and again with the verdict, and giving it back runs that order again. `--ordered` ignores it and schedules the longest configuration first instead, which is ~1 minute faster over the routine configuration set. **Not frozen.** |
@@ -1650,6 +1652,20 @@ pattern, and `${GATE_JOBS}` is indistinguishable from every local variable the s
 has. A few names outside the net, named as such, is a better trade than a test that
 parses shell. The scripts also honour `NO_COLOR`, `CI` and `TERM` — conventions, read as
 inputs to the colour decision and not knobs of this project's.
+
+**How the count and verdict lines tally.** An `NSCOUNT` line reads `clojure.test`'s
+counter as it stands at the namespace's end, never diffed against the namespace before.
+Leiningen rebinds `*report-counters*` per namespace, so the counter already holds that
+namespace's own tally. A diff of two unrelated refs gives alternating positives and
+negatives that pair off to nothing. A `TESTVERDICT` line tallies from the counters its
+var began under to the next var's begin or its namespace's end. So an `:each` fixture's
+failure after the body counts against that test, while its time stops at
+`:end-test-var`. A test can call another test var as a function, as a `deftest` var's
+value runs it, which opens a frame inside its own. The inner var prints its line at its
+own `:end-test-var`, and the outer one keeps its time and its later assertions. The
+inner var's assertions count toward the outer one too, since the outer test made them.
+`skip!` marks only a var a verdict reporter has open, so a run without the reporter
+marks nothing.
 
 ### Bench
 

@@ -945,8 +945,8 @@
     :var :cache    the var holding it; the `register-cache` id it is also registered under
     :bound         its bound as a phrase, where `:cache` gives none
     :value         `(fn [kb])` -> its current value, where `:at` does not reach it
-    :covered-by    `{:perf [check …] :perf-ab [probe …]}` that fail when a recompute at the
-                   read replaces the row; the `derived` check requires it of the files it lists
+    :covered-by    `{:perf [check …] :perf-ab [probe …]}` that fail when a recompute at the read replaces the row;
+                   the `derived` check requires it of every row outside the check's frozen list
     :live          `(fn [kb])` -> how many entries are current, for a row whose retired entries
                    stay held until a read; `start-tally!` counts a retirement as a fall in it
     :note          one line"

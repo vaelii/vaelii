@@ -1160,6 +1160,49 @@
             (is (some #(= (subvec in-order 0 1) (shown %)) partials)
                 "a budget exhausted between the two terms keeps the first finding")))))))
 
+;; ---- unstated-unbounded-kind ------------------------------------------------
+
+(def ^:private unbounded-kind-only
+  "The unstated-unbounded-kind pass alone, so a fixture's bare declarations report
+  nothing else beside the finding under test."
+  {:categories #{:unstated-unbounded-kind}})
+
+(tu/deftest-kb an-unbounded-relation-of-a-kind-without-its-kind-class-is-flagged
+  ;; core.txt states unbounded_arity_predicate and unbounded_arity_function as inert
+  ;; intersections, so the pass reports the kind class such a relation lacks, and the
+  ;; report concludes nothing.
+  (tu/with-terms [tallyOf TallyFn countedOf]
+    (doseq [s [(list 'unbounded_arity tallyOf) (list 'predicate tallyOf)
+               (list 'unbounded_arity TallyFn) (list 'function TallyFn)
+               (list 'unbounded_arity_predicate countedOf)]]
+      (v/assert kb s 'CxUniverse))
+    (let [before (state-snapshot kb)
+          report (v/kb-integrity kb #{tallyOf TallyFn countedOf} 'CxUniverse unbounded-kind-only)]
+      (is (= :gap (:status report)))
+      (is (= (sort-by (comp nm/print-key :term)
+                      [{:term tallyOf :kind 'predicate :class 'unbounded_arity_predicate}
+                       {:term TallyFn :kind 'function :class 'unbounded_arity_function}])
+             (:unstated-unbounded-kind report))
+          "one finding per relation whose kind class is not stated")
+      (is (= before (state-snapshot kb)) "the pass flags and never derives")
+      (is (not (v/isa? kb tallyOf 'unbounded_arity_predicate)))
+      (is (not (v/isa? kb TallyFn 'unbounded_arity_function))))
+    (v/assert kb (list 'unbounded_arity_predicate tallyOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_function TallyFn) 'CxUniverse)
+    (is (= :audited (:status (v/kb-integrity kb #{tallyOf TallyFn countedOf} 'CxUniverse
+                                             unbounded-kind-only)))
+        "and none once each kind class is stated")))
+
+(tu/deftest-kb a-relation-of-no-kind-a-fixed-relation-and-an-associative-function-are-not-flagged
+  (tu/with-terms [chainRel pairOf SpliceFn]
+    (doseq [s [(list 'unbounded_arity chainRel)
+               (list 'predicate pairOf) (list 'arity pairOf 2)
+               (list 'associative SpliceFn)]]
+      (v/assert kb s 'CxUniverse))
+    (is (= :audited (:status (v/kb-integrity kb #{chainRel pairOf SpliceFn} 'CxUniverse
+                                             unbounded-kind-only)))
+        "associative is below unbounded_arity_function, so its kind class is concluded")))
+
 ;; ---- orthogonal-over-separation ---------------------------------------------
 
 (defn- shown-orthogonals
@@ -1591,7 +1634,7 @@
   (tu/with-terms [bareRel herdRel loose_kind]
     (v/assert kb (list 'binary_predicate bareRel) 'CxUniverse)
     (v/assert kb (list 'arg bareRel 1 'thing) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdRel) 'CxUniverse)
     (v/assert kb (list 'arityMin herdRel 2) 'CxUniverse)
     (v/assert kb (list 'arg herdRel 1 'thing) 'CxUniverse)
     (v/assert kb (list 'unary_predicate loose_kind) 'CxUniverse)
@@ -1600,8 +1643,20 @@
       (is (= :gap (:status report)))
       (is (= #{[bareRel [2]] [herdRel [2 :rest]] [loose_kind [1]]}
              (set (shown-missing report)))
-          "each untyped position, and a variable-arity tail no rest form covers")
+          "each untyped position, and an unbounded-arity tail no rest form covers")
       (is (= before (state-snapshot kb)) "the audit declares nothing"))))
+
+(tu/deftest-kb an-unbounded-predicate-without-its-kind-class-is-censused-for-missing-args
+  ;; The intersection of unbounded_arity and predicate is inert, so the census reads an
+  ;; unbounded_arity predicate whose kind class is not stated as well.
+  (tu/with-terms [flockRel]
+    (v/assert kb (list 'unbounded_arity flockRel) 'CxUniverse)
+    (v/assert kb (list 'predicate flockRel) 'CxUniverse)
+    (v/assert kb (list 'arityMin flockRel 2) 'CxUniverse)
+    (v/assert kb (list 'arg flockRel 1 'thing) 'CxUniverse)
+    (is (= [[flockRel [2 :rest]]]
+           (filter (comp #{flockRel} first)
+                   (shown-missing (v/kb-integrity kb #{} 'CxUniverse {:categories #{:missing-arg}})))))))
 
 (tu/deftest-kb a-position-typed-by-any-declaration-form-is-not-reported
   (tu/with-terms [typedRel subRel herdRel placed_kind]
@@ -1610,7 +1665,7 @@
     (v/assert kb (list 'genlArg typedRel 2 'thing) 'CxUniverse)
     (v/assert kb (list 'binary_predicate subRel) 'CxUniverse)
     (v/assert kb (list 'genl subRel typedRel) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdRel) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdRel) 'CxUniverse)
     (v/assert kb (list 'arityMin herdRel 2) 'CxUniverse)
     (v/assert kb (list 'arg herdRel 1 'thing) 'CxUniverse)
     (v/assert kb (list 'argAndRest herdRel 2 'thing) 'CxUniverse)
@@ -1863,7 +1918,7 @@
   (tu/with-terms [bird_kind warm_blooded_kind fatherX parentX variadicX]
     (v/assert kb (list 'binary_predicate fatherX) 'CxUniverse)
     (v/assert kb (list 'binary_predicate parentX) 'CxUniverse)
-    (v/assert kb (list 'variable_arity variadicX) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity variadicX) 'CxUniverse)
     (v/assert kb (list 'set/forwardRule (list 'implies (list bird_kind '?x)
                                               (list warm_blooded_kind '?x)))
               'CxUniverse)
@@ -1871,7 +1926,7 @@
     (v/assert kb (list 'implies (list variadicX '?x '?y) (list parentX '?x '?y)) 'CxUniverse)
     (is (= #{(list 'genl bird_kind warm_blooded_kind) (list 'genl fatherX parentX)}
            (set (map #(nth % 2) (rule-macros kb))))
-        "a genl edge holds at every arity, so a variable-arity predicate is not reported")))
+        "a genl edge holds at every arity, so an unbounded-arity predicate is not reported")))
 
 (defn- intersection-of
   "An `(intersection C . types)` declaration as `[C #{types}]`, since the sweep may name
@@ -2165,7 +2220,7 @@
 (tu/deftest-kb arg-near-miss-rules-are-not-reported
   (tu/with-terms [temporalIndexArg time_indexed_relation temporalIndexArgVar other_kind Bob]
     (v/assert kb (list 'binary_predicate temporalIndexArg) 'CxUniverse)
-    (v/assert kb (list 'variable_arity temporalIndexArgVar) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity temporalIndexArgVar) 'CxUniverse)
     (doseq [r [;; a constant in another argument position
                (list 'implies (list temporalIndexArg '?relation Bob)
                      (list time_indexed_relation '?relation))
@@ -2176,7 +2231,7 @@
                (list 'implies (list 'and (list temporalIndexArg '?relation '?position)
                                     (list other_kind '?relation))
                      (list time_indexed_relation '?relation))
-               ;; a variable-arity P
+               ;; an unbounded-arity P
                (list 'implies (list temporalIndexArgVar '?relation '?position)
                      (list time_indexed_relation '?relation))]]
       (v/assert kb r 'CxUniverse))
@@ -2295,14 +2350,14 @@
     (v/assert kb (list 'binary_predicate linksX) 'CxUniverse)
     (v/assert kb (list 'binary_predicate relatesX) 'CxUniverse)
     (v/assert kb (list 'genl linksX relatesX) 'CxUniverse)
-    (v/assert kb (list 'variable_arity listsX) 'CxUniverse)
-    (v/assert kb (list 'variable_arity gathersX) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity listsX) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity gathersX) 'CxUniverse)
     (v/assert kb (list 'genl listsX gathersX) 'CxUniverse)
     (v/assert kb (list 'arity arityX 3) 'CxUniverse)
     (v/assert kb (list 'arity aritiesX 3) 'CxUniverse)
     (v/assert kb (list 'genl arityX aritiesX) 'CxUniverse)
     (is (= [] (undeclared kb))
-        "a unary_predicate, a binary_predicate, a variable_arity and an (arity P n)
+        "a unary_predicate, a binary_predicate, an unbounded_arity and an (arity P n)
          declaration each state an arity")))
 
 (tu/deftest-kb undeclared-arity-reads-the-edges-a-context-sees-and-an-arity-stated-anywhere
@@ -2313,10 +2368,10 @@
     (v/assert kb (list 'unary_predicate placed_kind) CxHidden)
     (v/assert kb (list 'genl hidden_kind loose_kind) CxHidden)
     (v/assert kb (list 'genl chainOf relatedTo) 'CxUniverse)
-    (v/assert kb (list 'variable_arity chainOf) CxHidden)
-    (v/assert kb (list 'variable_arity relatedTo) CxHidden)
+    (v/assert kb (list 'unbounded_arity chainOf) CxHidden)
+    (v/assert kb (list 'unbounded_arity relatedTo) CxHidden)
     (is (= [] (undeclared kb))
-        "an arity or a variable_arity stated below declares the node at CxUniverse, which sees no hidden_kind edge")
+        "an arity or an unbounded_arity stated below declares the node at CxUniverse, which sees no hidden_kind edge")
     (is (= (sort-by nm/print-key [hidden_kind loose_kind]) (undeclared kb CxHidden)))))
 
 (tu/deftest-kb undeclared-arity-findings-truncate-under-every-bound
@@ -2349,7 +2404,7 @@
 (tu/deftest-kb a-unary-predicate-under-an-unbounded-one-is-not-a-mismatch
   (tu/with-terms [placed_kind chainOf]
     (v/assert kb (list 'unary_predicate placed_kind) 'CxUniverse)
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
     (v/assert kb (list 'genl placed_kind chainOf) 'CxUniverse)
     (is (= [] (mismatched kb))
         "every length placed_kind admits, chainOf admits")))
@@ -2357,7 +2412,7 @@
 (tu/deftest-kb an-unbounded-predicate-under-a-unary-one-is-a-mismatch
   (tu/with-terms [placed_kind chainOf]
     (v/assert kb (list 'unary_predicate placed_kind) 'CxUniverse)
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
     (v/assert kb (list 'genl chainOf placed_kind) 'CxUniverse)
     (let [before (state-snapshot kb)
           report (v/kb-integrity kb #{} 'CxUniverse {:categories #{:genl-arity-mismatch}})]
@@ -2382,7 +2437,7 @@
 (tu/deftest-kb floors-mismatch-when-the-spec-admits-a-shorter-length
   (tu/with-terms [listsX gathersX joinsX meetsX]
     (doseq [[p m] [[listsX 2] [gathersX 3] [joinsX 3] [meetsX 2]]]
-      (v/assert kb (list 'variable_arity p) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity p) 'CxUniverse)
       (v/assert kb (list 'arityMin p m) 'CxUniverse))
     (v/assert kb (list 'genl listsX gathersX) 'CxUniverse)
     (v/assert kb (list 'genl joinsX meetsX) 'CxUniverse)
@@ -2403,8 +2458,8 @@
   (tu/with-terms [one_kind two_kind chainOf linksOf]
     (v/assert kb (list 'unary_predicate one_kind) 'CxUniverse)
     (v/assert kb (list 'unary_predicate two_kind) 'CxUniverse)
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
-    (v/assert kb (list 'variable_arity linksOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity linksOf) 'CxUniverse)
     (v/assert kb (list 'genl chainOf one_kind) 'CxUniverse)
     (v/assert kb (list 'genl linksOf two_kind) 'CxUniverse)
     (let [run      #(v/kb-integrity kb #{} 'CxUniverse
@@ -2559,6 +2614,26 @@
     (let [terms (into #{} (filter symbol?) (reads/stored-terms-global (:index kb)))]
       (is (= :audited (:status (v/kb-integrity kb terms 'CxUniverse
                                                {:categories #{:undeclared-term}})))))))
+
+(tu/deftest-kb a-reified-context-constant-is-declared-by-its-namespace
+  (tu/with-cleared-kb [kb core-kb]
+    (tu/with-terms [CxStory owner_kind Ann Dover ownsX]
+      (v/assert kb (list 'unary_predicate owner_kind) 'CxUniverse)
+      (let [slot   (list 'CxTimeFn CxStory (list 'YearFn 2000))
+            h      (v/assert kb (list owner_kind Ann) slot)
+            k      (:context (v/sentex kb h))
+            terms  (into #{} (filter symbol?) (reads/stored-terms-global (:index kb)))
+            report (v/kb-integrity kb terms 'CxUniverse {:categories #{:undeclared-term}})]
+        (is (= "cx" (namespace k)) "the context application reifies to a cx/ constant")
+        (is (contains? terms k))
+        (is (empty? (v/sentexes-matching kb (list 'context k) '?ctx))
+            "no membership is stored for the constant")
+        (is (= :audited (:status report))
+            (pr-str (:undeclared-term report)))
+        (v/assert kb (list 'binary_predicate ownsX) 'CxUniverse)
+        (v/assert kb (list ownsX Ann Dover) 'CxUniverse)
+        (is (= [{:term Dover}] (undeclared-terms kb #{Dover}))
+            "a used constant outside cx/ and nat/ with no stated membership is still reported")))))
 
 (tu/deftest-kb undeclared-term-work-is-linear-in-the-candidates-and-flat-in-the-genl-edges
   (tu/with-terms [top_kind a_kind b_kind c_kind d_kind]

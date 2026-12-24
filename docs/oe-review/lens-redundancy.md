@@ -12,7 +12,7 @@
 
 ### P06: look before you mint
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L49–52.
+Source: [`docs/oe-principles.md` § look before you mint](../oe-principles.md#look-before-you-mint).
 
 > *Search everywhere before minting a term*
 >
@@ -22,7 +22,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L49–52.
 
 ### P08: factor out commonalities
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
+Source: [`docs/oe-principles.md` § factor out commonalities](../oe-principles.md#factor-out-commonalities).
 
 > *Name recurring meta-type combinations once*
 >
@@ -34,7 +34,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L59–64.
 
 ### P09: reify a repeated join
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe-principles.md` L76–83; rule R17 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § reify a repeated join](../oe-principles.md#reify-a-repeated-join); rule R17 ([README.md](README.md#rules)).
 
 > *Reify a query of several literals that gets asked often*
 >
@@ -45,6 +45,12 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L66–69; vaelii develop `docs/oe
 > Repeated antecedent predicates are a review trigger, not a reason to reject a rule. A rule whose antecedent uses one predicate three times, or uses several predicates twice each, often joins a positive concept the KB has not named. Derive that concept with a defining rule of its own, and use the concept once in the rule. One predicate used twice is common, as in a transitivity rule, and is no trigger on its own.
 >
 > **Audit:** for every new or changed rule, count each predicate's uses in the antecedent, counted as **large rules are a smell** counts literals. For a predicate used three times, or for two or more predicates used twice each, name the positive concept the uses join and derive it, or state why the rule needs each use.
+>
+> A join repeated across rules is the same smell as one repeated inside a rule. A rule whose antecedent restates another rule's antecedent, or the body of a definition, copies a decision the KB already makes in one place. When the decision changes, every copy has to change with it. A copy nobody finds still gives an answer the KB no longer gives anywhere else. The fix names the concept the copied literals join and derives it once, or reads the existing rule that owns the decision. Where the engine cannot read that rule from the copy's position, the gap is an engine limitation to file as an issue. A forward join over a predicate concluded only backward is one such position. Keeping the copy is a workaround that weakens the ontology, so it needs an explicit decision (see **ontology over quirk**). A kept copy carries a comment naming the rule it restates and the issue that tracks the gap.
+>
+> **Audit (across rules):** for every new or changed rule whose antecedent restates another rule's antecedent or a definition's body, name the existing rule that owns the decision, or a case where the two should answer differently. Ask: "If we changed how this decision takes effect, how many rules would we have to edit?" More than one means the decision was copied. For every new domain-specific term, ask: "If I created a sibling of this term for another domain, how much would I have to duplicate?" Anything more than the sibling's own kind term and its own defining facts and rules needs a stated reason.
+>
+> **Example:** a rule concluded that a noticed defect had a cause on record at the time it was noticed. Its antecedent restated, literal for literal, the inertia test that concludes `holdsAt`: an initiating event before the noticing, and no terminating event that the KB does not place at or before that event or at or after the noticing. A change to how a terminating event takes effect would then need edits to both rules. The decision belongs to the inertia rules alone.
 
 Rule R17:
 
@@ -52,7 +58,7 @@ Rule R17:
 
 ### P16: DRY
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130.
+Source: [`docs/oe-principles.md` § DRY](../oe-principles.md#dry).
 
 > *One thing, one representation*
 >
@@ -64,11 +70,11 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L121–130.
 >
 > This is about vocabulary. Instance-level duplication can be fine for a good reason, e.g. two sources asserting the same fact, kept separately for provenance.
 >
-> DRY loses to **no silent side effects** when the two conflict: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
+> DRY loses to **no silent side effects** for `arg` and the declarations like `arg`: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
 
 ### P17: state it once
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
+Source: [`docs/oe-principles.md` § state it once](../oe-principles.md#state-it-once).
 
 > *Don't state what the KB already derives*
 >
@@ -80,15 +86,15 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L132–145.
 > - **Implementation:** the engine needs the fact stated, for example because it reads the fact directly and doesn't derive it, or because it must hold in a context that can't see the facts it follows from.
 > - **Documentation:** stating it makes the KB easier to read or browse, for example the parent edges an intersection implies.
 >
-> The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, with examples, and leaves the structure to the assertions.
+> The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, and leaves the examples to the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings) and the structure to the assertions.
 >
 > State it once loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where the predicate's `genl` edges derive them.
 >
-> **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
+> **Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or, for an arg constraint, keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
 
 ### P55: large rules are a smell
 
-Source: vaelii develop `docs/oe-principles.md` L85–93; rules R15 and R16 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § large rules are a smell](../oe-principles.md#large-rules-are-a-smell); rules R15 and R16 ([README.md](README.md#rules)).
 
 > *A rule with many antecedent literals or many terms is a review trigger*
 >
@@ -128,6 +134,8 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 8. For each metatype membership the diff states for a term, whether bare or wrapped in a strength marker such as `set/monotonic` or `set/default`, list every other metatype membership the diff states for that same term. Check whether a `genl` edge runs between the two stated metatypes. A `genl` edge from the narrower metatype to the broader one entails the membership in the broader metatype, so that membership is dropped. A strength marker changes how strongly a membership is held. A strength marker does not change which membership is stated, so wrapping one side of the pair does not excuse it from this check.
 9. For each new or changed rule, count each predicate's uses in the antecedent, with the literals inside `and`, `thereExists` and `unknown` counted. A predicate used three times, or two or more predicates used twice each, is a review trigger. Name the positive concept the uses join and the defining rule that derives it, or record the reason the rule needs each use (P09).
 10. For each new or changed rule, count its antecedent literals and its terms, with the literals and terms inside `and`, `thereExists` and `unknown` counted. A rule over N antecedent literals or M terms is a review trigger. Name the concepts its literals join and the defining rules that derive them, or record the reason the rule needs every literal. A rule with more than 5 antecedent literals or more than 20 terms is over the threshold (P55).
+11. For each new or changed rule, search the KB and the diff for another rule or definition whose antecedent the rule restates. A restatement has the same literals up to variable names, literals that decide the same thing in other words, or a known rule's body inlined. Name the rule that owns the decision, or a case where the two should answer differently. Ask how many rules would need editing if that decision changed. More than one is a finding (P09, across rules). A copy kept by an explicit decision passes when it carries a comment naming the rule it restates and the issue that tracks the engine gap.
+12. For each new domain-specific term whose rules or facts the diff adds, ask what a sibling term for another domain would have to duplicate. A sibling that would need more than its own kind term and its own defining facts and rules is a finding unless the diff states the reason for the duplication (P09, across rules).
 
 ## A finding contains
 
@@ -182,7 +190,7 @@ Flag:
 
 beside `(partition unary_predicate empty nonempty)`.
 
-Pass: a comment that says what membership in `empty` means, with an example, and leaves the partition to the assertion.
+Pass: a comment that says what membership in `empty` means, and leaves the example to an example line and the partition to the assertion.
 
 
 ### RD3: repeated antecedent predicates
@@ -234,3 +242,40 @@ Pass:
 ```
 
 Each rule states one concept. The type literals come out where the arguments' constraints already conclude the types.
+
+### RD5: a rule that restates another rule's antecedent
+
+Flag:
+
+```clojure
+(implies (and (spottedIn ?sighting ?pond)
+              (happens ?sighting ?seen)
+              (stockingOf ?pond ?stocked)
+              (happens ?release ?releasedAt)
+              (initiates ?release ?stocked ?releasedAt)
+              (instantBefore ?releasedAt ?seen)
+              (unknown (thereExists (?drain ?drainedAt)
+                         (and (happens ?drain ?drainedAt)
+                              (terminates ?drain ?stocked ?drainedAt)
+                              (unknown (equals ?drainedAt ?releasedAt))
+                              (unknown (instantBefore ?drainedAt ?releasedAt))
+                              (unknown (instantNotAfter ?drainedAt ?releasedAt))
+                              (unknown (equals ?drainedAt ?seen))
+                              (unknown (instantBefore ?seen ?drainedAt))
+                              (unknown (instantNotBefore ?drainedAt ?seen))))))
+         (sighting_in_stocked_pond ?sighting))
+```
+
+The antecedent from `(happens ?release …)` on restates the inertia test that concludes `holdsAt` (`CxChange.txt`). That test needs an initiating event before the instant. It also needs no terminating event that the KB does not place at or before the initiating event or at or after the instant. A change to how a terminating event takes effect would need edits to this rule and to the inertia rules.
+
+Pass:
+
+```clojure
+(implies (and (spottedIn ?sighting ?pond)
+              (happens ?sighting ?seen)
+              (stockingOf ?pond ?stocked)
+              (holdsAt ?stocked ?seen))
+         (sighting_in_stocked_pond ?sighting))
+```
+
+The rule reads `holdsAt`, so the inertia rules alone decide when a stocking holds. Where the rule must run forward and the engine concludes `holdsAt` only backward, the copy stays only on an explicit decision to keep it. The kept copy carries a comment naming the inertia rules it restates and the issue that tracks the engine limitation.

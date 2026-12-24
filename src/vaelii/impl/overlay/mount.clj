@@ -7,9 +7,9 @@
   A **base** is any pair of stores mounted read-only (`vaelii.impl.overlay.frozen`); a
   **fork** is a fresh writable pair composed over it.  Nothing is copied and nothing in
   the base is written, so any number of forks in **one JVM** share one base and each
-  evolves its own — the sharing needs no protocol between them, and equally offers no
-  coherence between them: a base that changes under a mounted fork is outside the
-  contract.
+  evolves its own.  A mounted fork follows the base's later writes: the base appends
+  handle deltas to the fork's queue, and the fork applies them before its next read or
+  write (docs/overlay.md).
 
   A durable base is one JVM's, not several.  Its directory takes the exclusive
   single-writer lock when it opens (`vaelii.impl.disk.lock`), and a fork's `:disk` base
@@ -119,7 +119,7 @@
 
   A stack of forks is not built (docs/overlay.md): the overlay is a two-store decorator,
   and stacking it would make every read walk one more layer per level while the id
-  watermark, the tombstone sets and the copy-on-write counters would each have to merge
+  watermark, the tombstone sets and the delta counters would each have to merge
   across all of them.  `open-kb` refuses an `:overlay` half that is itself declared
   `:overlay`, which catches the opts spelling; this catches the other road in — a live
   fork's stores handed straight to `open-kb` as `:base-stores`, which is exactly what

@@ -12,6 +12,10 @@
 # The harness prints `-` for a check with no bound.
 # and its report on stdout once every check has a verdict.
 #
+# Before the harness starts, `scripts/perf.sh`'s lock wait lands in the same stream
+# (`waiting — the perf lock is held · <time> so far` and a holder row, scripts/lib/slots.sh),
+# and the frame paints that instead of the harness rows until the harness prints its banner.
+#
 # The frame's estimate of the time left is the previous runs' seconds for each check not
 # finished (`PERF_TIMINGS`, written by `perf_timings_save`), over the worker count.  A
 # check no run has timed counts as the mean of this run's finished checks.
@@ -22,6 +26,7 @@
 PERF_TIMINGS=logs/perf/timings.tsv
 
 # perf_scan <log> prints the log's state as tab-separated records, one awk pass:
+#   L  held-age requester command             the perf lock's holder, while the run waits
 #   P  total jobs done fails retry-done retry-total eta-secs ok unmet noise baseline
 #   B  the harness banner's counts            `6 check(s), tolerance 1.00x, …`
 #   W  worker name seconds-running            one per worker holding a check
@@ -34,7 +39,14 @@ perf_scan() {
     FNR == NR && FILENAME != "-" && NF >= 2 { prior[$1] = $2; next }
     {
       n = split($0, f, " ")
-      if ($0 ~ /^vaelii performance checks — /) { banner = substr($0, index($0, "— ") + 4) }
+      if ($0 ~ /^vaelii performance checks — /) {
+        banner = substr($0, index($0, "— ") + 4); lwait = 0; lwho = ""
+      }
+      else if (f[1] == "waiting" && $0 ~ /perf lock is held/) { lwait = 1; lwho = "" }
+      else if (lwait && lwho == "" && f[1] ~ /^[0-9]/ && f[2] ~ /^[0-9]+$/) {
+        lage = f[1]; lwho = f[4]; lcmd = f[5]
+        for (i = 6; i <= n; i++) lcmd = lcmd " " f[i]
+      }
       else if (f[1] == "perf-plan") {
         total = f[2]; jobs = f[3]
         for (i = 4; i <= n; i++) plan[f[i]] = 1
@@ -68,6 +80,7 @@ perf_scan() {
       }
       if (!jobs) jobs = 1
       eta = (known || nsum >= 3) ? int(left / jobs) : -1
+      if (lwho != "") printf "L\t%s\t%s\t%s\n", lage, lwho, lcmd
       printf "P\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", total, jobs, done, fails, \
              rdone, rtotal, eta, ok, unmet, noise, base
       if (banner != "") printf "B\t%s\n", banner
@@ -125,9 +138,11 @@ PERF_TICK=0
 perf_frame() {
   local log="$1" t0="$2" ind="${3:-   }" total=0 jobs=1 done=0 fails=0 rdone=0 rtotal=0
   local eta=-1 ok=0 unmet=0 noise=0 base=0 namew bw sfx pct fill banner=""
+  local lage="" lwho="" lcmd=""
   local -a rec=() workers=() failing=() recent=()
   while IFS=$'\t' read -r -a rec; do
     case "${rec[0]:-}" in
+      L) lage=${rec[1]}; lwho=${rec[2]}; lcmd=${rec[3]} ;;
       P) total=${rec[1]}; jobs=${rec[2]}; done=${rec[3]}; fails=${rec[4]}; rdone=${rec[5]}
          rtotal=${rec[6]}; eta=${rec[7]}; ok=${rec[8]}; unmet=${rec[9]}; noise=${rec[10]}
          base=${rec[11]} ;;
@@ -141,7 +156,13 @@ perf_frame() {
   namew=$(( COLS - ${#ind} - 44 )); (( namew > 44 )) && namew=44; (( namew < 16 )) && namew=16
 
   if (( total == 0 )); then
-    ui_paint "$ind$U_ACC${UI_SPIN[PERF_TICK % 10]}$U_OFF ${U_MUTED}starting the harness · $(ui_dur $((SECONDS - t0)))$U_OFF"
+    if [[ -n "$lwho" ]]; then
+      ui_paint "$ind$U_ACC${UI_SPIN[PERF_TICK % 10]}$U_OFF ${U_WARN}waiting for the perf lock$U_OFF${U_MUTED} · $(ui_dur $((SECONDS - t0))) so far$U_OFF"
+      ui_paint "$ind  ${U_MUTED}held for $lage by${U_OFF} $U_INK$lcmd$U_OFF${U_MUTED} · $lwho$U_OFF"
+      ui_paint "$ind  ${U_MUTED}this run starts when the lock is released$U_OFF"
+    else
+      ui_paint "$ind$U_ACC${UI_SPIN[PERF_TICK % 10]}$U_OFF ${U_MUTED}starting the harness · $(ui_dur $((SECONDS - t0)))$U_OFF"
+    fi
     return 0
   fi
   [[ -n "$banner" ]] && ui_paint "$ind$(ui_nums "$banner")"
@@ -188,11 +209,14 @@ perf_frame() {
   ui_paint "$ind$(ui_nums "$ok ok · $fails over the bound · $unmet unmet · $noise noise · $base baseline")"
 }
 
-# perf_digest <log> prints the closing summary.  Each check over its bound or unmet shows
-# its claim and readings, and the five passing checks nearest their bound show as gauges.
-# The settle-hour table follows when the run printed one.  The full report stays in the log.
+# perf_digest <log> [<indent>] [failures] prints the closing summary.  Each check over its
+# bound or unmet shows its claim and readings, and the five passing checks nearest their
+# bound show as gauges.  The settle-hour table follows when the run printed one.  With
+# `failures` only the checks over their bound show, which is what a failed `lein gate`
+# perf stage prints.  The run's report lists every check in plan order, so a tail of the
+# log ends on whichever checks were planned last.  The full report stays in the log.
 perf_digest() {
-  local log="$1" ind="${2:-  }" st name ratio bound line tmp
+  local log="$1" ind="${2:-  }" mode="${3:-}" st name ratio bound line tmp
   tmp=$(mktemp -t vaelii-perf-digest.XXXXXX) || return 0
   # report blocks: `  <name>  <STATUS…>`, then four-space lines; the growth line carries
   # the ratio and the bound
@@ -210,13 +234,22 @@ perf_digest() {
     function body_esc(b) { gsub(/\n/, "\\n", b); return b }
     END { if (name != "") emit() }
   ' "$log" >"$tmp"
-  # over the bound, and unmet: the whole block
+  # over the bound, and unmet: the whole block.  `failures` leaves unmet out: an unmet
+  # check is over its bound and did not fail the run.
   while IFS=$'\t' read -r st name ratio bound line; do
-    case "$st" in FAIL|UNMET) ;; *) continue ;; esac
+    if [[ "$mode" == failures ]]; then
+      [[ "$st" == FAIL ]] || continue
+    else
+      case "$st" in FAIL|UNMET) ;; *) continue ;; esac
+    fi
     printf '%s%s  %s%s%s  %s\n' "$ind" "$(perf_mark "$(printf '%s' "$st" | tr '[:upper:]' '[:lower:]')")" \
       "$U_BOLD" "$(ui_pad "$(ui_clip "$name" 40)" 40)" "$U_OFF" "$(perf_gauge "$ratio" "$bound" 12)"
     printf '%b' "$line" | sed "s/^    /$ind    /"
   done <"$tmp"
+  if [[ "$mode" == failures ]]; then
+    command rm -f "$tmp"
+    return 0
+  fi
   # the five passing checks nearest their bound
   awk -F'\t' '$1 == "PASS" && $4 != "-" && $4 > 0 { printf "%.4f\t%s\t%s\t%s\n", $3 / $4, $2, $3, $4 }' \
       "$tmp" | sort -rn | head -5 >"$tmp.near"

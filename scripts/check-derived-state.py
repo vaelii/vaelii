@@ -20,12 +20,14 @@ check fails on two kinds of unregistered state:
     `:reads` do not reach M1 and whose namespace does not implement `IndexStore`, that
     `OUTSIDE_INDEX` does not name: such a row keeps a belief-free index outside the
     IndexStore (the same section);
-  - a row registered in a file of `COVERED_FILES` with no `:covered-by`, unless
-    `COVERAGE_OWED` names it, or a `:covered-by` naming a `lein perf` check
-    (`bench/vaelii/bench/perf.clj`) or a perf-ab probe (`bench/vaelii/bench/ab.clj`)
-    that does not exist: the check names the measurement that fails when the structure
-    is replaced by a recompute at its read (docs/caches.md, "The derived-state
-    register").
+  - a row with no `:covered-by`, unless `COVERAGE_OWED` names it, or a `:covered-by`
+    naming a `lein perf` check (`bench/vaelii/bench/perf.clj`) or a perf-ab probe
+    (`bench/vaelii/bench/ab.clj`) that does not exist: the check names the measurement
+    that fails when the structure is replaced by a recompute at its read (docs/caches.md,
+    "The derived-state register");
+  - an entry in `COVERAGE_OWED` naming a row that declares `:covered-by`, a row the
+    register does not declare, or a row not present at the freeze: the frozen list only
+    shrinks, so an addition fails.
 
 The keys inside a field that holds several rows' entries (`:taxonomy`,
 `:nogood-candidates`) are written from many namespaces under keys that
@@ -109,6 +111,9 @@ NOT_DERIVED: dict[tuple[str, str], str] = {
     ("observe.clj", "neighbour-hits"): "instrumentation: R7's process counters",
     ("observe.clj", "neighbour-misses"): "instrumentation: R7's process counters",
     ("observe.clj", "on-add"): "the store observer hooks R9 installs",
+    ("overlay/follow.clj", "registry"): "storage: the weak registry of mounted forks each base record store notifies",
+    ("overlay/follow.clj", "id-counter"): "a monotonic id counter for follower registry keys",
+    ("overlay/follow.clj", "token-counter"): "a monotonic token counter for retained old sentexes",
     ("observe.clj", "store-registry"): "storage: the change counts each open store's values share, held weakly",
     ("observe.clj", "on-remove"): "the store observer hooks R9 installs",
     ("profile.clj", "tally"): "instrumentation: the profiler",
@@ -133,12 +138,36 @@ OUTSIDE_INDEX: dict[str, str] = {
           "`VAELII_RETE=1` or `rete/track!`",
 }
 
-# The files whose rows must name the perf check or perf-ab probe that fails without them.
-COVERED_FILES: set[str] = {"decide/arity.clj"}
+# The rows the register declares at the freeze this list records.  `COVERAGE_OWED` names
+# only these, so an addition to it fails.
+ROWS_AT_COVERAGE_FREEZE: frozenset[str] = frozenset({
+    "S5", "S7", "T1", "T2", "T3", "T4", "T5", "T7", "T10", "T11", "T12", "T13",
+    "M1", "M2", "M3", "M4", "M5",
+    "J1", "J2", "J4", "J5", "J6",
+    "N1", "N2", "N3", "N5", "N6", "N7", "N8", "N9", "N10",
+    "X1", "X3", "X4", "X5", "D3",
+    "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9", "Q10", "Q11", "Q12",
+    "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13",
+    "R14",
+    "K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8", "K9", "K10", "K11", "K12", "K13",
+    "K14",
+})
 
-# `row id -> why it has no `:covered-by` yet`.  Same shrink-only rule as HOLDS_CONTENT: an
-# entry naming a row that declares `:covered-by`, or a row outside COVERED_FILES, fails.
-COVERAGE_OWED: dict[str, str] = {}
+# The frozen list: the rows present at the freeze that name no perf check or perf-ab
+# probe.  It may only shrink: a row leaves it when it gains `:covered-by` or is deleted,
+# and an entry not in `ROWS_AT_COVERAGE_FREEZE` fails as an addition.
+COVERAGE_OWED: frozenset[str] = frozenset({
+    "S5", "S7", "T1", "T2", "T3", "T4", "T5", "T7", "T10", "T11", "T13",
+    "M1", "M2", "M3", "M4", "M5",
+    "J1", "J2", "J4", "J5", "J6",
+    "N1", "N2", "N6", "N7", "N10",
+    "X1", "X3", "X4", "X5", "D3",
+    "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9", "Q10", "Q11", "Q12",
+    "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13",
+    "R14",
+    "K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8", "K9", "K10", "K11", "K12", "K13",
+    "K14",
+})
 
 # The row whose entries are the beliefs; a row reading it, directly or through other
 # rows, reads belief.
@@ -241,12 +270,10 @@ def covered_by(form: str) -> dict[str, list[str]] | None:
 
 
 def coverage_findings(rel: str, line: int, rid: str, form: str, checks: set[str],
-                      probes: set[str], owed: dict[str, str]) -> list[str]:
-    """The findings on row `rid`'s `:covered-by`, registered at `rel:line`: none outside
-    COVERED_FILES; one for a row with no `:covered-by` that `owed` does not name,
-    for an empty one, and for each name no check or probe carries."""
-    if rel not in COVERED_FILES:
-        return []
+                      probes: set[str], owed: frozenset[str]) -> list[str]:
+    """The findings on row `rid`'s `:covered-by`, registered at `rel:line`: one for a row
+    with no `:covered-by` that `owed` does not name, for an empty one, and for each name
+    no check or probe carries."""
     cov = covered_by(form)
     if cov is None:
         return [] if rid in owed else [
@@ -262,18 +289,47 @@ def coverage_findings(rel: str, line: int, rid: str, form: str, checks: set[str]
     return out
 
 
-# The coverage rule's own fixture: a row in a covered file with no `:covered-by` is found,
-# as is one naming a check that does not exist; a covered row, an owed row and a row in
-# another file are not.
+def frozen_list_findings(owed: frozenset[str], frozen: frozenset[str],
+                         rows: dict[str, tuple], covered: set[str]) -> list[str]:
+    """The findings on the frozen `COVERAGE_OWED` list: an entry naming a row outside
+    `frozen` (an addition), a row the register does not declare (deleted), or a row that
+    declares `:covered-by` (it leaves the list when it gains one)."""
+    out = []
+    for rid in sorted(owed):
+        if rid not in frozen:
+            out.append(f"COVERAGE_OWED names {rid}, which is not a row present at the "
+                       f"freeze: an addition to the frozen list fails")
+        elif rid not in rows:
+            out.append(f"COVERAGE_OWED names {rid}, which no row is: drop it from the list")
+        elif rid in covered:
+            out.append(f"{rows[rid][0]}: row {rid} declares `:covered-by` and "
+                       f"COVERAGE_OWED still names it")
+    return out
+
+
+# The coverage rule's own fixture.  A row with no `:covered-by` outside the frozen list
+# fails, in any file, as do an empty `:covered-by` and a name no check or probe carries.
+# A covered row and a frozen row pass.  The frozen list fails on an addition, a deleted
+# row and a row declaring `:covered-by`.
 COVERAGE_FIXTURE = [
     ("decide/arity.clj", "Z1", "(caches/register-derived {:id :Z1 :kind :cache})"),
     ("decide/arity.clj", "Z2", "(caches/register-derived {:id :Z2 "
                                ":covered-by {:perf [:ok-check] :perf-ab [:no-probe]}})"),
     ("decide/arity.clj", "Z3", "(caches/register-derived {:id :Z3 "
+                               ":covered-by {:perf [:no-check] :perf-ab [:ok-probe]}})"),
+    ("decide/arity.clj", "Z4", "(caches/register-derived {:id :Z4 :kind :cache})"),
+    ("decide/arity.clj", "Z5", "(caches/register-derived {:id :Z5 "
                                ":covered-by {:perf [:ok-check] :perf-ab [:ok-probe]}})"),
-    ("decide/arity.clj", "Z5", "(caches/register-derived {:id :Z5 :kind :cache})"),
-    ("decide/tuple.clj", "Z4", "(caches/register-derived {:id :Z4 :kind :cache})"),
+    ("decide/arity.clj", "Z6", "(caches/register-derived {:id :Z6 :covered-by {}})"),
+    ("decide/tuple.clj", "Z7", "(caches/register-derived {:id :Z7 "
+                               ":covered-by {:perf [:ok-check] :perf-ab [:ok-probe]}})"),
+    ("decide/tuple.clj", "Z8", "(caches/register-derived {:id :Z8 :kind :cache})"),
 ]
+COVERAGE_FROZEN = frozenset({"Z1", "Z2", "Z3", "Z4", "Z6", "Z7"})
+COVERAGE_ROWS = {"Z1": ("a:1",), "Z2": ("a:1",), "Z3": ("a:1",), "Z4": ("a:1",),
+                 "Z5": ("a:1",), "Z6": ("a:1",)}
+COVERAGE_OWED_FIXTURE = frozenset({"Z4", "Z5", "Z6", "Z7"})
+COVERAGE_COVERED = {"Z2", "Z3", "Z6"}
 
 
 def main() -> int:
@@ -283,12 +339,24 @@ def main() -> int:
     probes = set(re.findall(r"#'([\w-]+)", ab.group(1))) if ab else set()
     fixture = [f.split(": ")[1] for rel, rid, form in COVERAGE_FIXTURE
                for f in coverage_findings(rel, 1, rid, form, {"ok-check"}, {"ok-probe"},
-                                                 {"Z5": "owed"})]
+                                         frozenset({"Z4"}))]
     if fixture != ["row Z1 names no `:covered-by` perf check or perf-ab probe, and is not "
                    "in COVERAGE_OWED", "row Z2's `:covered-by` names `:no-probe`, no perf-ab "
-                   "probe"]:
+                   "probe", "row Z3's `:covered-by` names `:no-check`, no `lein perf` check",
+                   "row Z6's `:covered-by` names no check or probe",
+                   "row Z8 names no `:covered-by` perf check or perf-ab probe, and is not "
+                   "in COVERAGE_OWED"]:
         findings.append(f"scripts/check-derived-state.py: the coverage rule's own fixture "
                         f"no longer reads as it should: {fixture}")
+    list_fixture = frozen_list_findings(COVERAGE_OWED_FIXTURE, COVERAGE_FROZEN,
+                                        COVERAGE_ROWS, COVERAGE_COVERED)
+    if list_fixture != [
+            "COVERAGE_OWED names Z5, which is not a row present at the freeze: an addition "
+            "to the frozen list fails",
+            "a:1: row Z6 declares `:covered-by` and COVERAGE_OWED still names it",
+            "COVERAGE_OWED names Z7, which no row is: drop it from the list"]:
+        findings.append(f"scripts/check-derived-state.py: the frozen-list rule's own "
+                        f"fixture no longer reads as it should: {list_fixture}")
     covered_rows: set[str] = set()
     stateful: dict[tuple[str, str], str] = {}
     registered_vars: set[tuple[str, str]] = set()
@@ -319,11 +387,8 @@ def main() -> int:
                              index_store)
                 findings.extend(coverage_findings(rel, line, rid, form, checks, probes,
                                                   COVERAGE_OWED))
-                if rel in COVERED_FILES:
+                if covered_by(form) is not None:
                     covered_rows.add(rid)
-                    if covered_by(form) is not None and rid in COVERAGE_OWED:
-                        findings.append(f"{rel}:{line}: row {rid} declares `:covered-by` "
-                                        f"and COVERAGE_OWED still names it")
                 h = HOLDS.search(form)
                 if not h:
                     findings.append(f"{rel}:{line}: row {rid} declares no "
@@ -374,8 +439,8 @@ def main() -> int:
                     f"`:holds-content? true` is" for r in sorted(HOLDS_CONTENT)
                     if r not in content_rows)
 
-    findings.extend(f"COVERAGE_OWED names {r}, which no row in {sorted(COVERED_FILES)} is"
-                    for r in sorted(COVERAGE_OWED) if r not in covered_rows)
+    findings.extend(frozen_list_findings(COVERAGE_OWED, ROWS_AT_COVERAGE_FREEZE,
+                                         rows, covered_rows))
 
     def reads_belief(rid: str, seen: frozenset = frozenset()) -> bool:
         return rid == BELIEF_ROW or (rid in rows and rid not in seen and any(
@@ -410,7 +475,8 @@ def main() -> int:
     print(f"derived-state: {len(stateful)} stateful defs ({regd} registered, "
           f"{allowed} not derived), {len(fields)} Reasoning fields, "
           f"{len(row_ids)} rows ({len(content_rows)} holding content, "
-          f"{len(outside)} indexing outside the IndexStore), "
+          f"{len(outside)} indexing outside the IndexStore, "
+          f"{len(covered_rows)} covered by perf, {len(COVERAGE_OWED)} on the frozen list), "
           f"{len(featured)} in a feature, "
           f"{len(findings)} findings")
     return 1 if findings else 0

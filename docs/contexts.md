@@ -185,28 +185,33 @@ Data hangs below CxWell.
   to one domain, and no starter context CxWell sees states that vocabulary. A context
   opts in by placing itself under CxTra, and a context that does not see CxTra reads
   none of its relations or kinds. CxTra holds eight vocabularies:
-  - **computing** — eleven relations over software tools, their invocations and
-    receipts, media resources and DNS names, and the sixteen kinds the relations are
-    typed over (`computational_system`, `software_tool`, `tool_invocation`,
-    `media_resource`, `ip_address` and the kinds below them), each with its comment,
-    its `genl` edges and its disjointness. A `computational_system` is `causal`, so every
-    software tool is, read-only ones included. `(toolEnablesAbility ?tool ?kind)` says
+  - **computing** — twelve relations over software tools, their invocations and
+    receipts, hosted objects, media resources and DNS names, and the seventeen kinds
+    the relations are typed over (`running_software`, `software_tool`,
+    `tool_invocation`, `hosted_object`, `media_resource`, `image`, `video`, `ip_address`
+    and the kinds below them), each with its comment, its `genl` edges and its
+    disjointness. A `software_tool` is a `computer_program`, and so `acausal`; a run of
+    it is `running_software`, which is `causal`. A `hosted_object` is an object that running
+    software creates and holds, which people act on through it. It is `aspatial` and
+    `causal`, and `(hostedBy ?object ?system)` relates it to the `running_software` that
+    hosts it. A `media_resource` is a hosted file and a `hosted_object`. The `image` or
+    `video` it `carries` is `information`. `(toolEnablesAbility ?tool ?kind)` says
     that whoever has `?tool` can be the doer of a happening of kind `?kind`, and the
     one computing rule, a default guarded by `causal`, reads `able` from it and
-    `agentHasTool`. Both relations take a `causal` in the tool position, a kind
-    software and a hammer or a jetpack share, and CxTra excepts CxBiology's
+    `agentHasTool`. Both relations take a `temporal` in the tool position: a program, a
+    hammer and a jetpack are temporal, and a number is not. CxTra excepts CxBiology's
     penguin denial, through `(ist CxBiology …)`, for a penguin that has something that
     enables flying. No rule concludes anything about an invocation.
     `(functional toolName)` is a decontextualized mark, so every context that sees
     CxUniverse reads that mark.
   - **hosts** — `computer` is hardware, an `electronic_device`, and
     `virtual_machine`, `software_container` and `software_service` (with its spec
-    `mcp_server`) are computational systems, separated from one another.
+    `mcp_server`) are `running_software`, separated from one another.
     `(runsOn ?system ?host)` is transitive, and no rule carries any other fact across
     it, so a fact about a container is not thereby one about its host.
     `kubernetes_cluster`, `network` and `kubernetes_namespace` group them, through
     `clusterNode` (with its specs `controlPlaneNode` and `workerNode`; a node is the
-    operating system install, a computational system that runs on a computer or a
+    operating system install, running software that runs on a computer or a
     hypervisor), `onNetwork` and `kubernetesNamespaceOf`. `(hostnameOf ?thing ?name)` is functional in neither
     position, so two systems that share a name are not thereby equal.
   - **access** — a grant is an ability: `(able ?principal (ShellAccessFn
@@ -223,23 +228,39 @@ Data hangs below CxWell.
     and `pathText`. `file_lookup`, resolving paths in a namespace, is an access kind
     below `resource_access`, and `(able ?principal (FileLookupFn ?namespace))`
     states a grant of it, with `fileLookupOf` its corresponding predicate. Lookup
-    entails no read access.
+    entails no read access. A `filesystem` stores `filesystem_object`s, and
+    `(inFilesystem ?object ?filesystem)` places one in its filesystem. A
+    `mount_namespace` is a `filesystem_namespace` whose tree of names its mounts
+    determine, and an `execution_environment` sees one through
+    `(seesMount ?environment ?namespace)`; `seat`, `software_container` and
+    `virtual_machine` are execution environments, and `seesMount` and `inFilesystem`
+    are functional. `(namesObject ?namespace ?path ?object)` says which object an
+    absolute path names in a namespace, functional in position 3. A mount is the
+    fluent `(MountedAtFn ?reference ?filesystem)`, with `mountedAtOf` its
+    corresponding predicate and `(functional_at_instant MountedAtFn)` its
+    functionality, because a mount moves over time.
   - **pull requests** — a `pull_request` of a `forge_repository` (both below
-    `digital_artifact`) is named by the reifiable `(PullRequestFn ?repository
-    ?number)`, with `pullRequestOf` its corresponding predicate, value last.
-    Its status is its membership in time-varying kinds: `open_pr`, `merged_pr` and
+    `hosted_object`, and neither `information`) is named by the reifiable
+    `(PullRequestFn ?repository ?number)`, with `pullRequestOf` its corresponding
+    predicate, value last. Its status is its membership in time-varying kinds: `open_pr`, `merged_pr` and
     `closed_pr` partition `pull_request`, and `draft_pr` and `ready_pr` partition
-    `open_pr`. A membership takes no time argument. `(holdsReadyLatch ?person ?repository)`
-    says whose call it is that a repository's drafts are ready, and is not a grant.
+    `open_pr`. A membership takes no time argument.
     `merge_access` is below `write_access`, `(able ?principal (MergeAccessFn
     ?repository))` states a grant of it, with `mergeAccessOf` its functional
     corresponding predicate, and a default rule concludes write access over the same
     repository.
   - **content and carriers** — `information` is content apart from its medium, and
-    `conceptual_work` is information composed as one work. `(carries ?carrier ?info)`
+    `conceptual_work` is information composed as one work, `temporal` because a work
+    begins to exist when it is made. `(carries ?carrier ?info)`
     types position 1 `temporal` and position 2 `information`, so a tangible paper copy
     and an intangible event, e.g. a bird's chirp, are both accepted; not functional in
     position 2, so one carrier holds more than one piece of information.
+    `(copyOfWork ?copy ?work)` specializes `carries` for a carrier that holds the whole
+    of a `conceptual_work` and was produced from it, e.g. a printed copy of a novel.
+    `(performanceOfWork ?performance ?work)` relates a `causal` performance to the
+    work it enacts, and its spec `(runsProgram ?run ?program)` relates a
+    `running_software` to the `computer_program` it executes. `computer_program` is a
+    `conceptual_work`, and so `acausal`, while `running_software` is `causal`.
     `subInformationOf` specializes the upper ontology's `intangiblePartOf`,
     `tangiblePartOf`'s twin for things without mass, for a chapter in a book or a frame
     in a video.
@@ -253,15 +274,18 @@ Data hangs below CxWell.
     that a `discord_message`, named by its snowflake id as a string through the
     reifiable `DiscordMessageFn`, asserts sentex H; it is typed and marked as
     `agentClaims` is, so it does not outlive H, and records where a claim came from,
-    not that it is true. `(nameString ?thing ?name)` takes a thing of any kind and
-    a string, and a thing can have more than one name string.
+    not that it is true. A `discord_message` is a `hosted_object` and not
+    `information`, and its text is information it carries. `(nameString ?thing
+    ?name)` takes a thing of any kind and a string, and a thing can have more than one
+    name string.
   - **Discord channel permissions** — a `communication_channel` is an established
-    logical route or shared venue for transmitting messages. Channels are aspatial,
-    temporal and acausal, and therefore intangible. An empty available venue is still
+    logical route or shared venue for transmitting messages. Channels are aspatial
+    and causal, and therefore intangible and temporal. An empty available venue is still
     a channel. A physical carrier,
     bare frequency, address or message content is not itself such a channel.
-    `discord_channel` specializes this kind. `DiscordChannelFn` names a channel or thread by
-    its decimal-string snowflake, with `discordChannelOf` as its corresponding predicate.
+    `discord_channel` specializes this kind and `hosted_object`. `DiscordChannelFn`
+    names a channel or thread by its decimal-string snowflake, with `discordChannelOf`
+    as its corresponding predicate.
     `ChannelViewFn` names the happening kind of accessing that channel under
     `VIEW_CHANNEL`, with `channelViewOf` as its corresponding predicate. A
     `(able ?person (ChannelViewFn ?channel))` grant does not imply reading
@@ -290,8 +314,8 @@ Data hangs below CxWell.
   - **relationships and plural identity** — relationship vocabulary narrower than
     CxSocial's: `nestingPartnerOf` (a spec of CxSocial's `romanticPartnerOf` and
     `roommateOf`, and read by a rule from the two), `construct` (a person whose mind runs on a computational substrate,
-    `:monotonic`-disjoint from `organism`, `computational_system` and `organization`), its `seat` (the computational
-    system it runs in, related by the non-functional `hasSeat`), `founderOf` (a spec of
+    `:monotonic`-disjoint from `organism`, `running_software` and `organization`), its `seat` (the running
+    software it runs in, related by the non-functional `hasSeat`), `founderOf` (a spec of
     `originatorOf` naming the person who founded a construct), and the plurality terms: `singlet`, `plural_system` and
     `alter`, separated under `person`, with `alterOf` and `headmateOf` (read by a rule
     from `alterOf`, and not a spec of `knows`).
@@ -641,8 +665,9 @@ The removal is **total**, not just for reads:
   a handle every route of it rests on), never on a placed `defeat` (below). A firing's
   placement and its antecedents first ask whether a stored except with a premise mark or a
   justification names a handle of their supports at all (`jtms/support-reaches?`). An
-  except with neither, such as one `preview` suspends, is OUT. A chaining run holds those
-  answers (`jtms/*reach-memo*`): a firing reads its antecedents' answers, and a handle
+  except with neither, such as one `preview` suspends, is OUT. A chaining run and the
+  settle's exception re-check hold those answers (`jtms/*reach-memo*`): a firing reads its
+  antecedents' answers, and a handle
   answered false whose support gains a route in the run is walked again. An except the
   check read that gains a support or loses its premise mark empties the answers. A chain of
   n links beside an except of an unrelated fact therefore costs O(n) (`lein perf`'s
@@ -760,7 +785,9 @@ one move shows or hides, from the taxonomy as it stands, in two strata:
   the ones stated in these contexts.
 - **effective**: the readers under `sub` fall into classes by the contexts of their global
   ancestor set that state an `except` on a `genlCx` supporter's support, or on one of those
-  excepts (`exc/genlCx-except-contexts`). Readers of one class read every `genlCx` supporter
+  excepts (`exc/genlCx-except-contexts`). That read covers only `:seen`, the union of the
+  readers' ancestor sets (`tax/context-seen`): an `except` stated outside it is seen by no
+  reader under `sub` and changes no class. Readers of one class read every `genlCx` supporter
   alike. Each class's moved contexts are `super`'s ancestor set under the class's scope,
   less the class's ancestor set of `sub` without the edge; the union over the classes holds
   every context whose facts a reader under `sub` gains or loses through the edge.
@@ -781,9 +808,12 @@ correspondence declaration meets differently once a declaration or a rule is in 
 effective stratum. The
 placement families and the inherited clashes read the moves' reach: `:under`, the contexts
 at or below a moved lower end, and `:below`, what those see that an active edge's upper end
-does not. `:gained-below` is the part of `:below` that the readers that gain or lose a
-context see without the edge: a reader of `:under` that reaches the upper end without the
-edge sees what it saw before. While an `except` reaches a `genlCx` supporter it equals
+does not. `tax/pass-reach` reads all the pass's moves in one walk over the moved region.
+Each context is labeled with the moves whose `:under` and `up(super)` hold it, so a move's
+`:under`, `:seen` and `:below` and a subset's union read off the labels. `:gained-below` is
+the part of `:below` that the readers that gain or lose a context see without the edge: a
+reader of `:under` that reaches the upper end without the edge sees what it saw before.
+While an `except` a reader under `sub` sees reaches a `genlCx` supporter it equals
 `:below`. The `genlCx` integrate arms update the taxonomy alone, so an asserted,
 rule-concluded, computed or relabelled edge reaches the families by one path.
 
@@ -1041,8 +1071,8 @@ Every shipped declaration is a claim about a **predicate** rather than about a w
 `meetFunctionOf`, `distinctInArgAndRest`, `anti_symmetric`, `asymmetric`, `transitive`, `anti_transitive`, `equivalence_relation`, `injective_predicate`, `surjective_predicate` and
 `bijective_predicate` carry the mark — so a `(symmetric P)` stated in one theory is the KB's
 claim about `P` and not that theory's — and `genlCx` carries the forced variant below.
-The twenty-three length bindings (`sx/arity-binding-functors`: `arity`, `arityMin`, the
-fifteen exact-arity classes and the six variable-arity classes) carry it at `:monotonic`, so a
+The twenty length bindings (`sx/arity-binding-functors`: `arity`, `arityMin`, the
+fifteen exact-arity classes and the three `unbounded_arity` classes) carry it at `:monotonic`, so a
 copy keeps its binding's strength and a relation's length reads the same at every context
 ([taxonomy.md](taxonomy.md#arity)). A tuple breaking that length is inert at every
 context, and two lengths that disagree are one `contradicts` stored in CxUniverse.
@@ -1262,10 +1292,9 @@ topology has one canonical home rather than being scattered across the contexts 
 edge was asserted in.
 
 `arity`, `arityMin` and every arity class take the mark too: the relation-wide classes (`unary`
-through `quinary`, `variable_arity`, `unbounded_arity`) and the predicate and function
-classes (`unary_predicate` through `quinary_function`, the `variable_arity` and
-`unbounded_arity` kinds of each). A relation's length, floor and class are claims about the
-relation, so each has one record in CxUniverse whatever context states it. The
+through `quinary`, `unbounded_arity`) and the predicate and function classes
+(`unary_predicate` through `quinary_function`, the `unbounded_arity` kind of each). A
+relation's length, floor and class are claims about the relation, so each has one record in CxUniverse whatever context states it. The
 `(unary_predicate T)` an argument declaration entails is stored there as well
 (`special/storage-context`, the call `assert-entry/storage-context` delegates to), so
 `(arg P 1 T)` in a context below CxUniverse justifies the CxUniverse record and stores

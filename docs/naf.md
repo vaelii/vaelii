@@ -172,10 +172,12 @@ closed-extent negative) once the variables it reads are bound. A conjunct the re
 estimates at `provers/deferred-est` waits the same way for the variables its prover reads
 (`provers/input-vars`), because the prover answers it completely only with those bound, as
 the calendar clock and the point prover answer an `instantBefore`. A result-binding
-evaluatable reads every argument but its result slot, and `argN` reads its formula, so a
-conjunct reading the variable one of them binds runs after it. Canonical order sorts a
-query's conjuncts blind to variable names, so the written order cannot be relied on; the
-plan is recomputed at evaluation, as `plan/order` plans a rule body.
+evaluatable reads every argument but its result slot, `argN` reads its formula,
+`TemporalDistanceProver` reads `temporalDistance`'s two instants, and
+`TightestStartBoundProver` reads `tightestStartBoundOf`'s first argument, so a conjunct
+reading the variable one of them binds runs after it. Canonical order sorts a query's
+conjuncts blind to variable names, so the written order cannot be relied on; the plan is
+recomputed at evaluation, as `plan/order` plans a rule body.
 
 Two things are refused at assert time:
 
@@ -377,6 +379,13 @@ registry, and the negative held exactly while the positive finds nothing. Cost t
 `:compute`, completeness 50 (a stored negative is `FactProver`'s answer, and this
 augments it), nothing stored: a closed extent creates no negative space, as `exceptWhen`
 and `unknown` create none.
+
+A **backed predicate** — one a registered `BackingProver` backs
+([inference.md](inference.md#backed-predicates)) — cannot receive a grant: `assert`,
+`check` and `try-assert` refuse it as `:backed-closed-world`.  A grant stored before the
+prover was registered stops answering, and `unknown` over a body that names a backed
+predicate refuses the same way.  An empty answer from a source the KB does not store is
+not an absence this KB can close.
 
 It is a **grant**, and the only thing that closes an extent: an undeclared predicate stays
 open-world, where a fact nobody stated is not thereby false. It is a **policy of the

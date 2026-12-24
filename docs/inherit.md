@@ -342,8 +342,11 @@ shape).
 **The converse of an inherited claim.** Under an `asymmetric` mark on `P` or on a
 super-predicate of `P` (`tax/props-over`), a known-true claim that reaches `(P b a)` by
 preservation denies a stored `(P a b)`. `inherit/converse-claim` names that claim and its
-reading, and `preserving-nogoods` forms the pair with the members listed above. A claim
-stated at `(P b a)` itself is a stored converse, which the `asymmetric` family pairs
+reading, and `preserving-nogoods` forms the pair with the members listed above.
+`tuple/opposing-converses` is the one reader of the opposing claims: the index,
+`inherit/converse-claim` and `checks/asymmetry-problems` call it, and it keeps a
+preserved claim only when its strongest reading is known-true. A claim stated at `(P b a)`
+itself is a stored converse, which the `asymmetric` family pairs
 ([nmtms.md](nmtms.md#the-nogood-families)).
 
 ```clojure
@@ -356,6 +359,31 @@ stated at `(P b a)` itself is a stored converse, which the `asymmetric` family p
 
 `reference_test/a-converse-an-inherited-claim-reaches-under-a-super-predicate-s-mark-is-out`
 holds this in every arrival order, with the mark on `touchesX` and on `nudgesX`.
+
+**A negating predicate's claim.** A stored positive claim `(Q a …)` and a claim
+`(R a …)` of a predicate a `negates` declaration sets against `Q`, reached at the same
+argument list by preservation, cannot both hold. `inherit/negating-claims` names the
+preserved claim and its reading, and `inherit/negates-support-handles` adds the `negates`
+declaration and the `genl` climbs that place each predicate on its side. The members are
+the stored claim, the inherited claim's stated source and its reading reasons, the
+declaration and the predicate climbs. The inherited claim is read at any class, since the
+two predicates are not specificity-related; `decide/verdict` weighs the members as for
+any inherited nogood. A claim stated at the tuple itself is the tuple-mark family's pair,
+not this one.
+
+```clojure
+;; every sentence {:strength :monotonic}
+(genl merge_after_review merge_to_main)
+(transitiveInArg may 2 genl)
+(negates prohibitsAction may)
+(may Agent merge_after_review)                 ; reaches (may Agent merge_to_main)
+(prohibitsAction Agent merge_to_main)          ; stored, and cannot hold beside it
+```
+
+`inherited_clash_test/a-negates-clash-with-an-inherited-upward-claim-is-reported` and
+`a-negates-clash-with-an-inherited-downward-claim-is-reported` hold this for both
+directions; `a-stored-prohibition-beside-an-inherited-may-clashes-in-contradictions`
+holds it on the shipped `may`.
 
 **A membership of a separated type.** A stored `(S x)` denies `(P x)` when a separation
 the reader sees holds `S` and `P` apart, since no term is a member of two separated types
@@ -638,7 +666,10 @@ sentences that move a preserved predicate's verdicts, which the re-check reads
 claim on the predicate, a fact on the relation — a `genl` or `genlCx` edge included
 — `(transitive R)`, `(asymmetric P)`, and a permuting mark: `(symmetric P)`,
 `(commutative P)`, `(commutativeInArgs P …)` or `(commutativeInArgAndRest P n)`, since
-the matcher reads a claim in every argument order its predicate's marks permit; and a
+the matcher reads a claim in every argument order its predicate's marks permit; a
+`negates` declaration, which moves both sides and their spec subtrees, and a claim on a
+predicate a `negates` declaration sets against a preserved predicate, which moves the
+other side's spec subtree (`inherit/moved-in`); and a
 membership of a type a separation holds apart from `P`, a denial in `claims`, and a
 separation or `genl` edge that moves which types those are (`inherit/separation-moved`). A `genl`
 edge, or its denial, moves fewer: only the predicates with a claim, on the predicate or
@@ -744,6 +775,21 @@ pair the KB happens to hold in both polarities. Both readings take the claims in
 network and through the excepts, and no placed defeat (`tax/*network-belief*`), as every
 placement in `chain` does, so what is stored is the same in every arrival order.
 
+**A firing over a covered reading is dropped.** `inherit/supports-for` answers one reading
+per goal where another covers it, and the content order never makes a firing over the
+covered reading. An arrival order can make the firing before the covering claim arrives;
+the settle drops it once the covering reading is selected, with each guard defeat it owned
+(`chain/stale-preserving-firings`, `chain/drop-stale-preserving-firings!`). A conclusion
+the dropped firing alone supports goes OUT with it: the justification that named the
+covered claim is an artifact of the arrival order too. A tagged rule
+(`set/oneJustificationRule`) whose stale firing is dropped is asked again
+(`special/note-removed-firings!`). The next settle pass re-places the firing over the
+selected reading, so the conclusion is believed again, at a new handle when the swept
+record was deleted (`inherit_forward_test`'s
+`a-tagged-preserving-rule-believes-its-conclusion-in-either-arrival-order`). The drop is
+owed across a write a throw can take back, and `recover` queues every rule with a
+preserved antecedent (`special/recheck-every-exception`) so a rebuilt KB drops it too.
+
 `recover` re-fires each rule on a preserved predicate. It queues each stored contrary of
 one (`inherit/deniable-predicates`, `inherit/contraries-in`) as the contrary's arrival
 queues it, so the settle re-places the guard defeats of the firings whose goal it can
@@ -838,6 +884,11 @@ candidate tuple is admitted by a full `surviving` read before it fires. That is 
 the assert path rather than per query, which is the trade a materialized conclusion
 always is: `ask` pays the reach per question and stores nothing, forward chaining pays it
 once and leaves a sentex a later rule can join on.
+
+The covered-firing drop reads `inherit/supports-for` once per inherited goal of each
+preserving candidate in `block-work`, and again for each candidate still stale after the
+sweep in `apply-pass!`.  It runs only where a preserving re-check, an `:all` or
+`:all-rejoin` re-check, or `recover` queued the rule.
 
 ## What one question costs
 

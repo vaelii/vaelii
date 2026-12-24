@@ -760,8 +760,8 @@ answer it, since a positive fact's path carries no length.
 ### The arity bindings
 
 A stored fact binds a relation's length: `(arity P n)` (`:declared`), an exact-arity class
-membership (`:exact`), a variable-arity class membership (`variable_arity`, its two
-specializations, or the three `unbounded_arity` kinds; `:var`), or `(arityMin P m)`
+membership (`:exact`), an unbounded-arity class membership (`unbounded_arity` or its two
+specializations; `:var`), or `(arityMin P m)`
 (`:min`) (`sx/arity-binding`). Each enters the count trie `:arity-binding` under the node
 `[P kind value]`, the context last. Two
 levels sit above the node: `[:arity-binding-kinds P]` lists the `[kind value]` of P's
@@ -873,7 +873,14 @@ answerable whatever a rule's direction, an inert rule the browser reads included
 
 A **negated antecedent** `(not (p ?x))` keys under `[:not p]` rather than under `not`
 (`rules/antecedent-key`). So a negation reaches the rules with a negated antecedent on a
-predicate related to its own, not every rule with a negated antecedent anywhere.
+predicate related to its own, not every rule with a negated antecedent anywhere. A
+reader of rules on `p` reads the negated bucket beside `p`'s
+(`nat/formula-position-rules`).
+
+A **`(stored S)` or `(monotonic S)` antecedent** keys under `S`'s key
+(`rules/antecedent-key`). The rule index therefore holds a rule reading through the
+wrapper under `S`'s key alone, and a reader of rules on the wrapper's predicate
+(`nat/formula-position-rules`) reads the term index for the wrapper.
 
 **The fan under a negation runs the other way**, and both halves say so. A positive fact
 triggers through its predicate and its **genls**: a fact on a spec satisfies an antecedent

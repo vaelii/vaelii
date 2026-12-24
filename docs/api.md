@@ -50,6 +50,10 @@ should. The file map is [namespaces.md](namespaces.md). Entry points are `lein r
 (fork kb opts?)                                ; a private writable KB over this one's stores,
                                                ; frozen: reads fall through, writes stay in the
                                                ; fork, the base is never written (docs/overlay.md)
+(merge! fork)                                  ; move the fork's own writes into its base at
+                                               ; their handles, apply its retractions, releases
+                                               ; and overrides, and empty its own half; the fork
+                                               ; keeps following the base (docs/overlay.md)
 (assert kb sentence context opts)              ; premise: check + store + index + chain + settle -> handle,
                                                ; or the VECTOR of them when the rule
                                                ; polycanonicalized (docs/canonicalization.md)
@@ -257,7 +261,8 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                 ; :rigidity-correspondence,
                                                 ; :definition-inconsistencies, :genl-arg-widening,
                                                 ; :not-under-thing, :implicit-genl,
-                                                ; :implicit-arity-class, :undeclared-term,
+                                                ; :implicit-arity-class,
+                                                ; :unstated-unbounded-kind, :undeclared-term,
                                                 ; :orthogonal-over-separation, :rule-macro,
                                                 ; :undeclared-arity, :genl-arity-mismatch,
                                                 ; :uncorresponded-function, :stranded-declaration,
@@ -364,6 +369,12 @@ default-chain-opts                              ; the bounds a chain run takes w
                                                ; result slot, and whether it is a built-in
                                                ; (docs/inference.md)
 (add-prover kb prover)                         ; register a custom prover
+(remove-prover kb prover)                      ; remove a registered prover -> kb
+(registered-provers kb)                        ; every registered prover as the value
+                                               ; add-prover holds, in registry order
+(remaining-ms)                                 ; ms left on the bound read's deadline, or nil
+                                               ; outside a budget; a prover that blocks reads
+                                               ; it to set its timeout
 (prover {:applicable? f :solve f})             ; a prover built from fns of [kb goal context], for
                                                ; add-prover.  :solve-with-support in place of :solve,
                                                ; with :support-functors and :support-sources, names the
@@ -526,7 +537,7 @@ default-chain-opts                              ; the bounds a chain run takes w
 (genl? kb sub super [context])                          ; subtype test, scoped the same way
 (types kb) / (contexts kb)                              ; the nodes of each hierarchy, over supported
                                                         ; edges, a defeated one included
-(relation? kb term [context])                           ; a stored arity of 2+ or variable_arity,
+(relation? kb term [context])                           ; a stored arity of 2+ or unbounded_arity,
                                                         ; else an inherited length of 2+:
                                                         ; a `types` node that is a relation, not a type
 (relation-arity kb term)                                ; the exact arity, own or inherited through
@@ -600,6 +611,7 @@ default-chain-opts                              ; the bounds a chain run takes w
 ;; was loaded.  The key is built once per element, and the default comparator walks a key
 ;; instead of printing it (9 before 10, and no *print-* var can elide two keys to one).
 (sort-by-content keyfn [cmp] coll)              ; coll ordered by (keyfn element)
+(negate sentence)                              ; flip a literal, canonicalized: (not P) for P, P for (not P)
 (negative? sentex)                              ; is it a negative literal, (not S)?  false for a rule
 (rests-on justification)                        ; the handles it needs believed: antecedents, plus
                                                 ; the informant when that is a rule handle
@@ -728,7 +740,10 @@ assertable-strengths                            ; #{:monotonic :default}, the se
                                                 ; is `why-not-opt-keys`
 (argue kb asent context opts)                   ; four-valued epistemic status of one ground sentence:
                                                 ; :true / :false / :unknown / :contradiction, with the
-                                                ; results and justifications of BOTH sides.  No opts
+                                                ; results and justifications of BOTH sides.  With neither
+                                                ; side provable and no placed defeat of asent, a defeat
+                                                ; of the opposite answers :true and a :for-why graph
+                                                ; naming its winners and grounds.  No opts
                                                 ; and it is `ask` (no rule expands); {:max-depth n} and
                                                 ; it is `query`.  A side carries at most one of
                                                 ; :for-why / :for-derivation; a prover leaf names its
@@ -1122,13 +1137,15 @@ that would open a definitional clash with believed content visible from the cont
 ;;         :detail {:types [cat dog]}}
 ```
 
-The refusal reads fourteen things, and the call stores nothing when one of them clashes.
+The refusal reads fifteen things, and the call stores nothing when one of them clashes.
 A check of a declaration counts a stored record that the context it reads the record
 from, or a context below that one, believes. Below that context an `except` can take the
 record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-vantage)).
 
 - the sentence against believed content: a `:disjoint`, `:diachronic`, `:functional`,
-  `:asymmetric`, `:anti-transitive` or `:cover` clash, from the checks `assert` runs;
+  `:asymmetric`, `:anti-transitive` or `:cover` clash, from the checks `assert` runs. An
+  `(arity P N)` binding is also checked as the exact-class membership it spells, and a
+  clash is `:disjoint` ([taxonomy.md](taxonomy.md#arity));
 - a positive tuple against its functor's length (`arity/relation-length`): a tuple whose
   argument count breaks the length is `:violation :arity`, `:clashes-with` names the
   bindings stating the length, and `:detail` holds `:length` (or `:min`), `:via` (the
@@ -1142,7 +1159,14 @@ record's `defeat` out of force ([nmtms.md](nmtms.md#a-defeat-is-scoped-to-its-va
   are symbols and the write and the converse are both `:monotonic`, which merges the two.
   `:detail :pred` is the marked predicate. `assert` stores both, and the settle places
   each ([nmtms.md](nmtms.md#the-nogood-families));
-- a length binding (`arity`, `arityMin`, an exact-arity class, `variable_arity`), a `genl`
+- a `(disjoint a b)` whose two types a `genl` path relates at the write's context or a
+  context below it. The same holds for a `genl` edge or cover that completes a path
+  relating a stored, believed `disjoint`'s arguments at a reader seeing both. It is
+  `:violation :disjoint-related`, `:clashes-with` names the route's edges or the stored
+  declaration, and `:detail` holds `:types` and `:count`. `assert` stores the write, and
+  the settle places one nogood per declaration over the interval of believed edges at
+  each reader ([nmtms.md](nmtms.md#declarations-over-related-types));
+- a length binding (`arity`, `arityMin`, an exact-arity class, `unbounded_arity`), a `genl`
   edge, or a `:monotonic` metatype route ([taxonomy.md](taxonomy.md#arity)) that moves a
   functor's length onto believed tuples stored at it, or an `except` of a stored binding:
   `:violation :arity`, with `:detail :shapes` (`{:relation :arguments :count}` per length),
@@ -1219,9 +1243,10 @@ refused too.
 
 The check reads the written sentence, the mints placed in its own context and the
 argument declarations stated below it, so four clashes still land and are placed by the
-settle: a clash a rule concludes when it fires; a declaration other than those above, or
-a `genl` edge other than by the length it moves, that turns stored content into a clash,
-such as a `disjoint` over two types with a shared instance; a rebuttal `(not S)` of an `S` believed at `:default`; and a clash with
+settle: a clash a rule concludes when it fires; a declaration other than those above, a
+`genl` edge other than by the length it moves, or a related disjoint, that turns stored
+content into a clash, such as a `disjoint` over two types with a shared instance; a
+rebuttal `(not S)` of an `S` believed at `:default`; and a clash with
 content that is stored and not believed. A compound argument at a declared position is
 not read by the declaration check. `check` reports what `assert` refuses, and does not report the
 clashes `try-assert` adds, a fact's own argument conviction among them.
@@ -1285,7 +1310,7 @@ and the answer says so
 ([defenses.md](defenses.md#a-bounded-list-sorts-up-to-a-budget-and-says-when-it-did-not)).
 
 Stored content overrides `term-role`'s spelling read. A term `relation?` answers for at the
-asking context (an arity of two or more, or `variable_arity`) is described as a
+asking context (an arity of two or more, or `unbounded_arity`) is described as a
 **predicate**, and any other node of the `genl` hierarchy as a **type**: a type *is* a unary
 predicate, and no spelling separates the two ([naming.md](naming.md)). A term with neither
 keeps the spelling's role, which is a display read only.
@@ -1616,8 +1641,8 @@ last forward-chaining run, and what a bounded pass did not reach.  Each entry is
 **`:sentence` and `:context` are not on every entry.** An entry about a *term*, a
 *pair*, a *budget*, a whole *network* or one *antecedent literal* names no one dropped
 sentence: all the bounded-work notices below carry neither key, and the three network
-reports and `:post-join-ambiguous` carry a `:context` with `:sentence` nil.  So a
-consumer reads both with `when-let` rather
+reports, `:post-join-ambiguous` and `:membership-fluent` carry a `:context` with
+`:sentence` nil.  So a consumer reads both with `when-let` rather
 than unconditionally. `:message` is under `:detail` on every kind but `:non-confluent`
 and `:aggregate`, which carry it at the top level.
 
@@ -1664,11 +1689,13 @@ settle places the clash, which is what gives the loser a `why-not`.
 | `:qualitative-inconsistency` | the qualitative network visible from a context is unsatisfiable, so no goal naming a node of an unsatisfiable component is answered there | `:calculus` `:message` `:nodes` `:pairs` `:sources` |
 | `:metric-temporal-inconsistency` | the metric temporal constraints visible from a context include a conflicted region — a negative cycle, or a pair of facts whose dimension keys differ and which share an instant | `:message` `:unit` `:dimensions` `:nodes` `:pairs` `:cycle` |
 | `:sign-inconsistency` | the sign facts visible from a context leave some quantity with no possible sign at all, so no sign goal is answered there | `:message` `:quantities` |
+| `:membership-fluent` | one subject holds two types a declaration separates at one moment, carried as membership fluents `(f subject type)`. `membership-fluent-violations` and `all-membership-fluent-violations` file it under the `:context` audited unless an equal entry stands there, and `kb-integrity`'s `:membership-fluent` pass reports it without filing it ([time.md](time.md#membership-fluents)) | `:function` `:subject` `:instant` `:types` `:kind` `:message` |
 
 A disjointness clash between two memberships each admissible where it was written is
 not filed here.  The settle places it at the contexts that see the pair whole, and
 `contradictions` or `conflicts` answers it; `exposed-clashes` names every
-jointly-visible pair on demand.
+jointly-visible pair on demand.  A `:membership-fluent` entry is filed by the
+membership-fluent audit at the moment the audit runs, not by a settle.
 
 #### Bounded — the pass did not cover everything
 
@@ -1714,12 +1741,12 @@ The docstring of each var below holds its contract; the rest of what it said is 
 |---|---|---|
 | `:not-stored` | no sentex has this handle | — |
 | `:superseded` | an equality merge restated it under its class representative; it lost no argument and retracting the equality gives it straight back | `:superseded-by` `:rewrites` |
-| `:defeated` | the target of a placed `defeat` in force at its own context, whose handles `:defeats` names and whose nogoods convict through the declarations `:grounds` names, as a clash report's do | `:contradicted-by` `:defeats` `:grounds` |
-| `:withdrawn` | IN in the network, and not believed at its own context because every justification rests on a handle a placed `defeat` in force there hides; each `:withdrawn-by` entry names that handle, its context, the `:defeat` and the defeat's context under `:vantage` (docs/nmtms.md) | `:withdrawn-by` |
+| `:defeated` | the target of a placed `defeat` in force at the reading context (the sentex's own context for the handle arity, `context` for the sentence arity), whose handles `:defeats` names and whose nogoods convict through the declarations `:grounds` names, as a clash report's do | `:contradicted-by` `:defeats` `:grounds` |
+| `:withdrawn` | IN in the network, and not believed at the reading context because every justification rests on a handle a placed `defeat` in force there hides; each `:withdrawn-by` entry names that handle, its context, the `:defeat` and the defeat's context under `:vantage` (docs/nmtms.md) | `:withdrawn-by` |
 | `:inert` | a tuple whose length breaks its functor's, or a fact whose argument fails its declared argument type, stored and held OUT (docs/nmtms.md); or not a premise, with a mint held void while `arity/mintable-type?` refuses its type (docs/argtypes.md, "Where it does not mint"). `:conviction` is the argument check's problem map, the one `try-assert` throws as `:definitional-clash` (docs/argtypes.md). `:binding` names the length the tuple breaks, `{:length n}` or `{:min m}`, the predicate `:via` binds it and the binding handles under `:grounds` (docs/taxonomy.md, "Arity"). For a held mint, `:support` lists the justifications as `:unsupported` does, each held mint's `:verdict` `:inert` | `:binding` for a tuple, `:conviction` for an argument, `:support` for a mint |
 | `:forced-conclusion` | not a premise, and a supporting justification is a firing held void, at its own context, for concluding a forced-monotonic literal from antecedents or matched literals that are not forced-monotonic (docs/nmtms.md). Each `:convicted` entry names the `:rule` and, under `:not-forced-monotonic`, the antecedent and matched-literal predicates a `forced_monotonic_predicate` declaration would make forced-monotonic; `:support` lists the other justifications as `:unsupported` does | `:convicted` `:support` |
-| `:unsupported` | not a premise, and no supporting justification reads `:supports` at its own context: each entry's `:verdict` is `justification-verdicts`' reason, and `:missing` lists the handles it rests on that are OUT in the network | `:support` with `:verdict` and `:missing` |
-| `:excepted` | a rule applied and its `exceptWhen` query held: under forward chaining its conclusion is stored with a guard defeat, through `:monotonic` and `:default` blockers alike (docs/exceptions.md). Or the handle is IN in the network and an `except` in force at its own context hides it or a handle every justification of it rests on; `:exceptions` names the excepts of the handle itself | `:rule` `:exception` `:via` for a rule; `:exceptions` for an `except` |
+| `:unsupported` | not a premise, and no supporting justification reads `:supports` at the reading context: each entry's `:verdict` is `justification-verdicts`' reason, and `:missing` lists the handles it rests on that are OUT in the network | `:support` with `:verdict` and `:missing` |
+| `:excepted` | a rule applied and its `exceptWhen` query held: under forward chaining its conclusion is stored with a guard defeat, through `:monotonic` and `:default` blockers alike (docs/exceptions.md). Or the handle is IN in the network and an `except` in force at the reading context hides it or a handle every justification of it rests on; `:exceptions` names the excepts of the handle itself | `:rule` `:exception` `:via` for a rule; `:exceptions` for an `except` |
 | `:closed-extent` | *(sentence arity only)* nothing stored or derived says so, **and** `(closed_extent_predicate P)` is visible here, or a `(closedExtentForArg P n v)` whose position `n` the sentence fills with `v` — so the KB is not silent about it, it says the extent is complete and this is not in it | — |
 
 A believed handle yields `{:believed? true}` and no `:reason`.  An empty `:support`
@@ -1741,8 +1768,11 @@ is never stored, so there is nothing to pass to the handle arity.  A stored sent
 delegates to that arity.  A sentence `context` stores
 nothing for is looked for in the contexts `context` inherits from, most specific first
 (`inherited-sentex-handle`), since `ask?` and `believed?` answer from those too.  Neither
-stored, inherited nor excepted is `:not-stored`.  It takes an `(ist Ctx S)` sentence, asking after S in Ctx and
-reporting it under that context (`ist-goal`).
+stored, inherited nor excepted is `:not-stored`.  The answer reads belief at `context`:
+an inherited sentex an `except` or a placed `defeat` hides there answers `:excepted` or
+`:defeated`, and `:context` names the context that stores it.  It takes an
+`(ist Ctx S)` sentence, asking after S in Ctx and reporting it under that context
+(`ist-goal`).
 
 **The sentence arity names an unmentioned predicate.**  A goal whose functor no stored
 sentex and no registry prover mentions answers `()` exactly as a true "no" does, so the

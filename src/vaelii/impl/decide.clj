@@ -69,7 +69,6 @@
     at_least_ternary      "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_quaternary   "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     at_least_quinary      "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
-    arityMax              "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     admitsArgnum          "an arity policy, read beside the arity bindings, so it goes OUT only by retraction as a length does"
     relation              "a term kind: a clash between two term kinds is a conflict and never a defeat"
     predicate             "a term kind: a clash between two term kinds is a conflict and never a defeat"
@@ -443,7 +442,7 @@
     (or (when (contains? (inherited/inherited-clashes kb) ms) :inherited)
         (when (= 2 (count ms))
           (let [[a b] (map #(:sentence (p/get-sentex recs %)) ms)]
-            (when (or (= a (list 'not b)) (= b (list 'not a))) :negation)))
+            (when (= a (sx/negate b)) :negation)))
         (let [w (unscoped-closures (reasoning/taxonomy kb))]
           (or (membership/kind-of w recs ms) (related/kind-of w recs ms)))
         (tuple/kind-of kb (synced kb) ms) (arity/kind-of kb ms))))

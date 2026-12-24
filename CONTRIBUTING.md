@@ -71,10 +71,12 @@ deliberately **not** fail-fast, because the suite takes minutes and learning abo
 failures once beats learning about them one cycle at a time. Each stage streams
 to its own log under `logs/gate/run-<pid>/`, which `logs/gate/latest` points at — a
 run owns its directory, because two `lein gate` runs share a working tree here and neither may read
-the other's verdict. A failing stage prints its tail inline. Two checks then read the
-stage logs: `reflect`, for reflection warnings in the test tree, and `jvm`, for a JDK
-warning (a restricted native call, a `sun.misc.Unsafe` caller, a deprecated `-XX:` flag)
-or lein's leaked `$CLASSPATH` — so a dependency or a JDK that brings one in goes red here.
+the other's verdict. A failing stage prints its failure detail inline: lint its whole
+report, perf the blocks of its failing checks, any other stage the tail of its log. Two
+checks then read the stage logs: `reflect`, for reflection warnings in the test tree, and
+`jvm`, for a JDK warning (a restricted native call, a `sun.misc.Unsafe` caller, a
+deprecated `-XX:` flag) or lein's leaked `$CLASSPATH` — so a dependency or a JDK that
+brings one in goes red here.
 **Perf is opt-in**: `lein release-gate` adds the scaling claims before a tag or a
 perf-sensitive land, `--perf` adds them without the release framing, and a `lein gate` run
 that lands a change reaching a perf check without them prints "perf owed". `lein perf
@@ -645,6 +647,11 @@ a file's count after its sentences are split.
 
 ### 4.1 Adding a predicate, type or rule
 
+Before any modelling decision, read [docs/oe-principles.md](docs/oe-principles.md) in full,
+including before a decision you delegate to a builder or ask the maintainer to make. The
+read costs one pass over that file per decision, and saves an ask the file already
+answers. Then follow **name the settling principle** there.
+
 Just assert it. Add it to the appropriate file under `resources/kb/` if it should
 bootstrap with the starter ontology, or assert it at runtime.
 
@@ -863,6 +870,20 @@ be exercised by existing or new tests. The standard is not a percentage, it is "
 line of new logic is either hit by a test or has been visibly reviewed for correctness
 in the diff". Pull requests adding non-trivial logic without tests may be asked to add
 them before merge.
+
+**Test history.** Every push to `main` or `develop` records each test's outcome and time,
+per leg, as [greenshift](https://github.com/paceheart/greenshift) history at
+`refs/greenshift/history`: the `history` job of `.github/workflows/test.yml` reads the
+verdict lines the CI shards print, and runs no test of its own. A pull request's run,
+red or green, is recorded by `.github/workflows/history-pr.yml` once it completes. A
+fork's run is recorded when the fork is on the `trust` job's allowlist in that workflow,
+the pull request is a draft, and its commits pass the authorship roster check and the
+DCO app's check, all asked again from the default branch by `scripts/ci-fork-trust.sh`.
+Draft limits which runs are recorded and is not a trust boundary: the allowlist and the
+authorship check are the trust.
+`greenshift history restore --remote https://github.com/vaelii/vaelii.git` copies it to a local store, which
+`greenshift select`, `plan` and `run lein` read. `lein test :greenshift` is the selector
+`greenshift run lein` drives.
 
 ## 6. The reload loop
 

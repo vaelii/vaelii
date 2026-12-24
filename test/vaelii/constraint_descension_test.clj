@@ -448,23 +448,23 @@
     (v/assert kb (list 'genl subChainOf chainOf) 'CxUniverse)
     (v/assert kb (list subChainOf A B C) 'CxUniverse)
     (is (not (believed-at? kb (list subChainOf A B C) 'CxUniverse)))
-    (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
     (testing "a relation that reads a chain of any length binds nothing beneath it to one"
       (is (believed-at? kb (list subChainOf A B C) 'CxUniverse)))))
 
 (tu/deftest-kb a-variableArity-super-releases-it-without-declaring-a-length-itself
-  ;; A super marked `variable_arity` and given no length says the hierarchy under it reads
+  ;; A super marked `unbounded_arity` and given no length says the hierarchy under it reads
   ;; a chain, so it releases what a sibling's binary declaration would have bound.
   (tu/with-terms [chainOf otherOf subOf A B C]
     (v/with-deferred-settle kb
-      (v/assert kb (list 'variable_arity chainOf) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity chainOf) 'CxUniverse)
       (v/assert kb (list 'binary_predicate otherOf) 'CxUniverse)
       (v/assert kb (list 'genl subOf chainOf) 'CxUniverse)
       (v/assert kb (list 'genl subOf otherOf) 'CxUniverse))
     (v/assert kb (list subOf A B C) 'CxUniverse)
     (is (believed-at? kb (list subOf A B C) 'CxUniverse))))
 
-(tu/deftest-kb variable_arity-on-either-side-releases-the-match-across-the-edge
+(tu/deftest-kb unbounded_arity-on-either-side-releases-the-match-across-the-edge
   ;; A relation that reads a chain of any length makes no claim about the length of the
   ;; tuples above or below it, so there is nothing for a second declaration to contradict.
   (doseq [marked  [:sub :super]
@@ -474,7 +474,7 @@
         (let [sentence {:edge            (list 'genl subChainOf chainOf)
                         :sub-declaration (list 'ternary_predicate subChainOf)}]
           (v/assert kb (list 'binary_predicate chainOf) 'CxUniverse)
-          (v/assert kb (list 'variable_arity (if (= marked :sub) subChainOf chainOf))
+          (v/assert kb (list 'unbounded_arity (if (= marked :sub) subChainOf chainOf))
                     'CxUniverse)
           (doseq [s [:edge :sub-declaration] :when (not= s last-in)]
             (v/assert kb (sentence s) 'CxUniverse))
@@ -701,11 +701,11 @@
   ;; positions the predicate it names has.
   ;;
   ;; Two genl-related predicates of different lengths is a hard clash, so the pair that
-  ;; makes the point is the one the rule exempts: `variable_arity` on the sub releases the
+  ;; makes the point is the one the rule exempts: `unbounded_arity` on the sub releases the
   ;; match, and the two lengths stand side by side to be read off separately.
   (tu/with-terms [parentOf fatherOf]
     (v/assert kb (list 'binary_predicate parentOf) 'CxUniverse)
-    (v/assert kb (list 'variable_arity fatherOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity fatherOf) 'CxUniverse)
     (v/assert kb (list 'ternary_predicate fatherOf) 'CxUniverse)
     (v/assert kb (list 'genl fatherOf parentOf) 'CxUniverse)
     (is (= :arg-position (tu/try-violation kb (list 'arg parentOf 3 'thing) 'CxUniverse))

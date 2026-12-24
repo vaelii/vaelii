@@ -12,6 +12,7 @@
   (:require [clojure.set :as set]
             [clojure.walk :as walk]
             [vaelii.impl.budget :as budget]
+            [vaelii.impl.caches :as caches]
             [vaelii.impl.kb :as kb]
             [vaelii.impl.naming :as nm]
             [vaelii.impl.observe :as observe]
@@ -19,6 +20,7 @@
             [vaelii.impl.protocols :as p]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.resolution :as res]
+            [vaelii.impl.rewrite-query :as rewrite-query]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.tactics :as tactics]))
 
@@ -176,6 +178,7 @@
                 ;; one — the index model is right for a stored-facts leaf (`solve-inline`)
                 :est-override (:est-override opts)
                 :proof?      (boolean (:proof? opts))
+                :prune-dead? (not= false (:prune-dead? opts)) ; off for `why-not`'s nearest report
                 ;; What belief has already defeated, read once for the whole search: a
                 ;; query writes nothing, so the derived defeated set cannot move
                 ;; underneath it.  nil — the common case — is the presence check that keeps every
@@ -304,6 +307,45 @@
                              (res/subsuming-unifiers kb g (:sentence (nth spliced p))
                                                      res/no-bindings context))))
                 (range i end))))))
+
+(defn- rewrite-nonground-endpoint?
+  "Does `sentence` hold a nonground compound argument on a goal `rewrite-query/applicable?`
+  claims?  `rewrite-query/fact-matches` resolves a ground endpoint through `rewriteOf` and
+  leaves a nonground application written.  A compound endpoint another literal later binds
+  matches only its instance, so the literal is not dead as written."
+  [kb sentence context]
+  (and (rewrite-query/applicable? kb sentence context)
+       (boolean (some #(and (sequential? %) (not (sx/ground-term? %))) (rest sentence)))))
+
+(defn- dead-literal?
+  "Can nothing answer `sentence` in `context`, under any instantiation of its variables?
+  True for a positive atomic literal with a non-variable symbol functor and at least two
+  arguments that no rule can rewrite (`provers/candidate-rules`), no stored fact matches
+  (`rewrite-query/fact-matches`), and no registered prover could answer
+  (`provers/prover-answerable?`).  A deferred literal, a formula head, a dotted or negated
+  sentence, a variable- or compound-functor literal, a unary literal, a nonground rewrite
+  endpoint (`rewrite-nonground-endpoint?`) and a rule-head step are never dead.
+  See docs/inference.md, \"A dead conjunct prunes the node\"."
+  [kb sentence context]
+  (and (sequential? sentence)
+       (>= (count sentence) 3)
+       (let [f (first sentence)]
+         (and (symbol? f)
+              (not (sx/variable? f))
+              (not (contains? provers/formula-heads f))
+              (not (sx/deferred-literal? sentence))
+              (not (sx/dotted? sentence))
+              (not (sx/negation? sentence))
+              (not (res/rule-head-step? sentence))
+              (not (rewrite-nonground-endpoint? kb sentence context))
+              (empty? (provers/candidate-rules kb sentence context))
+              (empty? (rewrite-query/fact-matches kb sentence context))
+              (not (provers/prover-answerable? kb sentence context))))))
+
+(defn- dead-child?
+  "Does any literal of `child` answer to nothing in `context` (`dead-literal?`)?"
+  [kb child context]
+  (boolean (some (fn [l] (dead-literal? kb (:sentence l) context)) (:literals child))))
 
 (defn- children
   "The nodes reachable from this one by rewriting one literal through one rule.
@@ -538,12 +580,12 @@
 
   Solutions are run past the node's guards, projected onto the query's variables and deduped
   against everything already returned.  Under `:first-result?` a productive node builds no
-  children.  `dl` is the `System/nanoTime` instant a leaf's walk stops at; a node the deadline
-  stops inside returns to the frontier and the answer is `::budget/interrupted`.  An
-  interrupted thread throws before expanding anything."
+  children; a dead child is not enqueued (`dead-child?`).  `dl` is the `System/nanoTime`
+  instant a leaf's walk stops at; a node the deadline or the heap mark (`caches/heap-critical?`)
+  stops returns as `::budget/interrupted`.  An interrupted thread throws before expanding."
   ([sess] (step! sess nil))
   ([{:keys [kb context queue nodes counter stats seen strategy leaf-solver est-override
-            proof? defeated truncated unenumerated head-reader conclusion-check]
+            proof? prune-dead? defeated truncated unenumerated head-reader conclusion-check]
      :as sess}
     dl]
    ;; An interrupted thread stops here, between two expansions, with the session intact:
@@ -555,51 +597,55 @@
    (let [q0 @queue]
      (when-let [[[_ _ id] q'] (queue-pop q0)]
        (reset! queue q')
-       ;; One node expansion is one search step, so it is the scope the transitive-closure
-       ;; memo and the held resident values belong to: the inline join below solves a literal
-       ;; once per binding of its join variable, which is exactly the repetition the memo
-       ;; collapses.  `sols` is reduced to a vector inside, so nothing lazy escapes.
-       (observe/with-search-scope
-         (let [node  (get @nodes id)
-               ;; The depth bound's one silent failure mode, made observable: a rewrite
-               ;; site this node reached and the bound refused (`depth-truncated?`).  Off
-               ;; entirely unless the session asked for it, and skipped once a prior node
-               ;; already found one — a report needs the bit set, not every place it was set.
-               _     (when (and truncated (not @truncated) (depth-truncated? kb node context head-reader))
-                       (reset! truncated true))
-               found (budget/interruptible
-                      dl #(binding [provers/*unenumerated* unenumerated]
-                            (node-solutions kb node context leaf-solver est-override defeated
-                                            head-reader conclusion-check)))]
-           (if (identical? ::budget/interrupted found)
-             (do (reset! queue q0) found)
-             (let [;; Dedup keys on the **bindings**, with or without a proof: two
-                   ;; derivations of one answer are one answer, and the proof returned is
-                   ;; the first one found.  A caller wanting every derivation wants the
-                   ;; search tree, not this seq.
-                   sols (reduce (fn [acc s]
-                                  (let [[old new] (swap-vals! seen conj s)]
-                                    (if (identical? old new)
-                                      acc
-                                      (conj acc (if proof?
-                                                  {:bindings s
-                                                   :proof    (proof-tree kb sess node)}
-                                                  s)))))
-                                [] found)
-                   paid (boolean (seq sols))
-                   bias (tactics/child-bias strategy paid)]
-               (when-not (and (:first-result? strategy) paid)
-                 (doseq [kid (children kb node context defeated head-reader conclusion-check)]
-                   (if (claim! sess (node-key kid))
-                     (let [kid-id (swap! counter inc)
-                           kid    (assoc kid :id kid-id :parent-id id)]
-                       (swap! nodes assoc kid-id kid)
-                       (swap! queue queue-push (+ (long (*estimate* kb strategy kid)) (long bias))
-                              (frontier-key kid) kid-id))
-                     (swap! stats update :dropped inc))))
-               (swap! stats (fn [s] (-> s (update :expanded inc)
-                                        (update :solutions + (count sols)))))
-               sols))))))))
+       (if (and dl (caches/heap-critical?))
+         (do (reset! queue q0) ::budget/interrupted)
+         ;; One node expansion is one search step, so it is the scope the transitive-closure
+         ;; memo and the held resident values belong to: the inline join below solves a literal
+         ;; once per binding of its join variable, which is exactly the repetition the memo
+         ;; collapses.  `sols` is reduced to a vector inside, so nothing lazy escapes.
+         (observe/with-search-scope
+           (let [node  (get @nodes id)
+                 ;; The depth bound's one silent failure mode, made observable: a rewrite
+                 ;; site this node reached and the bound refused (`depth-truncated?`).  Off
+                 ;; entirely unless the session asked for it, and skipped once a prior node
+                 ;; already found one — a report needs the bit set, not every place it was set.
+                 _     (when (and truncated (not @truncated) (depth-truncated? kb node context head-reader))
+                         (reset! truncated true))
+                 found (budget/interruptible
+                        dl #(binding [provers/*unenumerated* unenumerated]
+                              (node-solutions kb node context leaf-solver est-override defeated
+                                              head-reader conclusion-check)))]
+             (if (identical? ::budget/interrupted found)
+               (do (reset! queue q0) found)
+               (let [;; Dedup keys on the **bindings**, with or without a proof: two
+                     ;; derivations of one answer are one answer, and the proof returned is
+                     ;; the first one found.  A caller wanting every derivation wants the
+                     ;; search tree, not this seq.
+                     sols (reduce (fn [acc s]
+                                    (let [[old new] (swap-vals! seen conj s)]
+                                      (if (identical? old new)
+                                        acc
+                                        (conj acc (if proof?
+                                                    {:bindings s
+                                                     :proof    (proof-tree kb sess node)}
+                                                    s)))))
+                                  [] found)
+                     paid (boolean (seq sols))
+                     bias (tactics/child-bias strategy paid)]
+                 (when-not (and (:first-result? strategy) paid)
+                   (doseq [kid (children kb node context defeated head-reader conclusion-check)
+                           :when (or (not prune-dead?)
+                                     (not (dead-child? kb kid context)))]
+                     (if (claim! sess (node-key kid))
+                       (let [kid-id (swap! counter inc)
+                             kid    (assoc kid :id kid-id :parent-id id)]
+                         (swap! nodes assoc kid-id kid)
+                         (swap! queue queue-push (+ (long (*estimate* kb strategy kid)) (long bias))
+                                (frontier-key kid) kid-id))
+                       (swap! stats update :dropped inc))))
+                 (swap! stats (fn [s] (-> s (update :expanded inc)
+                                          (update :solutions + (count sols)))))
+                 sols)))))))))
 
 (defn search-seq
   "The session's solutions, lazily — one node expanded per pull, so a consumer that
@@ -872,7 +918,7 @@
          strat    (:strategy sess)
          queue    (:queue sess)
          budget   (long (or node-budget default-node-budget))
-         deadline (when max-ms (+ (System/currentTimeMillis) (long max-ms)))]
+         deadline (budget/deadline {:max-ms max-ms})]
      (loop [answers [], results {}, expanded 0]
        (let [entry (first @queue)]
          (cond
@@ -882,15 +928,21 @@
            (>= expanded budget)
            (finish-tree kb sess strat goals answers results :bounded)
 
-           (and deadline (>= (System/currentTimeMillis) (long deadline)))
+           (and deadline (>= (long (budget/now)) (long deadline)))
            (finish-tree kb sess strat goals answers results :timeout)
 
            :else
            ;; a frontier entry is `[estimate content id]`, and the tree is keyed by node
            (let [nid  (long (nth entry 2))
-                 sols (step! sess)]
-             (if (nil? sols)
+                 sols (step! sess deadline)]
+             (cond
+               (identical? ::budget/interrupted sols)
+               (finish-tree kb sess strat goals answers results :timeout)
+
+               (nil? sols)
                (finish-tree kb sess strat goals answers results :complete)
+
+               :else
                (recur (into answers (map #(assoc % :node nid)) sols)
                       (cond-> results (seq sols) (assoc nid sols))
                       (inc expanded))))))))))
@@ -944,8 +996,14 @@
                 (compare-row t sess answers :timeout (elapsed))
 
                 :else
-                (let [sols (step! sess)]
-                  (if (nil? sols)
+                (let [sols (step! sess deadline)]
+                  (cond
+                    (identical? ::budget/interrupted sols)
+                    (compare-row t sess answers :timeout (elapsed))
+
+                    (nil? sols)
                     (compare-row t sess answers :complete (elapsed))
+
+                    :else
                     (recur (into answers sols) (inc expanded)))))))))
       ts))))

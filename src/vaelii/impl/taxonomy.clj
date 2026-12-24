@@ -91,6 +91,12 @@
                                              (and (some? ctgt) (some #(= ctgt (get scc %)) ns))))
                                 #(> (get depth % -1) dt))))))))))
 
+(defn- reaches?
+  "Does `src` reach `tgt` over relation `rel`: `reachable?` with the relation's adjacency,
+  depth potential and components."
+  [rel src tgt]
+  (reachable? src tgt (:fwd rel) (when-not (:loose? rel) (:depth rel)) (:scc rel)))
+
 (defn- reached-from?
   "`reachable?` answered by a walk down from `tgt` over the reverse adjacency `radj`,
   pruned by the same potential: a descendant not above `src`'s depth, outside `src`'s
@@ -436,8 +442,7 @@
   "Does `src` reach `tgt` over relation `rel-key`'s active edges (`reachable?`)?  A
   `:loose?` relation walks unpruned."
   [tax rel-key src tgt]
-  (let [rel (get @tax rel-key)]
-    (reachable? src tgt (:fwd rel) (when-not (:loose? rel) (:depth rel)) (:scc rel))))
+  (reaches? (get @tax rel-key) src tgt))
 
 (defn- implicit-reach?
   "Does context `k` reach context `y` through the implicit edge: `k` is not CxUniverse,
@@ -1232,6 +1237,35 @@
   (doseq [k (reads/as-stored-installed-keys from h)]
     (p/family-apply! to (into [[:post :tax-support (conj k ctx) h] [:post :tax-installs [h] k]]
                               (named-ops to :post (kv/key-relation k) h)))))
+
+(defn cache-installed!
+  "Cache the taxonomy keys handle `h` installs, read from the merged index, so a later
+  departure of `h` finds them after the index posting is gone."
+  [tax h]
+  (let [ks (reads/as-stored-installed-keys (:index @tax) h)]
+    (when (seq ks) (swap! tax (fn [t] (hold t :by-handle h ks))))
+    ks))
+
+(defn forget-supporter!
+  "Drop stored handle `h` from the `:by-key` supporter caches without writing the index:
+  a base handle leaving the base store, whose postings the base index already retired.
+  `:by-handle` keeps `h`'s keys so the reconcile scoped to `h` visits them."
+  [tax h]
+  (let [ks (or (get-in @tax [:supporters :by-handle h])
+               (reads/as-stored-installed-keys (:index @tax) h))]
+    (swap! tax
+           (fn [t]
+             (update t :supporters
+                     (fn [s]
+                       (reduce (fn [s k]
+                                 (if-let [m (get-in s [:by-key k])]
+                                   (let [m' (dissoc m h)]
+                                     (if (seq m')
+                                       (assoc-in s [:by-key k] m')
+                                       (update s :by-key dissoc k)))
+                                   s))
+                               s ks))))))
+  tax)
 
 (defn- add-supported
   "Record `handle` as asserting the flat-cache key `k` from `ctx`, installing the entry,
@@ -2753,8 +2787,9 @@
 (defn- logged-since
   "The members logged under `log-key` of `rel` after generation `gen`, as a set."
   [rel log-key gen]
-  (let [ms (get rel log-key)]
-    (into #{} (mapcat val) (if (sorted? ms) (subseq ms > gen) (filter #(> (key %) gen) ms)))))
+  (let [ms (get rel log-key)
+        es (if (sorted? ms) (subseq ms > gen) (filter #(> (key %) gen) ms))]
+    (persistent! (reduce (fn [acc [_ xs]] (reduce conj! acc xs)) (transient #{}) es))))
 
 (defn moves-since
   "The lower ends of the edges of relation `rel-key` whose activation or supporting
@@ -3291,6 +3326,13 @@
   [tax sub super]
   (reachable-in? tax :genl sub super))
 
+(defn genl?-global-any
+  "Does `sub` reach any type of `supers` over the active edges, with no context scope?
+  One read of the relation answers every target."
+  [tax sub supers]
+  (let [rel (:genl @tax)]
+    (boolean (some #(reaches? rel sub %) supers))))
+
 (defn genl?-global-held
   "`genl?-global`, held in the closure cache under the `genl` generation, for a caller
   asking one pair many times."
@@ -3302,9 +3344,7 @@
         hit (caches/lru-get lru k)]
     (if (some? hit)
       hit
-      (caches/lru-put! lru k (boolean (reachable? sub super (:fwd rel)
-                                                  (when-not (:loose? rel) (:depth rel))
-                                                  (:scc rel)))))))
+      (caches/lru-put! lru k (boolean (reaches? rel sub super))))))
 
 (defn genl?
   "Is `sub` at or below `super` through the edges visible from `context`?  `genl?-global`
@@ -4098,18 +4138,162 @@
        :displaced (into #{} (filter moves?) under)
        :seen      (into #{} (mapcat after) under)})))
 
+(defn- genlCx-aug-rev
+  "The children of `c` over the active `genlCx` edges with the implicit edge to CxUniverse
+  added: the contexts whose `with-root-parents` hold `c`.  A context CxUniverse reaches
+  gains every context node of the relation (`with-root`)."
+  [rel c]
+  (if (= c root-cx)
+    (set (:nodes rel))
+    (get (:rev rel) c #{})))
+
+(defn context-down-union
+  "The contexts that inherit from a context of `cs`, in one walk: `context-down-global`
+  over the set."
+  [tax cs]
+  (graph/reach-all (set cs) #(genlCx-aug-rev (:genlCx @tax) %)))
+
+(defn context-seen
+  "The contexts some reader under `sub` sees over the active `genlCx` edges: one walk up
+  from `sub`'s down-set (`context-move`'s `:seen`)."
+  [tax sub]
+  (let [under (set (context-down-global tax sub))
+        fwd   (get-in @tax [:genlCx :fwd])]
+    (graph/reach-all under #(with-root-parents % (get fwd % #{})))))
+
+(defn pass-reach
+  "The `genlCx` moves `edges` (`[sub super]` pairs) of one settle pass, their `:under`,
+  `:seen` and `:below` read in one walk over the moved region.  A move's `:under` is the
+  contexts below its `sub` (`context-down-global`), `:seen` the contexts reachable from
+  those over the active edges, and `:below` `:seen` less `up(super)`.  Each context is
+  labeled with the moves whose `:under` and `up(super)` hold it.  `under-of`, `seen-of` and
+  `below-of` answer one move's set (nil for an edge not in `edges`), `union-of` a subset's
+  `{:under :below}`, and a context's bits are its component's, so a cycle terminates
+  (docs/contexts.md)."
+  [tax edges]
+  (let [t       @tax
+        rel     (:genlCx t)
+        fwd     (:fwd rel)
+        aug-fwd (fn [n] (with-root-parents n (get fwd n #{})))
+        edges   (into [] (distinct) edges)
+        m       (count edges)]
+    (if (zero? m)
+      {:edges #{} :union-of (fn [_] {:under #{} :below #{}})
+       :under-of (fn [_] nil) :seen-of (fn [_] nil) :below-of (fn [_] nil)}
+      (let [idx      (persistent! (reduce (fn [acc [i e]] (assoc! acc e i))
+                                          (transient {}) (map-indexed vector edges)))
+            set-bit  (fn [^java.util.BitSet bs i] (.set bs (int i)) bs)
+            sub-bits (reduce (fn [acc [i [sub _]]]
+                               (update acc sub #(set-bit (or % (java.util.BitSet.)) i)))
+                             {} (map-indexed vector edges))
+            sup-bits (reduce (fn [acc [i [_ super]]]
+                               (update acc super #(set-bit (or % (java.util.BitSet.)) i)))
+                             {} (map-indexed vector edges))
+            under    (graph/reach-all (into #{} (map first) edges)
+                                      #(genlCx-aug-rev rel %))
+            comps    (let [cs (volatile! [])]
+                       (graph/scc (into under (map second) edges) aug-fwd
+                                  (fn [members] (vswap! cs conj members)))
+                       (vec @cs))
+            nc       (count comps)
+            unit-of  (persistent!
+                      (reduce (fn [acc [k members]]
+                                (reduce (fn [a n] (assoc! a n k)) acc members))
+                              (transient {}) (map-indexed vector comps)))
+            node-ids (vec (keys unit-of))
+            own-sub  (mapv #(reduce (fn [^java.util.BitSet acc n]
+                                      (if-let [^java.util.BitSet b (get sub-bits n)]
+                                        (do (.or acc b) acc) acc))
+                                    (java.util.BitSet.) %) comps)
+            own-sup  (mapv #(reduce (fn [^java.util.BitSet acc n]
+                                      (if-let [^java.util.BitSet b (get sup-bits n)]
+                                        (do (.or acc b) acc) acc))
+                                    (java.util.BitSet.) %) comps)
+            parents  (mapv (fn [k members]
+                             (into #{} (comp (mapcat #(get fwd % #{})) (keep unit-of)
+                                             (remove #{k})) members))
+                           (range nc) comps)
+            children (reduce (fn [acc y]
+                               (let [yk (unit-of y)]
+                                 (reduce (fn [a pk]
+                                           (if (and pk (not= pk yk))
+                                             (update a pk (fnil conj #{}) yk) a))
+                                         acc (into #{} (keep unit-of) (aug-fwd y)))))
+                             (vec (repeat nc #{})) node-ids)
+            root-reach (let [rf (get fwd root-cx)]
+                         (if (seq rf) (graph/reach-all [root-cx] #(get fwd % #{})) #{root-cx}))
+            root-down ^java.util.BitSet (reduce (fn [^java.util.BitSet bs [i [sub _]]]
+                                                  (if (contains? root-reach sub)
+                                                    (do (.set bs (int i)) bs)
+                                                    bs))
+                                                (java.util.BitSet.) (map-indexed vector edges))
+            owner    (let [os (reduce (fn [acc k]
+                                        (let [^java.util.BitSet bs (.clone ^java.util.BitSet (own-sub k))]
+                                          (doseq [p (parents k)] (.or bs ^java.util.BitSet (acc p)))
+                                          (assoc acc k bs)))
+                                      (vec (repeat nc nil)) (range nc))]
+                       (if (.isEmpty root-down)
+                         os
+                         (mapv (fn [k]
+                                 (let [^java.util.BitSet bs (os k)]
+                                   (if (some #(contains? (:nodes rel) %) (comps k))
+                                     (do (.or bs root-down) bs)
+                                     bs)))
+                               (range nc))))
+            seen-b   (reduce (fn [acc k]
+                               (let [^java.util.BitSet bs (.clone ^java.util.BitSet (owner k))]
+                                 (doseq [ch (children k)] (.or bs ^java.util.BitSet (acc ch)))
+                                 (assoc acc k bs)))
+                             (vec (repeat nc nil)) (range (dec nc) -1 -1))
+            up-b     (reduce (fn [acc k]
+                               (let [^java.util.BitSet bs (.clone ^java.util.BitSet (own-sup k))]
+                                 (doseq [ch (children k)] (.or bs ^java.util.BitSet (acc ch)))
+                                 (assoc acc k bs)))
+                             (vec (repeat nc nil)) (range (dec nc) -1 -1))
+            below-b  (mapv (fn [k]
+                             (let [^java.util.BitSet bs (.clone ^java.util.BitSet (seen-b k))]
+                               (.andNot bs ^java.util.BitSet (up-b k))
+                               bs))
+                           (range nc))
+            collect  (fn [bs i]
+                       (let [bit (int i)]
+                         (into #{} (keep (fn [n]
+                                           (when (.get ^java.util.BitSet (bs (unit-of n)) bit) n)))
+                               node-ids)))
+            union-of (fn [es]
+                       (let [mask (java.util.BitSet.)]
+                         (doseq [e es :let [i (get idx e)] :when (some? i)] (.set mask (int i)))
+                         (if (.isEmpty mask)
+                           {:under #{} :below #{}}
+                           {:under (into #{} (keep (fn [n]
+                                                     (when (.intersects ^java.util.BitSet
+                                                            (owner (unit-of n)) mask)
+                                                       n)))
+                                         node-ids)
+                            :below (into #{} (keep (fn [n]
+                                                     (when (.intersects ^java.util.BitSet
+                                                            (below-b (unit-of n)) mask)
+                                                       n)))
+                                         node-ids)})))]
+        {:edges    (set edges)
+         :union-of union-of
+         :under-of (fn [e] (when-let [i (get idx e)] (collect owner i)))
+         :seen-of  (fn [e] (when-let [i (get idx e)] (collect seen-b i)))
+         :below-of (fn [e] (when-let [i (get idx e)] (collect below-b i)))}))))
+
 (defn context-move
   "What the move of the `genlCx` edge `[sub super]` (stored, removed or flipped in label)
-  shows or hides, read from the taxonomy as it stands: the contexts some reader under `sub`
-  sees through the edge and no other route.  `except-ctxs` holds the contexts stating an
-  `except` that reaches a `genlCx` supporter's support (`exc/genlCx-except-contexts`);
-  `usable?` refuses an edge the walks without the edge must not cross.  Keys: `:raw` (the
-  global stratum), `:moved` (per reader class, `reader-classes`), `:shown` / `:hidden`,
-  `:readers`, `:up`, and the delays `:under`, `:seen`, `:below`, `:gained-below`, `:gains`
-  and `:displaced` (`move-gains`; both nil while an `except` reaches a `genlCx` supporter,
-  and past `move-gain-readers`).  See docs/contexts.md, \"One context move\"."
-  ([tax sub super except-ctxs usable?] (context-move tax sub super except-ctxs usable? nil))
-  ([tax sub super except-ctxs usable? off]
+  shows or hides: the contexts some reader under `sub` sees through the edge and no other
+  route.  `except-ctxs` holds the contexts stating an `except` reaching a `genlCx`
+  supporter's support; `usable?` refuses an edge the walks without the edge must not cross;
+  `seen` is the move's `:seen` delay when the caller holds it (`pass-reach`), else nil.
+  Keys: `:raw` (the global stratum), `:moved` (per reader class, `reader-classes`),
+  `:shown` / `:hidden`, `:readers`, `:up`, and the delays `:under`, `:seen`, `:below`,
+  `:gained-below`, `:gains`, `:displaced`.  `move-gains` answers the last two; they are nil
+  while an `except` a reader under `sub` sees reaches a supporter, past `move-gain-readers`.  See docs/contexts.md, \"One context move\"."
+  ([tax sub super except-ctxs usable?] (context-move tax sub super except-ctxs usable? nil nil))
+  ([tax sub super except-ctxs usable? off] (context-move tax sub super except-ctxs usable? off nil))
+  ([tax sub super except-ctxs usable? off seen]
    (let [t       @tax
          edge    [sub super]
          active? (contains? (get-in t [:genlCx :fwd sub] #{}) super)
@@ -4118,8 +4302,11 @@
          under   (delay (set (context-down-global tax sub)))
          ;; one walk up from all of `under`: a union of each member's cached ancestor set
          ;; costs |under| × |ancestors|, cubic over a chain of moves in one pass
-         seen    (delay (let [fwd (get-in @tax [:genlCx :fwd])]
-                          (graph/reach-all @under #(with-root-parents % (get fwd % #{})))))
+         seen    (cond
+                   (nil? seen) (delay (let [fwd (get-in @tax [:genlCx :fwd])]
+                                        (graph/reach-all @under #(with-root-parents % (get fwd % #{})))))
+                   (delay? seen) seen
+                   :else (delay seen))
          below   (delay (into #{} (remove up) @seen))
          walk    (delay (when (empty? except-ctxs) (move-gains t @under up edge off usable?)))
          classes (if (empty? except-ctxs)

@@ -106,8 +106,9 @@
 #                     never pruned regardless, so a parallel run is never a candidate
 #   MATRIX_JOBS       how many at a time (default: scripts/lib/slots.sh)
 #   MATRIX_SLOTS_EVERY  seconds between re-reads of that default while running (30)
-#   MATRIX_OWED_MAX   the most configurations an `--owed` run starts (default 4; 0 for
-#                     no cap), taken off the front of the launch order
+#   MATRIX_OWED_MAX   the most configurations an `--owed` run starts (default 0: every
+#                     owed configuration; a whole number caps it), taken off the front of
+#                     the launch order
 #   MATRIX_RED_COOLDOWN  seconds after a red run during which no matrix starts or
 #                     queues (default 1800; 0 turns it off)
 #   MATRIX_YIELD      0 keeps an `--owed` run going to its last verdict when a request
@@ -550,16 +551,13 @@ if (( OWED )); then
   CONFIGS=(${first[@]+"${first[@]}"} ${rest[@]+"${rest[@]}"})
 fi
 
-# AN OWED RUN IS CAPPED at MATRIX_OWED_MAX configurations (default 4; 0 lifts the cap),
-# taken off the front of the launch order.  An owed set reaches most of the configurations once
-# a diff touches the engine, and the queue re-runs it after every matrix, so an uncapped
-# owed run repeated the same failures across a dozen JVMs.  A configuration a changed
-# file names itself (`disk-snapshot` for the reasoning image) goes ahead of the ones a
-# group word (`routine`) brought in, each half in launch order, so the cap never drops
-# the configuration that swaps the changed file for one that merely could disagree.
-# The shuffle picks a different four each run, so repeated runs still reach the rest;
-# the dropped ones are on the `not run:` line like any other.
-OWED_MAX="${MATRIX_OWED_MAX:-4}"
+# AN OWED RUN IS CAPPED only when MATRIX_OWED_MAX names a count (default 0: every owed
+# configuration starts).  A cap takes configurations off the front of the launch order.
+# A configuration a changed file names itself (`disk-snapshot` for the reasoning image)
+# goes ahead of the ones a group word (`routine`) brought in, each half in launch order,
+# so the cap never drops the configuration that swaps the changed file for one that
+# merely could disagree.  The dropped ones are on the `not run:` line like any other.
+OWED_MAX="${MATRIX_OWED_MAX:-0}"
 [[ "$OWED_MAX" =~ ^[0-9]+$ ]] \
   || { echo "test-matrix: MATRIX_OWED_MAX needs a whole number, not '$OWED_MAX'" >&2; exit 2; }
 if (( OWED && OWED_MAX > 0 && ${#CONFIGS[@]} > OWED_MAX )); then

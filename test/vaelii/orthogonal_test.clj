@@ -135,11 +135,11 @@
 
 ;; ---- the clash: a possible overlap stated over a subsumed pair -----------------
 ;;
-;; A `disjoint` over two `genl`-related types is a one-member hard clash of the
-;; declaration (docs/nmtms.md, "Declarations over related types"), stored and reported by
-;; `conflicts` rather than refused.  An `orthogonal` over two `genl`-related types, over
-;; one type twice, or over a pair a separation holds apart is the same family's clash, of
-;; the `orthogonal` declaration.
+;; A `disjoint` over two `genl`-related types is a hard clash of the declaration
+;; (docs/nmtms.md, "Declarations over related types"), stored by `assert` and reported by
+;; `conflicts`; `try-assert` refuses the second-arriving sentence of that shape.  An
+;; `orthogonal` over two `genl`-related types, over one type twice, or over a pair a
+;; separation holds apart is the same family's clash, of the `orthogonal` declaration.
 
 (defn- clashes
   "The member sentence sets of the `:orthogonal` reports `reports` lists, `v/conflicts`

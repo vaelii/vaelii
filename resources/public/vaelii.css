@@ -276,9 +276,9 @@ button.primary:hover  { background: var(--accent); color: var(--on-accent); }
 button.danger         { border-color: var(--err-ink); color: var(--err-ink); }
 button.danger:hover   { background: var(--err-ink); color: #fff; border-color: var(--err-ink); }
 
-/* A heading is a frame title: the name, then a rule running to the right edge, the way
-   btop sets a panel's own title into the top of its box.  A heading inside a `.panel`
-   is drawn by the frame instead (below), so these are the ones standing on their own. */
+/* A heading is a name followed by a rule running to the right edge.  A region's title
+   row and an index group's head draw their own rule (below), so these are the ones
+   standing on their own. */
 h1, h2, h3, h4 {
   font-family: var(--mono);
   font-weight: 600;
@@ -321,58 +321,72 @@ li::marker { color: var(--edge); }
    component added later takes the page's shape without having to remember to. */
 * { border-radius: 0; }
 
-/* ---- a framed region ------------------------------------------------- */
-/* btop's box: a square frame, its title set into the top border with the ground showing
-   through behind the letters, and the region's own counts at the right of that border.
-   `.panel` is the explicit wrapper; the containers that already existed take the same
-   frame further down, so the page is one shape repeated rather than two. */
+/* ---- a region --------------------------------------------------------- */
+/* A region is a title row over a rule, then its content: the disclosure caret beside
+   the title is the control that folds it.  `.panel` is the explicit wrapper; the
+   containers that already existed take the same row further down, so the page is one
+   shape repeated rather than two. */
 
-.panel {
-  position: relative;
-  border: 1px solid var(--edge);
-  background: var(--panel);
-  padding: .85rem .7rem .6rem;
-  margin: 1.1rem 0;
-}
+.panel { margin: 1.1rem 0; }
 .panel > :first-child { margin-top: 0; }
 .panel > :last-child  { margin-bottom: 0; }
 
-/* the title, sitting on the top border */
+/* the title row: the caret, the title, and anything the caller puts beside them */
 .panel-title {
-  position: absolute;
-  top: -.72em;
-  left: .6rem;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: .4rem;
-  margin: 0;
-  padding: 0 .45rem;
-  background: var(--bg);
+  margin: 0 0 .45rem;
+  padding-bottom: .25rem;
+  border-bottom: 1px solid var(--edge);
   font-size: .95rem;
   font-weight: 600;
   color: var(--title);
   line-height: 1.2;
 }
-.panel-title::after { content: none; }          /* the frame is the rule */
+.panel-title::after { content: none; }          /* the row's rule is the divider */
 .panel-title .muted { font-weight: 400; }
-/* the region's index, the way btop numbers a box for its hotkey — and, as there, the
-   control that folds the region away.  Its key is the digit it shows. */
-button.panel-n {
+/* The disclosure caret: a triangle pointing down while the region is open and right
+   while the region is folded.  The glyph paints 12x8px and the hit box around it is
+   28x28px.  A click target the size of the glyph is too small to hit: WCAG 2.2 SC 2.5.8
+   asks a 24px minimum and SC 2.5.5 asks 44px.  The glyph is sized in px, so a heading at
+   any font size carries the same mark. */
+button.panel-fold {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  /* the box's air on both sides, so the caret keeps the row's left edge and the title
+     keeps the x position it had at the glyph's old width */
+  margin: 0 -.5rem;
   padding: 0;
   border: 0;
+  border-radius: 3px;
   background: none;
-  color: var(--accent);
-  font-size: .78em;
-  line-height: 1;
-  vertical-align: super;
+  color: var(--muted);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-button.panel-n:hover { background: none; color: var(--accent-2); }
+button.panel-fold:hover { background: var(--btn-hover); color: var(--accent); }
+button.panel-fold:focus-visible {
+  background: var(--btn-hover);
+  color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+button.panel-fold::before {
+  content: "";
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid currentColor;
+  transition: transform .12s ease;
+}
+[data-folded] button.panel-fold::before { transform: rotate(-90deg); }
 
-/* Folded: the frame stays, holding its title and nothing else, so the same digit
+/* Folded: the title row stays, holding the caret and nothing else, so the same caret
    unfolds it where it stands. */
 [data-folded] > :not(.panel-title):not(h4) { display: none; }
-[data-folded] { padding-top: .1rem; padding-bottom: .1rem; min-height: .7rem; }
 
 /* ---- header ---------------------------------------------------------- */
 /* btop's top bar: one framed strip across the page holding the brand, the tools, the
@@ -428,6 +442,9 @@ header.site {
 /* the top menubar — links to the top-level tools, from the left, beside the logo */
 .menubar { grid-area: menu; text-wrap: balance; }
 .menubar a { display: inline-block; margin: 0 .05rem; }
+/* an extension's links start on a line of their own under the browser's tools, so the
+   built-in row keeps its order and ends with Jobs */
+.menubar-ext { display: block; }
 .menubar a, a.kb-active {
   padding: .1em .5em;
   border: 1px solid transparent;
@@ -671,31 +688,21 @@ header.site {
 .belief p:first-child { margin-top: .2rem; }
 .belief ul            { margin: .2rem 0; }
 
-/* An index group on the term page is a framed region, and its heading is the title set
-   into the top border — the same shape `.panel` draws, on the container that already
-   existed. */
-.idxgrp {
-  position: relative;
-  border: 1px solid var(--edge);
-  background: var(--panel);
-  padding: .8rem .6rem .5rem;
-  margin: 1.1rem 0;
-}
+/* An index group on the term page is a region, and its heading is the title row over
+   the rule — the same shape `.panel` draws, on the container that already existed. */
+.idxgrp { margin: 1.1rem 0; }
 .idxgrp h4 {
-  position: absolute;
-  top: -.72em;
-  left: .6rem;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: .4rem;
-  margin: 0;
-  padding: 0 .45rem;
-  background: var(--bg);
+  margin: 0 0 .45rem;
+  padding-bottom: .25rem;
+  border-bottom: 1px solid var(--edge);
   font-size: .92rem;
   font-weight: 600;
   line-height: 1.2;
 }
-.idxgrp h4::after { content: none; }            /* the frame is the rule */
+.idxgrp h4::after { content: none; }            /* the row's rule is the divider */
 .idxgrp h4 .muted { font-weight: 400; }
 
 /* the "#id (gone)" placeholder for a retracted handle */
@@ -765,14 +772,18 @@ a.t-num     { --sx-c: var(--t-num); }                    /* 1970                
 .history-row  { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline;
                 margin: .2rem 0; }
 .history-kind { font-size: .85em; }
-.history-item { display: inline-flex; align-items: baseline; gap: .2em; max-width: 32rem; }
+.history-item { display: inline-flex; align-items: baseline; gap: .2em; min-width: 0; }
 /* an entry's label: a term link, clipped.  A sentex entry is a `.sx-clip` row instead */
 .history-item:not(.sx-item) > a:first-child { min-width: 0; overflow: hidden;
                                               text-overflow: ellipsis; white-space: nowrap; }
-.history-items { display: flex; flex-wrap: wrap; gap: .15rem .9rem; min-width: 0; }
+/* the terms row lays its entries at 20ch tab stops.  A term spans as many columns as its
+   label needs, so every term starts at a column boundary; a term that does not fit in the
+   columns left on its line starts a new line and leaves the skipped columns empty. */
+.history-items { display: grid; grid-template-columns: repeat(auto-fill, 20ch);
+                 gap: .15rem 2ch; min-width: 0; }
 /* the literals and the rules are one sentex per row, a dozen before the row scrolls */
 .history-items.history-sentexes { display: block; max-height: 15rem; overflow-y: auto; }
-.history-item.sx-item { display: flex; max-width: none; gap: 0; margin: 0; padding-inline: 0; }
+.history-item.sx-item { display: flex; gap: 0; margin: 0; padding-inline: 0; }
 .history-x {
   visibility: hidden;
   padding: 0 .25em;
@@ -803,6 +814,8 @@ a.nat-paren:hover { color: var(--accent); text-decoration: none; }
 /* ---- the stats page -------------------------------------------------- */
 
 .stats-grid { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0 1.2rem; }
+/* a stat is a box: the count leads, bright and tabular, its label under it at the dim
+   level */
 .stat {
   display: inline-flex;
   flex-direction: column;
@@ -813,8 +826,6 @@ a.nat-paren:hover { color: var(--accent); text-decoration: none; }
   color: var(--ink);
 }
 a.stat:hover { border-color: var(--accent); text-decoration: none; }
-/* the number leads, the way a btop readout does: bright and tabular, its label under it
-   at the dim level */
 .stat-n { font-family: var(--mono); font-size: 1.35rem; line-height: 1.15;
           color: var(--brand); font-variant-numeric: tabular-nums; }
 .stat-l { font-size: .8rem; color: var(--muted); text-transform: lowercase; }
@@ -1489,17 +1500,46 @@ ul.why summary:focus-visible { outline: 2px solid var(--accent); outline-offset:
    in the markup and a wide graph scrolls inside its own box. */
 
 /* One user unit is one CSS pixel at 100%: the picture is drawn at the size the sheet set,
-   not fitted to its box, so its labels are the size the sheet set and a picture bigger
-   than its box scrolls inside the box.  `vaelii.js` scales the <svg>'s CSS width and
-   height from those attributes to zoom, and drags the box's own width and height by its
-   corner grip.  The box leaves `overscroll-behavior` at its default so a wheel over the
-   picture scrolls the page; a box that cannot scroll in the wheel's direction, or has
-   reached its edge, hands the scroll to the page, and `contain` kept it, leaving the page
-   still under a pointer resting on the graph. */
-.kb-graph-fig { margin: .2rem 0 1rem; }
-.kb-graph-box { max-height: min(28rem, 70vh); overflow: auto; }
+   and a term graph wider than its column is fitted to the column width by `vaelii.js`,
+   which scales the <svg>'s CSS width and height to zoom and drags the box's own width and
+   height by its corner grip.  The box is at most the viewport height below the sticky
+   header (`100vh - 7rem`), so a picture that fits the screen opens whole and the grip
+   grows the box past the screen.  The box leaves `overscroll-behavior` at its default so a
+   wheel over the picture scrolls the page; a box that cannot scroll in the wheel's
+   direction, or has reached its edge, hands the scroll to the page, and `contain` kept
+   it, leaving the page still under a pointer resting on the graph. */
+.kb-graph-fig { position: relative; margin: .2rem 0 1rem; }
+.kb-graph-box { max-height: calc(100vh - 7rem); overflow: auto;
+                scrollbar-width: none; cursor: grab; }
+.kb-graph-box::-webkit-scrollbar { display: none; }
+.kb-graph-box.g-panning { cursor: grabbing; user-select: none; }
+.kb-graph-box.g-panning .g-draggable { cursor: grabbing; }
 .kb-graph { display: block; margin-inline: auto; }
 .kb-graph-fig figcaption { font-size: .86em; margin-top: .1rem; }
+
+/* The orientation control flips a layered drawing between top-down and left-right.  The
+   figure is the positioning box, so the control holds the picture's top-left corner while
+   the picture scrolls under it.  The zoom control takes the top-right and the grip the
+   bottom-right.  `min-height` is 24px, the smallest target WCAG 2.2 SC 2.5.8 asks.  The
+   16px picture and the padding put the control at 29px. */
+.kb-graph-orient {
+  position: absolute; top: .35rem; left: .35rem; z-index: 2;
+  display: flex; align-items: center;
+  box-sizing: border-box; min-height: 24px;
+  padding: .35rem .5rem;
+  color: var(--ink); text-decoration: none;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--edge); border-radius: 3px;
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.kb-graph-orient-icon { display: block; width: 16px; height: 16px; }
+.kb-graph-orient-icon rect, .kb-graph-orient-icon path {
+  fill: none; stroke: currentColor; stroke-width: 1.2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.kb-graph-orient:hover, .kb-graph-orient:focus-visible {
+  background: var(--btn-hover); color: var(--accent);
+}
 
 /* The frame the script puts around the box, so the zoom control and the resize grip sit
    over the box's corners and stay put while the picture scrolls under them. */
@@ -1533,7 +1573,7 @@ ul.why summary:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* On paper the controls are absent and the box shows the whole picture at its natural
    size, whatever the reader zoomed or resized to on screen. */
 @media print {
-  .kb-graph-zoom, .kb-graph-grip { display: none; }
+  .kb-graph-zoom, .kb-graph-grip, .kb-graph-orient { display: none; }
   .kb-graph-box { max-height: none; height: auto !important; width: auto !important; overflow: visible; }
   .kb-graph-box svg.kb-graph { width: auto !important; height: auto !important; }
 }
@@ -1541,12 +1581,14 @@ ul.why summary:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* The term page's layout.  A portrait or narrow screen stacks heading, picture and prose
    in one column.  A landscape screen of 60rem or wider puts the picture in a right-hand
    column as wide as the picture and at most half the page, where it stays in view while
-   the prose scrolls, and its box grows to the viewport's height.  The caption wraps to the
-   picture's width rather than widening the column.  A page with no picture is one column
-   at any size. */
+   the prose scrolls.  The caption wraps to the picture's width rather than widening the
+   column.  A page with no picture is one column at any size. */
 .term-layout { display: grid; grid-template-columns: minmax(0, 1fr);
                grid-template-areas: "head" "fig" "body"; }
 .term-head { grid-area: head; }
+/* the term page's grid keeps the heading's top margin inside its cell, so the heading sits
+   under the header with no second gap */
+.term-head h2 { margin-top: 0; }
 .term-fig  { grid-area: fig; }
 .term-body { grid-area: body; }
 @media (orientation: landscape) and (min-width: 60rem) {
@@ -1558,7 +1600,6 @@ ul.why summary:focus-visible { outline: 2px solid var(--accent); outline-offset:
   }
   .with-graph .term-fig { position: sticky; top: 5.5rem; align-self: start; min-width: 20rem; }
   .with-graph .term-fig figcaption { contain: inline-size; }
-  .with-graph .kb-graph-box { max-height: calc(100vh - 7rem); }
 }
 
 /* The term page's definitional block: one row per part, its label in a narrow column. */
@@ -1611,9 +1652,9 @@ ul.why > li .tag       { white-space: nowrap; }
 .g-node.g-centre .g-box { fill: var(--sel-bg); stroke-width: 2; }
 /* the <a> wraps the <g>, so the hover comes from outside in */
 a:hover > .g-node .g-box { fill: var(--btn-hover); }
-/* vaelii.js marks a node it can drag; the drag moves the node, so its text is not
-   selectable and the cursor says so */
-.g-draggable { cursor: grab; user-select: none; }
+/* vaelii.js marks a node it can drag: its text is not selectable, and the node shows the
+   link pointer because a click opens the term while a press-drag moves the node. */
+.g-draggable { cursor: pointer; user-select: none; }
 .g-draggable.g-dragging { cursor: grabbing; }
 
 /* an edge is a <line>, or a <polyline> where it bends around a box */

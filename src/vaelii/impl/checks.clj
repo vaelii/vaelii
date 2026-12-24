@@ -22,9 +22,11 @@
             [vaelii.impl.decide.argument :as argument :refer [*assertive-arg-types?*]]
             [vaelii.impl.decide.arity :as arity :refer [mintable-type?]]
             [vaelii.impl.decide.membership :as membership]
+            [vaelii.impl.decide.related :as related]
             [vaelii.impl.decide.tuple :as tuple]
             [vaelii.impl.disk.durability :as dur]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.io.thaw :as safe]
             [vaelii.impl.jtms :as jtms]
@@ -461,9 +463,7 @@
 (defn- negation-exists?
   "Does a reader at `context` believe a sentex that says or entails `(not (t x))`?  Read
   through the matcher, so a stored denial of a supertype of `t` answers too, and a closed
-  extent's negation as failure does not: this reads stored sentexes, not the provers.
-  `negation-handles`' emptiness, read without ordering the handles: `handle-namings` with
-  `all?` names every match, so an empty answer is an empty `matches-visible`."
+  extent's negation as failure does not: this reads stored sentexes, not the provers."
   [kb t x context]
   (binding [res/*cut-every-fan?* true]
     (boolean (seq (res/matches-visible kb (list 'not (list t x)) context)))))
@@ -757,7 +757,7 @@
 ;; ---- the covering argument constraints -----------------------------------
 ;; `argsGenl` types every accepted position, and `argAndRest` / `argAndRestGenl` every
 ;; position from a start onward (`args` is the `(argAndRest P 1 T)` its forward rule stores,
-;; `sugar-spellings`): the tail of a variable-arity relation, where naming a largest finite
+;; `sugar-spellings`): the tail of an unbounded-arity relation, where naming a largest finite
 ;; `arg` would make an unbounded relation look finite and leaving the later positions
 ;; undeclared would drop the contract silently.  Each form reuses its singular
 ;; twin's per-argument conviction.  Every position the sentence has is walked, including one
@@ -1173,14 +1173,14 @@
   would put that difference inside every reader of this set."
   '#{arg genlArg})
 
-(defn- variable-arity?
-  "Is `pred` declared `variable_arity`, from the vantage `types` reads with?
+(defn- unbounded-arity?
+  "Is `pred` declared `unbounded_arity`, from the vantage `types` reads with?
 
   The escape the whole arity family turns on, spelled once so every arm reads it the same
   way: off the predicate's own memberships, so a mark reached through a `genl` edge
   between collections releases exactly as a directly asserted one does."
   [types pred]
-  (kb/isa-among? (types pred) 'variable_arity))
+  (kb/isa-among? (types pred) 'unbounded_arity))
 
 (defn- handle-namings
   "The handles of the matches that literally *say* `target`, in content order, else a
@@ -1193,23 +1193,19 @@
   in two visible contexts is two exact matches.  Never the handle.
 
   Every exact match is named, because each is its own stored claim and forms its own pair
-  with whatever contradicts it.  The entailing arm names one.  With `all?`, every match is
-  named, the exact ones first, for a caller whose entailing matches convict under no type of
-  their own (`negation-handles`)."
-  ([matches target] (handle-namings matches target false))
-  ([matches target all?]
-   (let [sen   (fn [m] (:sentence (nth m 2)))
-         ;; `nm/print-key`, and built once per match rather than once per comparison: the
-         ;; second arm names ONE handle out of a `res/matches-visible` answer *set*, so a
-         ;; key an ambient `*print-length*` collapsed would decide the refusal on
-         ;; enumeration order — which is the handle order this key exists to keep out
-         order (fn [m] (nm/print-key [(sen m) (:context (nth m 2))]))
-         named (fn [ms] (map first (nm/sort-by-content-key order compare ms)))
-         exact (seq (filter #(= target (sen %)) matches))]
-     (cond
-       all?   (concat (named exact) (named (remove #(= target (sen %)) matches)))
-       exact  (named exact)
-       :else  (take 1 (named matches))))))
+  with whatever contradicts it.  The entailing arm names one."
+  [matches target]
+  (let [sen   (fn [m] (:sentence (nth m 2)))
+        ;; `nm/print-key`, and built once per match rather than once per comparison: the
+        ;; second arm names ONE handle out of a `res/matches-visible` answer *set*, so a
+        ;; key an ambient `*print-length*` collapsed would decide the refusal on
+        ;; enumeration order — which is the handle order this key exists to keep out
+        order (fn [m] (nm/print-key [(sen m) (:context (nth m 2))]))
+        named (fn [ms] (map first (nm/sort-by-content-key order compare ms)))
+        exact (seq (filter #(= target (sen %)) matches))]
+    (if exact
+      (named exact)
+      (take 1 (named matches)))))
 
 (defn- clash-members
   "The stored sentexes of `handles` as `{:handle :sentence :context}`, in content order:
@@ -1225,8 +1221,8 @@
   "A declaration constraining a position `pred` does not have — `(arg parentOf 5
   animal)` where `parentOf` is declared binary — or nil.  The length is
   `arity/relation-length`'s, own or inherited, and a predicate with no bound length is
-  unconstrained.  A `variable_arity` mark on `pred`'s own memberships
-  (`variable-arity?`) releases every position: its tuples reach any length from its
+  unconstrained.  An `unbounded_arity` mark on `pred`'s own memberships
+  (`unbounded-arity?`) releases every position: its tuples reach any length from its
   declared one upward.  `:via` names the predicate the length was read off, and
   `:clashes-with` the bindings stating it.  `assert` stores such a declaration and the
   length strands it; `try-assert` refuses it (docs/taxonomy.md, \"A declaration the arity
@@ -1237,7 +1233,7 @@
       ;; the position the predicate does not have is the one the shared decision reads as
       ;; certainly-not-admitted — the same function `provers/AdmitsArgnumProver` answers, so
       ;; a position this arm convicts is one `(admitsArgnum pred n)` does not prove
-      (when (false? (provers/admits-position? (variable-arity? types pred) declared n))
+      (when (false? (provers/admits-position? (unbounded-arity? types pred) declared n))
         {:type :arg-position :predicate pred
          :position n :arity declared :via via
          :clashes-with (clash-members kb grounds)
@@ -1449,11 +1445,20 @@
   order."
   [kb sentence context types]
   (when (= 1 (nm/arity sentence))
-    (let [t     (nm/functor sentence)
-          x     (first (nm/args sentence))
-          tax   (reasoning/taxonomy kb)
-          plain (and (checkable-term? x) (tax/separation-test tax t context))
-          dia   (and (checkable-term? x) (tax/diachronic-test tax t context))]
+    (let [t       (nm/functor sentence)
+          x       (first (nm/args sentence))
+          tax     (reasoning/taxonomy kb)
+          cls     (res/holding-class kb)
+          ok?     (clashes/monotonic-climb-test tax cls context)
+          sep     (and (checkable-term? x) (tax/separation-test tax t context))
+          dtest   (and (checkable-term? x) (tax/diachronic-test tax t context))
+          plain   (when sep
+                    (fn [t'] (and (sep t')
+                                  (seq (clashes/strict-separating-keys tax t t' context ok?)))))
+          dia     (when dtest
+                    (fn [t'] (and (dtest t')
+                                  (not (and plain (plain t')))
+                                  (seq (clashes/strict-diachronic-keys tax t t' context ok?)))))]
       ;; one question, asked of each type the term holds, with `t` and the context fixed.
       ;; A `t` no declaration reaches reads none of the term's types, and neither does a
       ;; kept term none of whose separated types answers (`membership/reached-types`).
@@ -1479,19 +1484,6 @@
                :message (str "diachronic disjointness violated: " x " cannot be both "
                              t " and " t' " at once")}))))))))
 
-(defn- negation-handles
-  "The handles of the believed sentexes visible from `context` that entail `(not (t x))`,
-  each a denial of `t` or of a supertype of it, in content order (`handle-namings`).
-  `membership-handles` names one entailing match, and `negation-handles` names every one:
-  a denial of a supertype rules out the part `t` and convicts under no part of its own,
-  so each such denial is a member of its own `covering` nogood, and
-  `membership/term-nogoods` forms one nogood per choice of denials.  The fan over the
-  supertypes of `t` is cut by the slot predicate sets (`res/*cut-every-fan?*`)."
-  [kb t x context]
-  (let [target (list 'not (list t x))]
-    (binding [res/*cut-every-fan?* true]
-      (handle-namings (res/matches-visible kb target context) target true))))
-
 (defn- literal-derivable?
   "Does the level-6 prover registry answer `lit` in `context`?  `conjunction-derivable?`
   for one conjunct with no bindings, without the conjunction planner: the same canonized
@@ -1499,122 +1491,162 @@
   [kb lit context]
   (boolean (seq (provers/solve-goal kb (sx/canon lit) context))))
 
-(defn- separation-denial-handles
-  "The handles of the believed memberships `(s x)` visible from `context` whose type a
-  separation keeps apart from `t` under the soundness rule (`res/separation-denials`),
-  each once, in content order: the sentexes a derived `(not (t x))` rests on, and so the
-  members a refuted cover names for the part `t`."
-  [kb t x context]
-  (into [] (comp (map :membership) (distinct)) (res/separation-denials kb t x context)))
+(defn- unary-membership
+  "`[x t positive?]` for a unary membership or its denial of plain symbols, else nil."
+  [sentence]
+  (let [neg? (sx/negation? sentence)
+        b    (if neg? (second sentence) sentence)]
+    (when (and (seq? b) (= 2 (count b))
+               (sx/plain-symbol? (first b)) (not= 'not (first b))
+               (sx/plain-symbol? (second b)))
+      [(second b) (first b) (not neg?)])))
+
+(defn- believed-membership-entries
+  "The believed memberships and denials of `x` at `context`, as
+  `{:pos [[handle type sentence context] …] :neg [[handle type sentence context] …]}`,
+  each in content order and neither spelling `context` has retired."
+  [kb x context]
+  (let [recs (:records kb)
+        tax  (reasoning/taxonomy kb)
+        up   (tax/context-up tax context)
+        hs   (->> (reads/as-stored-unary-with-arg-global (:index kb) x)
+                  (keep (fn [h] (when-let [sx (p/get-sentex recs h)] [h nil sx])))
+                  (res/without-retired kb context)
+                  (nm/sort-by-content-key
+                   (fn [[_ _ sx]] (nm/print-key [(:sentence sx) (:context sx)]))
+                   nm/compare-form))]
+    (reduce (fn [acc [h _ sx]]
+              (if (and (res/believed-at? kb h context) (contains? up (:context sx)))
+                (if-let [[x' t pos] (unary-membership (:sentence sx))]
+                  (if (= x x')
+                    (update acc (if pos :pos :neg) conj
+                            [h t (:sentence sx) (:context sx)])
+                    acc)
+                  acc)
+                acc))
+            {:pos [] :neg []}
+            hs)))
 
 (defn- cover-problem
   "The first refuted cover, as a violation map, when `keep?` accepts it, else nil: a cover
-  every one of whose parts is denied of a term the whole holds.
-
-  `(covering W A B)` with `(W X)`, `(not (A X))` and `(not (B X))` believed is a
-  contradiction among believed sentexes, a nogood that `settle` weighs.  The check is asked
-  of the membership `(W X)` or of a negation `(not (A X))`.  `:opposing-handles` names every
-  other member of the nogood except the declaration.  A part denied through a separation
-  names the membership the separation denies it through (`separation-denial-handles`).
-
-  Whether `keep?` takes a cover is decided from its stored handles before any part is
-  proved.  Parts are proved in order, only up to the first refuted kept cover.  A refusal
-  path keeps only a cover naming no opposing handle (`refuses-assert?`).  The declaration,
-  the membership and each negation must be visible from `context`, as in
-  `disjoint-problems`."
+  every one of whose parts is denied of a term the whole holds.  The check is asked of the
+  membership `(W X)` or a negation `(not (A X))`; `:opposing-handles` names every other
+  stored member of the nogood except the declaration, in content order.  The sentence under
+  assertion is one of the term's entries.  `membership/cover-deniers` reads each part's
+  deniers under the monotonic soundness rule, the climb to the whole included; a member
+  set a `:disjoint` or `:supertype` nogood already holds is that nogood.  Parts are proved
+  in order, only up to the first refuted kept cover; a refusal path keeps only a cover
+  naming no opposing handle (`refuses-assert?`).  The declaration, the membership and each
+  negation must be visible from `context`."
   [kb sentence context keep?]
-  (let [tax  (reasoning/taxonomy kb)
-        neg? (sx/negation? sentence)
-        lit  (if neg? (second sentence) sentence)]
-    (when (and (sequential? lit) (= 1 (nm/arity lit)) (symbol? (nm/functor lit)))
-      (let [;; `part` is the part this sentence rules out, or nil when the sentence is
-            ;; the whole's own membership.  The two shapes are the two arrival orders an
-            ;; entry point sees: the last negation completing a refutation, and the
-            ;; membership arriving under negations already stored.
-            part (when neg? (nm/functor lit))
-            x    (first (nm/args lit))
-            ;; A part the membership `(t x)` puts `x` in (`t` or a supertype of it) is
-            ;; denied only by a stored negation.  A closed extent's negation as failure
-            ;; is withdrawn when a member arrives, and the membership under assertion is
-            ;; that member, so reading the denial before it is stored would make the
-            ;; arrival order decide.
-            stored-only? (fn [p] (and (nil? part)
-                                      (or (= p (nm/functor lit))
-                                          (tax/genl? tax (nm/functor lit) p context))))
-            refuted? (fn [[whole parts]]
-                       (budget/check-unit!)
-                       (and (or (nil? part)
-                                (literal-derivable? kb (list whole x) context))
-                            ;; every part *but this one*: on the refusal path the sentence
-                            ;; under assertion is not stored yet and holds by assumption,
-                            ;; and on the settle path it is stored and would answer here
-                            ;; anyway.  The parts denied only by a stored negation first:
-                            ;; each is a posting read, and the first one undenied ends the
-                            ;; test before a part asks the provers
-                            (every? (fn [p]
-                                      (budget/check-unit!)
-                                      (or (= p part)
-                                          (if (stored-only? p)
-                                            (negation-exists? kb p x context)
-                                            (literal-derivable? kb (list 'not (list p x)) context))))
-                                    (sort-by (complement stored-only?) parts))))
-            violation (fn [[whole parts]]
-                        {:type :cover :sentence sentence :types (vec (cons whole parts))
-                         ;; Names the membership, the other negations and the memberships a separation denies a
-                         ;; part through (`separation-denial-handles`), and not the declaration, as `disjoint`
-                         ;; does: defeating a nogood that held the declaration would oscillate.  A violation naming
-                         ;; stored sentexes is stored and placed, not refused (docs/nmtms.md, "What a refusal may
-                         ;; rest on").
-                         :opposing-handles
-                         (into (if part (vec (membership-handles kb whole x context)) [])
-                               (comp (remove #(= % part))
-                                     (mapcat #(if (stored-only? %)
-                                                (negation-handles kb % x context)
-                                                (concat (negation-handles kb % x context)
-                                                        (separation-denial-handles kb % x context))))
-                                     (distinct))
-                               parts)
-                         :message (str "coverage violated: " x " is a " whole
-                                       ", which every part of the declared cover "
-                                       (str/join ", " parts) " is now denied of")})]
+  (let [tax (reasoning/taxonomy kb)]
+    (when (seq (tax/coverings tax))
+      (when-let [[x t pos?] (unary-membership sentence)]
         (when (checkable-term? x)
-          ;; one read of the term's memberships for every part a separation is asked to
-          ;; deny (`res/*membership-memo*`): nothing is written while the covers are read
-          (binding [res/*membership-memo* (or res/*membership-memo* (volatile! {}))]
-            (let [decls (if neg?
-                          (mapv (fn [[whole parts _]] [whole parts])
-                                (tax/covers-naming-visible tax part context))
-                          (vec (tax/covers-over tax (nm/functor lit) context)))
-                  ;; does `keep?` take a refuted cover naming an opposing handle, and one
-                  ;; naming none: what it reads of a cover's violation
-                  opposed?   (keep? {:type :cover :opposing-handles [0]})
-                  unopposed? (keep? {:type :cover :opposing-handles []})
-                  ;; Could `[whole parts]` be refuted naming no opposing handle?  Not
-                  ;; with a part only a stored negation denies, nor with a part a stored
-                  ;; negation or a separation denies, nor with the whole's membership
-                  ;; stored beside a negation: each of those is a handle the violation
-                  ;; names.  So of the covers this passes, a refuted one names none, and
-                  ;; of the rest a refuted one names some.  Taxonomy and posting reads, no
-                  ;; prover.
-                  bare? (fn [[whole parts]]
-                          (and (not (and part (seq (membership-handles kb whole x context))))
-                               (every? (fn [p]
-                                         (or (= p part)
-                                             (and (not (stored-only? p))
-                                                  (not (negation-exists? kb p x context))
-                                                  (not (res/separation-denied? kb p x context)))))
-                                       parts)))
-                  kept? (memoize
-                         (cond (and opposed? unopposed?) (constantly true)
-                               unopposed?                bare?
-                               ;; a `keep?` reading more than the handles
-                               :else                     #(boolean (keep? (violation %)))))
-                  is    (range (count decls))]
-              ;; the first refuted cover is the answer, kept or not: the first refuted
-              ;; one `keep?` takes, unless a cover before it it does not take is refuted
-              (when-let [j (first (filter #(and (kept? (decls %)) (refuted? (decls %))) is))]
-                (when-not (some #(and (not (kept? (decls %))) (refuted? (decls %))) (range j))
-                  (violation (decls j)))))))))))
+          (let [recs   (:records kb)
+                cls    (res/holding-class kb)
+                ok?    (clashes/monotonic-climb-test tax cls context)
+                reach? (fn [p q] (or (= p q) (boolean (ok? [p q]))))
+                apart? (memoize
+                        (fn [s' p]
+                          (and (not= s' p)
+                               (tax/pair-separated? tax s' p)
+                               (some #(tax/monotonic-route-witness tax % context cls)
+                                     (tax/separation-routes-held tax s' p)))))
+                entry-key (fn [[_ _ s c]] (nm/print-key [s c]))
+                stored (believed-membership-entries kb x context)
+                new-e  [::new t sentence context]
+                pos    (vec (sort-by entry-key nm/compare-form
+                                     (cond-> (:pos stored) pos? (conj new-e))))
+                neg    (vec (sort-by entry-key nm/compare-form
+                                     (cond-> (:neg stored) (not pos?) (conj new-e))))
+                pos-pairs (map (fn [[h ty]] [h ty]) pos)
+                neg-pairs (map (fn [[h ty]] [h ty]) neg)
+                content-key (fn [h]
+                              (if-let [sx (p/get-sentex recs h)]
+                                (nm/print-key [(:sentence sx) (:context sx)])
+                                (nm/print-key [nil h])))
+                content-sort (fn [hs]
+                               (vec (sort-by content-key nm/compare-form (distinct hs))))
+                covers (->> (concat
+                             (mapcat (fn [[_ s]] (tax/covers-over tax s context)) pos)
+                             (when-not pos?
+                               (map (fn [[whole parts _]] [whole parts])
+                                    (tax/covers-naming-visible tax t context))))
+                            distinct
+                            (sort-by (fn [[whole parts]] (nm/print-key [whole parts]))
+                                     nm/compare-form))
+                naf?   (fn [p]
+                         (and (not (and pos? (or (= p t) (tax/genl? tax t p context))))
+                              (literal-derivable? kb (list 'not (list p x)) context)
+                              (or (not (res/separation-denied? kb p x context))
+                                  (and (provers/closed-extent-for? kb (list p x) context)
+                                       (not (seq (provers/solve-goal-with
+                                                  kb (provers/registry kb)
+                                                  (sx/canon (list p x)) context)))))))
+                type-of (fn [h]
+                          (if (= h ::new)
+                            [t pos?]
+                            (or (some (fn [[hh ty]] (when (= hh h) [ty true])) pos)
+                                (some (fn [[hh ty]] (when (= hh h) [ty false])) neg))))
+                held-by-other? (fn [hs]
+                                 (let [es (map type-of hs)]
+                                   (or (and (= 2 (count es))
+                                            (every? second es)
+                                            (let [[[a _] [b _]] es
+                                                  st (tax/separation-test tax a context)]
+                                              (and (not= a b) st (st b)
+                                                   (seq (clashes/strict-separating-keys
+                                                         tax a b context ok?)))))
+                                       (and (= 2 (count es))
+                                            (= 1 (count (filter second es)))
+                                            (let [[[s _] [q _]] (if (second (first es)) es (reverse es))]
+                                              (and (not= s q) (reach? s q)))))))
+                refute (fn [[whole parts]]
+                         (let [parts (distinct parts)]
+                           (some (fn [[h s]]
+                                   (when (reach? s whole)
+                                     (let [per (for [p parts]
+                                                 (let [ds (content-sort
+                                                           (membership/cover-deniers
+                                                            neg-pairs pos-pairs s p reach? apart?))]
+                                                   (if (seq ds)
+                                                     ds
+                                                     (when (naf? p) [::naf]))))]
+                                       (when (every? seq per)
+                                         (let [combo (first (remove (fn [cs]
+                                                                      (or (not (or (and pos? (= h ::new))
+                                                                                   (some #{::new} cs)))
+                                                                          (held-by-other?
+                                                                           (into #{h} (remove #{::naf} cs)))))
+                                                                    (membership/combinations per)))]
+                                           (when combo
+                                             (let [all-deniers (mapcat
+                                                                (fn [p]
+                                                                  (membership/cover-deniers
+                                                                   neg-pairs pos-pairs s p reach? apart?))
+                                                                parts)
+                                                   opp (content-sort
+                                                        (concat
+                                                         (when-not pos?
+                                                           (membership-handles kb whole x context))
+                                                         (remove #{::new}
+                                                                 (cons h all-deniers))))]
+                                               {:type :cover
+                                                :sentence sentence
+                                                :types (vec (cons whole parts))
+                                                :opposing-handles opp
+                                                :message (str "coverage violated: " x " is a "
+                                                              whole
+                                                              ", which every part of the declared cover "
+                                                              (str/join ", " parts)
+                                                              " is now denied of")})))))))
+                                 pos)))]
+            (loop [[c & more] covers]
+              (when c
+                (if-let [v (refute c)]
+                  (if (keep? v) v nil)
+                  (recur more))))))))))
 
 (defn- disjoint-problem
   "The first disjointness clash, for the refusal paths."
@@ -1636,10 +1668,6 @@
   (let [pred (nm/functor sentence)
         args (vec (nm/args sentence))
         k    (count args)
-        ;; `(q a1 … ?fv … ak)` — the sentence's own arguments with position `n` opened
-        ;; up.  At arity 2 with n=2 this is `(q a ?fv)`, the probe the arity-2 path built
-        ;; by hand, so the generalization reproduces it rather than replacing it.
-        probe (fn [q n] (apply list q (assoc args (dec n) '?fv)))
         ;; `[via position]` pairs constraining this sentence.  The arity-2 mark speaks
         ;; only for arity-2 sentences, exactly as before.  `functionalInArg` speaks
         ;; wherever the declared position is a position this sentence actually has — a
@@ -1653,11 +1681,21 @@
                     (tax/functional-in-arg-over tax pred context))]
     (when (seq marks)
       (first-per-slot
-       (for [[q n]  (sort marks)
-             :let   [b (nth args (dec n))]
-             [h bnd] (res/matches-visible kb (probe q n) context)
-             :let    [v (get bnd '?fv)]
-             :when   (and v (not= v b))]
+       (for [[q n] (sort marks)
+             :let [b (nth args (dec n))]
+             [h [v _]] (tuple/determinant-fillers
+                        q args n
+                        (fn [q d]
+                          ;; `(q a1 … ?fv … ak)` — the sentence's own arguments with
+                          ;; position `n` opened up.  At arity 2 with n=2 this is
+                          ;; `(q a ?fv)`, the probe the arity-2 path built by hand, so the
+                          ;; generalization reproduces it rather than replacing it.
+                          (let [probe (apply list q (assoc (vec d) (dec n) '?fv))]
+                            (for [[h bnd sx] (res/matches-visible kb probe context)
+                                  :let [v (get bnd '?fv)]
+                                  :when v]
+                              [h v (:context sx)]))))
+             :when (not= v b)]
          [h v q n])
        (fn [t] [(nth t 0) (nth t 1) (nth t 3)])))))
 
@@ -1783,6 +1821,21 @@
                              (not (corresponding-default-pair? kb a b h o context))
                              (sole-constant? kb c via n args context))))))))
 
+(defn collision-merges?
+  "Does a collision of `kind` merge its sides instead of forming a nogood?  `:converse`
+  is a converse pair between the mergeable symbols `a` and `b`, the members `h` and `o`
+  (each `tuple/monotonic-member?` unless `:h-mono?`/`:o-mono?` give its class): it merges
+  when both members are `:monotonic` (docs/reference.md, decision 7).  `:functional` is
+  a functional slot collision of the fillers `a` and `b` of the members `h` and `o` in
+  the slot `via` at `n` under `args` at `context`: `functional-merges?`."
+  [kb kind {:keys [a b h o h-mono? o-mono? context via n args]}]
+  (case kind
+    :converse (let [tms (reasoning/tms kb)]
+                (and (tuple/mergeable-values? a b)
+                     (if (some? h-mono?) h-mono? (tuple/monotonic-member? tms h))
+                     (if (some? o-mono?) o-mono? (tuple/monotonic-member? tms o))))
+    :functional (functional-merges? kb a b h o context via n args)))
+
 (defn functional-declaration-supporters
   "The handles of every declaration constraining `via` at position `n`: the
   `(functional via)` sentexes when `n` is 2 and the `(functionalInArg via n)` sentexes,
@@ -1817,106 +1870,81 @@
   [kb sentence context]
   (first (functional-problems kb sentence context)))
 
-(defn- inherited-opposing
-  "`c`, a `:for` claim `inherit/surviving` read for `converse`, as an opposing claim.  A
-  claim stated at another tuple reaches `converse` by preservation, and carries the
-  reading's handles as `::via` and as `:class` the weakest defeat class of the claim and
-  those handles, the reading `discovery/preserving-nogoods` weighs.  With no reading, `c`
-  carries no `::via`, and the violation names the claim's own handle alone."
-  [kb converse c context]
-  (if-let [via (when (not= (:tuple c) (vec (nm/args converse)))
-                 (some-> (inherit/claim-reading kb converse c context) vec))]
-    (assoc c ::via via
-           :class (reduce strength/min (:class c)
-                          (map #(or (jtms/defeat-class (reasoning/tms kb) %) :default)
-                               via)))
-    c))
+(defn- spelled-class-conflict
+  "The disjointness clash of the exact length binding `chk`, `(arity P n)`, read as the
+  membership `(C P)` it spells for each class `C` with a visible `(relationTypeByArity C n)`,
+  or nil.  `:sentence` is the binding and `:spelled` the membership.  `try-assert` refuses
+  the binding where it refuses the class (docs/taxonomy.md, \"Arity\").  A second length
+  of `P` stays `functional-problem`'s, and an `n` no class maps to spells no membership."
+  [kb chk context types]
+  (when (and (sequential? chk) (= 'arity (nm/functor chk)) (= 2 (nm/arity chk))
+             (not (functional-problem kb chk context)))
+    (let [[p n] (nm/args chk)]
+      (when (and (symbol? p) (not (sx/variable? p)) (integer? n))
+        (first
+         (for [c (sort (into #{} (keep (fn [[_ bnd]] (get bnd '?class)))
+                             (res/matches-visible kb (list 'relationTypeByArity '?class n) context)))
+               :when (symbol? c)
+               v (disjoint-problems kb (list c p) context types)]
+           (assoc v :sentence chk :spelled (list c p)
+                  :message (str (:message v) ", and " (nm/print-key chk) " spells "
+                                (nm/print-key (list c p))))))))))
 
 (defn- asymmetry-problems
-  "Every `(asymmetric P)` violation a sentence commits in `context`.
+  "Every `(asymmetric P)` violation `sentence` commits in `context`, as violation maps.
 
-  A claim whose converse is known-true is a contradiction. The converse counts whether stated
-  directly or reached by argument-position preservation (`inherit/surviving`). A claim
-  reached by preservation opposes at the weakest class of the claim and its reading, and
-  names the reading's handles (`inherited-opposing`). The violation is the pair `settle`
-  arbitrates.
+  `tuple/opposing-converses` answers the claims whose converse opposes the sentence: each
+  direct or preserved claim under an `asymmetric` mark the sentence's predicate reaches
+  at `context`, a preserved claim only when its strongest reading is known-true.  The
+  result holds one violation per opposing handle, the strongest first and ties broken on
+  context name then sentence, so no decision keys on handle order.  A claim with the
+  sentence's canonical sentence and `home` context is excluded.
 
-  The mark is read up the predicate hierarchy (`tax/props-over`) and the converse is probed
-  at the marked predicate. The result holds one violation per opposing sentex, deduped on the
-  handle, the strongest first and ties broken on context name then sentence, so no decision
-  keys on handle order. The converse is read twice: `inherit/surviving` for the inherited
-  claim, and the sentexes stating the converse literally, merged on the handle. A sentence is
-  not its own converse: a stored sentex with the same canonical sentence and the same `home`
-  context is excluded. `home` is the sentence's own context, not the asker's.
-
-  Ground binary sentences only. Rationale: docs/inherit.md, \"`(asymmetric P)`\"."
+  Ground binary sentences only.  Rationale: docs/inherit.md, \"`(asymmetric P)`\"."
   ([kb sentence context] (asymmetry-problems kb sentence context context))
   ([kb sentence context home]
    (let [pred (nm/functor sentence)
          args (vec (nm/args sentence))]
      (when (and (symbol? pred) (= 2 (count args))
                 (every? sx/ground-term? args)
-                ;; no predicate carries the mark on nearly every KB: one `:props` set read
-                ;; then, and none of what follows is built
                 (seq (tax/props (reasoning/taxonomy kb) :asymmetric)))
-       (let [marked   (sort (tax/props-over (reasoning/taxonomy kb) :asymmetric pred context))
-             ;; read once the mark is there to convict against, so an unmarked predicate
-             ;; pays no canonicalization for it
-             self     (when (seq marked) (:sentence (res/kb-sentex kb sentence context)))
-             claims   (for [q marked
-                            :let [converse (list q (second args) (first args))
-                                  ;; compared against the *canonical* spelling: the matcher
-                                  ;; probes through `kb-sentex`, so a comparison
-                                  ;; predicate's converse is stored folded (`greaterThan B
-                                  ;; A` as `lessThan A B`) and the raw form would match no
-                                  ;; record — leaving `stated` empty and the duplicate
-                                  ;; opposing sentexes this second read exists to supply
-                                  ;; unsupplied
-                                  stored-c (:sentence (res/kb-sentex kb converse context))
-                                  stated   (for [m   (res/matches-visible kb converse context)
-                                                 :let [sxr (nth m 2) h (first m)]
-                                                 :when (= stored-c (:sentence sxr))]
-                                             {:polarity :for :handle h
-                                              :sentence (:sentence sxr)
-                                              :context (:context sxr)
-                                              :class (or (jtms/defeat-class (reasoning/tms kb) h)
-                                                         :default)})]
-                            o (concat (keep #(when (= :for (:polarity %))
-                                               (inherited-opposing kb converse % context))
-                                            (inherit/surviving kb converse context))
-                                      stated)
-                            :when (not (and (= self (:sentence o))
-                                            (= home (:context o))))]
-                        (assoc o ::mark q ::converse converse))
-             opposing (->> claims
-                           ;; one `nm/print-key` + two `str` in the key — built once per
-                           ;; claim, not per comparison; the `[rank …]` tuple orders under
-                           ;; `compare`.  Printed through `print-key` because `claims` is
-                           ;; a `for` over `res/matches-visible`, an answer *set*, and
-                           ;; `asymmetry-problem` takes the first: an elided sentence would
-                           ;; decide a refusal on which claim the retrieval yielded first
-                           (nm/sort-by-content-key (juxt #(- (strength/rank-of (:class %)))
-                                                         #(str (:context %))
-                                                         #(nm/print-key (:sentence %))
-                                                         #(str (::mark %)))
-                                                   compare)
-                           (reduce (fn [acc o]
-                                     (if (some #(= (:handle %) (:handle o)) acc)
-                                       acc
-                                       (conj acc o)))
-                                   []))]
-         (for [o opposing
-               :let [q (::mark o) converse (::converse o)]]
-           (cond-> {:type :asymmetric :sentence sentence :pred q
-                    :opposing (:sentence o) :opposing-handle (:handle o)
-                    :message (str "asymmetric: " q " cannot hold both ways, and "
-                                  (pr-str (:sentence o))
-                                  (if (= :monotonic (:class o)) " is known true" " is believed")
-                                  (when (not= (:sentence o) converse)
-                                    (str " (which reaches " (pr-str converse)
-                                         " by argument preservation)")))}
-             (::via o) (assoc :opposing-handles (into [(:handle o)] (::via o))
-                              :via (::via o)))))))))
+       (let [tax (reasoning/taxonomy kb)
+             w   (decide/unscoped-closures tax)]
+         (when-let [claims (seq (tuple/opposing-converses
+                                 kb w sentence context #{:asymmetric}
+                                 (fn [P x y ctx]
+                                   (inherit/converse-claims-of kb (list P x y) ctx))
+                                 (fn [ctx]
+                                   (when (inherit/declarations-exist? kb)
+                                     (inherit/converse-declared-predicates kb ctx)))))]
+           (let [self     (:sentence (res/kb-sentex kb sentence context))
+                 opposing (->> claims
+                               (remove #(and (= self (:sentence %))
+                                             (= home (:context %))))
+                               (nm/sort-by-content-key
+                                (juxt #(- (strength/rank-of (:class %)))
+                                      #(str (:context %))
+                                      #(nm/print-key (:sentence %))
+                                      #(str (:mark %)))
+                                compare)
+                               (reduce (fn [acc o]
+                                         (if (some #(= (:handle %) (:handle o)) acc)
+                                           acc
+                                           (conj acc o)))
+                                       []))]
+             (for [o opposing
+                   :let [q (:mark o) converse (:converse o)]]
+               (cond-> {:type :asymmetric :sentence sentence :pred q
+                        :opposing (:sentence o) :opposing-handle (:handle o)
+                        :message (str "asymmetric: " q " cannot hold both ways, and "
+                                      (pr-str (:sentence o))
+                                      (if (= :monotonic (:class o))
+                                        " is known true" " is believed")
+                                      (when (not= (:sentence o) converse)
+                                        (str " (which reaches " (pr-str converse)
+                                             " by argument preservation)")))}
+                 (:via o) (assoc :opposing-handles (into [(:handle o)] (:via o))
+                                 :via (:via o)))))))))))
 
 (defn- asymmetry-problem
   "The strongest `(asymmetric P)` violation, for the refusal paths."
@@ -2066,8 +2094,10 @@
     (when (and (symbol? pred) (= 2 (count args))
                (every? sx/ground-term? args))
       (let [[a b]   args
-            triples (for [q (sort (tax/props-over (reasoning/taxonomy kb) :anti-symmetric pred context))
-                          m (res/matches-visible kb (list q b a) context)]
+            tax     (reasoning/taxonomy kb)
+            triples (for [[_ q parity] (tuple/marked-converses tax pred context #{:anti-symmetric})
+                          :let [[x y] (if parity [a b] [b a])]
+                          m (res/matches-visible kb (list q x y) context)]
                       [(first m) nil q])]
         (map (fn [[h _ via]] [h via]) (first-per-slot triples))))))
 
@@ -2172,7 +2202,14 @@
   [kb pred via context]
   (if (= pred via)
     []
-    (mapv first (tax/reach-support (reasoning/taxonomy kb) :genl pred via context))))
+    (let [tax (reasoning/taxonomy kb)
+          [straight swapped] (tax/signed-closure tax :up pred context)]
+      (cond
+        (contains? straight via)
+        (mapv first (tax/reach-support tax :genl pred via context))
+        (contains? swapped via)
+        (mapv first (tax/signed-reach-support tax pred via true context (res/holding-class kb)))
+        :else []))))
 
 (defn- entailment-support
   "What a derivation through the declaration match `d` rests on besides the sentence it
@@ -3336,7 +3373,7 @@
         f    (when (sequential? body) (nm/functor body))]
     (when (and (symbol? f) (not= sx/not-functor f)
                (or neg? (not (decide/forced-literal? kb s))))
-      (let [cmp   (if neg? body (list sx/not-functor body))
+      (let [cmp   (sx/negate s)
             args  (vec (nm/args body))
             class (res/holding-class kb)
             ;; a match on `q` entails the complement through `q ⊑ f` (a positive
@@ -3412,8 +3449,9 @@
 (defn- converse-conflict
   "The `:anti-symmetric` violation for the ground binary tuple `chk` (`tuple/binary-tuple`)
   of two distinct arguments whose believed converses under an `anti_symmetric` mark
-  `context` sees (`antisymmetric-converses`) do not merge the two (`tuple/merges?`, the
-  write `:monotonic` at `strength` or as a forced-monotonic literal), naming each such
+  `context` sees (`antisymmetric-converses`) do not merge the two
+  (`collision-merges?`, the write `:monotonic` at `strength` or as a forced-monotonic
+  literal), naming each such
   converse in `:opposing-handles` in content order, or nil.  `assert` stores the tuple and
   the settle places the pair."
   [kb chk context strength]
@@ -3425,7 +3463,10 @@
                 recs  (:records kb)
                 mono? (or (= :monotonic strength) (decide/forced-literal? kb chk))
                 hits  (->> (antisymmetric-converses kb chk context)
-                           (remove (fn [[h]] (tuple/merges? a b mono? (tuple/monotonic-member? tms h))))
+                           (remove (fn [[h]] (collision-merges?
+                                              kb :converse
+                                              {:a a :b b :h-mono? mono?
+                                               :o-mono? (tuple/monotonic-member? tms h)})))
                            (nm/sort-by-content-key
                             (fn [[h via]] (let [x (p/get-sentex recs h)]
                                             (nm/print-key [(:sentence x) (:context x) via])))
@@ -3479,7 +3520,7 @@
               :when (and (sx/positive-fact? sx) (held? [h] (:context sx)))
               :let  [d     (:sentence sx)
                      types (readers (:context sx))]
-              :when (and (some #(false? (provers/admits-position? (variable-arity? types f) (:exact b) %))
+              :when (and (some #(false? (provers/admits-position? (unbounded-arity? types f) (:exact b) %))
                                (declared-positions d))
                          (nil? (position-problem kb d types)))]
           {:handle h :sentence d :context (:context sx)})
@@ -3570,6 +3611,85 @@
                            (when (< 1 n) "s") ", among them "
                            (nm/print-key (:sentence (first named))))}))))))
 
+(def ^:private related-disjoint-named
+  "The members a `:disjoint-related` violation names in `:clashes-with`."
+  10)
+
+(defn- disjoint-declaration?
+  "`[a b]` for a positive `(disjoint a b)` sentence over two distinct plain symbols, else
+  nil."
+  [sentence]
+  (when (and (seq? sentence) (= 3 (count sentence)) (= 'disjoint (first sentence)))
+    (let [[_ a b] sentence]
+      (when (and (sx/plain-symbol? a) (sx/plain-symbol? b) (not= a b)) [a b]))))
+
+(defn- related-disjoint-conflict
+  "The `:disjoint-related` violation for a write `chk` in `context` that relates a type to
+  a `genl` ancestor beside a believed `disjoint`.  It covers a `(disjoint a b)` a `genl`
+  path relates at `context` or below it, and a `genl` edge or cover completing a path
+  between a stored, believed `disjoint`'s arguments at a reader seeing both.
+  `:clashes-with` names the route's edges or the stored declaration.  The closure is read
+  scoped at the reader (`related/interval-supporters`, `tax/genl?`).  `try-assert` asks
+  this (`*refuse-clashes?*`); `assert` stores the write.  See docs/nmtms.md."
+  [kb chk context]
+  (let [tax  (reasoning/taxonomy kb)
+        recs (:records kb)]
+    (if-let [[a b] (disjoint-declaration? chk)]
+      (let [readers (cons context (remove #{context} (sort (tax/context-down tax context))))]
+        (some (fn [r]
+                (let [is (into (related/interval-supporters tax a b r)
+                               (related/interval-supporters tax b a r))]
+                  (when (seq is)
+                    (let [ms (nm/sort-by-content-key
+                              #(nm/print-key [(:sentence %) (:context %)]) compare
+                              (keep #(p/get-sentex recs %) is))
+                          n  (count ms)]
+                      {:type :disjoint-related :sentence chk :types [a b] :count n
+                       :clashes-with (mapv (fn [s] {:handle (:id s) :sentence (:sentence s)
+                                                    :context (:context s)})
+                                           (take related-disjoint-named ms))
+                       :message (str "related types: " (nm/print-key chk)
+                                     " is disjoint over types a genl path relates at " r
+                                     ", through " n " edge" (when (< 1 n) "s")
+                                     ", among them " (nm/print-key (:sentence (first ms))))}))))
+              readers))
+      (when-let [edges (when (and (sequential? chk)
+                                  (pos? (reads/stored-count-with-functor (:index kb) 'disjoint)))
+                         (seq (tax/installed-edges chk)))]
+        (let [down  (tax/context-down tax context)
+              seen  (into #{} (mapcat #(tax/context-up tax %)) down)
+              sub?  (fn [u v r] (or (= u v) (tax/genl? tax u v r)))
+              rel-edge? (fn [[x y] [s t] r]
+                          (or (and (sub? x s r) (sub? t y r))
+                              (and (sub? y s r) (sub? t x r))))
+              hits  (for [h (sort (reads/as-stored-with-functor-in (:index kb) 'disjoint seen))
+                          :let [sx (p/get-sentex recs h)
+                                ab (some-> sx :sentence disjoint-declaration?)]
+                          :when ab
+                          :let [[x y] ab
+                                reader (some (fn [r]
+                                               (when (and (tax/sees? tax r (:context sx))
+                                                          (res/supporter-visible? kb h r)
+                                                          (not (or (tax/genl? tax x y r)
+                                                                   (tax/genl? tax y x r)))
+                                                          (some #(rel-edge? ab % r) edges))
+                                                 r))
+                                             (sort down))]
+                          :when reader]
+                      {:handle h :sentence (:sentence sx) :context (:context sx)
+                       :types ab :reader reader})
+              named (nm/sort-by-content-key #(nm/print-key [(:sentence %) (:context %)])
+                                            compare hits)
+              n     (count named)]
+          (when (pos? n)
+            (let [one (first named)]
+              {:type :disjoint-related :sentence chk :types (:types one) :count n
+               :clashes-with (mapv #(select-keys % [:handle :sentence :context])
+                                   (take related-disjoint-named named))
+               :message (str "related types: " (nm/print-key chk)
+                             " completes a genl path relating the types of "
+                             (nm/print-key (:sentence one)) ", at " (:reader one))})))))))
+
 (defn- length-declaration-conflict
   "The violation for a write that moves a relation's length (`arity/write-lengths`, the
   write `:monotonic` at `strength` or as a forced-monotonic literal): a length binding, a
@@ -3654,74 +3774,37 @@
   [[:arity length-declaration-conflict]
    [:irreflexive self-tuple-declaration-conflict]])
 
-(defn- stores-below?
-  "Does the store hold a positive fact whose functor is `f` or a predicate below it?  One
-  count read per predicate, up to the first that holds one.  The read is unscoped: a
-  presence check answers for every context, and the derivation behind it reads scoped."
-  [kb f]
-  (let [idx (:index kb)]
-    (boolean (some #(reads/stores-any? idx %) (tax/specs-global (reasoning/taxonomy kb) f)))))
+(def existence-marks-stored?
+  "`existence/existence-marks-stored?`: can a predicate be non-eternal?"
+  existence/existence-marks-stored?)
 
-(defn existence-marks-stored?
-  "Can a predicate be non-eternal: does the store hold a membership in
-  `time_invariant_relation` or a type below it, an `existenceBoundedInArg`, or a
-  `time_varying_relation`?  Given `arity`, the first two read the mark a relation of that
-  many arguments uses; `time_varying_relation` applies to any arity."
-  ([kb] (or (existence-marks-stored? kb 1) (existence-marks-stored? kb 2)))
-  ([kb arity]
-   (or (stores-below? kb (if (= 1 arity) 'time_invariant_relation 'existenceBoundedInArg))
-       (stores-below? kb 'time_varying_relation))))
+(def existence-checked?
+  "`existence/existence-checked?`: can the existence checks apply to `sentence` in `context`?"
+  existence/existence-checked?)
 
-(defn existence-checked?
-  "Can the existence checks apply to `sentence` in `context`: is it a positive literal
-  stated outside CxUniverse, and does the store hold the mark its arity reads
-  (`existence-marks-stored?`)?  The presence check in front of the existence defeat and
-  the time-slice inference, so a KB that marks nothing reads one count per fact."
-  [kb sentence context]
-  (boolean (and (seq? sentence) (symbol? (first sentence)) (not (sx/negation? sentence))
-                (not (tax/root-context? context))
-                (existence-marks-stored? kb (count (nm/args sentence))))))
-
-(defn existence-bounded-positions
-  "The argument positions of `pred` whose argument's existence bounds a tuple of it, read
-  from `context`. A unary predicate answers `#{1}` when it is `time_invariant_relation`
-  (directly or through `genl`), is not `eternal_predicate`, and is disjoint from
-  `sempiternal`; its bound is the member's `timeOf`. Any other relation answers the
-  positions `(existenceBoundedInArg pred n)` declares. Empty when neither holds, and for
-  a predicate that is not a symbol. Every mark is read through the contexts `context`
-  sees, so a mark stated in a context it does not see bounds none of its tuples.
-  `cached?` false fills no literal-cache entry, for a caller reading inside a write."
-  ([kb pred context] (existence-bounded-positions kb pred context true))
-  ([kb pred context cached?]
-   (when (symbol? pred)
-     (if (seq (res/matches-visible kb (list 'unary_predicate pred) context cached?))
-       (if (and (seq (res/matches-visible kb (list 'time_invariant_relation pred) context cached?))
-                (not (seq (res/matches-visible kb (list 'eternal_predicate pred) context cached?)))
-                (tax/disjoint? (reasoning/taxonomy kb) pred 'sempiternal context))
-         #{1}
-         #{})
-       (into #{}
-             (keep (fn [[_ b]] (let [n (get b '?n)] (when (integer? n) n))))
-             (res/matches-visible kb (list 'existenceBoundedInArg pred '?n) context cached?))))))
+(def existence-bounded-positions
+  "`existence/existence-bounded-positions`: the argument positions of `pred` whose
+  argument's existence bounds a tuple of it, read from `context`."
+  existence/existence-bounded-positions)
 
 (defn- existence-bound-handles
   "The handles of the believed facts that state `value`'s existence in `context`
-  (`nat/existence-bound-facts`), each of which a violation rests on."
+  (`existence/existence-bound-facts`), each of which a violation rests on."
   [kb value context]
-  (into [] (map first) (nat/existence-bound-facts kb value context false)))
+  (into [] (map first) (existence/existence-bound-facts kb value context false)))
 
 (defn- time-outside-existence?
   "True when some moment of the time `t` provably falls outside the value's existence
-  `factors` (`nat/existence-factors`), read through the point order.  The meet of `t` and
-  the factors (`nat/meet-pieces`) gives the moments they share: an empty meet is no
+  `factors` (`existence/existence-factors`), read through the point order.  The meet of `t` and
+  the factors (`existence/meet-pieces`) gives the moments they share: an empty meet is no
   moment, and a piece of the meet that is not a piece of `t` is a factor `t` extends
   beyond.  A meet the order does not place (a `TimeIntersectionFn`) and a value with no
   factor prove nothing, so the fact is not defeated on them.  So a named interval, an
-  `IntervalAfterFn`/`IntervalBeforeFn` and an intermittent time are compared as the
-  placement compares them."
+  `IntervalAfterFn`/`IntervalBeforeFn` and an intermittent time are compared as
+  `existence/existence-visible?` compares them."
   [kb t factors context]
-  (let [meet (nat/meet-pieces kb (cons t factors) context)
-        t-ps (set (nat/meet-pieces kb [t] context))]
+  (let [meet (existence/meet-pieces kb (cons t factors) context)
+        t-ps (set (existence/meet-pieces kb [t] context))]
     (boolean
      (or (empty? meet)
          (some #(and (not (t-ps %))
@@ -3756,7 +3839,7 @@
   [kb sentence context]
   (when (and (seq? sentence) (not (sx/negation? sentence)) (symbol? (first sentence))
              (not (tax/root-context? context))
-             (or (stores-below? kb 'cxTimeOf) (provers/slice-parts kb context false)))
+             (or (existence/stores-below? kb 'cxTimeOf) (provers/slice-parts kb context false)))
     (let [{:keys [stated] :as parts} (provers/context-time-parts kb context context false)
           map-time (:map parts)
           bounded  (cond-> (vec stated) map-time (conj map-time))
@@ -3786,7 +3869,7 @@
             (seq positions)
             (some (fn [n]
                     (when-let [value (nth args (dec n) nil)]
-                      (let [factors  (nat/existence-factors kb value context)
+                      (let [factors  (existence/existence-factors kb value context)
                             outside  (when (seq times) ; read beside one another: differing times are a contradiction
                                        (some #(when (time-outside-existence? kb % factors context) %)
                                              times))]
@@ -3872,7 +3955,7 @@
   "Throw the first definitional violation that `refuses-assert?`, as typed ex-info: the
   assert path.  Under `*refuse-clashes?*`, the first violation of any kind (`refusal`),
   `fact-clash-checks` and `declaration-clash-checks` asked first, with `strength` the
-  write's (`:default` when not given).
+  write's (`:default` when not given), then `spelled-class-conflict`.
 
   A violation naming the other believed members of its nogood does not refuse: the sentence
   is stored and `settle` decides the nogood.  An argument conviction `assert` holds inert
@@ -3890,14 +3973,16 @@
          types (kb/membership-reader kb context)
          decls (declaration-reader kb (nm/functor chk) context)
          p     (or (when *refuse-clashes?*
-                     (some (fn [[_ check]] (check kb chk context strength))
-                           (concat fact-clash-checks declaration-clash-checks)))
+                     (or (some (fn [[_ check]] (check kb chk context strength))
+                               (concat fact-clash-checks declaration-clash-checks))
+                         (spelled-class-conflict kb chk context types)))
                    (constraint-problem kb chk context types decls entry-refuses?)
                    (when *refuse-clashes?*
                      (or (existence-clash kb chk context)
                          (below-declaration-conflict kb chk context)
                          (declaration-conflict kb chk context)
                          (relation-kind-conflict kb chk context)
+                         (related-disjoint-conflict kb chk context)
                          (rule-declaration-conflict kb chk context)
                          (complement-conflict kb sentence context))))
          ;; an argument conviction `assert` holds inert, and a later arm's refusal behind it
@@ -4097,9 +4182,8 @@
   "The forcing declarations whose retraction is refused, each with the semantics the
   declared predicate has no unforced reading of: `[declaration-functor predicate]` ->
   missing semantics (docs/nmtms.md, \"The forced-monotonic set\").  The
-  `forced_decontextualized_predicate` of an arity binding or an `unbounded_arity` kind is
-  among them: its retraction would leave the records
-  it placed in CxUniverse there (docs/contexts.md)."
+  `forced_decontextualized_predicate` of an arity binding is among them: its retraction
+  would leave the records it placed in CxUniverse there (docs/contexts.md)."
   (into {['forced_monotonic_between_predicates 'genl] :unforced-predicate-genl
          ['forced_monotonic_predicate 'genlCx]        :unforced-context-edge
          ['forced_monotonic_predicate 'except]        :unforced-except
@@ -4113,16 +4197,15 @@
                 '[arity unary binary ternary quaternary quinary unary_predicate
                   binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                   unary_function binary_function ternary_function quaternary_function
-                  quinary_function variable_arity variable_arity_predicate variable_arity_function
-                  unbounded_arity unbounded_arity_predicate unbounded_arity_function arityMin]
+                  quinary_function unbounded_arity unbounded_arity_predicate
+                  unbounded_arity_function arityMin]
                 :unforced-equality '[rewriteOf sameAs equals]}
                p preds]
            [['forced_monotonic_predicate p] missing])
          (for [p '[arity arityMin unary binary ternary quaternary quinary unary_predicate
                    binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                    unary_function binary_function ternary_function quaternary_function
-                   quinary_function variable_arity variable_arity_predicate
-                   variable_arity_function unbounded_arity unbounded_arity_predicate
+                   quinary_function unbounded_arity unbounded_arity_predicate
                    unbounded_arity_function]]
            [['forced_decontextualized_predicate p] :unforced-arity-placement]))))
 
@@ -5035,7 +5118,7 @@
   "The stored facts and rules whose argument hold the `genlCx` edges `edges` entering the
   active set can move, their lower ends having only gained edges since the hold was last read
   (`tax/shrinks-since`, `tax/grows-since`), or nil when the moves are read whole: while an
-  `except` reaches a `genlCx` supporter, or past `tax/move-gain-readers`.
+  `except` the edge's readers see reaches a `genlCx` supporter, or past `tax/move-gain-readers`.
 
   Each edge is read as a move beside every other (`tax/context-move`'s `:gains`, with `edges`
   as `off`).  A verdict moves only at a reader the move gives a context.  Per group of such
@@ -5044,20 +5127,22 @@
   to `gain-term-posting-limit`; else the tuples of `functors` and the rules stored in the
   readers' contexts."
   [kb tax edges functors]
-  (let [idx  (:index kb)
-        recs (:records kb)
-        ex   (exc/genlCx-except-contexts
-              kb {:supports? #(= 'genlCx (nm/functor (some-> (p/get-sentex recs %) sx/body)))
-                  :count     (reads/stored-count-with-functor idx 'genlCx)
-                  :handles   #(reads/as-stored-with-functor idx 'genlCx)})]
-    (when (and (empty? ex) (not *whole-move-sweeps?*))
-      (let [edges   (vec (sort-by #(mapv nm/print-key %) edges))
-            usable? (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b))))
-            groups  (reduce (fn [acc [l p]]
+  (let [idx    (:index kb)
+        recs   (:records kb)
+        sups   {:supports? #(= 'genlCx (nm/functor (some-> (p/get-sentex recs %) sx/body)))
+                :count     (reads/stored-count-with-functor idx 'genlCx)
+                :handles   #(reads/as-stored-with-functor idx 'genlCx)}
+        edges  (vec (sort-by #(mapv nm/print-key %) edges))
+        shared (tax/pass-reach tax edges)
+        usable? (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b))))]
+    (when-not *whole-move-sweeps?*
+      (let [groups  (reduce (fn [acc [l p :as e]]
                               (if (nil? acc)
                                 acc
-                                (when-let [gs @(:gains (tax/context-move tax l p ex usable? edges))]
-                                  (into acc gs))))
+                                (let [seen (delay ((:seen-of shared) e))
+                                      ex   (exc/genlCx-except-contexts kb sups @seen)]
+                                  (when-let [gs @(:gains (tax/context-move tax l p ex usable? edges seen))]
+                                    (into acc gs)))))
                             [] edges)]
         (when groups
           (for [{:keys [gain readers seen]} (distinct groups)
@@ -5777,6 +5862,26 @@
            ([] (with (readers) some?))
            ([g] (with (readers g) #(reads-predicate? % g)))))))))
 
+(defn- joined-rule-node
+  "The graph node of the rule stored at the handle `sentence` re-asserts in `context`, as
+  the re-assertion leaves it, or nil when no rule is stored there or the re-assertion moves
+  no engine.  The stored rule keeps its handle and its stored exceptions, and its engines
+  become the union of the two spellings' (`assert-entry/join-engines`), so the node is
+  checked whole: `negatives`, the re-assertion's own, join the stored node's."
+  [kb sentence inner context negatives]
+  (when-let [h (kb/find-sentex-handle kb inner context)]
+    (let [stored (p/get-sentex (:records kb) h)
+          joined (when (rules/rule? stored)
+                   (sx/canonical-engines (into (:engines stored)
+                                               (:engines (sx/sentex sentence context)))))]
+      (when (and joined (not= joined (:engines stored)))
+        (let [node (rule-graph-node kb h (assoc stored :engines joined))
+              negs (distinct (concat (:exception-preds node) negatives))]
+          (assoc node
+                 :label (str "rule#" h " (as re-asserted)")
+                 :exception-preds negs
+                 :closure-only (reduce disj (set (:closure-only node)) negatives)))))))
+
 (defn check-stratified
   "Throw unless adding this rule leaves the rule set stratified — see
   docs/exceptions.md.  Runs before anything is stored, so a refused rule leaves no
@@ -5813,15 +5918,16 @@
       (let [conseq  (rules/consequent-predicate inner)
             ;; an inert rule concludes nothing, as its stored node does (`rule-graph-node`)
             open?   (and (sx/variable? conseq) (rules/chains? (sx/sentex sentence context)))
-            pending {:id               ::pending
-                     :label            "the rule being asserted"
-                     :antecedent-preds antes
-                     :exception-preds  negatives
-                     :closure-only     (closure-only-predicates antes neg-queries)
-                     :backward-only?   (backward-only? (sx/sentex sentence context))
-                     :consequent-pred  (when (seq (:engines (sx/sentex sentence context)))
-                                         (when-not (sx/variable? conseq) conseq))
-                     :concludes-any?   open?}]
+            pending (or (joined-rule-node kb sentence inner context negatives)
+                        {:id               ::pending
+                         :label            "the rule being asserted"
+                         :antecedent-preds antes
+                         :exception-preds  negatives
+                         :closure-only     (closure-only-predicates antes neg-queries)
+                         :backward-only?   (backward-only? (sx/sentex sentence context))
+                         :consequent-pred  (when (seq (:engines (sx/sentex sentence context)))
+                                             (when-not (sx/variable? conseq) conseq))
+                         :concludes-any?   open?})]
         (when-let [cycle (wff/negation-cycle (reasoning/taxonomy kb)
                                              (stratification-readers kb pending)
                                              pending)]
@@ -6295,12 +6401,13 @@
     closedExtentForArg5     3})
 
 (defn cycle-closing-fact?
-  "Is `sentence` a `genl` edge or a closed-extent grant: a fact whose storing can close a
-  cycle through negation (`fact-negation-cycle`)?"
+  "Is `sentence` a `genl` edge, a `reflexive` mark or a closed-extent grant: a fact whose
+  storing can close a cycle through negation (`fact-negation-cycle`)?"
   [sentence]
   (and (sequential? sentence)
        (let [f (nm/functor sentence)]
          (or (and (= 'genl f) (= 3 (count sentence)))
+             (and (= 'reflexive f) (= 2 (count sentence)))
              (= (get closed-extent-grant-arities f) (count sentence))))))
 
 (defn grant-closable-predicates
@@ -6323,8 +6430,8 @@
   (boolean (or (seq (negative-edge-rules kb)) (seq (grant-closable-predicates kb)))))
 
 (defn cycle-closing-rules
-  "Handles of every **stored** rule concluding a `genl` edge, a closed-extent grant or a
-  sentence whose functor is a variable: the rules a firing of which
+  "Handles of every **stored** rule concluding a `genl` edge, a `reflexive` mark, a
+  closed-extent grant or a sentence whose functor is a variable: the rules a firing of which
   `fact-stratification-violation` can drop.  Empty where no cycle is possible
   (`cycle-possible?`).  Reads every context, as `stored-stratification-graph` does: the
   stratification check reads the stored rule set.  `chain/rerecord-refusals!` re-fires them
@@ -6334,14 +6441,17 @@
     []
     (let [index (:index kb)]
       (into [] (comp (mapcat #(reads/as-stored-rules-by-consequent-global index %)) (distinct))
-            (list* p/var-consequent-key 'genl (sort (keys closed-extent-grant-arities)))))))
+            (list* p/var-consequent-key 'genl 'reflexive (sort (keys closed-extent-grant-arities)))))))
 
 (defn- cycle-members
   "The handles the cycle `cycle` (a `wff/negation-cycle` path) rests on, read over `tax`.
   These are each stored rule on it, each `exceptWhen` meta-sentex naming one, every
   supporter of the `genl` edges of one path per climb, and every closed-extent grant on a
-  predicate one of its negative edges reads.  The cycle holds while each of these is stored and believed,
-  so only a removal or a belief move of one can open it."
+  predicate one of its negative edges reads.  A climb with no `genl` path reads through
+  `reflexive` marks (`wff/merge-reached`), unscoped, and adds the marks' supporters, their
+  `genl` paths' and the path's from its conclusion up to an equality relation.  The cycle
+  holds while each of these is stored and believed, so only a removal or a belief move of
+  one can open it."
   [kb tax cycle]
   (let [{:keys [rules climbs negatives]} (meta cycle)
         rhs (filterv integer? rules)]
@@ -6351,10 +6461,58 @@
                     (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b]))))
                     (filter integer?))
               climbs)
+        (into (comp (mapcat (fn [[c g]]
+                              (when (empty? (tax/genl-path-edges tax c g))
+                                (for [r (nm/sort-by-content-key identity (tax/props tax :reflexive))
+                                      :when (contains? (tax/genls-global tax r) g)]
+                                  [r g]))))
+                    (mapcat (fn [[r g]]
+                              (concat (tax/prop-supporters tax :reflexive r)
+                                      (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b])))
+                                              (tax/genl-path-edges tax r g)))))
+                    (filter integer?))
+              climbs)
+        (into (comp (mapcat (fn [[c g]]
+                              (when (empty? (tax/genl-path-edges tax c g))
+                                (some #(tax/genl-path-edges tax c %)
+                                      (nm/sort-by-content-key identity rewrite/equality-relations)))))
+                    (mapcat (fn [[a b]] (keys (tax/supporters tax [:genl a b]))))
+                    (filter integer?))
+              climbs)
         (into (comp (mapcat (fn [g] (concat (tax/prop-supporters tax :closed-extent g)
                                             (tax/prop-supporters tax :closed-extent-arg g))))
                     (filter integer?))
               negatives))))
+
+(defn- concludes-merge?
+  "Does a stored rule in any context conclude `(?p …)`, an equality relation or a spec of
+  one?  Read unscoped, as the stratification graph reads every rule the KB stores."
+  [kb]
+  (let [index (:index kb)
+        tax   (reasoning/taxonomy kb)]
+    (boolean (some #(seq (reads/as-stored-rules-by-consequent-global index %))
+                   (cons p/var-consequent-key
+                         (mapcat #(tax/specs-global tax %)
+                                 (nm/sort-by-content-key identity rewrite/equality-relations)))))))
+
+(defn- reflexive-negation-cycle
+  "The cycle through negation that storing the mark `(reflexive r)` would close among the
+  **stored** rules, with `:members` in its metadata, or nil.  The mark makes every rule
+  storing a merge reach the readers of `r` and of every predicate above it
+  (`wff/merge-reached`), read unscoped.  The walk is skipped for a mark `r` already carries, and where no
+  rule has a negative edge or concludes a merge (`concludes-merge?`).  It runs over a
+  detached copy of the taxonomy holding the mark (`wff/reflexive-negation-cycle`)."
+  [kb sentence]
+  (when (and (= 'reflexive (nm/functor sentence)) (= 2 (count sentence)) (symbol? (second sentence)))
+    (let [r   (second sentence)
+          tax (reasoning/taxonomy kb)]
+      (when-not (or (tax/has-prop? tax :reflexive r) (empty? (negative-edge-rules kb))
+                    (not (concludes-merge? kb)))
+        (let [probe (tax/detached-copy tax)
+              graph (stratification-graph kb)]
+          (tax/mark-prop probe :reflexive r ::probe)
+          (when-let [cycle (wff/reflexive-negation-cycle probe (:readers graph) (:starts graph) r)]
+            (vary-meta cycle assoc :members (cycle-members kb probe cycle))))))))
 
 (defn- edge-negation-cycle
   "The cycle through negation that adding this `genl` sentence would create among the
@@ -6363,10 +6521,10 @@
 
   `wff/genl-negation-cycle` walks once, from the rules the edge's added graph edges point to,
   over a detached copy of the taxonomy, so a refused edge leaves the cached closures
-  untouched.  Three tests skip the walk, in order: the edge's upper end is already in the
-  unscoped closure of its lower end; no stored rule carries a negative edge
-  (`negative-edge-rules`); no stored rule concludes `(?p …)`, `a` or a spec of `a`.  See
-  docs/exceptions.md, \"A taxonomy edge closes a cycle too\"."
+  untouched.  The walk is skipped where `b` is in `a`'s unscoped closure, where no stored
+  rule has a negative edge, and where none concludes `(?p …)`, `a`, a spec of `a` or a merge
+  over a `reflexive` mark at or below `a` (docs/exceptions.md, \"A taxonomy edge closes a
+  cycle too\")."
   [kb sentence]
   (when (= 'genl (nm/functor sentence))
     (let [[_ a b]    sentence
@@ -6379,7 +6537,8 @@
                            (if-some [specs (tax/specs-global-within
                                             tax a (reads/stored-rule-count-global index))]
                              (boolean (some concludes? (disj specs a)))
-                             true)))]
+                             true)
+                           (and (wff/reflexive-at-or-below? tax a) (concludes-merge? kb))))]
       (when-not (or (tax/genl?-global tax a b) (empty? (negative-edge-rules kb)) (not (below?)))
         (let [probe (tax/detached-copy tax)
               graph (stratification-graph kb)]
@@ -6390,7 +6549,7 @@
 (defn- fact-negation-cycle
   "`{:cycle :rule :message :members}` for the cycle through negation that storing the fact
   `sentence` would close among the stored rules, or nil.  A `genl` edge is walked by
-  `edge-negation-cycle`.  A grant `closed-extent-grant-arities` names is walked from each
+  `edge-negation-cycle`, a `reflexive` mark by `reflexive-negation-cycle`.  A grant `closed-extent-grant-arities` names is walked from each
   stored rule it governs (`provers/closed-extent-rules`) in content order, and `:rule` is
   the handle of the first rule whose walk closes a cycle, so two such rules give one
   answer.  `:members` is `cycle-members`'.  Nil for any other sentence (docs/naf.md,
@@ -6400,30 +6559,34 @@
                 [c nil (str "the edge fans each rule's negative dependencies over the specs"
                             " below it, so break the cycle at one of the rules named, or"
                             " place the edge under a type off that path")]
-                (when (and (sequential? sentence)
-                           (= (get closed-extent-grant-arities (nm/functor sentence))
-                              (count sentence)))
-                  (let [pred (second sentence)]
-                    (->> (provers/closed-extent-rules kb pred)
-                         (keep (fn [rh] (some->> (p/get-sentex (:records kb) rh) (vector rh))))
-                         (nm/sort-by-content-key (fn [[_ rsx]] [(sx/sentence-of rsx) (:context rsx)]))
-                         (keep (fn [[rh rsx]]
-                                 (let [base    (rule-graph-node kb rh rsx)
-                                       pending (assoc base
-                                                      :label (str "rule#" rh " (under the closed extent)")
-                                                      :exception-preds
-                                                      (concat (:exception-preds base)
-                                                              (negative-predicates
-                                                               (:antecedent-preds base) [pred]))
-                                                      :closure-only (disj (:closure-only base) pred))]
-                                   (when-let [c (wff/negation-cycle (reasoning/taxonomy kb)
-                                                                    (stratification-readers kb pending)
-                                                                    pending)]
-                                     [c rh (str "the grant reads every closed (not …) antecedent"
-                                                " on that path as negation as failure, so leave"
-                                                " the predicate open, or break the cycle at one"
-                                                " of the rules named")]))))
-                         first))))]
+                (if-let [c (reflexive-negation-cycle kb sentence)]
+                  [c nil (str "the mark lets a stored merge answer the predicate and the"
+                              " predicates above it, so break the cycle at one of the rules"
+                              " named, or leave the predicate unmarked")]
+                  (when (and (sequential? sentence)
+                             (= (get closed-extent-grant-arities (nm/functor sentence))
+                                (count sentence)))
+                    (let [pred (second sentence)]
+                      (->> (provers/closed-extent-rules kb pred)
+                           (keep (fn [rh] (some->> (p/get-sentex (:records kb) rh) (vector rh))))
+                           (nm/sort-by-content-key (fn [[_ rsx]] [(sx/sentence-of rsx) (:context rsx)]))
+                           (keep (fn [[rh rsx]]
+                                   (let [base    (rule-graph-node kb rh rsx)
+                                         pending (assoc base
+                                                        :label (str "rule#" rh " (under the closed extent)")
+                                                        :exception-preds
+                                                        (concat (:exception-preds base)
+                                                                (negative-predicates
+                                                                 (:antecedent-preds base) [pred]))
+                                                        :closure-only (disj (:closure-only base) pred))]
+                                     (when-let [c (wff/negation-cycle (reasoning/taxonomy kb)
+                                                                      (stratification-readers kb pending)
+                                                                      pending)]
+                                       [c rh (str "the grant reads every closed (not …) antecedent"
+                                                  " on that path as negation as failure, so leave"
+                                                  " the predicate open, or break the cycle at one"
+                                                  " of the rules named")]))))
+                           first)))))]
     (when-let [[cycle rule remedy] found]
       {:cycle   cycle
        :rule    rule

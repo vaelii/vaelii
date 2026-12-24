@@ -81,6 +81,13 @@
   a-sentex-id "[[store]]",
   justification-tally "[[store]]",
   sentex-tally "[[store]]"},
+ vaelii.impl.types.prover/BackingContexts
+ {backed-contexts "[[prover]]"},
+ vaelii.impl.types.prover/BackingProver
+ {backs? "[[prover kb pred context]]"},
+ vaelii.impl.types.prover/ConjunctiveProver
+ {claim-conjunction "[[prover kb literals context]]",
+  solve-claimed "[[prover kb claim context opts]]"},
  vaelii.impl.types.prover/Prover
  {applicable? "[[prover kb goal context]]",
   completeness "[[prover kb goal context]]",

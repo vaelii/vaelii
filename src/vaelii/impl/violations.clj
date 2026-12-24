@@ -171,6 +171,15 @@
       (note-batch! [entry])
       (swap! v #(newest (conj % entry))))))
 
+(defn report-without-run-once
+  "`report-without-run` one entry, unless an equal entry already stands in the ledger or
+  the bound `*report-sink*`.  For a finding an on-demand audit recomputes at each call: the
+  ledger holds it once while it stands there, and a second call adds nothing."
+  [kb entry]
+  (when-not (some #(= % entry) (some-> (report-target kb) deref))
+    (report-without-run kb entry))
+  nil)
+
 (defn newest-filed
   "The newest entry of the ledger, or of the bound `*report-sink*`, that `pred` holds of,
   or nil."

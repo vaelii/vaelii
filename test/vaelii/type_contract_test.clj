@@ -380,13 +380,14 @@
   #{:already-loaded :anti-symmetric :anti-transitive :arg-constraint-kind :arg-genl
     :arg-position :arg-type :arg-variable :argument-family-ceiling :arity :asymmetric :bad-algebra :bad-arg
     :bad-args :bad-batch :bad-cursor :bad-directive :bad-foreign-manifest :bad-handle :bad-host
+    :backed-closed-world :backed-excluded
     :bad-level :bad-pattern :bad-registrant :bad-reply
     :bad-snapshot :bad-table-entry :bad-token-table :backup-failed :base-is-overlay :belief-built :body-too-large
     :budget-exhausted :canonical-mismatch
     :choice-head-not-positive
     :compaction-failed :complement :cover :creator-mismatch :cross-origin :daemon-error :damaged-dictionary
     :damaged-frame :definitional-clash :derived-only :diachronic :disallowed-class
-    :disjoint :disjunction-too-wide :disk-locked :duplicate-handle :duplicate-tokens :error
+    :disjoint :disjoint-related :disjunction-too-wide :disk-locked :duplicate-handle :duplicate-tokens :error
     :exact-present :exception-not-closed :export-busy :forbidden-context :fork-base-overlap :frozen-base :functional
     :handle-ceiling :incompatible-terms
     :incomplete-defining-contexts :incomplete-racer :inter-arg-type :internal-error :interrupted :irreflexive :job-busy
@@ -484,6 +485,7 @@
    :bad-reply               #{:status}
    :bad-snapshot            #{:expected :magic :part :path}
    :bad-table-entry         #{:mismatch}
+   :backed-closed-world     #{:context :predicate :sentence}
    :base-is-overlay         #{}
    :body-too-large          #{}
    :canonical-mismatch      #{:actual :expected :sentence}
@@ -494,6 +496,7 @@
    ;; supplies both sides of, which no stored sentex witnesses — so the handle is
    ;; the key they do not share
    :disjoint                #{:message :sentence :types}
+   :disjoint-related        #{:clashes-with :count :message :sentence :types}
    :disk-locked             #{:dir :holder}
    :duplicate-handle        #{:handle}
    :exception-not-closed    #{:antecedents :exception :unbound}

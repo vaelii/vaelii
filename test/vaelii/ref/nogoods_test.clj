@@ -11,13 +11,20 @@
 ;; ---- the view helper --------------------------------------------------------
 
 (defn- genl-closure
-  "A function from a term to the term and every supertype the `(genl a b)` sentences in
-  `believed` reach from it."
+  "A function from a term to the term and every supertype the `(genl a b)` sentences and
+  the `(covering W P …)` sentences in `believed` reach from it."
   [believed]
   (let [out (reduce (fn [m s]
-                      (if (and (seq? s) (= 'genl (first s)) (= 3 (count s)))
+                      (cond
+                        (and (seq? s) (= 'genl (first s)) (= 3 (count s)))
                         (update m (nth s 1) (fnil conj #{}) (nth s 2))
-                        m))
+                        (and (seq? s) (= 'covering (first s)) (<= 4 (count s)))
+                        (reduce (fn [m p]
+                                  (if (= p (second s))
+                                    m
+                                    (update m p (fnil conj #{}) (second s))))
+                                m (drop 2 s))
+                        :else m))
                     {} believed)]
     (fn [t]
       (loop [seen #{t} todo [t]]
@@ -79,6 +86,23 @@
     (is (= #{#{'(dog Fido) '(animal Fido)} #{'(disjoint dog animal) '(genl dog animal)}}
            (member-sets (ng/disjoint (view-of '[(disjoint dog animal) (genl dog animal)
                                                 (dog Fido) (animal Fido)])))))))
+
+(deftest a-related-disjoint-is-one-nogood-over-every-edge-on-a-route-between-its-types
+  (testing "two routes and a direct edge give one nogood"
+    (is (= [{:kind    :disjoint
+             :members #{'(disjoint dog animal) '(genl dog mammal) '(genl mammal animal)
+                        '(genl dog animal)}
+             :ground  #{}}]
+           (ng/disjoint (view-of '[(disjoint dog animal) (genl dog mammal)
+                                   (genl mammal animal) (genl dog animal)])))))
+  (testing "a cover on a route is a member beside the genl edge"
+    (is (= #{#{'(disjoint dog animal) '(genl dog animal) '(covering animal dog cat)}}
+           (member-sets (ng/disjoint (view-of '[(disjoint dog animal) (genl dog animal)
+                                                (covering animal dog cat)]))))))
+  (testing "a single covering part edge is the cover pair"
+    (is (= #{#{'(disjoint dog animal) '(covering animal dog cat)}}
+           (member-sets (ng/disjoint (view-of '[(disjoint dog animal)
+                                                (covering animal dog cat)])))))))
 
 ;; ---- functional and functionalInArg ------------------------------------------
 

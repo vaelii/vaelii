@@ -10,6 +10,7 @@
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.call-cap :as call-cap]
+            [vaelii.impl.checks :as checks]
             [vaelii.impl.predall :as predall]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.quasiquote :as qq]
@@ -117,7 +118,7 @@
                  'CxUniverse))
   (testing "every member of arity_type, through one genl edge"
     (is (v/ask? kb '(genl arity_type time_invariant_relation) 'CxUniverse))
-    (all-of-kind kb 'time_invariant_relation '[unary binary at_least_binary variable_arity]
+    (all-of-kind kb 'time_invariant_relation '[unary binary at_least_binary unbounded_arity]
                  'CxUniverse))
   (testing "metatypes"
     (all-of-kind kb 'time_invariant_relation
@@ -282,7 +283,7 @@
   (all-of-kind kb 'time_agnostic_relation '[food] 'CxUniverse)
   (all-of-kind kb 'time_varying_relation '[dwelling] 'CxSocial)
   (all-of-kind kb 'time_invariant_relation
-               '[computational_system command_line_tool mcp_tool information
+               '[running_software command_line_tool mcp_tool information
                  digital_artifact media_resource image video tool_receipt]
                'CxTra)
   (all-of-kind kb 'time_varying_relation
@@ -291,8 +292,11 @@
 
 (tu/deftest-kb the-event-calculus-relations-are-time-invariant
   (all-of-kind kb 'time_invariant_relation
-               '[holdsAt happens initiates terminates clipped clippedBefore causes]
+               '[holdsAt happens initiates terminates clipped clippedBefore causes
+                 holdsSinceThrough observedThrough]
                'CxUniverse)
+  (testing "a stretch measured to an observation watermark grows as more is observed"
+    (all-of-kind kb 'time_varying_relation '[holdsSince holdsFor] 'CxUniverse))
   (testing "CxTra's happening kinds are specs of situation"
     (all-of-kind kb 'time_invariant_relation '[tool_invocation image_viewing]
                  'CxTra)))
@@ -313,7 +317,7 @@
   ;; Each tracks a store or a mind that changes.  An implementation note is about a term,
   ;; as a comment is.
   (all-of-kind kb 'time_varying_relation
-               '[empty nonempty believes indeterminate_term placeholder_term proxy_term
+               '[empty nonempty believes desires indeterminate_term placeholder_term proxy_term
                  agg/avg agg/count agg/max agg/min
                  agg/sum]
                'CxUniverse)
@@ -424,10 +428,32 @@
   ;; person's computational realization is not essential to it.
   (all-of-kind kb 'time_invariant_relation
                '[communication_channel computer conceptual_work discord_channel discord_message
-                 file_path_reference filesystem_namespace forge_repository kubernetes_namespace
-                 pull_request virtual_machine software_container kubernetes_cluster network]
+                 file_path_reference filesystem_namespace filesystem filesystem_object
+                 mount_namespace execution_environment forge_repository hosted_object kubernetes_namespace
+                 pull_request virtual_machine software_container kubernetes_cluster network
+                 computer_program]
                'CxTra)
   (all-of-kind kb 'time_varying_relation '[seat construct] 'CxTra))
+
+(tu/deftest-kb digital-artifacts-and-hosted-objects-are-existence-bounded-and-separated-from-sempiternal
+  ;; A digital artifact and a hosted object each exist from creation to deletion; CxTra
+  ;; states each one's separation from sempiternal, which its kinds inherit and
+  ;; information does not.
+  (doseq [[parent kinds] {'digital_artifact '[digital_artifact image video]
+                          'hosted_object '[hosted_object media_resource forge_repository
+                                           pull_request discord_message discord_channel]}]
+    (is (true? (v/disjoint? kb parent 'sempiternal 'CxTra)))
+    (doseq [k kinds]
+      (is (v/genl? kb k parent 'CxTra) (str k " is a " parent))
+      (is (true? (v/disjoint? kb k 'sempiternal 'CxTra))
+          (str k " is disjoint from sempiternal"))
+      (is (= #{1} (checks/existence-bounded-positions kb k 'CxTra))
+          (str k " is existence-bounded at position 1"))))
+  (doseq [k '[information tool_receipt conceptual_work]]
+    (is (false? (v/disjoint? kb k 'sempiternal 'CxTra))
+        (str k " is not separated from sempiternal"))
+    (is (= #{} (checks/existence-bounded-positions kb k 'CxTra))
+        (str k " is not existence-bounded"))))
 
 (tu/deftest-kb rigidity-transfers-between-a-relation-and-its-proper-reading-only-where-sound
   ;; (properCounterpart P Q): Q holds of x and y exactly when P does and P of y and x
@@ -477,21 +503,25 @@
   ;; A plural system's alters can change, and a reusable medium can stop carrying what a
   ;; content-essential token cannot.
   (all-of-kind kb 'time_varying_relation '[alterOf headmateOf] 'CxTra)
-  (all-of-kind kb 'time_agnostic_relation '[carries] 'CxTra))
+  (all-of-kind kb 'time_agnostic_relation '[carries copyOfWork performanceOfWork runsProgram]
+               'CxTra))
 
 (tu/deftest-kb cxtra-placement-naming-and-custody-are-time-varying-and-content-relations-classified
   (all-of-kind kb 'time_varying_relation
                '[toolEnablesAbility runsOn clusterNode onNetwork hasSeat hostnameOf
-                 discordChannelName nameString custodianOf holdsReadyLatch discordAccountId
-                 agentClaims]
+                 discordChannelName nameString custodianOf discordAccountId
+                 agentClaims namesObject hostedBy]
                'CxTra)
   (all-of-kind kb 'time_invariant_relation
-               '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims]
+               '[kubernetesNamespaceOf pathNamespace pathText discordMessageClaims
+                 inFilesystem seesMount mountedAtOf]
                'CxTra)
   (all-of-kind kb 'time_agnostic_relation '[subInformationOf dataContent propositionalContent]
                'CxTra)
   (all-of-kind kb 'time_agnostic_relation '[properPartOf] 'CxUniverse)
-  (all-eternal kb '[founderOf] 'CxTra))
+  (all-eternal kb '[founderOf] 'CxTra)
+  (testing "MountedAtFn takes mountedAtOf's kind through the correspondence"
+    (all-of-kind kb 'time_invariant_relation '[MountedAtFn] 'CxTra)))
 
 (tu/deftest-kb the-reconciled-relations-take-their-siblings-kinds
   (all-of-kind kb 'time_invariant_relation

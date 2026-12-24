@@ -17,17 +17,16 @@
 
 ;; ---- declarations over related types -------------------------------------------
 ;;
-;; A `disjoint` over related types forms one nogood per route of `genl` edges relating its
-;; arguments, whose members are the declaration and the route's supporters, and the cover
-;; and its `disjoint` a two-member one; every member is weighed (docs/reference.md, decision
-;; 8).  Both are found from the declarations' own arguments, read off the argument trie: the
-;; `disjoint`s naming a type at argument 1 or 2, and the covers naming a whole at argument
-;; 1.  `:related-dj` keeps the `disjoint`s whose arguments are related over the unscoped
-;; `genl` closure, read again for the declarations naming a type at or below the lower end
-;; of an edge moved since the generation `::genl-seen` (`tax/moves-since`).
-;; A cover pair, each `#{cover disjoint}` whose `disjoint` separates the whole from a part,
-;; is read off the index for the side in hand (`pairs-of`, `pairs-holding`), and its
-;; members are queued when either side arrives or leaves.
+;; A `disjoint` over related types forms one nogood per declaration and reader context:
+;; the declaration and every active `genl` edge and cover supporter on a route relating
+;; its arguments at that context, read over the scoped closure there
+;; (`interval-supporters`).  The maximal contexts for each member set are placed
+;; (`interval-nogoods`), every member weighed (docs/reference.md, decision 8).  Both
+;; are found from the declarations' arguments in the argument trie: the `disjoint`s
+;; naming a type at argument 1 or 2, and the covers naming a whole at argument 1.
+;; `:related-dj` keeps the `disjoint`s whose arguments are related over the unscoped
+;; `genl` closure, read again for the declarations naming a type at or below the lower
+;; end of an edge moved since `::genl-seen` (`tax/moves-since`).
 ;;
 ;; An `(orthogonal a b)` says the two types are not disjoint and neither is a `genl` of the
 ;; other.  It exempts nothing, so a `genl` edge between the two, one type named twice, or a
@@ -55,6 +54,27 @@
     (when (and (nil? (:antecedent sx)) (seq? s) (= 3 (count s)) (= 'disjoint (first s)))
       (let [[_ a b] s]
         (when (and (sx/plain-symbol? a) (sx/plain-symbol? b) (not= a b)) [a b])))))
+
+(defn interval-supporters
+  "The handles of the supporters of every active `genl` edge on an acyclic route from
+  `lower` up to `upper` visible from `context`, read over the scoped closure there.
+  Each supporter is a stored `(genl sub super)` fact or a cover installing the edge,
+  believed at `context` (`tax/genl-edge-supporters`).  Empty when no route relates
+  `lower` to `upper` at `context`.  The walk takes only direct steps from a type that
+  reaches `upper` at `context` (`tax/direct-genls`, `tax/genl?`).  It visits each type
+  once."
+  [tax lower upper context]
+  (if (= lower upper)
+    #{}
+    (loop [todo [lower] seen #{lower} acc #{}]
+      (if-let [u (peek todo)]
+        (let [vs    (filterv #(or (= % upper) (tax/genl? tax % upper context))
+                             (tax/direct-genls tax u context))
+              fresh (remove seen vs)]
+          (recur (into (pop todo) fresh)
+                 (into seen fresh)
+                 (into acc (mapcat #(tax/genl-edge-supporters tax u % context)) vs)))
+        acc))))
 
 (defn- cover-args
   "`[whole #{part}]` for a stored `covering`, `separating` or `partition` fact, else nil."
@@ -224,8 +244,8 @@
 (defn- sxs-kind
   "The kind of the related-types nogood over the stored facts `sxs`: `:cover` for a cover
   beside a `disjoint`, `:disjoint` for one `disjoint` alone or beside the `genl` edges or
-  covers of a route relating its arguments, else nil.  A `disjoint` whose route is one cover
-  is the cover pair."
+  covers of a route relating its arguments, else nil.  A `disjoint` whose only other
+  member is a cover is the cover pair."
   [sxs]
   (let [[ds others] ((juxt filter remove) disjoint-args sxs)]
     (when (= 1 (count ds))
@@ -255,12 +275,11 @@
 
 (defn- edge-routes
   "Every acyclic route of `genl` edges from `lower` up to `upper` over the unscoped
-  relation, each as the supporter handles of its edges, one route per believed supporter of
-  each edge (`tax/genl-edge-supporters`): a `genl` fact and a cover installing one edge
-  are two routes, and neither covers the other.  The walk takes only the steps that end
-  at `upper` or below it, read over the unscoped closures `w` as `:related-dj` is kept;
-  the settle places each nogood at the readers that see its members
-  (`chain/place-related!`)."
+  relation, each as the supporter handles of its edges.  A route takes one believed
+  supporter per edge (`tax/genl-edge-supporters`).  A `genl` fact and a cover installing
+  one edge are two routes, and neither covers the other.  The walk takes only the steps
+  that end at `upper` or below it, read over the unscoped closures `w` as `:related-dj`
+  is kept.  `convictions` reads it for an `orthogonal` over a path of `genl` edges."
   [w lower upper]
   (let [tax   (:tax w)
         genl? (:genl?-global w)]
@@ -275,16 +294,43 @@
                   (conj route h))))]
       (walk lower #{lower}))))
 
-(defn- edge-sets
-  "The member sets of the `disjoint` `h` over `[a b]`: the declaration and the supporters of
-  one route of `genl` edges from either argument up to the other (`edge-routes`), one set
-  per route."
-  [w h [a b]]
-  (into #{} (for [[s t] [[a b] [b a]]
-                  :when ((:genl?-global w) s t)
-                  route (edge-routes w s t)
-                  :when (seq route)]
-              (conj route h))))
+(defn- interval-nogoods
+  "The related-types nogoods of the `disjoint` `h` over `[a b]`: one per distinct member
+  set, placed at the maximal reader contexts that yield it.  A reader context is a context
+  `tax/context-down` gives for the declaration's context.  Its members are the declaration
+  and every edge supporter on a route between `a` and `b` at that context
+  (`interval-supporters`, both directions).  A member set is kept when `visible?` holds of
+  every member there, and carries every maximal reader context that yields it (`:ats`).
+  A member set that is one cover is the cover pair.  The scoped closure is read in the
+  network reading (`tax/*network-belief*`), as the placement pass reads it."
+  [kb w h [a b] visible?]
+  (binding [tax/*network-belief* true]
+    (let [tax   (:tax w)
+          recs  (:records kb)
+          ctx   (:context (p/get-sentex recs h))
+          vis?  (or visible? (constantly true))
+          by-ms (reduce (fn [m r]
+                          (let [is (into (interval-supporters tax a b r)
+                                         (interval-supporters tax b a r))]
+                            (if (seq is)
+                              (let [ms (conj is h)]
+                                (if (every? #(vis? % r) ms)
+                                  (update m ms (fnil conj #{}) r)
+                                  m))
+                              m)))
+                        {} (tax/context-down tax ctx))
+          key   (fn [ms]
+                  (nm/print-key
+                   (nm/sort-by-content-key
+                    (fn [x] (let [sx (p/get-sentex recs x)]
+                              [(:sentence sx) (:context sx)]))
+                    ms)))]
+      (vec
+       (for [ms (sort-by key (keys by-ms))
+             :let [k (sxs-kind (keep #(p/get-sentex recs %) ms))]
+             :when k]
+         {:members ms :kind k
+          :ats (vec (sort (tax/max-cxs tax (get by-ms ms))))})))))
 
 (defn- spanned
   "The `disjoint`s of `c`'s `:related-dj` that a route through one of the `genl` edges
@@ -514,31 +560,37 @@
 
 (defn nogoods-holding
   "The related-types nogoods with the declaration `h` among their members, each
-  `{:members ms :kind k}`: for a `disjoint` of `:related-dj` in the candidate index `c`,
-  one per route relating its arguments (`edge-sets`), kind `sxs-kind`'s; each cover pair
-  holding `h`, read off the index (`pairs-holding`), kind `:cover`; and for an
-  `orthogonal` of `:related-orth`, one per member set of its convictions (`convictions`,
-  `cls` a handle's class), kind `:orthogonal`, their routes under `:routes`.  `w` is the
-  unscoped closures map (`decide/unscoped-closures`)."
-  [kb w c cls h]
-  (let [recs (:records kb)]
-    (cond-> (mapv (fn [pr] {:members pr :kind :cover}) (pairs-holding kb h))
-      (contains? (:related-dj c) h)
-      (into (keep (fn [ms] (when-let [k (sxs-kind (keep #(p/get-sentex recs %) ms))]
-                             {:members ms :kind k})))
-            (some->> (p/get-sentex recs h) disjoint-args (edge-sets w h)))
-      (contains? (:related-orth c) h)
-      (into (map (fn [[ms cs]] {:members ms :kind :orthogonal :routes (mapv second cs)}))
-            (group-by first (convictions kb w cls h))))))
+  `{:members ms :kind k}`.  For a `disjoint` of `:related-dj` in candidate index `c` it
+  returns one per distinct member set at the maximal reader contexts yielding it
+  (`interval-nogoods`), kind `sxs-kind`'s; a sole cover supporter yields the cover pair.
+  For an `orthogonal` of `:related-orth` it returns one per member set of its convictions
+  (`convictions`, `cls` a handle's class), kind `:orthogonal`, routes under `:routes`.
+  `w` is `decide/unscoped-closures`'s map; `visible?` is `(fn [handle context])` read by
+  `interval-nogoods`.  A nogood's `:ats` are the contexts it is placed at."
+  ([kb w c cls h] (nogoods-holding kb w c cls h nil))
+  ([kb w c cls h visible?]
+   (let [recs (:records kb)
+         ab   (some-> (p/get-sentex recs h) disjoint-args)
+         ngs  (concat
+               (when (and ab (contains? (:related-dj c) h))
+                 (interval-nogoods kb w h ab visible?))
+               (when (contains? (:related-orth c) h)
+                 (map (fn [[ms cs]] {:members ms :kind :orthogonal :routes (mapv second cs)})
+                      (group-by first (convictions kb w cls h)))))]
+     (vec (vals (into {} (map (juxt :members identity)) ngs))))))
 
 (defn routes
   "Each way the unscoped taxonomy convicts the related-types nogood `ng`, as
   `{:links [[sub super]] :keys #{k} :pair [x y]}` (`tax/separation-routes`' shape): a
   `disjoint` and the edges of a route, or a cover pair, none, since every fact it reads
-  is a member; an `orthogonal`'s clash, the routes `nogoods-holding` gave it."
-  [{:keys [kind] :as ng}]
+  is a member.  A `disjoint` or cover nogood carrying `:ats` takes one route per context,
+  placed at that context alone.  An `orthogonal`'s clash takes the routes
+  `nogoods-holding` gave it."
+  [{:keys [kind ats] :as ng}]
   (case kind
-    (:disjoint :cover) [{:links []}]
+    (:disjoint :cover) (if (seq ats)
+                         (mapv (fn [at] {:links [] :at at}) ats)
+                         [{:links []}])
     :orthogonal        (:routes ng)
     nil))
 

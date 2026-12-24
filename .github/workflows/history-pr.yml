@@ -1,0 +1,321 @@
+name: history-pr
+
+# A PULL REQUEST'S TEST RUN AS GREENSHIFT HISTORY. test.yml records history on a push to
+# main or develop only, and a red test is mostly fixed before its pull request merges, so
+# the history would hold few reds. This workflow records each completed pull request run
+# of test.yml as well, through the same steps as test.yml's `history` and
+# `history-publish` jobs, whose comment is the long form of what follows.
+#
+# WHY `workflow_run`. A pull_request run's token reads and never writes, which is the
+# right token for code from the pull request, and it cannot publish. A `workflow_run`
+# run takes this file from the default branch and runs in the base repository with its
+# token. It runs NO CODE FROM THE PULL REQUEST: the checkouts are the default branch's tip
+# and vaelii/.github at the SHA that tip's authorship.yml pins, the only programs run are
+# that tip's scripts, the pinned check-authorship.py and the pinned, checksummed
+# greenshift, and the pull request's run hands over only its verdict files, which
+# scripts/ci-verdicts-junit.sh reads as bytes. Never check out the pull request's head,
+# run a file from its artifacts, or interpolate its branch name into a script: each one
+# hands the write token to the pull request.
+#
+# WHAT IS RECORDED. A run of test.yml whose event was `pull_request` and whose conclusion
+# is `success` or `failure`; a cancelled run is not recorded, as test.yml's `history` job
+# records none (`!cancelled()`). The run's workflow path must be
+# `.github/workflows/test.yml`, so another workflow named `test` that a pull request adds
+# is not recorded. Each leg is full or partial as the push path decides it
+# (scripts/ci-history-ingest.sh): a leg with a shard missing, a JVM that stopped before
+# the last namespace, or a nonzero exit with no failure recorded goes in with
+# `--partial`, which `greenshift select` never counts as a full run. A run that uploaded
+# no verdict file, one that ran no suite leg, records nothing and publishes nothing.
+#
+# The run is keyed by the pull request run's id and attempt, as a push run is by its
+# own, so a re-run records a run of its own and a replay records none. It is recorded on
+# the pull request's head commit and head branch, the commit greenshift 0.12.0 requires
+# of a pull request's pending run; greenshift#126 would record the merge commit tested.
+#
+# `greenshift history publish --pending --test-workflow` saves the run at
+# refs/greenshift/pending-pr/<run id>-<attempt>, and the default branch's next publish
+# in test.yml folds it into refs/greenshift/history. greenshift checks the event payload
+# itself and refuses any run that is not a pull request's run of test.yml, so a fast or
+# draft workflow never records. It refuses a fork's run unless `--vouched-fork` names
+# that run's head repository.
+#
+# A FORK'S RUN IS RECORDED ONLY WHEN THE `trust` JOB VOUCHES FOR IT. A fork's verdict
+# lines are data its author wrote, and a recorded run is published to everyone who reads
+# the history. The fork's own `authorship` and `DCO` results prove nothing here: a fork's
+# pull_request run uses the fork's copy of authorship.yml, and its workflow can post a
+# job named DCO. So `trust` asks again, from base-branch code, through
+# scripts/ci-fork-trust.sh, whose header lists the conditions. The head repository must
+# be on the step's TRUST_FORKS allowlist, checked before any API read. The script runs
+# vaelii/.github's check-authorship.py, at the SHA the default branch's authorship.yml
+# pins, with `--pr` against the pull request's commits and the roster at its base ref.
+# It requires the head commit to be the one the run tested, before and after that check,
+# and it reads the DCO app's own check run on that commit. The pull request must be a
+# draft when it is matched, and still open, still on the same head and base refs, and
+# still a draft after that check. Draft limits which runs are recorded and is not a
+# trust boundary; the allowlist and the authorship check are the trust. A run from a
+# branch of this repository skips `trust`. The event's head repository must be
+# non-empty, and `history` requires the vouched value to be non-empty, so a payload
+# without a head repository matches no run.
+#
+# The roster check reads a commit's author and committer fields and its trailers, not its
+# signatures, and GitHub resolves an author's account from the commit's email, so a
+# forker can commit under a rostered contributor's email. The allowlist names fork
+# repositories, which a commit cannot claim. A fork's recorded run is as trusted as the
+# allowlist and the authorship merge gate together, and the worst a spoofed run can do
+# is reorder greenshift's test selection.
+#
+# The owner test is test.yml's: off in forks and copies of this repository, where the
+# `GREENSHIFT_CI` variable set to `true` opts in.
+#
+# The greenshift pin is test.yml's GREENSHIFT_RELEASE and GREENSHIFT_SHA256, read from
+# the default branch's test.yml, so one change upgrades every history job.
+#
+# Every `uses:` below is a commit SHA with the version in a trailing comment;
+# lint.yml's header says why a tag is not good enough here.
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+
+permissions: {}
+
+env:
+  HISTORY_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+
+jobs:
+  # Whether a fork's run is recorded. Read-only, and no code from the pull request: the
+  # checkouts are the default branch's tip and vaelii/.github at authorship.yml's pin.
+  # `vouched` is the fork's full name when scripts/ci-fork-trust.sh vouches, else empty.
+  trust:
+    name: trust
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/test.yml' &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') &&
+      github.event.workflow_run.head_repository.full_name != '' &&
+      github.event.workflow_run.head_repository.full_name != github.repository &&
+      (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      vouched: ${{ steps.vouch.outputs.vouched }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the authorship action pin from authorship.yml
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(sed -n 's|^ *- uses: vaelii/\.github/actions/authorship@\([^ ]*\).*$|\1|p' .github/workflows/authorship.yml)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "::error::authorship.yml does not pin vaelii/.github/actions/authorship to one commit SHA"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: vaelii/.github
+          ref: ${{ steps.pin.outputs.sha }}
+          path: .authorship-action
+          persist-credentials: false
+
+      - name: Vouch for the fork's run
+        id: vouch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TRUST_REPO: ${{ github.repository }}
+          TRUST_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRUST_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          TRUST_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          TRUST_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TRUST_CHECKER: .authorship-action/actions/authorship/check-authorship.py
+          TRUST_FORKS: lain-construct/vaelii
+        run: scripts/ci-fork-trust.sh
+
+  # test.yml's `history`: a read-only token, a fresh store per leg, uploaded as a data
+  # artifact. `actions: read` downloads the pull request run's artifacts. A run from a
+  # branch of this repository goes ahead with `trust` skipped, which is why the condition
+  # holds `!cancelled()`. A fork's run goes ahead only when `trust` vouched for its head
+  # repository.
+  history:
+    name: history
+    needs: trust
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/test.yml' && !cancelled() &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') &&
+      (github.event.workflow_run.head_repository.full_name == github.repository ||
+       (needs.trust.result == 'success' &&
+        needs.trust.outputs.vouched != '' &&
+        needs.trust.outputs.vouched == github.event.workflow_run.head_repository.full_name)) &&
+      (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      release: ${{ steps.pin.outputs.release }}
+      sha256: ${{ steps.pin.outputs.sha256 }}
+    steps:
+      # The default branch's tip, which a `workflow_run` run checks out by default: never
+      # the pull request's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the greenshift pin from test.yml
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in RELEASE SHA256; do
+            value=$(sed -n "s/^  GREENSHIFT_$name: '\\([^']*\\)'\$/\\1/p" .github/workflows/test.yml)
+            echo "${name,,}=$value" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Install pinned greenshift release
+        shell: bash
+        env:
+          GREENSHIFT_RELEASE: ${{ steps.pin.outputs.release }}
+          GREENSHIFT_SHA256: ${{ steps.pin.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GREENSHIFT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::GREENSHIFT_RELEASE is not a release tag (vX.Y.Z)"; exit 1; }
+          [[ "$GREENSHIFT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "::error::GREENSHIFT_SHA256 is not a SHA-256 checksum"; exit 1; }
+          bin="$RUNNER_TEMP/greenshift"
+          trap 'rm -f "$bin.download"' EXIT
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            "https://github.com/paceheart/greenshift/releases/download/$GREENSHIFT_RELEASE/greenshift-$GREENSHIFT_RELEASE-x86_64-unknown-linux-musl" \
+            --output "$bin.download"
+          # Fail closed: only a binary matching the pinned checksum is installed.
+          if ! printf '%s  %s\n' "$GREENSHIFT_SHA256" "$bin.download" | sha256sum --check --strict; then
+            echo "::error::greenshift $GREENSHIFT_RELEASE does not match the pinned SHA-256; not installed"
+            exit 1
+          fi
+          chmod +x "$bin.download"
+          mv "$bin.download" "$bin"
+
+      - name: Download the pull request run's verdicts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: verdicts-*
+          path: target/ci
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT key the run in greenshift; here they name the
+      # pull request's run and not this one. The branch reaches the script through the
+      # environment, never through the script's text.
+      - name: Convert and ingest each leg
+        shell: bash
+        env:
+          PR_RUN_ID: ${{ github.event.workflow_run.id }}
+          PR_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          PR_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/ci
+          GITHUB_RUN_ID=$PR_RUN_ID GITHUB_RUN_ATTEMPT=$PR_RUN_ATTEMPT \
+            scripts/ci-history-ingest.sh "$RUNNER_TEMP/greenshift" target/ci .greenshift \
+            --commit "$PR_SHA" --branch "$PR_BRANCH"
+
+      - name: Upload the recorded runs
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: greenshift-history
+          path: .greenshift/history-*.sqlite
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 1
+
+  # test.yml's `history-publish` as a branch push runs it: the only write token, no
+  # checkout, and only the pinned greenshift, which validates the store and saves it as
+  # pending history, create-only, under a ref of its own. Each run in a concurrency group
+  # of its own, as test.yml's pending saves are: a save needs no queue, and in test.yml's
+  # shared group it could cancel a push's publish waiting to start.
+  history-publish:
+    name: history-publish
+    needs: [trust, history]
+    if: ${{ !cancelled() && needs.history.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: greenshift-history-pr-${{ github.run_id }}
+      cancel-in-progress: false
+    steps:
+      - name: Install pinned greenshift release
+        shell: bash
+        env:
+          GREENSHIFT_RELEASE: ${{ needs.history.outputs.release }}
+          GREENSHIFT_SHA256: ${{ needs.history.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GREENSHIFT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::GREENSHIFT_RELEASE is not a release tag (vX.Y.Z)"; exit 1; }
+          [[ "$GREENSHIFT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "::error::GREENSHIFT_SHA256 is not a SHA-256 checksum"; exit 1; }
+          bin="$RUNNER_TEMP/greenshift"
+          trap 'rm -f "$bin.download"' EXIT
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            "https://github.com/paceheart/greenshift/releases/download/$GREENSHIFT_RELEASE/greenshift-$GREENSHIFT_RELEASE-x86_64-unknown-linux-musl" \
+            --output "$bin.download"
+          # Fail closed: only a binary matching the pinned checksum is installed.
+          if ! printf '%s  %s\n' "$GREENSHIFT_SHA256" "$bin.download" | sha256sum --check --strict; then
+            echo "::error::greenshift $GREENSHIFT_RELEASE does not match the pinned SHA-256; not installed"
+            exit 1
+          fi
+          chmod +x "$bin.download"
+          mv "$bin.download" "$bin"
+
+      - name: Download the recorded runs
+        id: artifact
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: greenshift-history
+          path: data
+
+      # A pending-pr ref is keyed by the run id and attempt alone and holds exactly one
+      # run, so greenshift 0.12.0 saves one leg per pull request run attempt: the memory
+      # leg, else the disk leg when the memory leg recorded nothing. A fork's run passes
+      # `--vouched-fork` with the head repository `trust` vouched for; a run from a
+      # branch of this repository passes none.
+      - name: Validate and save as pending history
+        if: ${{ steps.artifact.outcome == 'success' }}
+        shell: bash
+        env:
+          GREENSHIFT_HISTORY_TOKEN: ${{ github.token }}
+          VOUCHED: ${{ needs.trust.outputs.vouched }}
+        run: |
+          set -euo pipefail
+          vouched=()
+          if [[ -n "$VOUCHED" ]]; then vouched=(--vouched-fork "$VOUCHED"); fi
+          for db in data/history-memory.sqlite data/history-disk.sqlite; do
+            [ -f "$db" ] || continue
+            "$RUNNER_TEMP/greenshift" history publish --pending \
+              --test-workflow .github/workflows/test.yml \
+              "${vouched[@]}" \
+              --remote "$HISTORY_REMOTE" --db "$db"
+            break
+          done
+
+      - name: Report missing history artifact
+        if: ${{ !cancelled() && steps.artifact.outcome == 'failure' }}
+        run: echo '::notice::No history artifact, so this run recorded nothing; the history refs are unchanged'

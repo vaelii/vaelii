@@ -5,6 +5,7 @@
   longest path, and the term page's buttons to it."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.browser.catalog :as catalog]
+            [vaelii.browser.svg :as svg]
             [vaelii.browser.web :as web]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -72,3 +73,16 @@
 (deftest a-bad-direction-or-term-is-a-400
   (is (= 400 (:status (GET "/closure" "dir=sideways&q=base_t"))))
   (is (= 400 (:status (GET "/closure" "dir=genls")))))
+
+(deftest left-right-lays-the-closure-out-in-columns
+  (let [seen  (atom [])
+        orig  svg/scene
+        r     (with-redefs [svg/scene (fn [s] (swap! seen conj s) (orig s))]
+                (GET "/closure" "dir=genls&q=base_t&orient=lr"))
+        scene (first @seen)
+        at    (into {} (map (juxt :term identity)) (:nodes scene))]
+    (is (= 200 (:status r)))
+    (is (= [] (svg/faults scene)))
+    (is (< (:x (at 'thing)) (:x (at 'top_t)) (:x (at 'base_t)))
+        "genls puts the more general types left of the term")
+    (is (re-find #"orient=td" (:body r)) "the switch offers top-down again")))

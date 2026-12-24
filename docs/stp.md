@@ -179,7 +179,9 @@ contradiction").
 
 ## Bind or check
 
-`TemporalDistanceProver` answers `(temporalDistance P Q M)` for ground `P` and `Q`:
+`TemporalDistanceProver` answers `(temporalDistance P Q M)` for ground `P` and `Q`. While
+either instant is not a metric term the prover is applicable at `provers/deferred-est` and
+answers nothing, so a conjunction or a forward rule binds an open instant first:
 
 * **bind** — an open `M` takes the tightest bound entailed, rendered as a point
   `(QuantityFn …)` when the bounds coincide and a `(QuantityIntervalFn …)` when they do not.
@@ -190,10 +192,12 @@ contradiction").
   `(QuantityFn 780 Second)` and the original loose `(QuantityIntervalFn 10 20 Minute)` are
   answered, and anything tighter than 13 minutes is not.
 
-`cost` is `:compute` (a closure before the first answer), `est-bindings` is 1 (a computation
-has at most one answer), and `completeness` is 100 — the answer is a property of the whole
-constraint set and entails every stated bound it is contained in, so a raw fact match adds
-nothing.
+`cost` is `:compute` (a closure before the first answer). `est-bindings` is 1 once both
+instants are metric terms and `provers/deferred-est` before that. `completeness` is 100
+when both instants are metric terms and 50 otherwise, since a stored fact can answer a
+goal whose instants are not metric terms. Once both are metric terms the answer is a
+property of the whole constraint set and entails every stated bound it is contained in,
+so a raw fact match adds nothing.
 
 The prover is **opt-in**; the vocabulary is not.
 

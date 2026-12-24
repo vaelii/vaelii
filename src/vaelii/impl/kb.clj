@@ -30,7 +30,9 @@
             [vaelii.impl.naming :as nm]
             [vaelii.impl.observe :as observe]
             [vaelii.impl.opts :as opts]
+            [vaelii.impl.overlay.follow :as follow]
             [vaelii.impl.overlay.mount :as mount]
+            [vaelii.impl.overlay.store :as ostore]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.provers :as provers]
             [vaelii.impl.reads :as reads]
@@ -954,11 +956,22 @@
     (.readLock l)))
 
 (defmacro reading
-  "Run `body` holding `kb`'s `rebase-read-lock`, when it has one (docs/overlay.md)."
+  "Run `body` holding `kb`'s `rebase-read-lock`, when it has one (docs/overlay.md),
+  after applying the fork's queued base deltas."
   [kb & body]
-  `(let [l# (rebase-read-lock ~kb)]
-     (when l# (.lock ^java.util.concurrent.locks.Lock l#))
-     (try ~@body (finally (when l# (.unlock ^java.util.concurrent.locks.Lock l#))))))
+  `(let [kb# ~kb]
+     (follow/apply-pending! kb#)
+     (let [l# (rebase-read-lock kb#)]
+       (when l# (.lock ^java.util.concurrent.locks.Lock l#))
+       (try ~@body (finally (when l# (.unlock ^java.util.concurrent.locks.Lock l#)))))))
+
+(defn resolve-handle
+  "`h` as `kb` resolves it: a forwarded fork handle answers its base handle; any other
+  KB answers `h`."
+  [kb h]
+  (if-let [rs (:records kb)]
+    (if (:aliases rs) (ostore/resolve-handle rs h) h)
+    h))
 
 (defn write-hazards
   "What makes a write into this KB wrong, as a map of the hazards that hold:
@@ -1900,7 +1913,7 @@
                                           (long sentexes) (long rules) ms)})))))))
     ;; A durable fork's own index half is held to the same checks as a plain `:disk-log` index (layout
     ;; sentinel; coverage under `recover?`).  Both the instruments and the repair go through the merged
-    ;; mount, never the own half alone: the own half is the fork's delta over the base (copy-on-write
+    ;; mount, never the own half alone: the own half is the fork's delta over the base (delta
     ;; counters, tombstones, removal records), so its counters disagree with the fork's own record count
     ;; on every fork that has written, and clearing it and reindexing the own records would drop every
     ;; removal.  The rebuild is the one `reindex` makes on any fork (`kv-clear!` on the mount sets
@@ -2112,7 +2125,7 @@
 (defn relation?
   "Is `term` a relation of two or more places by its stored content, visible from
   `context` (nil: every believed declaration): a declared arity of two or more
-  (`arity/declared-length`), or a `variable_arity` membership, or, where neither
+  (`arity/declared-length`), or an `unbounded_arity` membership, or, where neither
   answers, a length of two or more it inherits through `genl`
   (`arity/relation-length`, read the same at every context).  A `genl` edge between two
   relations makes each a node of the `genl` hierarchy; such a node is not a type, and a
@@ -2124,7 +2137,7 @@
       (>= n 2)
       (let [ms (memberships kb term (or context '?ctx))]
         (boolean (or (some-> (membership-arity ms) (>= 2))
-                     (isa-among? ms 'variable_arity)
+                     (isa-among? ms 'unbounded_arity)
                      (let [{l :exact via :via} (arity/relation-length kb term)]
                        (and l (>= l 2) (not= via term)))))))))
 
@@ -2741,67 +2754,12 @@
 
 ;; ---- matching ------------------------------------------------------------
 
-(defn- permuting-literal?
-  "Does `sentence` reach `res/raw-match`'s arrangement fan — a symmetric literal, one
-  whose predicate declares a commuting group, or one `res/nested-probes` fans?
-  `stored-once-per-handle` builds its dedup set only when this answers true, so the reader
-  pays for it exactly where a fan can put one handle in the result twice.
-
-  Read unscoped, as `res/raw-match` reads it: the fan reaches every stored spelling,
-  and `res/without-unbelieved-spellings` hides the one a reader's belief rules out."
-  [kb sentence]
-  (let [tax (reasoning/taxonomy kb)
-        f   (when (sequential? sentence) (first sentence))]
-    (or (sx/symmetric-literal? sentence #(tax/has-prop? tax :symmetric %))
-        (boolean (and (symbol? f) (seq (tax/commuting-groups tax f))))
-        (boolean (next (res/nested-probes kb sentence))))))
-
-(defn- stored-once-per-handle
-  "The stored sentex of each match, one per handle, keeping the first.  A symmetric literal
-  with two variable arguments matches one stored fact twice and differently (`res/raw-match`),
-  and the sentexes reader reports it once.  Lazy, so a consumer taking fifty of a hundred
-  thousand pays for fifty.  Only a symmetric or commuting literal pays for the `seen` set;
-  `negation-arbitration` reads this twice per opposed body."
-  [symmetric? ms]
-  (if-not symmetric?
-    (map (fn [m] (nth m 2)) ms)
-    (letfn [(step [xs seen]
-              (lazy-seq
-               (when-let [s (seq xs)]
-                 (let [m (first s), h (nth m 0)]
-                   (if (contains? seen h)
-                     (step (rest s) seen)
-                     (cons (nth m 2) (step (rest s) (conj seen h))))))))]
-      (step ms #{}))))
-
-(defn sentexes-matching-as-stored
-  "Believed sentexes matching `sentence` as spelled, in `context`: `sentexes-matching`
-  without the equality goal rewrite.  For a caller iterating the engine's own storage:
-  `settle`'s walk over bodies stored in both polarities needs a superseded body to answer
-  nothing, where the rewrite would hand back the representative's sentexes.  Otherwise
-  `sentexes-matching`'s: literal, both symmetric orders, belief-sensitive, clear of the
-  `exceptWhen` metas."
-  ([kb sentence] (sentexes-matching-as-stored kb sentence '?ctx))
-  ([kb sentence context]
-   ;; This is the level-2 (`:local`) matcher: one literal context, no subtype fan-out, both symmetric
-   ;; orders, belief-filtered, clear of the exceptWhen metas.  Routing through `res/raw-match` shares
-   ;; `match-one`'s argument-root retrieval, so `(parentOf ?x Tom)` reads the node `[parentOf 2 Tom]`.
-   ;; `without-excepted` then drops what a visible `except` hides (docs/contexts.md).  The fetched record
-   ;; rides along as the third element.
-   (->> (res/raw-match kb sentence context)
-        (res/without-hidden-matches kb context sentence)
-        (stored-once-per-handle (permuting-literal? kb sentence)))))
-
 (defn sentexes-matching
   "*Believed* sentexes matching `sentence` in `context` — the implementation behind
   `vaelii.core/sentexes-matching`, which owns the user-facing docstring.  Literal (no subtype
   expansion), belief-sensitive (a stored-but-disbelieved sentex is excluded)."
   ([kb sentence] (sentexes-matching kb sentence '?ctx))
-  ([kb sentence context]
-   ;; a goal naming a term an equality merge has retired is rewritten to the class
-   ;; representative first — the retired spelling stays a usable *question* even
-   ;; though it is no longer a usable *answer* (docs/equality.md)
-   (sentexes-matching-as-stored kb (rewrite-goal kb sentence context) context)))
+  ([kb sentence context] (res/sentexes-matching kb sentence context)))
 
 ;; ---- derived state (docs/caches.md, "The derived-state register") ----------------
 

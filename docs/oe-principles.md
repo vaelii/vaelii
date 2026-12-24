@@ -14,6 +14,16 @@ Every principle and every design decision states its context and its reason: the
 
 **Audit:** for every new principle or design decision, check that its text says what problem it solves and why. A bare imperative fails.
 
+## name the settling principle
+*A modelling decision names the principle that settles it, or what that principle leaves open*
+Every modelling decision a PR makes or asks for names the principle that settles it. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision that names its principle can be checked against the principle. A decision that names none can be checked only against whoever made it. The principle that settles it then stays unapplied. Naming the principle costs one sentence per decision. A principle named wrongly is visible to the next reviewer.
+
+An ask for a decision names the principle that applies and completes one sentence: "The principle says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides. No ask is sent. When no principle covers the case, the ask names the closest principle and why it does not fit. The owner's time then goes to what the principles leave open or do not cover. That open or uncovered part is where a principle gets minted or refined.
+
+**Audit:** for every modelling decision a PR makes or puts to the owner, ask which principle settled it, or what that principle left open. A decision that names no principle is a finding, and so is a case no principle covers that does not name the closest principle and why it does not fit.
+
+**Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, with no principle named. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where the separation is stated. No true parent of the type would derive the separation, so the separation is stated on the type itself. No ask is needed.
+
 ## strongest form
 *State knowledge in its strongest form*
 **specPrinciple:** tightest parent, partition over disjoint, classify before you constrain, room for theory revision
@@ -82,6 +92,12 @@ Repeated antecedent predicates are a review trigger, not a reason to reject a ru
 
 **Audit:** for every new or changed rule, count each predicate's uses in the antecedent, counted as **large rules are a smell** counts literals. For a predicate used three times, or for two or more predicates used twice each, name the positive concept the uses join and derive it, or state why the rule needs each use.
 
+A join repeated across rules is the same smell as one repeated inside a rule. A rule whose antecedent restates another rule's antecedent, or the body of a definition, copies a decision the KB already makes in one place. When the decision changes, every copy has to change with it. A copy nobody finds still gives an answer the KB no longer gives anywhere else. The fix names the concept the copied literals join and derives it once, or reads the existing rule that owns the decision. Where the engine cannot read that rule from the copy's position, the gap is an engine limitation to file as an issue. A forward join over a predicate concluded only backward is one such position. Keeping the copy is a workaround that weakens the ontology, so it needs an explicit decision (see **ontology over quirk**). A kept copy carries a comment naming the rule it restates and the issue that tracks the gap.
+
+**Audit (across rules):** for every new or changed rule whose antecedent restates another rule's antecedent or a definition's body, name the existing rule that owns the decision, or a case where the two should answer differently. Ask: "If we changed how this decision takes effect, how many rules would we have to edit?" More than one means the decision was copied. For every new domain-specific term, ask: "If I created a sibling of this term for another domain, how much would I have to duplicate?" Anything more than the sibling's own kind term and its own defining facts and rules needs a stated reason.
+
+**Example:** a rule concluded that a noticed defect had a cause on record at the time it was noticed. Its antecedent restated, literal for literal, the inertia test that concludes `holdsAt`: an initiating event before the noticing, and no terminating event that the KB does not place at or before that event or at or after the noticing. A change to how a terminating event takes effect would then need edits to both rules. The decision belongs to the inertia rules alone.
+
 ## large rules are a smell
 *A rule with many antecedent literals or many terms is a review trigger*
 A rule whose antecedent has many literals, or whose text has many terms, often states several concepts at once that the KB has not named. The KB joins each unnamed concept again in every rule that needs it, and no query or fact can name the concept. A large rule is a review trigger, not a reason to reject the rule. Some true conditions need many literals, and a rule whose reviewer finds every literal needed stays as written.
@@ -135,7 +151,7 @@ T1 and T2 are named separately because Q's two arguments can have different type
 ## meaning, not name
 *Comments state the meaning, not the term again*
 **specPrinciple:** references in seeAlso
-A comment that restates the term's name adds nothing. Say what membership or the relation *means*, with examples, including the hard ones.
+A comment that restates the term's name adds nothing. Say what membership or the relation *means*, and give examples, including the hard ones, as the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings).
 
 ## no natural-language reading
 *A modelling choice never rests on how a natural language reads*
@@ -154,7 +170,7 @@ When you're about to assert a constraint (especially `disjoint`), first check wh
 
 **Example:** a type X with only a social genl needs a hand-written `(disjoint X Y)`. If X also has a true physical genl P, and `(disjoint P Y)` holds upstream, the disjointness derives and the hand-written line is redundant. The gap is the missing genl, not the missing constraint.
 
-Classify before you constrain loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
+Classify before you constrain covers `genl` and the declarations like `genl`, `disjoint` among them. It loses to **no silent side effects** for `arg` and the declarations like `arg`: arg constraints are stated on every predicate of arity 2 and up, even where a better classification entails them.
 
 **Audit:** for every `disjoint` and every arg constraint, walk both terms up their genl chains. An explicit `disjoint` that a better classification entails is a smell. Where a better classification entails an arg constraint, add the missing genl and keep the arg constraint.
 
@@ -167,7 +183,7 @@ Merging is infeasible when the encodings put some dimension (time, modality, pro
 
 This is about vocabulary. Instance-level duplication can be fine for a good reason, e.g. two sources asserting the same fact, kept separately for provenance.
 
-DRY loses to **no silent side effects** when the two conflict: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
+DRY loses to **no silent side effects** for `arg` and the declarations like `arg`: a constraint that should hold after an edit to the facts it follows from is stated directly, though the KB derives it.
 
 ## state it once
 *Don't state what the KB already derives*
@@ -178,16 +194,18 @@ Two exceptions, each marked with a comment saying which one applies:
 - **Implementation:** the engine needs the fact stated, for example because it reads the fact directly and doesn't derive it, or because it must hold in a context that can't see the facts it follows from.
 - **Documentation:** stating it makes the KB easier to read or browse, for example the parent edges an intersection implies.
 
-The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, with examples, and leaves the structure to the assertions.
+The same holds for comments. A comment doesn't restate a definitional assertion the KB already makes: no "the complement of X", "with Y it partitions Z" or bare member list when a `partition`, `intersection` or `genl` says it. The comment says what membership means, and leaves the examples to the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings) and the structure to the assertions.
 
 State it once loses to **no silent side effects** when the two conflict. Arg constraints are stated on every predicate of arity 2 and up, even where the predicate's `genl` edges derive them.
 
-**Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
+**Audit:** for every new `genl`, `disjoint` or arg constraint, ask whether the rest of the KB already entails it. If so, drop it, mark which exception applies, or, for an arg constraint, keep it under **no silent side effects**. For every comment, delete any clause that a definitional assertion already states.
 
 ## no silent side effects
 *Make an edit's consequences explicit*
 **overridesPrinciple:** DRY, state it once, classify before you constrain
 When a constraint should hold however another part of the KB is later edited, state it directly on the term it constrains, even if the KB derives it today. A derived constraint changes whenever a fact it follows from changes, and the edit that changes it does not mention it. A stated constraint changes only through an edit that names it.
+
+**Scope:** this principle covers `arg` and the declarations like it, which state what a predicate's positions accept. It does not cover `genl` and the declarations like `genl`, `disjoint` among them: a `genl` or `disjoint` the KB derives follows **classify before you constrain** and is dropped.
 
 **Example:** state arg constraints on every predicate of arity 2 and up. A predicate inherits arg constraints through its `genl` edges, so an edit to those edges would change which arguments the predicate accepts. Stated on the predicate, its arg constraints stay the same when its `genl` edges change.
 
@@ -259,9 +277,9 @@ A type says what a thing *is*, not what it's for. A type defined by purpose, cap
 ## kinds in arg constraints
 *An arg constraint names a kind; a capacity that comes and goes is a time-varying fact*
 **genlPrinciple:** no teleology
-An arg constraint says what every filler of an argument is, so the type it names is rigid, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. State the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. An arg constraint concludes its type of every filler, so a constraint that names a capacity type concludes the capacity of a filler that has lost it.
+An arg constraint concludes its type in each context that sees the fact and the constraint ([argtypes.md](argtypes.md#where-a-mint-is-placed)). A fact of a `time_varying_relation` stated in a time slice holds in that slice and in the slices under it. The arg constraint of a time-varying relation therefore concludes its type only in the slices where the fact holds, and that type may be time-varying. A fact of a `time_invariant_relation` holds at every time its fillers exist. A `time_agnostic_relation` can have an eternal spec, as `parentOf` has genetic `parentOf`, and `genl` concludes the general relation wherever a fact of the spec holds. A fact of an `eternal_predicate` stated in a time slice is copied into the context the slice slices, so every slice of that context sees the fact ([contexts.md](contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)). The arg constraint of a relation that is not time-varying therefore names a rigid type, a `time_invariant_relation`. A capacity such as sight, or being able to act right now, can be lost by a thing that goes on existing. Such a capacity is anti-rigid, a `time_varying_relation`. On a relation that is not time-varying, state the capacity as a time-varying fact, with `able` and an activity term or with a sense fact, and type the argument by the kind. So `(arg parentOf 1 alive)` would conclude a dead genetic parent alive in every slice.
 
-**Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant. Where the type is time-varying, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
+**Audit:** for every arg constraint a vocab PR adds or changes, check that the type it names is time-invariant, unless the constrained relation is a `time_varying_relation`. Where a relation that is not time-varying has an argument typed by a time-varying type, name the kind its fillers belong to, type the argument by that kind, and state the capacity as a time-varying fact.
 
 **Examples:** a person in a coma is still an agent. Agency is the kind, and acting right now is a time-varying fact about the person, so an argument that takes an agent names the agent kind. A per-sense type such as `seer` would be anti-rigid, because someone who goes blind goes on existing. The only differentia `seer` has is "can see", and `(able ?x seeing)` already states that (see **abilities factor out** and **differentia from near-misses**).
 
@@ -405,9 +423,11 @@ A pointer to another term belongs in `seeAlso` (one-way) or `termsRelated` (a sy
 ## OE over code over text
 *Prefer representation over code over prose*
 **specPrinciple:** represent the definition, state the comment, references in seeAlso, state the expected data first
-Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
+Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB. In general, the more logical a form is, the better, and the more freeform its text, the worse.
 
-**Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it.
+**Example:** a term's examples climb the same ladder. An example in a `comment` ("such as a process") is the worst form: nothing marks it as an example. A `positiveExampleComment` is better, because it states that the string is an example, of which term, and of which kind. A `positiveExample` is better still, because `curation_test` proves its quoted sentence in the example's own context. A rule that concludes the membership is best.
+
+**Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it. For each example a PR adds to a comment ("such as", "for example", "e.g."), state it as a general fact or rule where the KB can (a `genl` edge, a rule). Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings.
 
 ## represent the definition
 *State a new term's definition as rules, not only in its comment*

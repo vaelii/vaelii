@@ -1086,3 +1086,138 @@
       (is (= [1 owed] [@runs (set/intersection owed @q)]))
       (chain/run-owed-drops! kb)
       (is (empty? (set/intersection owed @q))))))
+
+(defn- guard-cover-reading
+  "Asserts the tagged rule `(relTo ?x ?y) ∧ (marker ?y) ∧ (unknown (blocked ?y)) ⇒ (comb ?x)`
+  at CxBase.  Asserts the facts of `order` in that order: `:b1` is the blocker of `A1`,
+  `:m1` and `:r1` are the marker and relation of `A1`, and `:m2` and `:r2` are those of
+  `A2`.  Retracts the facts of `gone`, and answers `[believed? justification-count]` for
+  `(comb Item)` at CxBase before and after the retraction."
+  [kb order gone]
+  (tu/with-terms [comb_kind marker relTo blocked A1 A2 CxBase]
+    (v/assert kb (list 'genlCx CxBase 'CxUniverse) 'CxUniverse)
+    (doseq [t [comb_kind marker blocked]] (v/assert kb (list 'genl t 'thing) 'CxUniverse))
+    (v/assert kb (list 'set/oneJustificationRule
+                       (list 'set/forwardRule
+                             (list 'implies (list 'and (list relTo '?x '?y)
+                                                  (list marker '?y)
+                                                  (list 'unknown (list blocked '?y)))
+                                   (list comb_kind '?x))))
+              CxBase {:strength :monotonic})
+    (let [facts {:b1 (list blocked A1)
+                 :m1 (list marker A1) :r1 (list relTo 'Item A1)
+                 :m2 (list marker A2) :r2 (list relTo 'Item A2)}
+          hs    (into {} (for [k order] [k (v/assert kb (facts k) CxBase)]))
+          c     (list comb_kind 'Item)
+          read  (fn []
+                  [(v/ask? kb c CxBase)
+                   (if-let [h (v/handle-of kb c CxBase)]
+                     (count (v/supporting-justifications kb h))
+                     0)])]
+      [(read)
+       (do (run! #(v/retract! kb (hs %)) gone) (read))])))
+
+(tu/deftest-kb a-stored-justification-under-a-guard-defeat-covers-no-firing
+  (let [expect {[:b1 :m1 :r1 :m2 :r2] [true 2]
+                [:m1 :r1 :b1 :m2 :r2] [true 2]
+                [:m2 :r2 :m1 :r1 :b1] [true 2]
+                [:b1 :m2 :r2 :m1 :r1] [true 2]}]
+    (doseq [order (keys expect)
+            :let [[before after] (guard-cover-reading kb order [:b1])
+                  never          (first (guard-cover-reading kb (remove #{:b1} order) nil))]]
+      (is (= (expect order) before)
+          (str order " the firing arriving beside a guard-defeated stored justification is placed"))
+      (is (= never after)
+          (str order " retracting the blocker reads as never asserting it")))))
+
+(defn- refusal-count
+  "How many refusals `kb`'s record holds for rule `rh`."
+  [kb rh]
+  (let [r (chain/refusals kb rh)]
+    (cond (nil? r) 0 (set? r) (count r) :else 1)))
+
+(defn- covered-refusal-reading
+  "Asserts the tagged rule `(relTo ?x ?y) ∧ (marker ?y) ∧ (different ?y A2) ⇒ (comb ?x)`
+  at CxBase.  Asserts the facts of `order`: `:m1` and `:r1` for `A1`, `:m2` and `:r2` for
+  `A2`.  Retracts the facts of `gone`, and answers `[believed? refusal-count]` for
+  `(comb Item)` at CxBase before and after the retraction."
+  [kb order gone]
+  (tu/with-terms [comb_kind marker relTo A1 A2 CxBase]
+    (v/assert kb (list 'genlCx CxBase 'CxUniverse) 'CxUniverse)
+    (doseq [t [comb_kind marker]] (v/assert kb (list 'genl t 'thing) 'CxUniverse))
+    (let [rule  (list 'set/oneJustificationRule
+                      (list 'set/forwardRule
+                            (list 'implies (list 'and (list relTo '?x '?y)
+                                                 (list marker '?y)
+                                                 (list 'different '?y A2))
+                                  (list comb_kind '?x))))
+          rh    (v/assert kb rule CxBase {:strength :monotonic})
+          facts {:m1 (list marker A1) :r1 (list relTo 'Item A1)
+                 :m2 (list marker A2) :r2 (list relTo 'Item A2)}
+          hs    (into {} (for [k order] [k (v/assert kb (facts k) CxBase)]))
+          c     (list comb_kind 'Item)
+          read  (fn [] [(v/ask? kb c CxBase) (refusal-count kb rh)])]
+      [(read)
+       (do (run! #(v/retract! kb (hs %)) gone) (read))])))
+
+(tu/deftest-kb a-covered-firing-records-no-refusal
+  (let [never (first (covered-refusal-reading kb [:r2 :m2] nil))]
+    (is (= [false 1] never)
+        "the A2 firing alone is refused by its different antecedent and records one refusal")
+    (let [[before after] (covered-refusal-reading kb [:m1 :r1 :r2 :m2] [:m1 :r1])]
+      (is (= [true 0] before)
+          "the firing over A2 is covered by the stored one over A1 and records no refusal")
+      (is (= never after)
+          "retracting the covering premises re-asks the firing and records its refusal"))
+    (let [[before after] (covered-refusal-reading kb [:r2 :m2 :m1 :r1] [:m1 :r1])]
+      (is (= [true 1] before)
+          "the firing over A2 was refused before the cover existed, so its refusal stays")
+      (is (= never after)
+          "retracting the covering premises reads as never asserting them"))))
+
+(tu/deftest-kb a-guard-defeated-justification-drops-nothing
+  ;; The guard-defeated firing over A1 has the lower content key; the believed firing
+  ;; over A2 must stay at its handle, with the owed drop drained, whichever arrives first.
+  (doseq [order [[:b1 :m2 :r2 :m1 :r1] [:b1 :m1 :r1 :m2 :r2]]]
+    (tu/with-terms [comb_kind marker relTo blocked A1 A2 other CxBase]
+      (v/assert kb (list 'genlCx CxBase 'CxUniverse) 'CxUniverse)
+      (doseq [t [comb_kind marker blocked other]]
+        (v/assert kb (list 'genl t 'thing) 'CxUniverse))
+      (v/assert kb (list 'set/oneJustificationRule
+                         (list 'set/forwardRule
+                               (list 'implies (list 'and (list relTo '?x '?y)
+                                                    (list marker '?y)
+                                                    (list 'unknown (list blocked '?y)))
+                                     (list comb_kind '?x))))
+                CxBase {:strength :monotonic})
+      (let [facts {:b1 (list blocked A1)
+                   :m1 (list marker A1) :r1 (list relTo 'Item A1)
+                   :m2 (list marker A2) :r2 (list relTo 'Item A2)}
+            c     (list comb_kind 'Item)
+            at    #(when-let [h (v/handle-of kb c CxBase)]
+                     (v/supporting-justifications kb h))
+            ids   #(mapv :id (at))
+            verdicts #(let [h (v/handle-of kb c CxBase)]
+                        (when h (v/justification-verdicts kb h CxBase)))
+            believed #(some (fn [[jid r]] (when (= :supports r) jid)) (verdicts))
+            a2-id (atom nil)]
+        (doseq [k order]
+          (v/assert kb (facts k) CxBase)
+          (when (and (= :r2 k) (nil? @a2-id))
+            (reset! a2-id (believed))))
+        (is (some? @a2-id) (str order " the firing over A2 is placed"))
+        (is (v/ask? kb c CxBase) (str order " the conclusion is believed"))
+        (is (= @a2-id (believed))
+            (str order " the believed justification over A2 keeps its handle"))
+        (is (= 2 (count (ids)))
+            (str order " the guard-defeated justification stays beside the believed one"))
+        (is (= #{:guard :supports} (set (vals (verdicts)))) (str order))
+        (is (empty? @(reasoning/owed-drops kb))
+            (str order " the settle drains the owed drop"))
+        (let [h (v/assert kb (list 'genl other 'thing) 'CxUniverse)]
+          (v/retract! kb h))
+        (chain/run-owed-drops! kb)
+        (is (= @a2-id (believed))
+            (str order " an unrelated write and the owed drops keep the believed handle"))
+        (is (= 2 (count (ids))) (str order))
+        (is (empty? @(reasoning/owed-drops kb)) (str order))))))

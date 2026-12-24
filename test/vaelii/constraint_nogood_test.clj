@@ -351,7 +351,7 @@
         anti (list 'anti_symmetric likes) below (list 'genl adores likes)]
     [[:arity                 [arity]       nil              (list likes A B A)  :arity          arity]
      [:arity-below           [arity below] nil              (list adores A B A) :arity          arity]
-     [:arity-min             [(list 'variable_arity likes) (list 'arityMin likes 3)]
+     [:arity-min             [(list 'unbounded_arity likes) (list 'arityMin likes 3)]
       nil (list likes A B) :arity (list 'arityMin likes 3)]
      [:irreflexive           [irr]         nil              (list likes A A)    :irreflexive    irr]
      [:irreflexive-below     [irr below]   nil              (list adores A A)   :irreflexive    irr]
@@ -403,8 +403,8 @@
         shape (fn [p n] [{:relation p :arguments n :count 1}])]
     [[:arity              [(list likes A B A)]                     (list 'arity likes 2)               d :arity (shape likes 3)]
      [:exact-class        [(list likes A B A)]                     (list 'binary_predicate likes)      d :arity (shape likes 3)]
-     [:arity-min          [(list likes A B) (list 'variable_arity likes)] (list 'arityMin likes 3)    d :arity (shape likes 2)]
-     [:variable-arity     [(list likes A B) (list 'arityMin likes 3)]     (list 'variable_arity likes) d :arity (shape likes 2)]
+     [:arity-min          [(list likes A B) (list 'unbounded_arity likes)] (list 'arityMin likes 3)    d :arity (shape likes 2)]
+     [:unbounded-arity     [(list likes A B) (list 'arityMin likes 3)]     (list 'unbounded_arity likes) d :arity (shape likes 2)]
      [:arity-above        [t3 (list 'genl adores likes)]           (list 'arity likes 2)               d :arity (shape adores 3)]
      [:genl               [t3 (list 'arity likes 2)]               (list 'genl adores likes)           d :arity (shape adores 3)]
      [:metatype-member    [t3 [(list 'genl kind_t 'binary_predicate) m]] (list kind_t adores)          m :arity (shape adores 3)]
@@ -2084,6 +2084,137 @@
                    (placed kb)))
             (v/retract! kb e)
             (is (empty? (placed kb)))))))))
+
+(defn- placed-member-sets
+  "The stored `contradicts` sentexes, each as `[context #{[sentence context] …}]`."
+  [kb]
+  (into #{} (for [s (v/sentexes-with-functor kb 'contradicts)]
+              [(:context s) (into #{} (rest (tu/handle-free kb (:sentence s))))])))
+
+(tu/deftest-kb a-disjoint-over-related-types-is-refused-by-try-assert-in-both-orders
+  (doseq [strength [:default :monotonic]
+          order [[:genl :disjoint] [:disjoint :genl]]]
+    (testing (str "strength " strength ", order " order)
+      (tu/with-kb [kb]
+        (tu/with-terms [animal_w dog_w]
+          (v/assert kb (list 'genl animal_w 'thing) 'CxUniverse)
+          (let [sentences {:genl     (list 'genl dog_w animal_w)
+                           :disjoint (list 'disjoint dog_w animal_w)}
+                [first-k second-k] order
+                _       (v/try-assert kb (sentences first-k) 'CxUniverse {:strength strength})
+                before  (tu/baseline kb)
+                thrown  (try (v/try-assert kb (sentences second-k) 'CxUniverse
+                                           {:strength strength})
+                             nil
+                             (catch clojure.lang.ExceptionInfo e e))
+                data    (ex-data thrown)]
+            (is (some? thrown) "the second sentence is refused")
+            (is (= :definitional-clash (:type data)))
+            (is (= :disjoint-related (:violation data)))
+            (is (= #{(sentences first-k)} (into #{} (map :sentence) (:clashes-with data)))
+                "the refusal names the stored sentence")
+            (is (= before (tu/baseline kb)) "the refused call stores nothing")
+            (is (nil? (v/handle-of kb (sentences second-k) 'CxUniverse)))
+            (let [e (v/assert kb (sentences second-k) 'CxUniverse {:strength strength})
+                  decl [(sentences :disjoint) 'CxUniverse]
+                  edge [(sentences :genl) 'CxUniverse]]
+              (is (some? e))
+              (is (some? (v/handle-of kb (sentences :genl) 'CxUniverse)))
+              (is (some? (v/handle-of kb (sentences :disjoint) 'CxUniverse)))
+              (is (= #{['CxUniverse #{decl edge}]} (placed-member-sets kb)))
+              (is (= (if (= strength :monotonic) 1 0) (count (v/conflicts kb))))
+              (is (= (if (= strength :default) 1 0) (count (v/contradictions kb))))
+              (v/retract! kb e)
+              (is (empty? (placed-member-sets kb))))))))))
+
+(tu/deftest-kb a-disjoint-over-related-types-refuses-where-a-reader-sees-the-path
+  (tu/with-terms [a_t b_t x_t CxL CxR]
+    (doseq [[c up] [[CxL 'CxUniverse] [CxR 'CxUniverse]]]
+      (v/assert kb (list 'genlCx c up) 'CxUniverse))
+    (let [decl (list 'disjoint a_t b_t)
+          edge (list 'genl a_t b_t)]
+      (v/assert kb (list 'genl a_t 'thing) 'CxUniverse)
+      (testing "a sibling context sees neither"
+        (is (some? (v/try-assert kb decl CxL)))
+        (is (some? (v/try-assert kb edge CxR))
+            "CxR sees neither the declaration in CxL nor a reader seeing both")
+        (v/retract! kb (v/handle-of kb decl CxL))
+        (v/retract! kb (v/handle-of kb edge CxR)))
+      (testing "an edge below the declaration's context completes the path at that reader"
+        (v/assert kb (list 'genl a_t x_t) 'CxUniverse {:strength :monotonic})
+        (let [e (v/assert kb (list 'genl x_t b_t) CxL {:strength :monotonic})]
+          (let [thrown (try (v/try-assert kb decl 'CxUniverse) nil
+                            (catch clojure.lang.ExceptionInfo e e))
+                data   (ex-data thrown)]
+            (is (some? thrown))
+            (is (= :disjoint-related (:violation data)))
+            (is (= #{(list 'genl a_t x_t) (list 'genl x_t b_t)}
+                   (into #{} (map :sentence) (:clashes-with data)))))
+          (v/retract! kb e))
+        (is (some? (v/try-assert kb decl 'CxUniverse)))
+        (let [thrown (try (v/try-assert kb (list 'genl x_t b_t) CxL) nil
+                          (catch clojure.lang.ExceptionInfo e e))
+              data   (ex-data thrown)]
+          (is (some? thrown))
+          (is (= :disjoint-related (:violation data)))
+          (is (= #{decl} (into #{} (map :sentence) (:clashes-with data)))))))))
+
+(tu/deftest-kb a-related-disjoint-places-one-nogood-over-the-interval-at-each-reader
+  (tu/with-terms [a_t b_t x_t CxSide CxOther]
+    (let [decl  (list 'disjoint a_t b_t)
+          e1    (list 'genl a_t x_t)
+          e2    (list 'genl x_t b_t)
+          writes [[decl 'CxUniverse] [e1 'CxUniverse] [e2 'CxUniverse] [e2 CxSide]]]
+      (doseq [[s c] [[(list 'genl a_t 'thing) 'CxUniverse]
+                     [(list 'genl b_t 'thing) 'CxUniverse]
+                     [(list 'genlCx CxSide 'CxUniverse) 'CxUniverse]
+                     [(list 'genlCx CxOther 'CxUniverse) 'CxUniverse]]]
+        (v/assert kb s c {:strength :monotonic}))
+      (let [hs (mapv (fn [[s c]] (v/assert kb s c {:strength :monotonic})) writes)]
+        (is (= #{['CxUniverse #{[decl 'CxUniverse] [e1 'CxUniverse] [e2 'CxUniverse]}]
+                 [CxSide #{[decl 'CxUniverse] [e1 'CxUniverse] [e2 'CxUniverse]
+                           [e2 CxSide]}]}
+               (placed-member-sets kb))
+            "one nogood at each reader context, the edge in CxSide no member at CxUniverse")
+        (is (= #{#{'CxUniverse} #{CxSide}}
+               (into #{} (map clashes/report-vantages (v/conflicts kb))))
+            "no placement at CxOther, which yields the CxUniverse member set")
+        (v/retract! kb (v/handle-of kb e2 CxSide))
+        (is (= #{['CxUniverse #{[decl 'CxUniverse] [e1 'CxUniverse] [e2 'CxUniverse]}]}
+               (placed-member-sets kb))
+            "retracting the CxSide supporter leaves the CxUniverse nogood alone")
+        (doseq [h (rseq hs)]
+          (when (v/sentex kb h) (v/retract! kb h))))
+      (let [orders [writes (vec (rseq writes))
+                    [[e1 'CxUniverse] [e2 CxSide] [decl 'CxUniverse] [e2 'CxUniverse]]]
+            seen   (for [order orders]
+                     (let [hs  (mapv (fn [[s c]] (v/assert kb s c {:strength :monotonic})) order)
+                           out [(placed-member-sets kb)
+                                (into #{} (map clashes/report-vantages (v/conflicts kb)))]]
+                       (doseq [h (rseq hs)] (v/retract! kb h))
+                       (is (empty? (placed-member-sets kb)))
+                       out))]
+        (is (= 1 (count (distinct seen)))
+            "every arrival order yields the same placements and vantages")))))
+
+(tu/deftest-kb a-related-disjoint-places-at-every-maximal-reader-of-one-member-set
+  (tu/with-terms [a_t b_t CxD CxL CxR CxZ]
+    (let [decl (list 'disjoint a_t b_t)
+          edge (list 'genl a_t b_t)
+          want #{[CxL #{[decl CxD] [edge CxZ]}]
+                 [CxR #{[decl CxD] [edge CxZ]}]}]
+      (doseq [[c up] [[CxL CxD] [CxR CxD] [CxL CxZ] [CxR CxZ]]]
+        (v/assert kb (list 'genlCx c up) 'CxUniverse {:strength :monotonic}))
+      (v/assert kb (list 'genl a_t 'thing) 'CxUniverse {:strength :monotonic})
+      (let [_ (v/assert kb decl CxD {:strength :monotonic})
+            e (v/assert kb edge CxZ {:strength :monotonic})]
+        (is (= want (placed-member-sets kb))
+            "one member set is placed at both incomparable maximal readers")
+        (v/retract! kb e)
+        (is (empty? (placed-member-sets kb)))
+        (is (= want (do (v/assert kb edge CxZ {:strength :monotonic})
+                        (placed-member-sets kb)))
+            "the edge arriving second places at both readers")))))
 
 (tu/deftest-kb a-separated-pair-among-many-types-gives-one-nogood-in-every-arrival-order
   ;; the pair's two memberships arrive first, last and apart among 200 memberships of

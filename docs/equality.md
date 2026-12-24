@@ -103,7 +103,7 @@ blanket caveat.
 
 `different` is:
 
-- **Variable arity.** `(different A B C)` asserts the arguments are pairwise
+- **Unbounded arity.** `(different A B C)` asserts the arguments are pairwise
   distinct.
 - **Not assertible.** A prover answers it and nothing stores it, and an assert of it is
   refused ([defenses.md](defenses.md#there-is-no-assertible-differentfrom)).
@@ -491,8 +491,8 @@ functional declaration]`. Whether two symbols merge on weaker evidence depends o
 | `indeterminate_term` | a skolem constant, a declared member or subkind member | suspended | as `placeholder_term` |
 
 `(partition proxy_term placeholder_term indeterminate_term)` names the two lower levels
-together, and the merge reads `proxy_term`. `checks/functional-merges?` decides each
-pair. The reified constant `(<FriendFn Ann>)` of the application `(FriendFn Ann)` is a
+together, and the merge reads `proxy_term`. `checks/collision-merges?` decides a
+functional or converse collision; `checks/functional-merges?` is its functional arm. The reified constant `(<FriendFn Ann>)` of the application `(FriendFn Ann)` is a
 placeholder term: its name records how its value is reached, and not which object it is.
 A `:default` `(bestFriendOf Ann Mary)` beside it merges the two
 (`nat_test/a-default-constant-merges-with-the-placeholder-and-places-no-nogood`). The
@@ -756,11 +756,14 @@ when the target is an equality ([equational.md](equational.md#an-except-of-an-eq
 `order_independence_test/an-except-that-moves-reaches-what-an-equality-or-a-mark-restates`).
 
 A revived `genl` edge under a `functional`, `functionalInArg` or `anti_symmetric` mark
-runs `equate-under-edge` and `antisym-equate-under-edge` over one walk of its spec subtree
-(`special/revived-edge-sweep`), offering the walked facts to the candidate index as the
-arrival does: to the converse candidates alone under an `anti_symmetric` mark
-(`order_independence_test/a-revived-genl-edge-offers-its-subtree-to-the-converse-candidates`).
-That walk is **budgeted** where the arrival's is not:
+runs `equate-under-edge` and `antisym-equate-under-edge` (`special/revived-edge-sweep`).
+The sweep offers the walked facts to the candidate index as the arrival does: to the
+converse candidates alone under a converse mark, over the signed spec subtree (straight
+and swapped) (`order_independence_test/a-revived-genl-edge-offers-its-subtree-to-the-converse-candidates`).
+An arriving `(genl sub super)` edge under an `anti_symmetric` mark sweeps the same signed
+spec subtree (`special/antisym-equate-under-edge`), so a monotonic pair reached through a
+`genlInverse` or `inverse` edge merges whichever of the mark, the edge, the swap edge and
+the facts arrives last. That walk is **budgeted** where the arrival's is not:
 a settle revives an edge far more often than one arrives, and `lein perf`'s
 `constraint-genl-mark-descent` holds a revived edge flat in the subtree past
 `tax/*exposure-instance-budget*`. Below the budget the revival merges what the same
@@ -841,7 +844,10 @@ displaced it.
   ([predall.md](predall.md)). The negative edge runs to the three equality relations.
   `different` reads stored merges, memberships and edges, so the edge leaves only a rule
   whose conclusions are stored: a `set/backwardRule` concluding an equality closes no
-  cycle through a `different` reader.
+  cycle through a `different` reader. A `reflexive` declaration reads the same stored
+  classes. A rule negating a predicate at or above a `reflexive` one therefore depends
+  negatively on the three relations. A rule concluding an equality closes a cycle through
+  the reflexive read unless the rule is backward-only ([exceptions.md](exceptions.md#the-graph)).
   `checks/negative-edge-rules` reads the re-check index beside the antecedent index, so
   a stored `different` rule keeps a `genl` edge's stratification walk on, and a cycle a
   later taxonomy edge closes beneath it is refused.

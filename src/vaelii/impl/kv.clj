@@ -939,13 +939,14 @@
   with no term path, and only its count key is written, so no trie walk meets it."
   [::sealed])
 
-(defn- unindex-present!
-  "Take `handle`, stored at the trie leaf of `pth` (`sx/path sentex`), out of every
-  index family — the caller has established it is there (`unindex-sentex!`).  Two
-  batches instead of a round trip per trie level: one to drop the leaf handle and
-  decrement every level's counter, whose replies decide which nodes died; one to delete
-  the dead nodes' keys, detach them from their parents, and clean the term index and
-  roots."
+(def ^:dynamic *unindex-handle*
+  "The handle `unindex-present!` is retiring from `backend`, or nil.  An overlay backend
+  reads it to record the counter keys its decrement changed for that handle, so a base
+  handle leaving the base store adjusts those counters (`vaelii.impl.overlay.kv`)."
+  nil)
+
+(defn- unindex-present-1!
+  "`unindex-present!`'s body, with `*unindex-handle*` bound."
   [backend sentex pth handle]
   (let [n        (count pth)
         flat     (flat-family-retires backend (kv-trie backend) sentex handle) ; reads the pre-write postings
@@ -976,6 +977,17 @@
                                                :levels (inc n)
                                                :dead   (count dead))))
     handle))
+
+(defn- unindex-present!
+  "Take `handle`, stored at the trie leaf of `pth` (`sx/path sentex`), out of every
+  index family — the caller has established it is there (`unindex-sentex!`).  Two
+  batches instead of a round trip per trie level: one to drop the leaf handle and
+  decrement every level's counter, whose replies decide which nodes died; one to delete
+  the dead nodes' keys, detach them from their parents, and clean the term index and
+  roots."
+  [backend sentex pth handle]
+  (binding [*unindex-handle* handle]
+    (unindex-present-1! backend sentex pth handle)))
 
 (defn- node-count-in
   "How many handles the `tag` trie's `node` holds in the contexts `seen-ctxs` keeps: one

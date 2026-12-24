@@ -771,7 +771,7 @@ lock_take() {
   fi
   local top; top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
   while :; do
-    line="$$ $(git rev-parse --short HEAD 2>/dev/null) $(date '+%s') $(matrix_requester) $* (in ${top/#"$HOME"/\~})"
+    line="$$ $(git rev-parse --short HEAD 2>/dev/null) $(date '+%s') $(matrix_requester) $* (in ${top/#"$HOME"/~})"
     for f in "${files[@]}"; do
       lock_holder "$f" "$re" >/dev/null
       if lock_create "$f" "$line"; then
@@ -881,7 +881,7 @@ memory_admit_try() {
   f="$f/mem-admit"
   top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
   lock_holder "$f" "$MEMORY_ADMIT_HOLDERS" >/dev/null
-  lock_create "$f" "$$ $(git rev-parse --short HEAD 2>/dev/null) $(date '+%s') $(matrix_requester) $* (in ${top/#"$HOME"/\~})" \
+  lock_create "$f" "$$ $(git rev-parse --short HEAD 2>/dev/null) $(date '+%s') $(matrix_requester) $* (in ${top/#"$HOME"/~})" \
     || return 1
   MEM_ADMIT=$f
 }

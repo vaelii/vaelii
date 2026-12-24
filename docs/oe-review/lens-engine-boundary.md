@@ -12,7 +12,7 @@
 
 ### P04: consistent at each commit
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L38–43.
+Source: [`docs/oe-principles.md` § consistent at each commit](../oe-principles.md#consistent-at-each-commit).
 
 > *Assume the KB is consistent; revise a theory in one atomic commit*
 >
@@ -24,7 +24,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L38–43.
 
 ### P33: ontology over quirk
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L247–249; rule R12 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § ontology over quirk](../oe-principles.md#ontology-over-quirk); rule R12 ([README.md](README.md#rules)).
 
 > *Ship the right ontology over an engine quirk*
 >
@@ -36,7 +36,7 @@ Rule R12:
 
 ### P34: truth, not provability
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/oe-principles.md` L301–304.
+Source: [`docs/oe-principles.md` § truth, not provability](../oe-principles.md#truth-not-provability).
 
 > *Whether a sentence is true doesn't depend on how the engine proves it*
 >
@@ -46,7 +46,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L251–254; vaelii develop `docs/
 
 ### P35: no pragmatic literals
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L256–261; rule R2 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § no pragmatic literals](../oe-principles.md#no-pragmatic-literals); rule R2 ([README.md](README.md#rules)).
 
 > *Never add a literal to a rule only to steer the engine*
 >
@@ -62,7 +62,7 @@ Rule R2:
 
 ### P36: ignorance-based solutions
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L263–269; rule R5 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § ignorance-based solutions](../oe-principles.md#ignorance-based-solutions); rule R5 ([README.md](README.md#rules)).
 
 > *Relevance comes from the query, not from what the KB happens to reify*
 >
@@ -78,7 +78,7 @@ Rule R5:
 
 ### P37: quoted terms are opaque
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L271–277; rule R3 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § quoted terms are opaque](../oe-principles.md#quoted-terms-are-opaque); rule R3 ([README.md](README.md#rules)).
 
 > *Inference and canonicalization stay outside a `Quote`*
 >
@@ -94,7 +94,7 @@ Rule R3:
 
 ### P52: steps don't prove the goal
 
-Source: vaelii develop `docs/oe-principles.md` L103–109.
+Source: [`docs/oe-principles.md` § steps don't prove the goal](../oe-principles.md#steps-dont-prove-the-goal).
 
 > *Don't promote a plan decomposition to a truth condition without warrant*
 >
@@ -106,7 +106,7 @@ Source: vaelii develop `docs/oe-principles.md` L103–109.
 
 ### P53: falsify the antecedent
 
-Source: vaelii develop `docs/oe-principles.md` L45–53.
+Source: [`docs/oe-principles.md` § falsify the antecedent](../oe-principles.md#falsify-the-antecedent).
 
 > *Fix a cause by making its condition false, not by retracting a true rule*
 >
@@ -120,7 +120,7 @@ Source: vaelii develop `docs/oe-principles.md` L45–53.
 
 ### P54: avoid unknown
 
-Source: vaelii develop `docs/oe-principles.md` L313–329; rules R14 and R18 ([README.md](README.md#rules)).
+Source: [`docs/oe-principles.md` § avoid unknown](../oe-principles.md#avoid-unknown); rules R14 and R18 ([README.md](README.md#rules)).
 
 > *State the positive fact where the data is complete, rather than conclude from an `unknown`*
 >
@@ -163,11 +163,9 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 > Prefer genl edges to intersections for placement: an intersection's membership rule fires on every term below it (#103 minted 459 nowhere_never memberships).
 
-### A7: argtypes.md: The quoted twin; what a quoted form is
+### A7: argtypes.md: The quoted twin; what a quoted form is; scope
 
-Source: vaelii v0.36.0 `docs/argtypes.md` L1347–1543.
-
-L1429–1433:
+Source: [`docs/argtypes.md` § The quoted twin](../argtypes.md#the-quoted-twin); [`docs/argtypes.md` § What a quoted form is](../argtypes.md#what-a-quoted-form-is); [`docs/argtypes.md` § Scope](../argtypes.md#scope).
 
 > `symbol` is the exception, and is **mention-only**. A symbol does not denote itself, so
 > the set of names and the set of things named are not one set — `parentOf` written in a

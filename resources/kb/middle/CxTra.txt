@@ -1,9 +1,12 @@
 ;; CxTra — vocabulary that is generally useful but specific to one domain, outside the
 ;; starter contexts CxWell sees: software tools, their invocations and receipts, the
 ;; abilities a tool confers, media resources and network names, computers and the
-;; computational systems that run on them and how they group, access to a resource,
-;; the file paths a file is looked up by, pull requests on a forge, their status and who
-;; may merge them, information content, its carriers, the sentences an agent claims
+;; running software on them and how they group, access to a resource,
+;; the file paths a file is looked up by, the filesystems that store the objects a path
+;; names, the mount namespaces and execution environments that resolve those paths, pull
+;; requests on a forge, their status and who may merge them, information content, its
+;; carriers, the copies and performances of a work, the programs a run of software runs,
+;; the sentences an agent claims
 ;; about it and the Discord messages that claim them, the strings that name a thing,
 ;; perception relations, and relationship and plural-identity vocabulary narrower than
 ;; CxSocial's. Sees the shared upper ontology via CxUniverse, and CxSocial. CxWell does
@@ -19,46 +22,64 @@
 ;; agentHasTool and toolEnablesAbility. No rule concludes anything about an
 ;; invocation.
 ;;
-;; The sixteen computing kinds that the relations here are typed over
-;; (computational_system, software_tool, tool_invocation, media_resource, ip_address and
-;; the kinds below them) are stated here too, with their comments, genl edges and
-;; disjointness. A context that does not see CxTra reads none of them.
+;; The seventeen computing kinds that the relations here are typed over
+;; (running_software, software_tool, tool_invocation, hosted_object, media_resource,
+;; ip_address and the kinds below them) are stated here too, with their comments, genl
+;; edges and disjointness. A context that does not see CxTra reads none of them.
 ;;
-;; Among the computing relations, two positions declare `thing`. Position 1 of agentHasTool holds whatever can use a
-;; tool, and the upper ontology ships no type for that: registered_agent names a
-;; registered koinii participant (resources/kb/koinii/CxRegistry.txt). Position 3 of
+;; Among the computing relations, one position declares `thing`: position 3 of
 ;; toolArgType holds a type of any kind, so it declares (genlArg toolArgType 3 thing).
-;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare `causal`,
-;; which software and a physical tool share (the comment above agentHasTool says why).
+;; Position 1 of agentHasTool declares `agent`, since using a tool is acting with it
+;; toward an end.
 
 ;; ---- the computing kinds: the types the relations below are typed over ----
-;; A software_tool is software that performs one bounded operation per invocation. It
-;; has no mass, so it is placed under computational_system, which is intangible.
-(unary_predicate computational_system)
-(comment computational_system "Software that computes when it runs.")
-(set/monotonic (time_invariant_relation computational_system))
-(positiveExampleComment computational_system "a running Python interpreter")
-(positiveExampleComment computational_system "a running database server process")
-(positiveExampleComment computational_system "a running web service")
-(negativeExampleComment computational_system "the hardware that runs a computational system, which is a separate thing")
-(set/monotonic (genl computational_system intangible))
-;; A computational system is not something that happens, and is not a form the KB
-;; represents.
-(disjoint computational_system event)
-(disjoint computational_system expression)
-;; A running computational system is the doer of what runs in it and of what its tools
-;; do, so it can be a cause.  Reading changes the reader's knowledge, so a read-only
-;; software tool is causal too.  The type covers software that runs.  An abstract
-;; machine, such as a Turing machine taken as a mathematical object, is not a
-;; computational system; it would be a type of its own, on the atemporal side.
-(set/monotonic (genl computational_system causal))
+(unary_predicate running_software)
+(comment running_software "An execution of a computer program from its start to its end. It stays the same individual while it is paused or suspended and when it resumes: whether it is computing at a moment is a state of it, not part of what it is. No fact states that state, because no rule reads it.")
+(set/monotonic (time_invariant_relation running_software))
+(positiveExampleComment running_software "a running Python interpreter")
+(positiveExampleComment running_software "a running database server process")
+(positiveExampleComment running_software "a running web service")
+(negativeExampleComment running_software "the hardware a program runs on, which is a separate thing")
+(set/monotonic (genl running_software intangible))
+;; Running software is not something that happens.  Its separation from expression is
+;; derived: it is spatial, and an expression is aspatial.
+(disjoint running_software event)
+;; Running software can be a cause: a run of a program changes the state it writes, and
+;; a run that only reads changes what its caller knows.  The type covers software that
+;; runs.  An abstract machine, such as a Turing machine taken as a mathematical object,
+;; is not running software; it would be a type of its own, on the atemporal side.
+(set/monotonic (genl running_software causal))
+;; Running software has no mass and has a location in physical space and time, the
+;; location of the hardware it runs on while it runs.  core.txt states intangible and
+;; spatiotemporal orthogonal, so both edges hold.
+(set/monotonic (genl running_software spatiotemporal))
+
+;; A software_tool is a program: it stays one tool in each copy and each encoding, and
+;; a run of it is running software.  The program is acausal, as every conceptual work
+;; is.  A run of the program and the invocation that starts the run are causal.
+;; computer_program is declared below, beside conceptual_work.
+;; A software agent is running software with ends of its own.  Holding an end and
+;; acting toward it separates a software agent from the rest of running_software:
+;; a cron job and a webhook run when triggered and serve their owner's ends.
+;; software_agent inherits running_software's separations and agent's.  It states
+;; none from party: the KB does not state whether a sentient construct, a person, is
+;; running software.
+(unary_predicate software_agent)
+(comment software_agent "Running software that acts for ends of its own: a running program that holds a goal and takes steps to bring it about. Running on a schedule or in answer to an event does not make a program a software agent. software_agent names a kind, not a state: a program whose goal loop is switched off for a while is still a software agent, as a person asleep is still an agent.")
+(set/monotonic (time_invariant_relation software_agent))
+(positiveExampleComment software_agent "a repair program that wants a failing build green and takes steps to make it pass")
+(negativeExampleComment software_agent "a cron job: it runs at the times its owner set, for its owner's end")
+(negativeExampleComment software_agent "a webhook: it answers each request it receives, for its owner's end")
+(set/monotonic (intersection software_agent agent running_software))
 
 (unary_predicate software_tool)
-(comment software_tool "A computational system that performs one bounded operation each time an agent invokes it.")
+(comment software_tool "A computer program a run of which performs one bounded operation each time an agent invokes it.")
 (positiveExampleComment software_tool "a command-line program")
 (positiveExampleComment software_tool "a Model Context Protocol tool")
-(positiveExampleComment software_tool "a web API endpoint")
-(set/monotonic (genl software_tool computational_system))
+(positiveExampleComment software_tool "a command-line search tool")
+(negativeExampleComment software_tool "a web API endpoint, which names a running service, not the program it runs")
+(negativeExampleComment software_tool "one run of a command-line program, which is running software")
+(set/monotonic (genl software_tool computer_program))
 (set/monotonic (time_invariant_relation software_tool))
 
 (unary_predicate command_line_tool)
@@ -75,8 +96,8 @@
 (positiveExampleComment mcp_tool "a calendar-lookup MCP tool")
 (set/monotonic (genl mcp_tool software_tool))
 
-;; Both kinds below are causal, through computational_system: an invocation of either
-;; can change what its caller knows.
+;; Both kinds below are programs, and so acausal.  An invocation of either is an event,
+;; and so causal: it can change what its caller knows.
 (unary_predicate read_only_software_tool)
 (comment read_only_software_tool "A software tool whose invocation reads state and changes none of the state it reads.")
 (set/monotonic (time_varying_relation read_only_software_tool))
@@ -110,31 +131,67 @@
 (positiveExampleComment digital_artifact "a byte stream")
 (positiveExampleComment digital_artifact "a web page")
 (set/monotonic (genl digital_artifact information))
+;; A digital artifact exists from its creation to its deletion, so it is present at no
+;; evaluation time outside its existence.  A digital artifact is intangible, so the
+;; separation from sempiternal that reaches every tangible type does not reach it.
+(set/monotonic (disjoint digital_artifact sempiternal))
 
+;; A hosted object is held and served by running software, and people act on it
+;; through that system: they post it, edit it, review it, upload it and delete it.  So it
+;; can be a cause.  It stays one object while the content it holds changes, and that
+;; content is information it carries.  A communication channel in general is not a
+;; hosted object, since a mailing list or a telemetry link need not be hosted.
+;; A hosted object has no location in any space, though the hardware that stores it has
+;; one, so aspatial keeps it apart from every spatial kind, person and hollow among them.
+(unary_predicate hosted_object)
+(comment hosted_object "An object that running software creates and holds, which people act on through it. It stays the same object while the content it holds changes.")
+(set/monotonic (time_invariant_relation hosted_object))
+(positiveExampleComment hosted_object "a pull request on a forge")
+(negativeExampleComment hosted_object "the text of a posted message, which is information the message carries")
+(set/monotonic (genl hosted_object causal))
+(set/monotonic (genl hosted_object aspatial))
+;; aspatial entails intangible; the intangible edge stays stated as documentation.
+(set/monotonic (genl hosted_object intangible))
+;; A hosted object is not an organization.  aspatial already keeps it apart from person
+;; and running_software, which are spatial, and its separation from sempiternal below keeps
+;; it apart from situation.
+(set/monotonic (disjoint hosted_object organization))
+;; A hosted object exists from its creation to its deletion: a pull request from its
+;; opening, a message from its posting.  Closing a pull request or editing a message
+;; changes what holds of the object, not whether it exists.  A hosted object is
+;; intangible, so the separation from sempiternal that reaches every tangible type does
+;; not reach it, and none of its parents (causal, aspatial, intangible) carries it.
+(set/monotonic (disjoint hosted_object sempiternal))
+
+;; A hosted file and the picture it holds are two things.  The hosted file is a hosted
+;; object: it is uploaded, served, replaced and deleted.  The picture is information, and
+;; two hosted copies of one picture are one picture.  carries relates a media resource to
+;; the image or video it holds.
 (unary_predicate media_resource)
-(comment media_resource "A digital artifact retrievable over a network at a URL.")
+(comment media_resource "A file retrievable over a network at a URL: a hosted copy, which holds information such as an image, a video or a recording.")
 (set/monotonic (time_invariant_relation media_resource))
-(positiveExampleComment media_resource "a hosted photograph")
-(positiveExampleComment media_resource "a streamed film")
+(positiveExampleComment media_resource "a hosted photograph file")
+(positiveExampleComment media_resource "a streamed film file")
 (positiveExampleComment media_resource "the audio file of a podcast episode")
-(set/monotonic (genl media_resource digital_artifact))
+(negativeExampleComment media_resource "the picture a hosted file holds, which is information")
+(set/monotonic (genl media_resource hosted_object))
 
 (unary_predicate image)
-(comment image "A media resource holding a static visual representation.")
+(comment image "A static visual representation, as information. A media resource can carry one.")
 (set/monotonic (time_invariant_relation image))
 (positiveExampleComment image "a photograph")
 (positiveExampleComment image "a diagram")
 (positiveExampleComment image "a scanned page")
-(set/monotonic (genl image media_resource))
+(set/monotonic (genl image digital_artifact))
 
 (unary_predicate video)
-(comment video "A media resource holding moving images, with or without audio.")
+(comment video "Moving images, with or without audio, as information. A media resource can carry one.")
 (set/monotonic (time_invariant_relation video))
 (positiveExampleComment video "a film clip")
 (positiveExampleComment video "a screen recording")
-(set/monotonic (genl video media_resource))
-;; A media resource can be neither an image nor a video, so the pair is a disjoint and
-;; not a partition of media_resource.
+(set/monotonic (genl video digital_artifact))
+;; A digital artifact can be neither an image nor a video, so the pair is a disjoint and
+;; not a partition of digital_artifact.
 (disjoint image video)
 
 (unary_predicate tool_invocation)
@@ -175,6 +232,15 @@
 (forced_monotonic_predicate ipv4_address)
 (forced_monotonic_predicate ipv6_address)
 
+;; ---- what hosts a hosted object -------------------------------------------
+;; A hosted object can stop being served, as a deleted message is, and go on being the
+;; object it is, so hostedBy is time-varying.
+(comment hostedBy "(hostedBy ?object ?system) means that ?system holds ?object and serves it, so people act on ?object through ?system, e.g. a forge's web service hosts a pull request and a chat service hosts a message.")
+(set/monotonic (instance_relation_predicate hostedBy))
+(set/monotonic (time_varying_relation hostedBy))
+(arg hostedBy 1 hosted_object)
+(arg hostedBy 2 running_software)
+
 ;; ---- a media resource's address ------------------------------------------
 (comment resourceUrl "(resourceUrl ?resource ?url) means that ?resource is retrievable at ?url, e.g. an https address.")
 (set/monotonic (instance_relation_predicate resourceUrl))
@@ -204,18 +270,25 @@
 (quotedArg toolArgComment 2 string)
 (quotedArg toolArgComment 3 string)
 
-;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare
-;; `causal`.  A tool can be software, a hammer or a jetpack.  Software is intangible
-;; and a hammer or a jetpack is tangible, and the two partition thing, so the
-;; declaration names a genl the two share: a computational system is causal (above),
-;; and so is everything tangible.  A narrower declaration such as software_tool would
-;; conclude every physical tool a software tool, which the disjointness then
-;; contradicts.
-(comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent: ?agent can use ?tool, invoking it if it is software and wielding, wearing or riding it if it is not. ?tool is any causal thing, software or physical, e.g. a command-line program, a hammer or a jetpack.")
+;; Position 2 of agentHasTool and position 1 of toolEnablesAbility declare `temporal`.
+;; A tool can be tangible, such as a machine, a hammer or a ridden animal, or
+;; intangible, such as a software tool or another program.  Tangible and intangible
+;; partition thing, so the declaration names a genl the two share: everything tangible
+;; is temporal, and a program is temporal as every conceptual work is.  A narrower
+;; declaration such as software_tool would conclude every physical tool a software
+;; tool, which the disjointness then contradicts.  An atemporal thing, such as a number,
+;; is no tool, and the declaration convicts it.  No type for a tool is declared: what
+;; makes a thing a tool is that it is available to an agent, which agentHasTool states.
+(comment agentHasTool "(agentHasTool ?agent ?tool) means that ?tool is available to ?agent. ?tool is tangible or intangible: ?agent can wield, wear or ride a tangible ?tool, and can invoke runs of an intangible ?tool.")
+(positiveExampleComment agentHasTool "a machinist and the lathe the machinist operates")
+(positiveExampleComment agentHasTool "a carpenter and the hammer in the carpenter's toolbox")
+(positiveExampleComment agentHasTool "a rider and the horse the rider rides")
+(positiveExampleComment agentHasTool "a developer and a software tool the developer can invoke")
+(positiveExampleComment agentHasTool "a running agent process and a second program it can invoke runs of")
 (set/monotonic (instance_relation_predicate agentHasTool))
 (set/monotonic (time_varying_relation agentHasTool))
-(arg agentHasTool 1 thing)
-(arg agentHasTool 2 causal)
+(arg agentHasTool 1 agent)
+(arg agentHasTool 2 temporal)
 
 (comment probesPredicate "(probesPredicate ?tool ?predicate) means that an invocation of ?tool can return evidence about a sentence whose predicate is ?predicate.")
 (set/monotonic (instance_relation_predicate probesPredicate))
@@ -227,18 +300,20 @@
 ;; toolEnablesAbility links a tool to the happening kinds whoever has the tool can be
 ;; the doer of, and the rule below reads able from it and agentHasTool.  The
 ;; rule is a default, so a monotonic (not (able ?agent ?kind)) defeats it, e.g. for
-;; a tool that is broken or withdrawn.  It is guarded by (causal ?agent): position 1 of
-;; agentHasTool declares thing and position 1 of able declares causal, so an
-;; unguarded rule would conclude causal of whatever has a tool.  The agent is the doer
-;; and the tool the instrument, so nothing here concludes able of the tool.
-(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is any causal thing, software or physical: a tool that fetches an image and returns what it shows enables image_viewing, and a jetpack enables flying.")
+;; a tool that is broken or withdrawn.  It is guarded by (agent ?agent): whatever uses a
+;; tool acts toward an end, so the doer the rule concludes able is an agent, which is
+;; also what position 1 of agentHasTool declares.  The agent is the doer and the tool
+;; the instrument, so nothing here concludes able of the tool.
+(comment toolEnablesAbility "(toolEnablesAbility ?tool ?happeningKind) means that whoever has ?tool available can be the doer of a happening of kind ?happeningKind. ?tool is tangible or intangible: a tangible ?tool enables the happening when its holder wields, wears or rides it, and an intangible ?tool enables it through a run of it.")
+(positiveExampleComment toolEnablesAbility "a jetpack enables flying")
+(positiveExampleComment toolEnablesAbility "a program a run of which fetches an image and returns what it shows enables image_viewing")
 (binary_predicate toolEnablesAbility)
 (set/monotonic (time_varying_relation toolEnablesAbility))
-(arg toolEnablesAbility 1 causal)
+(arg toolEnablesAbility 1 temporal)
 (genlArg toolEnablesAbility 2 happening)
 
 (set/defaultRule (set/forwardRule
-  (implies (and (agentHasTool ?agent ?tool) (toolEnablesAbility ?tool ?kind) (causal ?agent))
+  (implies (and (agentHasTool ?agent ?tool) (toolEnablesAbility ?tool ?kind) (agent ?agent))
            (able ?agent ?kind))))
 ;; CxBiology concludes (not (able ?x flying)) of every penguin, at the class
 ;; of the penguin fact, so a known-true penguin with a jetpack would lose its flight to
@@ -280,53 +355,56 @@
 
 ;; ==== hosts: what runs where, and how hosts group ===========================
 ;; A computer is hardware: tangible, an electronic_device.  A virtual machine, a software
-;; container and a software service are computational systems, intangible, and each runs
-;; on a computer or on another computational system.  runsOn relates the two and is
+;; container and a software service are running software, intangible, and each runs
+;; on a computer or on other running software.  runsOn relates the two and is
 ;; transitive, because location composes.  No rule here carries any other fact across
 ;; runsOn: a tool, a file, a version or a name of a container is not thereby one of its
 ;; host, nor the reverse.
 ;;
-;; Position 2 of runsOn, and position 1 of onNetwork and of hostnameOf, declare `thing`.
-;; Each holds a computer or a computational system, one tangible and one intangible, and
-;; the upper ontology ships no type above the two but thing.  Position 2 of each
-;; clusterNode relation declares `computational_system`: a cluster's node is the operating
+;; Position 2 of runsOn declares `causal`: a host is a computer or running
+;; software, one tangible and one intangible, and causal is above both, since a host does
+;; the executing.  Position 1 of onNetwork and of hostnameOf declares `thing`: whatever a
+;; network addresses or a hostname names, a host, a device or a service.  Position 2 of each
+;; clusterNode relation declares `running_software`: a cluster's node is the operating
 ;; system install its node agent runs in, which runsOn a computer for a bare-metal node
 ;; and runsOn a hypervisor for a virtual one.
 
 (unary_predicate computer)
-(comment computer "An electronic device built around a programmable processor and the memory it runs programs from: the hardware a computational system runs on. A computer that is switched off or broken is still one.")
+(comment computer "An electronic device built around a programmable processor and the memory it runs programs from: the hardware a program runs on. A computer that is switched off or broken is still one.")
 (set/monotonic (time_invariant_relation computer))
 (positiveExampleComment computer "a laptop")
 (positiveExampleComment computer "a rack-mounted server")
 (positiveExampleComment computer "a single-board computer")
-(negativeExampleComment computer "a virtual machine, which is a computational system that runs on a computer")
+(negativeExampleComment computer "a virtual machine, which is running software that runs on a computer")
 (set/monotonic (genl computer electronic_device))
 (set/monotonic (disjoint person computer))
 (comment (disjoint person computer) "A person may run on a computer, as software whose execution environment the computer hosts, but is not one.")
 
 (unary_predicate virtual_machine)
-(comment virtual_machine "A computational system that emulates a whole computer and runs its own operating system kernel on a hypervisor.")
+(comment virtual_machine "Running software that emulates a whole computer and runs its own operating system kernel on a hypervisor.")
 (set/monotonic (time_invariant_relation virtual_machine))
 (positiveExampleComment virtual_machine "a cloud server instance")
 (positiveExampleComment virtual_machine "a guest operating system under a desktop hypervisor")
+(set/monotonic (genl virtual_machine execution_environment))
 
 (unary_predicate software_container)
-(comment software_container "A computational system that runs processes isolated from the rest of its host while sharing the host's operating system kernel.")
+(comment software_container "Running software that runs processes isolated from the rest of its host while sharing the host's operating system kernel.")
 (set/monotonic (time_invariant_relation software_container))
 (positiveExampleComment software_container "a container started from an image by a container runtime")
 (negativeExampleComment software_container "a box or a cup, which is a container")
+(set/monotonic (genl software_container execution_environment))
 
 (unary_predicate software_service)
-(comment software_service "A computational system that runs continuously and answers requests sent to it. Its ability to serve is constitutive: editing it so it can no longer serve makes it a different thing, not the same service losing a role. An outage alone does not change its kind.")
+(comment software_service "Running software that runs continuously and answers requests sent to it. Its ability to serve is constitutive: editing it so it can no longer serve makes it a different thing, not the same service losing a role. An outage alone does not change its kind.")
 (set/monotonic (time_invariant_relation software_service))
 (positiveExampleComment software_service "a web server")
 (positiveExampleComment software_service "a database server")
 (positiveExampleComment software_service "a mail transfer agent")
 
 ;; A virtual machine is not a container and neither is a service: a service runs in a
-;; container (runsOn) and is not one.  separating claims no coverage, since a software
-;; tool is a computational system that is none of the three.
-(set/monotonic (separating computational_system virtual_machine software_container software_service))
+;; container (runsOn) and is not one.  separating claims no coverage, since a Kubernetes
+;; cluster is running software that is none of the three.
+(set/monotonic (separating running_software virtual_machine software_container software_service))
 
 (unary_predicate mcp_server)
 (comment mcp_server "A software service that answers its clients over the Model Context Protocol, listing its tools and running them on request. Serving over MCP is constitutive to this kind, not a changeable role of the same service.")
@@ -335,19 +413,19 @@
 (positiveExampleComment mcp_server "a server that exposes a chat platform's messages")
 (set/monotonic (genl mcp_server software_service))
 
-(comment runsOn "(runsOn ?system ?host) means that ?system executes on ?host, a computer or another computational system: a service on a container, a container on a virtual machine or on a computer. Transitive, so a service on a container on a computer runs on that computer. No other fact about ?system is thereby a fact about ?host, nor the reverse.")
+(comment runsOn "(runsOn ?system ?host) means that ?system executes on ?host, a computer or other running software: a service on a container, a container on a virtual machine or on a computer. Transitive, so a service on a container on a computer runs on that computer. No other fact about ?system is thereby a fact about ?host, nor the reverse.")
 (set/monotonic (instance_relation_predicate runsOn))
 (set/monotonic (time_varying_relation runsOn))
-(arg runsOn 1 computational_system)
-(arg runsOn 2 thing)
+(arg runsOn 1 running_software)
+(arg runsOn 2 causal)
 (set/monotonic (transitive runsOn))
 
 (unary_predicate kubernetes_cluster)
-(comment kubernetes_cluster "A computational system that schedules and runs containerized workloads across a set of nodes under one control plane, each node an operating system install that runs on a computer or on a hypervisor.")
+(comment kubernetes_cluster "Running software that schedules and runs containerized workloads across a set of nodes under one control plane, each node an operating system install that runs on a computer or on a hypervisor.")
 (set/monotonic (time_invariant_relation kubernetes_cluster))
 (positiveExampleComment kubernetes_cluster "a managed Kubernetes cluster rented from a cloud provider")
 (positiveExampleComment kubernetes_cluster "a three-node cluster of single-board computers")
-(set/monotonic (genl kubernetes_cluster computational_system))
+(set/monotonic (genl kubernetes_cluster running_software))
 
 (unary_predicate network)
 (comment network "A collection of things that can address one another over shared links.")
@@ -372,18 +450,18 @@
 (set/monotonic (instance_relation_predicate clusterNode))
 (set/monotonic (time_varying_relation clusterNode))
 (arg clusterNode 1 kubernetes_cluster)
-(arg clusterNode 2 computational_system)
+(arg clusterNode 2 running_software)
 
 (comment controlPlaneNode "(controlPlaneNode ?cluster ?node) means that ?node runs ?cluster's control plane: the components that schedule the cluster's workloads and hold its state.")
 (set/monotonic (instance_relation_predicate controlPlaneNode))
 (arg controlPlaneNode 1 kubernetes_cluster)
-(arg controlPlaneNode 2 computational_system)
+(arg controlPlaneNode 2 running_software)
 (genl controlPlaneNode clusterNode)
 
 (comment workerNode "(workerNode ?cluster ?node) means that ?node runs the workloads ?cluster schedules onto it.")
 (set/monotonic (instance_relation_predicate workerNode))
 (arg workerNode 1 kubernetes_cluster)
-(arg workerNode 2 computational_system)
+(arg workerNode 2 running_software)
 (genl workerNode clusterNode)
 
 (comment onNetwork "(onNetwork ?thing ?network) means that ?thing is a member of ?network, addressable on it. Not carried along runsOn: a container on a host is not thereby on the host's networks.")
@@ -546,10 +624,10 @@
   (implies (and (able ?principal ?kind) (deployAccessOf ?resource ?kind))
            (able ?principal (WriteAccessFn ?resource)))))
 
-(comment custodianOf "(custodianOf ?person ?thing) means that ?person is responsible for keeping ?thing in working order: the one to call when it breaks. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
+(comment custodianOf "(custodianOf ?agent ?thing) means that ?agent is responsible for keeping ?thing in working order: the one to call when it breaks. For a person, the custodian is the one called. For an organization, the custodian is the body on the hook, such as a team that runs a service, apart from any one member. For a software agent, the custodian keeps ?thing working by itself, such as a repair bot that keeps a build green. An animal is an agent and keeps nothing in working order, so no animal is meant here. Not access: a custodian need hold no grant over ?thing, and one who holds a grant need not be its custodian.")
 (set/monotonic (instance_relation_predicate custodianOf))
 (set/monotonic (time_varying_relation custodianOf))
-(arg custodianOf 1 person)
+(arg custodianOf 1 agent)
 (arg custodianOf 2 thing)
 
 ;; ==== file paths ===============================================================
@@ -559,6 +637,24 @@
 ;; pathNamespace and pathText.  Looking files up in a namespace is an access kind, and a
 ;; grant of it is (able ?principal (FileLookupFn ?namespace)).  Lookup is a
 ;; precondition of reading a file, and entails no read access.
+;;
+;; A filesystem stores filesystem objects, and a mount namespace is a filesystem
+;; namespace whose tree of names its mounts determine.  An execution environment runs
+;; processes and sees one mount namespace.  These four kinds are locals under intangible,
+;; the placement filesystem_namespace uses, retargeted when an upstream home lands.  A
+;; filesystem, a filesystem object and an execution environment are each distinct from a
+;; filesystem namespace and from one another; none is a sibling_disjoint parent, so the
+;; pairs that are disjoint are stated as disjoint, and a mount namespace inherits its
+;; separation from a filesystem, a filesystem object and an execution environment
+;; through its genl edge to filesystem_namespace.  inFilesystem and MountedAtFn are
+;; separate from locatedIn, which relates tangible objects.
+;;
+;; A path names a filesystem object in a namespace through namesObject, and the object
+;; is stored in one filesystem through inFilesystem.  A mount is a fluent state: the
+;; fluent (MountedAtFn ?reference ?filesystem) holds while ?filesystem is mounted at
+;; ?reference's path in ?reference's namespace, read back through mountedAtOf.  A mount
+;; moves, so the mount relationship is functional only at an instant:
+;; (functional_at_instant MountedAtFn).
 
 (unary_predicate filesystem_namespace)
 (comment filesystem_namespace "A rooted tree of names in which an absolute file path is resolved. Not a host, a storage device or a mount point: two namespaces over the same storage need not resolve a path alike.")
@@ -624,13 +720,88 @@
 (genlArg fileLookupOf 2 file_lookup)
 (set/monotonic (functional fileLookupOf))
 
+(unary_predicate filesystem)
+(comment filesystem "A collection of files and directories stored on a storage medium under one root. A filesystem is mounted at a path in a mount namespace: one namespace can mount several filesystems, and one filesystem can be mounted in several namespaces. A filesystem is not a filesystem namespace: the namespace is the tree of names a path resolves in, and the filesystem is one store the namespace mounts.")
+(set/monotonic (time_invariant_relation filesystem))
+(positiveExampleComment filesystem "an ext4 volume on a disk")
+(positiveExampleComment filesystem "a tmpfs in memory")
+(negativeExampleComment filesystem "a filesystem namespace, which is the tree of names a path resolves in")
+(set/monotonic (genl filesystem intangible))
+
+(unary_predicate filesystem_object)
+(comment filesystem_object "An object stored in a filesystem: a file, a directory, a symbolic link or a device node. A path names one in a filesystem namespace, and one object can be named by more than one path. A file is also a digital_artifact; the other filesystem objects need not be.")
+(set/monotonic (time_invariant_relation filesystem_object))
+(positiveExampleComment filesystem_object "a file")
+(positiveExampleComment filesystem_object "a directory")
+(negativeExampleComment filesystem_object "the path that names it, which is a string")
+(set/monotonic (genl filesystem_object intangible))
+
+(unary_predicate mount_namespace)
+(comment mount_namespace "A filesystem namespace whose tree of names is determined by a set of mounts: each mount point resolves to a mounted filesystem, and two mount namespaces can resolve one path to different filesystems.")
+(set/monotonic (time_invariant_relation mount_namespace))
+(positiveExampleComment mount_namespace "the mount namespace a container's processes see")
+(negativeExampleComment mount_namespace "a filesystem, which a mount namespace mounts at a path")
+(set/monotonic (genl mount_namespace filesystem_namespace))
+
+(unary_predicate execution_environment)
+(comment execution_environment "An environment in which processes run and resolve paths, seeing the mounts of one mount namespace.")
+(set/monotonic (time_invariant_relation execution_environment))
+(positiveExampleComment execution_environment "a container a process runs in")
+(positiveExampleComment execution_environment "a host operating system install")
+(negativeExampleComment execution_environment "the computer hardware a virtual machine runs on")
+(set/monotonic (genl execution_environment intangible))
+
+(set/monotonic (disjoint filesystem filesystem_object))
+(set/monotonic (disjoint filesystem execution_environment))
+(set/monotonic (disjoint filesystem filesystem_namespace))
+(set/monotonic (disjoint filesystem_object execution_environment))
+(set/monotonic (disjoint filesystem_object filesystem_namespace))
+(set/monotonic (disjoint execution_environment filesystem_namespace))
+
+(comment inFilesystem "(inFilesystem ?object ?filesystem) means that ?object is stored in ?filesystem. Functional: a filesystem object is stored in one filesystem. A bind mount or a second path to the same object does not put the object in a second filesystem.")
+(set/monotonic (instance_relation_predicate inFilesystem))
+(set/monotonic (time_invariant_relation inFilesystem))
+(arg inFilesystem 1 filesystem_object)
+(arg inFilesystem 2 filesystem)
+(set/monotonic (functional inFilesystem))
+
+(comment namesObject "(namesObject ?namespace ?path ?object) means that in the filesystem namespace ?namespace the absolute path ?path names the filesystem object ?object: resolving ?path in ?namespace reaches ?object. Functional in position 3: one namespace and one path name one object at a time. The same path can name another object in another namespace or at another time.")
+(ternary_predicate namesObject)
+(set/monotonic (time_varying_relation namesObject))
+(arg namesObject 1 filesystem_namespace)
+(quotedArg namesObject 2 string)
+(arg namesObject 3 filesystem_object)
+(set/monotonic (functionalInArg namesObject 3))
+
+(comment seesMount "(seesMount ?environment ?namespace) means that processes in ?environment resolve paths in the mount namespace ?namespace: they see the mounts ?namespace carries. Functional: an environment sees one mount namespace.")
+(set/monotonic (instance_relation_predicate seesMount))
+(set/monotonic (time_invariant_relation seesMount))
+(arg seesMount 1 execution_environment)
+(arg seesMount 2 mount_namespace)
+(set/monotonic (functional seesMount))
+
+(comment MountedAtFn "(MountedAtFn ?reference ?filesystem) means the fluent state in which ?filesystem is mounted at ?reference's path in ?reference's namespace: the state holds while that mount is in place, and a mount event initiates it and an unmount event terminates it. A mount that moves is one fluent terminated and another initiated. At any instant one reference mounts at most one filesystem.")
+(reifiable_function MountedAtFn)
+(binary_function MountedAtFn)
+(functionCorrespondingPredicate MountedAtFn mountedAtOf 3)
+(arg MountedAtFn 1 file_path_reference)
+(arg MountedAtFn 2 filesystem)
+(result MountedAtFn fluent)
+(set/monotonic (functional_at_instant MountedAtFn))
+
+(comment mountedAtOf "(mountedAtOf ?reference ?filesystem ?fluent) means that ?fluent is the fluent state (MountedAtFn ?reference ?filesystem): ?filesystem is mounted at ?reference's path in ?reference's namespace for as long as ?fluent holds. Whether ?fluent holds at a moment is holdsAt's question.")
+(ternary_predicate mountedAtOf)
+(set/monotonic (time_invariant_relation mountedAtOf))
+(arg mountedAtOf 1 file_path_reference)
+(arg mountedAtOf 2 filesystem)
+(arg mountedAtOf 3 fluent)
+
 ;; ==== pull requests on a forge =================================================
 ;; A pull request is named by its repository and its number, built by PullRequestFn and
 ;; read back through pullRequestOf, value last.  Its status is its membership in the
 ;; status kinds below pull_request, and like any membership it holds over the time of the
 ;; context it is stated in.
-;; holdsReadyLatch says whose call it is that a repository's drafts are ready, and is not
-;; a grant.  Merging is an access kind, and a grant of it is (able ?principal
+;; Merging is an access kind, and a grant of it is (able ?principal
 ;; (MergeAccessFn ?repository)).  Every merge changes its repository's target branch, so
 ;; merge_access is below write_access, and a default rule of the form the admin and
 ;; deploy rules above take concludes write access over the same repository.  A role
@@ -638,15 +809,19 @@
 ;; (not (able ?principal (WriteAccessFn ?repository))), which defeats that
 ;; default; a default-strength denial does not.
 
+;; A hosted repository and a pull request are hosted objects on a forge: people push to
+;; them, review them and merge them, and neither is information.  The content each one
+;; holds is information: a repository's codebase is a conceptual_work, and a pull
+;; request's diff and description are information the pull request carries.
 (unary_predicate forge_repository)
 (comment forge_repository "A version-controlled repository as a forge hosts it, with its branches and the pull requests opened against it. Stays the same repository as commits land and branches move.")
 (set/monotonic (time_invariant_relation forge_repository))
-(set/monotonic (genl forge_repository digital_artifact))
+(set/monotonic (genl forge_repository hosted_object))
 
 (unary_predicate pull_request)
 (comment pull_request "A request on a forge to merge a branch's commits into a branch of a repository, with its discussion and reviews. Stays the same request through every change of status and every push to its branch.")
 (set/monotonic (time_invariant_relation pull_request))
-(set/monotonic (genl pull_request digital_artifact))
+(set/monotonic (genl pull_request hosted_object))
 
 ;; Every pull request is open, merged or closed, and every open one is a draft or ready
 ;; for review.  A pull request moves between these and stays the same request, so each
@@ -683,12 +858,6 @@
 (arg pullRequestOf 1 forge_repository)
 (arg pullRequestOf 2 positive_integer)
 (arg pullRequestOf 3 pull_request)
-
-(comment holdsReadyLatch "(holdsReadyLatch ?person ?repository) means that a draft pull request of ?repository waits on ?person to mark it ready or clear it to be. Not a permission: it grants no ability over ?repository, and an ability holder need not hold it.")
-(set/monotonic (instance_relation_predicate holdsReadyLatch))
-(set/monotonic (time_varying_relation holdsReadyLatch))
-(arg holdsReadyLatch 1 person)
-(arg holdsReadyLatch 2 forge_repository)
 
 (unary_predicate merge_access)
 (comment merge_access "Merging a pull request into a repository under a grant. A merge changes the repository's target branch, so every merge is a write.")
@@ -728,6 +897,22 @@
 (negativeExampleComment conceptual_work "a physical copy of a newspaper article, which carries the work")
 (negativeExampleComment conceptual_work "the information content of a cell's DNA, which is information that nobody composed")
 (set/monotonic (genl conceptual_work information))
+;; A work is made, so it is in time: a work begins to exist when it is made and stops
+;; existing when every copy and memory of it is lost.  Moby-Dick began in 1851, and a
+;; play whose every copy and every memory is lost no longer exists.
+(set/monotonic (genl conceptual_work temporal))
+
+;; A program that is not running is a computer_program, a conceptual work, and acausal.
+;; A run of it is running_software, which is causal, so the two kinds share no member.
+(unary_predicate computer_program)
+(comment computer_program "A conceptual work whose content is instructions a computer can execute. It stays one program in each copy and each encoding; a copy of it on a disk carries it, and a run of it is a running_software.")
+(set/monotonic (time_invariant_relation computer_program))
+(positiveExampleComment computer_program "a text-search program")
+(positiveExampleComment computer_program "a web server's source code")
+(negativeExampleComment computer_program "a running web server process, which is a run of a program")
+(negativeExampleComment computer_program "a disk that holds a program's binary, which is a copy of the program")
+(set/monotonic (genl computer_program conceptual_work))
+(termsRelated running_software computer_program)
 
 (comment carries "(carries ?carrier ?info) means that the temporal ?carrier holds ?info in its medium: reading the medium in the right way gives ?info. A carrier and the information it holds are two things, so destroying a carrier destroys the carrier and not, by that alone, the information. Not functional in position 2: one carrier holds more than one piece of information, e.g. a tree's rings hold the tree's age and each year's rainfall.")
 (binary_predicate carries)
@@ -735,6 +920,49 @@
 (set/monotonic (time_agnostic_relation carries))
 (arg carries 1 temporal)
 (arg carries 2 information)
+
+;; copyOfWork, performanceOfWork and runsProgram are time-agnostic, as carries is: a disk
+;; overwritten stops holding the program it held and goes on existing, while a printed
+;; copy holds its work for as long as it exists.  An interpreter's run can load one
+;; program after another, while a staging of a play enacts that play for good.  None is
+;; functional: an anthology's printed copy holds several works, a concert plays several
+;; pieces, and an interpreter's run runs several programs.
+(comment copyOfWork "(copyOfWork ?copy ?work) means that the temporal ?copy holds the whole of ?work in some encoding and was produced from ?work, by copying it or by writing it down. A set of volumes produced together from one work is one copy of it, and each volume carries a part. A carrier that holds information without having been produced from it carries that information and is no copy of it.")
+(positiveExampleComment copyOfWork "a printed copy of Moby-Dick")
+(positiveExampleComment copyOfWork "an ebook file of Moby-Dick")
+(positiveExampleComment copyOfWork "a program's binary on a disk")
+(negativeExampleComment copyOfWork "a tree's rings holding the tree's age")
+(set/monotonic (instance_relation_predicate copyOfWork))
+(set/monotonic (time_agnostic_relation copyOfWork))
+(arg copyOfWork 1 temporal)
+(arg copyOfWork 2 conceptual_work)
+(genl copyOfWork carries)
+(not (functional copyOfWork))
+
+;; Position 1 of performanceOfWork declares causal.  A performance changes something,
+;; whether it is an event, such as a staging of a play, or running software, which is
+;; not an event; a work is temporal and acausal, so no work is a performance of another.
+(comment performanceOfWork "(performanceOfWork ?performance ?work) means that ?performance enacts ?work.")
+(positiveExampleComment performanceOfWork "a staging of Hamlet")
+(positiveExampleComment performanceOfWork "a playing of a symphony")
+(positiveExampleComment performanceOfWork "a run of a program")
+(set/monotonic (instance_relation_predicate performanceOfWork))
+(set/monotonic (time_agnostic_relation performanceOfWork))
+(arg performanceOfWork 1 causal)
+(arg performanceOfWork 2 conceptual_work)
+(not (functional performanceOfWork))
+
+;; runsProgram states both positions, though its genl edge to performanceOfWork implies
+;; looser ones, so an edit to that edge leaves runsProgram's types as they are.
+(comment runsProgram "(runsProgram ?run ?program) means that ?run is an execution of ?program: ?run carries out the instructions ?program states. One run can run more than one program: an interpreter process that loads one script after another runs each of them, and stays one run.")
+(positiveExampleComment runsProgram "a Python interpreter process running a search script")
+(positiveExampleComment runsProgram "a container process running a compiled server program")
+(set/monotonic (instance_relation_predicate runsProgram))
+(set/monotonic (time_agnostic_relation runsProgram))
+(arg runsProgram 1 running_software)
+(arg runsProgram 2 computer_program)
+(genl runsProgram performanceOfWork)
+(not (functional runsProgram))
 
 (comment subInformationOf "(subInformationOf ?part ?whole) means that the information ?part is a component of the information ?whole, e.g. a chapter in a book or a frame in a video. A spec of intangiblePartOf, since information has no mass. Declared transitive, so a part of a part is a part.")
 (set/monotonic (instance_relation_predicate subInformationOf))
@@ -745,8 +973,8 @@
 (set/monotonic (reflexive subInformationOf))
 (genl subInformationOf intangiblePartOf)
 
-;; Position 1 names the presenting agent; the upper ontology ships no type for one
-;; (core.txt's believes states the same of its believer position), so it declares thing.
+;; Position 1 names the presenting agent, and presenting a sentence as true is a speech
+;; act of something with ends of its own, so it declares agent, as believes does.
 ;; Position 2 holds a sentex handle (sentexHandle H), which the engine mints with no
 ;; result type, so it declares thing too, as koinii's endorses does (CxSpeechActs), and
 ;; sentex_handle_term quoted, so a text KB writes it as an (ist Cx S) reference.
@@ -754,18 +982,26 @@
 (binary_predicate agentClaims)
 (set/monotonic (time_varying_relation agentClaims))
 (set/monotonic (instance_relation_predicate agentClaims))
-(arg agentClaims 1 thing)
+(arg agentClaims 1 agent)
 (arg agentClaims 2 thing)
 (quotedArg agentClaims 2 sentex_handle_term)
 (target_following_predicate agentClaims)
 
 ;; ---- Discord channels and permissions ---------------------------------------
 (unary_predicate communication_channel)
-(comment communication_channel "A logical route or shared venue established for transmitting messages. The channel has no spatial location and cannot itself be a cause. A channel may be one-way or reciprocal and may remain available without messages. A physical carrier, message content, or a bare frequency or address is not itself a communication channel.")
+(comment communication_channel "A logical route or shared venue established for transmitting messages. The channel has no spatial location. A channel can be a cause: people post in it, mute it and moderate it. A channel may be one-way or reciprocal and may remain available without messages. A physical carrier, message content, or a bare frequency or address is not itself a communication channel.")
 (set/monotonic (time_invariant_relation communication_channel))
 (set/monotonic (genl communication_channel aspatial))
+;; causal entails temporal; the temporal edge stays stated as documentation.
 (set/monotonic (genl communication_channel temporal))
-(set/monotonic (genl communication_channel acausal))
+(set/monotonic (genl communication_channel causal))
+;; A channel is not a state of affairs or an organization.  aspatial already keeps it apart
+;; from person and running_software, which are spatial.
+(set/monotonic (disjoint communication_channel situation))
+(set/monotonic (disjoint communication_channel organization))
+;; A communication channel in general is not hosted: a mailing list or a telemetry link
+;; need not be.  A Discord channel is both.
+(not (genl communication_channel hosted_object))
 (positiveExampleComment communication_channel "an established mailing list through which subscribers exchange messages")
 (positiveExampleComment communication_channel "an empty chat room that remains available for conversation")
 (positiveExampleComment communication_channel "a configured one-way logical link carrying telemetry")
@@ -777,6 +1013,9 @@
 (comment discord_channel "A communication space managed by Discord and fixed by its snowflake ID. Includes threads. It is not its messages, audience, or a connector subscription.")
 (set/monotonic (time_invariant_relation discord_channel))
 (set/monotonic (genl discord_channel communication_channel))
+;; Discord's servers create and hold a channel, and people act on it there: they create,
+;; rename, mute and delete it.  It stays one channel while its messages come and go.
+(set/monotonic (genl discord_channel hosted_object))
 
 (comment DiscordChannelFn "(DiscordChannelFn ?snowflake) means the Discord channel or thread whose ID is the decimal string ?snowflake. Does not imply that it exists now or is readable.")
 (reifiable_function DiscordChannelFn)
@@ -832,8 +1071,10 @@
 ;; provenance, and is not an argument.
 (unary_predicate discord_message)
 (comment discord_message "A message posted on Discord, fixed by its snowflake id. Discord holds its text and its author, and an edit or a deletion there does not make it a different message.")
+;; A message is a hosted object on Discord: people reply to it, edit it and delete it,
+;; and it is not information.  Its text is information the message carries.
 (set/monotonic (time_invariant_relation discord_message))
-(set/monotonic (genl discord_message digital_artifact))
+(set/monotonic (genl discord_message hosted_object))
 
 (comment DiscordMessageFn "(DiscordMessageFn ?snowflake) means the Discord message whose snowflake id is ?snowflake, written as a decimal string. A snowflake is unique across Discord, so the id alone fixes the message. Does not say that the message can still be fetched.")
 (reifiable_function DiscordMessageFn)
@@ -887,12 +1128,12 @@
 (quotedArg nameString 2 string)
 
 ;; ==== perception ==========================================================
-;; Arg 1 of every perception relation names the perceiver and declares `thing`: vaelii's
-;; `registered_agent` names a registered koinii participant
-;; (resources/kb/koinii/CxRegistry.txt), which is a membership mark for an adjudication
-;; registry rather than a general type for an entity with agency, and the upper ontology
-;; ships no such type.  `seeImage` and `watchVideo`'s second argument is a thing of any
-;; kind, so it declares `thing` too.
+;; Arg 1 of every perception relation names the perceiver and declares `causal`:
+;; taking something in through a sense changes the perceiver, and an acausal thing, such
+;; as a number, perceives nothing.  Perception here is detection: a camera sees and a
+;; thermostat perceives a temperature, and neither is an agent, so agent would refuse
+;; true perceivers.  causal holds until a tighter perceiver type is minted.  `seeImage` and `watchVideo`'s second argument is a thing of any kind, so it
+;; declares `thing`.
 ;;
 ;; `sees` types its second argument `spatial`, and an image or a video need not be
 ;; located.  A genl edge from seeImage or watchVideo to sees would carry that declaration
@@ -904,14 +1145,14 @@
          "(perceives ?perceiver ?perceived) means ?perceiver takes in ?perceived through some sense. The most general perception relation; sees specializes it, and seeImage and watchVideo reach it through sees for a spatial second argument.")
 (set/monotonic (instance_relation_predicate perceives))
 (set/monotonic (time_varying_relation perceives))
-(arg perceives 1 thing)
+(arg perceives 1 causal)
 (arg perceives 2 spatial)
 
 (comment sees
          "(sees ?seer ?seen) means ?seer takes in ?seen through sight. Spec of perceives.")
 (set/monotonic (instance_relation_predicate sees))
 (set/monotonic (time_varying_relation sees))
-(arg sees 1 thing)
+(arg sees 1 causal)
 (arg sees 2 spatial)
 (genl sees perceives)
 
@@ -919,7 +1160,7 @@
          "(seeImage ?seer ?image) means ?seer takes in a static image through sight and perceives what it shows. Its second argument is the image itself, which need not be located, so it concludes sees only of a spatial image (the rule below).")
 (set/monotonic (instance_relation_predicate seeImage))
 (set/monotonic (time_invariant_relation seeImage))
-(arg seeImage 1 thing)
+(arg seeImage 1 causal)
 (arg seeImage 2 thing)
 (set/forwardRule
   (implies (and (seeImage ?x ?y) (spatial ?y))
@@ -929,7 +1170,7 @@
          "(watchVideo ?watcher ?video) means ?watcher takes in a video, a temporal sequence of images, through sight. The video need not be located, so it concludes sees only of a spatial video (the rule below).")
 (set/monotonic (instance_relation_predicate watchVideo))
 (set/monotonic (time_invariant_relation watchVideo))
-(arg watchVideo 1 thing)
+(arg watchVideo 1 causal)
 (arg watchVideo 2 thing)
 (set/forwardRule
   (implies (and (watchVideo ?x ?y) (spatial ?y))
@@ -978,7 +1219,7 @@
 ;; follows from it.  A construct runs on a computer and is not one: (disjoint person
 ;; computer) above separates the two.  Uncommitted on tangibility, a construct is kept
 ;; apart from no intangible or aspatial type by that route, so two more separations are
-;; stated here: a construct is not the computational system its mind runs in, and it is
+;; stated here: a construct is not the running software its mind runs in, and it is
 ;; one person, not an organization, a group of people acting as one body.
 (unary_predicate construct)
 (comment construct "A person whose mind runs on a computational substrate rather than a biological one: an artificial agent with social agency, continuity of identity, and accountability for what it does.")
@@ -987,19 +1228,20 @@
 (negativeExampleComment construct "the computer or the container a construct runs on, which is a separate thing")
 (set/monotonic (genl construct person))
 (set/monotonic (disjoint construct organism))
-(set/monotonic (disjoint construct computational_system))
+(set/monotonic (disjoint construct running_software))
 (set/monotonic (disjoint construct organization))
 
-;; A construct is never its own process: the computational system its mind runs in is a
+;; A construct is never its own process: the running software its mind runs in is a
 ;; seat, and the construct has it: hasSeat relates the two, and runsOn places the seat on
 ;; a container, a virtual machine or a computer.  hasSeat is not functional, since a
 ;; construct can move from one seat to another or run in several at once.
 (unary_predicate seat)
-(comment seat "A computational system in which a construct runs: the execution environment its mind's processes live in, such as a container or a virtual machine.")
+(comment seat "Running software in which a construct runs: the execution environment its mind's processes live in, such as a container or a virtual machine.")
 (set/monotonic (time_varying_relation seat))
 (positiveExampleComment seat "a container a construct's sessions run in")
 (negativeExampleComment seat "the construct itself, which is a person and has its seat")
-(set/monotonic (genl seat computational_system))
+(set/monotonic (genl seat running_software))
+(set/monotonic (genl seat execution_environment))
 
 (comment hasSeat "(hasSeat ?construct ?seat) means that ?construct runs in ?seat. Says nothing about what ?seat runs on, which runsOn states.")
 (set/monotonic (instance_relation_predicate hasSeat))

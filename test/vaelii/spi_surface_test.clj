@@ -7,7 +7,7 @@
 
   **Why these protocols and not the others.**  `boundaries.md` says `vaelii.impl.*` is
   free to change, and it is — that rule is about the *require* surface, and it stands.
-  But fourteen of the twenty protocols in the tree are named in a doc as an extension point somebody
+  But fifteen of the twenty-one protocols in the tree are named in a doc as an extension point somebody
   else fills: `docs/storage.md` says a new backend *is* a new `KvBackend`,
   `docs/asp.md` calls `Solver` an extension point, `docs/qcn.md` says `add-prover` takes any `Prover`, and `docs/inference.md` invites a
   prover that reads stored facts to implement `SupportingProver` beside it.  A doc that invites an
@@ -79,7 +79,10 @@
    [#'snapshot-types/SnapshotSource   "docs/storage.md"]
    [#'solve-types/Solver              "docs/asp.md"]
    [#'prover-types/Prover            "docs/qcn.md"]
-   [#'prover-types/SupportingProver  "docs/inference.md"]])
+   [#'prover-types/SupportingProver  "docs/inference.md"]
+   [#'prover-types/BackingProver     "docs/inference.md"]
+   [#'prover-types/BackingContexts   "docs/inference.md"]
+   [#'prover-types/ConjunctiveProver "docs/inference.md"]])
 
 (def ^:private not-an-extension-point
   "The protocols deliberately NOT frozen, each with why.  Every one is a single

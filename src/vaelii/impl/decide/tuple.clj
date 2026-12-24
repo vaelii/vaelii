@@ -18,6 +18,7 @@
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.sentex :as sx]
+            [vaelii.impl.strength :as strength]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]))
 
@@ -54,32 +55,138 @@
   [x y]
   (and (sx/plain-symbol? x) (sx/plain-symbol? y)))
 
-(defn- converse-functors
-  "The functors a converse of a tuple of `q` is read under: `q`, and every predicate
-  below an `anti_symmetric` or `asymmetric` mark on `q` or above it, since the mark binds
-  its whole spec subtree, read over `specs`, the unscoped spec closure: a missed one is a nogood
-  no placement stores."
-  [tax specs q]
-  (into #{q}
-        (comp (mapcat #(when (seq (tax/props tax %)) (tax/props-over tax % q)))
-              (mapcat specs))
-        converse-marks))
+(defn- fact-tuple
+  "`[f args]` for a stored fact `sx` whose sentence is a ground positive tuple with a
+  symbol functor, else nil."
+  [sx]
+  (let [s (:sentence sx)]
+    (when (and (nil? (:antecedent sx)) (seq? s) (<= 2 (count s)))
+      (let [f (first s)]
+        (when (and (sx/plain-symbol? f) (not= 'not f) (sx/ground-term? s))
+          [f (vec (rest s))])))))
 
-(defn- converse-handles
-  "The handles of the stored converses `(q' b a)` of `(q a b)`: one trie read under each
-  of `converse-functors`, since the argument roots index neither a number nor a string."
-  [kb tax specs q a b]
-  (into []
-        (mapcat #(reads/as-stored-at-path (:index kb) (sx/path (sx/sentex (list % b a) '?c))))
-        (sort (converse-functors tax specs q))))
+(defn- stored-converse-claims
+  "The stored claims matching the ground binary goal `(P x y)`, belief unread: each
+  straight spec `r` of `P` read at `(r x y)` and each swapped spec `r` at `(r y x)` over
+  the unscoped signed closure, one trie read each."
+  [kb w P x y]
+  (let [tax (:tax w)
+        [straight swapped] (tax/signed-closure tax :down P nil)
+        idx  (:index kb)
+        recs (:records kb)
+        at   (fn [r a b]
+               (for [h (reads/as-stored-at-path idx (sx/path (sx/sentex (list r a b) '?c)))
+                     :let [sx (p/get-sentex recs h)
+                           [f as] (some-> sx fact-tuple)]
+                     :when (and (= f r) (= [a b] as))]
+                 {:handle h :sentence (:sentence sx) :context (:context sx)
+                  :tuple [x y] :polarity :for}))]
+    (into [] (concat (mapcat #(at % x y) (sort straight))
+                     (mapcat #(at % y x) (sort swapped))))))
 
-(defn- stored-converses
-  "The handles other than `h` of the stored converses of `h`, `(q a b)`, read off the
-  index (`converse-handles`) and checked against their records."
-  [kb w h q a b]
-  (let [recs (:records kb)]
-    (into [] (filter #(and (not= h %) (= [b a] (some-> (p/get-sentex recs %) binary-tuple))))
-          (converse-handles kb (:tax w) (:specs-global w) q a b))))
+(defn- reading-class
+  "The class a preserved claim holds by its strongest reading: the weaker of the claim's
+  class and every handle of `:reading`, or nil when the claim carries no reading."
+  [tms claim]
+  (when-let [hs (:reading claim)]
+    (strength/class-of-rank
+     (reduce min (strength/rank-of (or (:class claim) :default))
+             (map #(strength/rank-of (or (jtms/defeat-class tms %) :default)) hs)))))
+
+(defn marked-converses
+  "`[mark P parity]` for each predicate `P` carrying a mark of `marks` that `q` reaches
+  through `genl` and swap edges, at `context` or unscoped when nil.  `parity` is true
+  when `q` reaches `P` over an odd number of swap edges.  A predicate reachable both
+  ways gives both parities."
+  [tax q context marks]
+  (let [[straight swapped] (tax/signed-closure tax :up q context)]
+    (for [mark marks
+          P    (sort (tax/props tax mark))
+          [parity seen?] [[false (contains? straight P)] [true (contains? swapped P)]]
+          :when (and seen? (or (nil? context) (tax/has-prop? tax mark P context)))]
+      [mark P parity])))
+
+(defn- parity-to
+  "The parities of the signed closure from `sub` up to `super` at `context`: `false`
+  when `sub` reaches `super` through `genl` edges, `true` when through an odd number of
+  swap edges, both when both hold, or empty."
+  [tax sub super context]
+  (let [[straight swapped] (tax/signed-closure tax :up sub context)]
+    (cond-> [] (contains? straight super) (conj false)
+            (contains? swapped super) (conj true))))
+
+(defn- claim-content-key
+  "The content key that orders two answers for the same claim handle, never a handle."
+  [c]
+  [(nm/print-key (:mark c)) (nm/name-key (:parity c)) (nm/print-key (:converse c))
+   (nm/print-key (:sentence c)) (nm/name-key (:context c)) (nm/print-key (:tuple c))
+   (nm/name-key (:preserved? c)) (nm/name-key (:class c))])
+
+(defn- dedupe-handles
+  "The claims `cs` with one claim per handle kept, least by `claim-content-key`."
+  [cs]
+  (loop [best {} [c & more] (seq cs)]
+    (if c
+      (let [cur (get best (:handle c))]
+        (recur (if (or (nil? cur)
+                       (neg? (compare (claim-content-key c) (claim-content-key cur))))
+                 (assoc best (:handle c) c)
+                 best)
+               more))
+      (vec (sort-by claim-content-key (vals best))))))
+
+(defn opposing-converses
+  "The claims whose converse opposes the ground binary tuple `sentence` `(q a b)` under
+  the converse `marks`, at `context` or unscoped when nil.  For each predicate `P`
+  carrying a mark of `marks` that `q` reaches through `genl` and swap edges, `claims-of`
+  answers for the converse at `P`.  For each declared predicate `R` reaching `P`, it
+  answers for the converse at `R`.  A claim at the converse tuple is direct and opposes
+  at any class.  A preserved claim opposes only when its strongest reading is known-true.
+  Each answer carries `:mark`, `:parity`, `:converse`, `:preserved?` and, when preserved,
+  `:class` and `:via`."
+  ([kb w sentence context marks claims-of declared-of]
+   (opposing-converses kb w sentence context marks claims-of declared-of nil))
+  ([kb w sentence context marks claims-of declared-of opts]
+   (let [tax (:tax w)
+         tms (reasoning/tms kb)
+         known? (not (false? (:known-true? opts)))]
+     (when (some #(seq (tax/props tax %)) marks)
+       (let [[q a b] [(first sentence) (second sentence) (nth sentence 2)]
+             marked (sort-by (fn [[m P parity]]
+                               [(nm/name-key m) (nm/print-key P) (nm/name-key parity)])
+                             (marked-converses tax q context marks))
+             declared (when (and declared-of (seq marked))
+                        (sort-by nm/name-key (declared-of context)))
+             collect (fn [G x y parity P]
+                       (let [goal (list G x y)
+                             one  (fn [c]
+                                    (if (= (:tuple c) [x y])
+                                      (assoc c :mark P :parity parity :converse goal
+                                             :preserved? false)
+                                      (when-let [cls (reading-class tms c)]
+                                        (when (or (not known?) (strength/known-true? cls))
+                                          (assoc c :mark P :parity parity :converse goal
+                                                 :preserved? true :class cls
+                                                 :via (:reading c))))))]
+                         (dedupe-handles
+                          (into []
+                                (comp (filter #(or (nil? (:polarity %)) (= :for (:polarity %))))
+                                      (keep one))
+                                (claims-of G x y context)))))]
+         (into []
+               (mapcat
+                (fn [[_ P parity]]
+                  (let [[x y] (if parity [a b] [b a])]
+                    (dedupe-handles
+                     (concat (collect P x y parity P)
+                             (when (seq declared)
+                               (for [R declared
+                                     :when (not= R P)
+                                     rp  (parity-to tax R P context)
+                                     :let [[rx ry] (if rp [y x] [x y])]
+                                     c   (collect R rx ry parity P)]
+                                 c)))))))
+               marked))))))
 
 (defn- marked-facts
   "The handles of the stored facts of every predicate at or below one of the marked
@@ -88,6 +195,15 @@
   [kb w ps]
   (into [] (mapcat #(reads/as-stored-with-functor (:index kb) %))
         (into (sorted-set-by nm/compare-form) (mapcat (:specs-global w)) ps)))
+
+(defn- signed-specs
+  "The predicates at or below `ps` over the unscoped signed closure (`genl` and swap
+  edges), in content order."
+  [tax ps]
+  (into (sorted-set-by nm/compare-form)
+        (mapcat (fn [p] (let [[straight swapped] (tax/signed-closure tax :down p nil)]
+                          (into straight swapped))))
+        ps))
 
 (defn- self-tuples-under
   "The stored self tuples of the predicates `fs` that an `irreflexive` mark stands on or
@@ -124,7 +240,7 @@
 ;; at the marked one; and the steps of a chain through its two arguments.  The candidate
 ;; index keeps each determinant holding two fillers under `::det`, as `{[P k n det] {h
 ;; [filler context]}}` for the mark's predicate `P`, arity `k`, position `n` and the
-;; arguments with position `n` nil, with its members by context under `::det-ctx`; each
+;; arguments with position `n` nil, its members by context read off `::det` when asked; each
 ;; chain's members under `::chains`; and each stored converse pair under `::conv`, which
 ;; the `asymmetric` marks read.  `::member-of` holds each member's keys, for its removal.
 ;; The index reads every mark over a tuple's functor anywhere, so it is a superset, and
@@ -136,16 +252,6 @@
 ;; the unscoped `genlCx` closure, so `::ts-gen` holds the generation it was read at, and
 ;; `sync-tuples` reads it again when it moved.  `::moved` holds the members whose nogoods
 ;; the settle places again (`take-moved!`).
-
-(defn- fact-tuple
-  "`[f args]` for a stored fact `sx` whose sentence is a ground positive tuple with a
-  symbol functor, else nil."
-  [sx]
-  (let [s (:sentence sx)]
-    (when (and (nil? (:antecedent sx)) (seq? s) (<= 2 (count s)))
-      (let [f (first s)]
-        (when (and (sx/plain-symbol? f) (not= 'not f) (sx/ground-term? s))
-          [f (vec (rest s))])))))
 
 (defn- tuple-marks?
   "Does the taxonomy hold a `functional`, `functionalInArg`, `anti_transitive` or
@@ -290,13 +396,18 @@
                 (assoc-in c [::member-of h] left))))
           c ms))
 
+(defn- det-ctx
+  "`{context #{handle}}` of the members of determinant `key`, read off `::det`."
+  [c key]
+  (reduce-kv (fn [m h' [_ cx']] (update m cx' (fnil conj #{}) h')) {} (get-in c [::det key])))
+
 (defn- det-partners
   "The members of determinant `key` with a filler other than `h`'s, in a context some
   context sees together with `h`'s."
   [w c key h]
   (let [g      (get-in c [::det key])
         [v cx] (get g h)
-        by     (get-in c [::det-ctx key])]
+        by     (det-ctx c key)]
     (for [c' (co-visible w cx by)
           h' (get by c')
           :when (and (not= h h') (not= v (first (get g h'))))]
@@ -320,7 +431,6 @@
   (as-> c c
     (assoc-in c [::det key h] [v cx])
     (update c ::slot-moved (fnil conj #{}) h)
-    (update-in c [::det-ctx key cx] (fnil conj #{}) h)
     (link c [h] [::det key])
     (classify-det-member w c key h)))
 
@@ -359,6 +469,16 @@
         (cond-> (into #{} (map #(hash-set h %)) (keys (tuples-at kb fs args)))
           (some (fn [[_ r]] (contains? up r)) pairs) (conj #{h}))))))
 
+(defn determinant-fillers
+  "`{handle [filler context]}` of the tuples of `P`'s spec subtree filling the functional
+  slot `[P n]` of the tuple with arguments `args`: those agreeing with `args` at every
+  position but `n`.  `read` is `(fn [P d])`, answering `[[handle filler context] …]` for
+  the determinant `d`, `args` with position `n` nil."
+  [P args n read]
+  (into {}
+        (map (fn [[h v cx]] [h [v cx]]))
+        (read P (assoc (vec args) (dec n) nil))))
+
 (defn- found-for
   "The determinants, chains and `negates` sets the stored tuple `h`, `(q args…)` in
   context `cx`, is a member of, read from storage: `{:det {key {h [filler context]}}
@@ -377,8 +497,11 @@
                             (if (contains? dets key)
                               [key {h [v cx]}]
                               (let [g (into {h [v cx]}
-                                            (map (fn [[h' [as c']]] [h' [(nth as (dec n)) c']]))
-                                            (tuples-at kb (stored-specs kb w p) d))]
+                                            (determinant-fillers
+                                             p args n
+                                             (fn [p d]
+                                               (for [[h' [as c']] (tuples-at kb (stored-specs kb w p) d)]
+                                                 [h' (nth as (dec n)) c']))))]
                                 (when (< 1 (count (into #{} (map first) (vals g))))
                                   [key g]))))))
                   (functor-marks [:det q k] #(det-marks tax q k)))
@@ -445,11 +568,9 @@
   under `::slot-moved`, since a rival leaving can leave a proxy filler one
   constant to merge onto (`take-slot-moves!`)."
   [w c key h]
-  (let [[_ cx] (get-in c [::det key h])
-        ps     (det-partners w c key h)
+  (let [ps     (det-partners w c key h)
         c      (-> c
                    (update-in [::det key] dissoc h)
-                   (update-in [::det-ctx key cx] disj h)
                    (update-in [::live key] #(some-> % (disj h)))
                    (noted (conj ps h) [h]))
         g      (get-in c [::det key])]
@@ -461,7 +582,6 @@
               ps)
       (-> c
           (update ::det dissoc key)
-          (update ::det-ctx dissoc key)
           (update ::live dissoc key)
           (unlink (keys g) [::det key])
           (noted (keys g))))))
@@ -528,15 +648,12 @@
         (when (contains? (:converse @cands) h)
           (swap! cands (fn [m] (-> m (update :converse disj h) (noted [h])))))
 
-        ;; no mark over `q` reads its converse pairs, and one arriving on `q` or above
-        ;; it offers the stored tuples again (`special/offer-marked-existing`,
-        ;; `antisym-equate-existing` and their edge twins)
-        (not-any? #(and (seq (tax/props (:tax w) %)) (seq (tax/props-over (:tax w) % q)))
-                  converse-marks)
-        nil
-
         :else
-        (let [others (stored-converses kb w h q a b)]
+        (let [others (into []
+                           (comp (map :handle) (distinct) (remove #(= h %)))
+                           (opposing-converses kb w (:sentence sx) nil converse-marks
+                                               (fn [P x y _] (stored-converse-claims kb w P x y))
+                                               nil))]
           (when (seq others)
             (swap! cands #(-> (sync-tuples w %)
                               (update :converse (fnil into #{}) (conj others h))
@@ -567,13 +684,6 @@
   loser, so the next settle releases it."
   [tms h]
   (or (= :monotonic (jtms/defeat-class tms h)) (= :monotonic (jtms/premise-strength tms h))))
-
-(defn merges?
-  "Does a converse pair over `a` and `b` merge the two terms instead of forming a nogood:
-  two symbols, both members `:monotonic` (`h-mono?`, `o-mono?`, each `monotonic-member?`
-  of a stored member)."
-  [a b h-mono? o-mono?]
-  (and (mergeable-values? a b) h-mono? o-mono?))
 
 (defn- same-class-at?
   "Do the symbols `a` and `b` denote one thing through equality edges a reader with
@@ -677,8 +787,10 @@
   (when (seq ctxs)
     (swap! (reasoning/nogood-candidates kb)
            (fn [c]
-             (let [hs (into #{} (comp (mapcat (fn [by] (keep #(get by %) ctxs))) cat)
-                            (vals (::det-ctx c)))]
+             (let [hs (into #{} (for [g (vals (::det c))
+                                      [h [_ cx]] g
+                                      :when (contains? ctxs cx)]
+                                  h))]
                (cond-> c (seq hs) (update ::slot-moved (fnil into #{}) hs)))))))
 
 (defn determinant-member?
@@ -772,6 +884,27 @@
   ([tax prop fs context]
    (sort (reduce set/intersection (map #(tax/props-over tax prop % context) fs)))))
 
+(defn signed-convicting
+  "Each predicate carrying `prop` that every functor of `fs` reaches through `genl` and
+  swap edges, at `context` or unscoped when nil, as `[P {f parity}]` pairs in content
+  order.  A functor reaching `P` both ways reads as written.  The routes read it
+  unscoped, a superset over every reader (`decide/unscoped-closures`)."
+  [tax prop fs context]
+  (let [marked (filter #(or (nil? context) (tax/has-prop? tax prop % context))
+                       (tax/props tax prop))]
+    (if (empty? marked)
+      []
+      (let [per (mapv (fn [f]
+                        (let [[straight swapped] (tax/signed-closure tax :up f context)]
+                          (into {} (for [P marked
+                                         :when (or (contains? straight P) (contains? swapped P))]
+                                     [P (not (contains? straight P))]))))
+                      fs)
+            common (reduce (fn [acc m] (filterv #(contains? m %) acc))
+                           (vec (sort (keys (first per)))) (rest per))]
+        (for [P common]
+          [P (into {} (map (fn [f m] [f (get m P)]) fs per))])))))
+
 (defn- negates-routes
   "Each `negates` declaration convicting a tuple of `f1` beside one of `f2` (one tuple
   when the two are one functor) over the unscoped taxonomy (`w`): a declaration between
@@ -790,24 +923,30 @@
   taxonomy, as `{:keys #{k} :links [[sub super]]}` (`tax/separation-routes`' shape): a
   mark on a predicate `P` at or above every member's functor, its flat-cache key, and the
   subsumption from each functor to `P`.  A self tuple reads the `irreflexive` marks, a
-  chain the `anti_transitive` ones, and a converse pair the `asymmetric` ones and the
-  `anti_symmetric` ones unless it merges (`merges?`,
-  `special/derive-antisymmetric-equalities`), and a `negates` set the declarations over
-  its functors (`negates-routes`).  A determinant pair reads the determinant's own
-  `functional` and `functionalInArg` marks; two symbols both `:monotonic` merge and give
-  no route.  Two symbols one class at a reader form no nogood there (`exempt-at?`).  A
-  determinant pair's routes carry `:excluded-at` (`chain/route-placements`).  For two
-  symbols it holds where `indeterminate?`, `(fn [v context])`, reads either as not
-  determinate.  For another pair it holds where `agree?`, `(fn [v1 v2 context])`, reads
-  the two fillers as one value.  `w` is `decide/unscoped-closures`'s."
-  [kb w c {:keys [members specs]} agree? indeterminate?]
+  chain the `anti_transitive` ones, a converse pair the `asymmetric` and `anti_symmetric`
+  ones over the signed closure unless `merges?` merges it, and a `negates` set the
+  declarations over its functors (`negates-routes`).  A determinant pair reads the
+  determinant's own `functional` and `functionalInArg` marks unless `merges?` merges it.
+  Two symbols one class at a reader form no nogood there (`exempt-at?`).  A determinant
+  pair's routes carry `:excluded-at` (`chain/route-placements`), holding where
+  `indeterminate?`, `(fn [v context])`, reads either symbol as not determinate, or where
+  `agree?`, `(fn [v1 v2 context])`, reads the fillers as one value.  `merges?`, `(fn [a b
+  h o])`, is `checks/collision-merges? :converse` over the pair's symbols and members; `w` is `decide/unscoped-closures`'s."
+  [kb w c {:keys [members specs]} agree? indeterminate? merges?]
   (let [tax   (:tax w)
-        tms   (reasoning/tms kb)
         recs  (:records kb)
         sxs   (into {} (map (fn [h] [h (p/get-sentex recs h)])) members)
         fs    (into (sorted-set-by nm/compare-form) (keep #(some-> (get sxs %) :sentence nm/functor)) members)
         links (fn [q] (into [] (comp (remove #(= q %)) (map #(vector % q))) fs))
-        by    (fn [prop] (for [q (convicting tax prop fs)] {:keys #{[:prop prop q]} :links (links q)}))]
+        by    (fn [prop] (for [q (convicting tax prop fs)] {:keys #{[:prop prop q]} :links (links q)}))
+        by-signed (fn [prop]
+                    (for [[P pars] (signed-convicting tax prop fs nil)]
+                      {:keys  #{[:prop prop P]}
+                       :links (into [] (keep (fn [f]
+                                               (let [p (get pars f)]
+                                                 (when (or (not= f P) p)
+                                                   (if p [f P true] [f P])))))
+                                    fs)}))]
     (when (every? some? (vals sxs))
       (into []
             (mapcat
@@ -818,13 +957,14 @@
                  :neg   (negates-routes w (first fs) (last fs))
                  :conv  (let [[h o] (sort members)
                               [a b] (binary-tuple (get sxs h))]
-                          (concat (by :asymmetric)
-                                  (when-not (merges? a b (monotonic-member? tms h) (monotonic-member? tms o))
-                                    (by :anti-symmetric))))
+                          (concat (by-signed :asymmetric)
+                                  (when-not (merges? a b h o)
+                                    (by-signed :anti-symmetric))))
                  :det   (let [[q k n] key
                               [v1 v2] (map #(first (get-in c [::det key %])) members)
+                              [h1 h2] (vec members)
                               sym?    (mergeable-values? v1 v2)]
-                          (when-not (and sym? (every? #(monotonic-member? tms %) members))
+                          (when-not (merges? v1 v2 h1 h2)
                             (for [mk (cond-> [[:functional-in-arg q n]] (= 2 k n) (conj [:prop :functional q]))]
                               {:keys        #{mk}
                                :links       (links q)
@@ -847,15 +987,16 @@
     (when-let [specs (some #(when (= ms (:members %)) (:specs %)) (nogoods-holding kb c [(first ms)]))]
       (let [tax  (reasoning/taxonomy kb)
             fs   (into #{} (map #(nm/functor (:sentence (p/get-sentex (:records kb) %)))) ms)
-            has? #(seq (convicting tax % fs))]
+            has? #(seq (convicting tax % fs))
+            has-signed? #(seq (signed-convicting tax % fs nil))]
         (first (sort (keep (fn [[kind]]
                              (case kind
                                :self  (when (has? :irreflexive) :irreflexive)
                                :chain (when (has? :anti-transitive) :anti-transitive)
                                :det   :functional
                                :neg   :negates
-                               :conv  (cond (has? :anti-symmetric) :anti-symmetric
-                                            (has? :asymmetric)     :asymmetric)))
+                               :conv  (cond (has-signed? :anti-symmetric) :anti-symmetric
+                                            (has-signed? :asymmetric)     :asymmetric)))
                            specs)))))))
 
 (def ^:private mark-kinds
@@ -921,7 +1062,8 @@
    :note!     (fn [kb w sx stored?] (note-converse! kb w sx stored?))
    :recovered (fn [kb w]
                 (let [recs (:records kb)
-                      hs   (marked-facts kb w (mapcat #(tax/props (:tax w) %) converse-marks))]
+                      tax  (:tax w)
+                      hs   (marked-facts kb w (signed-specs tax (mapcat #(tax/props tax %) converse-marks)))]
                   (with-open [r (progress/start ::converse-recovered "recover: read the converse candidates"
                                                 (count hs))]
                     (doseq [h (progress/each r hs)
@@ -984,10 +1126,11 @@
   :retired-by {:stored :K :removed :K :respelled :K :declared :K :edge :G :edge-belief :G
                :settle-pass :G :recover :R :image-install :R}
   :computed :read :imaged? :state
-  :at [[:nogood-candidates ::det] [:nogood-candidates ::det-ctx]
+  :at [[:nogood-candidates ::det]
        [:nogood-candidates ::chains] [:nogood-candidates ::conv] [:nogood-candidates ::neg]
        [:nogood-candidates ::member-of] [:nogood-candidates ::live]
-       [:nogood-candidates ::ts-gen] [:nogood-candidates ::moved]]
+       [:nogood-candidates ::ts-gen] [:nogood-candidates ::moved]
+       [:nogood-candidates ::slot-moved] [:nogood-candidates ::determinacy-moved]]
   :bound "one entry per stored tuple under a `functional`, `functionalInArg`, `anti_transitive`, `anti_symmetric` or `asymmetric` mark or a side of a `negates` declaration"
   :note "the determinants holding two fillers, their chains and converses, the `negates` sets, and the members queued for the settle to place again; synced again at a read when the genlCx generation moved from `::ts-gen`"})
 
@@ -995,4 +1138,5 @@
  {:id :N9 :label "Candidate recover memos" :kind :pass :keyed-by :functor :reads [:records]
   :holds-content? false
   :retired-by {} :computed :pass :imaged? false
+  :covered-by {:perf [:recover-tuples-under-a-mark]}
   :note "`*functor-marks*`, bound while `decide/rebuild-candidates!` offers the facts under a tuple mark"})

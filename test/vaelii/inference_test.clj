@@ -10,7 +10,9 @@
   diagnosis when that one goes red."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.caches :as caches]
             [vaelii.impl.inference :as inf]
+            [vaelii.impl.provers :as provers]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -642,4 +644,246 @@
     (testing "and the binding is the other"
       (binding [inf/*max-depth* 3]
         (is (some? (inf/session kb [goal] 'CxUniverse)))))))
+
+(tu/deftest-kb a-ground-genl-over-an-unmatchable-lifting-rule-completes-empty
+  (let [ver (tu/tmp-pred "versionOf") a (tu/tmp-pred "relA") b (tu/tmp-pred "relB")]
+    (doseq [s [(list 'arity ver 2) (list 'binary_predicate a) (list 'binary_predicate b)
+               (list 'implies (list 'and (list ver '?p '?v) (list ver '?g '?gv) '(genl ?p ?g))
+                     '(genl ?v ?gv))]]
+      (v/assert kb s 'CxUniverse))
+    (let [t0 (System/nanoTime)
+          r  (v/query-status kb (list 'genl a b) 'CxUniverse {:max-depth 256 :max-ms 5000})
+          ms (/ (- (System/nanoTime) t0) 1e6)]
+      (is (= :complete (:status r)))
+      (is (empty? (:answers r)))
+      (is (< ms 1000)))))
+
+(tu/deftest-kb a-ground-genl-between-predicates-that-does-not-hold-completes-empty
+  (tu/with-cleared-kb [skb #(tu/load-starter! (tu/isolated-fresh))]
+    (doseq [g '[(genl diachronicallyDisjoint disjoint) (genl partition disjoint)]]
+      (let [t0 (System/nanoTime)
+            r  (v/query-status skb g 'CxUniverse {:max-depth 256 :max-ms 5000})
+            ms (/ (- (System/nanoTime) t0) 1e6)]
+        (is (= :complete (:status r)) (pr-str g))
+        (is (empty? (:answers r)) (pr-str g))
+        (is (< ms 1000) (pr-str g))))
+    (testing "a ground genl the closure holds answers every proof and completes"
+      (let [r (v/query-status skb '(genl disjoint diachronicallyDisjoint) 'CxUniverse
+                              {:max-depth 256 :max-ms 5000})]
+        (is (= :complete (:status r)))
+        (is (= [{}] (vec (:answers r))))))
+    (testing "query answers the true direction and query? both"
+      (is (= [{}] (vec (v/query skb '(genl disjoint diachronicallyDisjoint) 'CxUniverse
+                                {:max-depth 256 :max-ms 5000}))))
+      (is (true? (v/query? skb '(genl disjoint diachronicallyDisjoint) 'CxUniverse
+                           {:max-depth 256 :max-ms 5000})))
+      (is (false? (v/query? skb '(genl diachronicallyDisjoint disjoint) 'CxUniverse
+                            {:max-depth 256 :max-ms 5000}))))))
+
+(tu/deftest-kb every-arrival-order-of-the-lifting-kb-completes-empty
+  (let [ver (tu/tmp-pred "versionOf") a (tu/tmp-pred "relA") b (tu/tmp-pred "relB")
+        sentences [(list 'arity ver 2) (list 'binary_predicate a) (list 'binary_predicate b)
+                   (list 'implies (list 'and (list ver '?p '?v) (list ver '?g '?gv) '(genl ?p ?g))
+                         '(genl ?v ?gv))]]
+    (doseq [order (tu/permutations sentences)]
+      (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+        (doseq [s order] (v/assert iso s 'CxUniverse))
+        (let [r (v/query-status iso (list 'genl a b) 'CxUniverse {:max-depth 32 :max-ms 2000})]
+          (is (= :complete (:status r)) (pr-str order))
+          (is (empty? (:answers r)) (pr-str order)))))
+    (testing "retracting each premise matches a KB built without it"
+      (doseq [i (range (count sentences))]
+        (let [kept    (vec (concat (subvec (vec sentences) 0 i)
+                                   (subvec (vec sentences) (inc i))))
+              without (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                        (doseq [s kept] (v/assert iso s 'CxUniverse))
+                        (v/query-status iso (list 'genl a b) 'CxUniverse {:max-depth 32 :max-ms 2000}))
+              with    (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                        (doseq [s sentences] (v/assert iso s 'CxUniverse))
+                        (v/retract! iso (v/handle-of iso (nth sentences i) 'CxUniverse))
+                        (v/query-status iso (list 'genl a b) 'CxUniverse {:max-depth 32 :max-ms 2000}))]
+          (is (= :complete (:status with)) (str "retracting " (pr-str (nth sentences i))))
+          (is (= (select-keys without [:status :answers])
+                 (select-keys with [:status :answers]))
+              (str "retracting " (pr-str (nth sentences i)))))))))
+
+(tu/deftest-kb a-backward-rule-concluding-a-ground-genl-still-answers
+  (tu/with-terms [related CxGenlRule]
+    (let [p (tu/tmp-pred "relP") q (tu/tmp-pred "relQ")]
+      (v/assert kb (list 'binary_predicate p) CxGenlRule)
+      (v/assert kb (list 'binary_predicate q) CxGenlRule)
+      (v/assert kb (list related p q) CxGenlRule)
+      (v/assert-rule kb [(list related '?x '?y)] (list 'genl '?x '?y) CxGenlRule
+                     {:direction :backward})
+      (is (= #{{}} (set (v/query kb (list 'genl p q) CxGenlRule {:max-depth 4}))))
+      (is (= #{{}} (set (v/prove kb (list 'genl p q) CxGenlRule)))))))
+
+(tu/deftest-kb a-deferred-literal-bound-by-the-rest-of-the-node-is-answered
+  (tu/with-terms [flag goal CxDeferred]
+    (let [a (tu/tmp-ind "A") b (tu/tmp-ind "B")]
+      (v/assert kb (list 'unary_predicate flag) CxDeferred)
+      (v/assert kb (list 'unary_predicate goal) CxDeferred)
+      (v/assert kb (list flag a) CxDeferred)
+      (v/assert kb (list flag b) CxDeferred)
+      (v/assert-rule kb [(list flag '?x) (list 'different '?x b)] (list goal '?x) CxDeferred
+                     {:direction :backward})
+      (is (= #{a} (set (map #(get % '?x) (v/query kb (list goal '?x) CxDeferred {:max-depth 2})))))
+      (is (= #{a} (set (map #(get % '?x) (v/prove kb (list goal '?x) CxDeferred))))))))
+
+(tu/deftest-kb a-literal-whose-only-match-is-a-spec-stored-fact-is-not-pruned
+  (let [pSub (tu/tmp-pred "pSub") pSuper (tu/tmp-pred "pSuper")
+        a (tu/tmp-ind "A") b (tu/tmp-ind "B")
+        flag (tu/tmp-pred "flag") goal (tu/tmp-pred "goal")
+        cx (tu/tmp-ctx "SpecFan")]
+    (doseq [s [(list 'binary_predicate pSub) (list 'binary_predicate pSuper)
+               (list 'unary_predicate flag) (list 'binary_predicate goal)
+               (list 'genl pSub pSuper) (list pSub a b) (list flag b)]]
+      (v/assert kb s cx))
+    (v/assert-rule kb [(list pSuper '?x '?y) (list flag '?y)] (list goal '?x '?y) cx
+                   {:direction :backward})
+    (is (= #{{'?x a}} (set (v/query kb (list goal '?x b) cx {:max-depth 2}))))
+    (is (= #{{'?x a}} (set (v/prove kb (list goal '?x b) cx))))))
+
+(tu/deftest-kb every-arrival-order-of-the-spec-fan-kb-answers
+  (let [pSub (tu/tmp-pred "pSub") pSuper (tu/tmp-pred "pSuper")
+        a (tu/tmp-ind "A") b (tu/tmp-ind "B")
+        flag (tu/tmp-pred "flag") goal (tu/tmp-pred "goal")
+        cx (tu/tmp-ctx "SpecFanOrder")
+        decls [(list 'binary_predicate pSub) (list 'binary_predicate pSuper)
+               (list 'unary_predicate flag) (list 'binary_predicate goal)]
+        rule (list 'implies (list 'and (list pSuper '?x '?y) (list flag '?y))
+                   (list goal '?x '?y))
+        fact (list pSub a b)
+        edge (list 'genl pSub pSuper)
+        flag-fact (list flag b)
+        premises [rule fact edge flag-fact]
+        goal-sentence (list goal '?x b)]
+    (doseq [order (tu/permutations premises)]
+      (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+        (doseq [s (concat decls order)] (v/assert iso s cx))
+        (is (= #{{'?x a}} (set (v/query iso goal-sentence cx {:max-depth 2})))
+            (pr-str order))))
+    (doseq [i (range (count premises))]
+      (let [kept    (vec (concat (subvec (vec premises) 0 i) (subvec (vec premises) (inc i))))
+            with    (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                      (doseq [s (concat decls premises)] (v/assert iso s cx))
+                      (v/retract! iso (v/handle-of iso (nth premises i) cx))
+                      (set (v/query iso goal-sentence cx {:max-depth 2})))
+            without (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                      (doseq [s (concat decls kept)] (v/assert iso s cx))
+                      (set (v/query iso goal-sentence cx {:max-depth 2})))]
+        (is (= without with) (str "retracting " (pr-str (nth premises i))))))))
+
+(tu/deftest-kb a-rewrite-endpoint-another-literal-binds-is-not-pruned
+  (tu/with-terms [ProbeFn ProbeInner probeP probeR Aa Bb Other CxRewriteEndpoint]
+    (let [decls [(list 'reifiable_function ProbeFn) (list 'reifiable_function ProbeInner)
+                 (list 'binary_predicate probeP) (list 'binary_predicate probeR)]
+          row1  (list 'rewriteOf Aa (list ProbeFn Bb))
+          row2  (list 'rewriteOf Bb (list ProbeInner Bb))
+          fact  (list probeR Bb Other)
+          rule  (list 'implies (list probeR '?x Other) (list probeP '?x Other))
+          premises [rule row1 row2 fact]
+          goal  [(list probeP '?x Other)
+                 (list 'rewriteOf '?p (list ProbeFn (list ProbeInner '?x)))]]
+      (doseq [order (tu/permutations premises)]
+        (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+          (doseq [s (concat decls order)] (v/assert iso s CxRewriteEndpoint))
+          (is (= #{{'?x Bb '?p Aa}} (set (v/query iso goal CxRewriteEndpoint {:max-depth 3})))
+              (pr-str order))))
+      (doseq [i (range (count premises))]
+        (let [kept    (vec (concat (subvec (vec premises) 0 i)
+                                   (subvec (vec premises) (inc i))))
+              without (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                        (doseq [s (concat decls kept)] (v/assert iso s CxRewriteEndpoint))
+                        (set (v/query iso goal CxRewriteEndpoint {:max-depth 3})))
+              with    (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                        (doseq [s (concat decls premises)] (v/assert iso s CxRewriteEndpoint))
+                        (v/retract! iso (v/handle-of iso (nth premises i) CxRewriteEndpoint))
+                        (set (v/query iso goal CxRewriteEndpoint {:max-depth 3})))]
+          (is (= without with) (str "retracting " (pr-str (nth premises i)))))))))
+
+(tu/deftest-kb every-arrival-order-of-the-modal-mark-kb-is-prover-answerable
+  (let [m (tu/tmp-pred "modalPred") cx (tu/tmp-ctx "ModalMark")
+        premises [(list 'binary_predicate m) (list 'modal_predicate m)]
+        goal (list m '?agent '?proposition)]
+    (doseq [order (tu/permutations premises)]
+      (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+        (doseq [s order] (v/assert iso s cx))
+        (is (true? (provers/prover-answerable? iso goal cx)) (pr-str order))))
+    (doseq [i (range (count premises))]
+      (let [kept    (vec (concat (subvec (vec premises) 0 i)
+                                 (subvec (vec premises) (inc i))))
+            without (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                      (doseq [s kept] (v/assert iso s cx))
+                      (provers/prover-answerable? iso goal cx))
+            with    (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                      (doseq [s premises] (v/assert iso s cx))
+                      (v/retract! iso (v/handle-of iso (nth premises i) cx))
+                      (provers/prover-answerable? iso goal cx))]
+        (is (= without with) (str "retracting " (pr-str (nth premises i))))))))
+
+(tu/deftest-kb every-arrival-order-of-the-inherit-declaration-kb-is-prover-answerable
+  (let [p (tu/tmp-pred "inhP") b (tu/tmp-ind "B")
+        cx (tu/tmp-ctx "InheritDecl")
+        premises [(list 'binary_predicate p) (list 'transitiveInArg p 1 'genl)]
+        goal (list p '?x b)]
+    (doseq [order (tu/permutations premises)]
+      (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+        (doseq [s order] (v/assert iso s cx))
+        (is (true? (provers/prover-answerable? iso goal cx)) (pr-str order))))
+    (doseq [i (range (count premises))]
+      (let [kept    (vec (concat (subvec (vec premises) 0 i)
+                                 (subvec (vec premises) (inc i))))
+            without (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                      (doseq [s kept] (v/assert iso s cx))
+                      (provers/prover-answerable? iso goal cx))
+            with    (tu/with-cleared-kb [iso #(doto (tu/isolated-fresh) (tu/load-interface!))]
+                      (doseq [s premises] (v/assert iso s cx))
+                      (v/retract! iso (v/handle-of iso (nth premises i) cx))
+                      (provers/prover-answerable? iso goal cx))]
+        (is (= without with) (str "retracting " (pr-str (nth premises i))))))))
+
+(tu/deftest-kb an-unnamed-prover-makes-a-goal-prover-answerable
+  (let [unknown (tu/tmp-pred "unknownPred") goal (list unknown '?x '?y)]
+    (is (false? (provers/prover-answerable? kb goal 'CxUniverse)))
+    (let [fn-prover (v/prover {:applicable? (constantly false) :solve (constantly [])})
+          support   (provers/->SupportingFnProver (constantly false) (constantly [])
+                                                  nil :compute 50 #{} #{})]
+      (try
+        (v/add-prover kb fn-prover)
+        (is (true? (provers/prover-answerable? kb goal 'CxUniverse))
+            "a plain FnProver names no answer set")
+        (v/remove-prover kb fn-prover)
+        (is (false? (provers/prover-answerable? kb goal 'CxUniverse)))
+        (v/add-prover kb support)
+        (is (true? (provers/prover-answerable? kb goal 'CxUniverse))
+            "an empty support-functors set outside the default map names no answer set")
+        (finally
+          (v/remove-prover kb fn-prover)
+          (v/remove-prover kb support))))))
+
+(tu/deftest-kb a-clock-bounded-search-stops-on-the-heap-mark
+  (tu/with-terms [related CxHeap]
+    (let [p (tu/tmp-pred "relP") q (tu/tmp-pred "relQ")]
+      (v/assert kb (list 'binary_predicate p) CxHeap)
+      (v/assert kb (list 'binary_predicate q) CxHeap)
+      (v/assert kb (list related p q) CxHeap)
+      (v/assert-rule kb [(list related '?x '?y)] (list 'genl '?x '?y) CxHeap
+                     {:direction :backward})
+      (with-redefs [caches/heap-critical? (constantly true)]
+        (let [r (v/query-status kb (list 'genl p q) CxHeap {:max-depth 4 :max-ms 1000})]
+          (is (= :timeout (:status r)))
+          (is (zero? (:expanded (:stats r)))))
+        (let [e (try (v/query kb (list 'genl p q) CxHeap {:max-depth 4 :max-ms 1000})
+                     nil
+                     (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+          (is (= :budget-exhausted (:type e)))
+          (is (= :timeout (:status e))))
+        (is (= :timeout (:status (v/search-tree kb (list 'genl p q) CxHeap
+                                                {:max-depth 4 :max-ms 1000}))))
+        (is (every? #(= :timeout (:status %))
+                    (v/compare-tacticians kb (list 'genl p q) CxHeap
+                                          {:max-depth 4 :max-ms 1000}))))
+      (testing "the heap mark is what stopped it"
+        (is (= [{}] (v/query kb (list 'genl p q) CxHeap {:max-depth 4 :max-ms 1000})))))))
 

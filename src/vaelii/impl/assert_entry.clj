@@ -31,6 +31,7 @@
             [vaelii.impl.naming :as nm]
             [vaelii.impl.nat :as nat]
             [vaelii.impl.protocols :as p]
+            [vaelii.impl.provers :as provers]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
@@ -628,6 +629,7 @@
               ;; closed-extent grant (docs/exceptions.md, docs/naf.md).  Before anything
               ;; is written and before the taxonomy is touched.
               (checks/check-fact-stratified kb sentence context)
+              (provers/check-backed-grant! kb sentence context)
               (checks/check-exact-present kb sentence context)
               (checks/check-time-slice-clash kb sentence context)
               (checks/constraint-checks kb sentence context strength))

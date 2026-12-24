@@ -657,13 +657,9 @@
   what `(arg P N T)` states.  The declaration checks and the integrity census read it."
   '{arg1 1 arg2 2 arg3 3 arg4 4 arg5 5})
 
-(def variable-arity-classes
-  "The memberships that release a relation from one exact length: `variable_arity` and its
-  predicate and function specializations, and `unbounded_arity` and its two, which core.txt
-  places below them.  A membership in any of the six binds the relation's length
-  (`arity-binding`)."
-  '#{variable_arity variable_arity_predicate variable_arity_function
-     unbounded_arity unbounded_arity_predicate unbounded_arity_function})
+(def unbounded-arity-classes
+  "The memberships that release a relation from one exact length."
+  '#{unbounded_arity unbounded_arity_predicate unbounded_arity_function})
 
 (defn fact-shape
   "`[f n]` for a record `sx` holding a positive fact of `n` arguments with a plain symbol
@@ -677,12 +673,12 @@
 
 (def arity-binding-functors
   "The functors of the facts `arity-binding` answers a length binding for."
-  (into '#{arity arityMin} cat [(keys exact-arity-classes) variable-arity-classes]))
+  (into '#{arity arityMin} cat [(keys exact-arity-classes) unbounded-arity-classes]))
 
 (defn arity-binding
   "`[P kind value]` for the sentence `s` of a stored fact that binds a relation's length,
   else nil: `(arity P n)` binds `:declared n`, an exact-arity class membership `:exact n`,
-  a variable-arity class membership (`variable-arity-classes`) `:var nil`, and
+  an unbounded-arity class membership (`unbounded-arity-classes`) `:var nil`, and
   `(arityMin P m)` `:min m`.  The index posts each under its binding family
   (`vaelii.impl.kv`), which `arity/relation-length` reads."
   [s]
@@ -694,7 +690,7 @@
           (and (= 3 n) (= 'arity f) (integer? v) (pos? v))    [p :declared v]
           (and (= 3 n) (= 'arityMin f) (integer? v) (pos? v)) [p :min v]
           (and (= 2 n) (exact-arity-classes f))               [p :exact (exact-arity-classes f)]
-          (and (= 2 n) (variable-arity-classes f))            [p :var nil])))))
+          (and (= 2 n) (unbounded-arity-classes f))            [p :var nil])))))
 
 (defn fact-arity-binding
   "`arity-binding` of the sentence of a record `sx` holding a fact, else nil."
@@ -718,6 +714,12 @@
     (if (negation? f)
       (recur (second f) (not positive))
       [(if positive :positive :negative) f])))
+
+(defn negate
+  "The opposite literal: strip one unary `not` from a denial, otherwise add one; the
+  result is canonical."
+  [sentence]
+  (canon (if (negation? sentence) (second sentence) (list not-functor sentence))))
 
 (defn negative?
   "Is `sx` a negative literal — a sentex whose sentence is `(not S)`?  The record keeps
@@ -822,7 +824,7 @@
   '{greaterThan lessThan})
 
 (def chained-comparisons
-  "Variable-arity, transitive comparisons whose chains collapse into one literal:
+  "Unbounded-arity, transitive comparisons whose chains collapse into one literal:
   `(lessThan ?a ?b)` + `(lessThan ?b ?c)` ⇒ `(lessThan ?a ?b ?c)`."
   '#{lessThan})
 
@@ -2126,10 +2128,10 @@
       (canonical-args marks)
       (permute-args marks)))
 
-;; ---- chained comparisons collapse into one variable-arity literal -------
+;; ---- chained comparisons collapse into one unbounded-arity literal -------
 
 (defn- collapse-comparison-chains
-  "Merge chained comparisons among `lits` into single variable-arity literals:
+  "Merge chained comparisons among `lits` into single unbounded-arity literals:
   (lessThan a b) + (lessThan b c) ⇒ (lessThan a b c).  Only a simple chain merges —
   a branch (a<b, a<c) is left alone."
   [lits]

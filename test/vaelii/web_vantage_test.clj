@@ -209,3 +209,23 @@
       (is (= "g-rule" (:class (first rows))) "a rule is not drawn as a stated sentence")
       (is (re-find #"a rule" (:note (first rows))))
       (is (re-find #"a rule is an ink box on the code background" (:body r))))))
+
+(tu/deftest-kb the-vantage-drawing-runs-left-to-right-when-asked
+  (tu/with-terms [Pip CxStory CxScene]
+    (v/assert kb (list 'genlCx CxStory 'CxWell) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxScene CxStory) 'CxUniverse)
+    (v/assert kb (list 'bird Pip) CxStory)
+    (let [seen  (atom [])
+          orig  svg/scene
+          qs    (str "ctx=" (enc CxStory) "&q=" (enc (list 'bird Pip)) "&orient=lr")
+          r     (with-redefs [svg/scene (fn [s] (swap! seen conj s) (orig s))]
+                  (GET kb qs))
+          scene (first @seen)
+          at    (into {} (map (juxt :term identity)) (:nodes scene))]
+      (is (= 200 (:status r)))
+      (is (= [] (svg/faults scene)))
+      (is (< (:x (at CxStory)) (:x (at CxScene)))
+          "a context that sees the drawn context is right of it")
+      (is (re-find #"orient=td" (:body r)))
+      (is (re-find #"<figure class=\"kb-graph-fig\"><a [^>]*class=\"kb-graph-orient\"" (:body r))
+          "the switch draws inside the figure, over the drawing"))))

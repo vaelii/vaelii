@@ -24,6 +24,7 @@
   which changes nothing the KB already believes."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
+            [vaelii.impl.calendar :as cal]
             [vaelii.impl.checks :as checks]
             [vaelii.impl.nat :as nat]
             [vaelii.impl.nat-read :as nat-read]
@@ -410,6 +411,249 @@
           (run! #(v/retract! kb %) hs)))
       (is (= 30 (count orders)) "the six core orders and the 24 sampled ones"))))
 
+(tu/deftest-kb a-diachronic-clash-needs-the-two-slices-times-to-overlap
+  (declare-cxtimefn! kb)
+  (v/add-prover kb (cal/calendar-prover))
+  (tu/with-terms [stage_a stage_b Ada]
+    (doseq [t [stage_a stage_b]]
+      (v/assert kb (list 'unary_predicate t) U)
+      (v/assert kb (list 'genl t 'person) U)
+      (v/assert kb (list 'time_varying_relation t) U))
+    (let [jun  (slice '(MonthFn 2035 6))
+          jul  (slice '(MonthFn 2035 7))
+          yr   (slice '(YearFn 2035))
+          decl (list 'diachronicallyDisjoint stage_a stage_b)]
+      (is (= (get (first (v/ask kb '(endOf (MonthFn 2035 6) ?i) U)) '?i)
+             (get (first (v/ask kb '(startOf (MonthFn 2035 7) ?i) U)) '?i))
+          "June ends at the moment July starts, so the two intervals meet")
+      (v/assert kb decl U)
+      (testing "slices whose intervals meet at an endpoint share no moment and do not clash"
+        (v/assert kb (list stage_a Ada) jun)
+        (let [h2 (v/assert kb (list stage_b Ada) jul)]
+          (is (seq (v/sentexes-matching kb (list stage_b Ada) jul)))
+          (is (empty? (clashes-naming kb Ada)))
+          (v/retract! kb h2)))
+      (testing "overlapping slices clash, and the report names the declaration"
+        (v/assert kb (list stage_b Ada) yr)
+        (let [rs (clashes-naming kb Ada)]
+          (is (seq rs))
+          (is (some #(some #{decl} (map :sentence (:grounds %))) rs))))
+      (testing "a timeless disjoint answers diachronicallyDisjoint"
+        (is (v/ask? kb '(diachronicallyDisjoint quantity situation) U))))))
+
+(defn- declare-member-types!
+  "Declare each type of `ts` a time-varying unary predicate under `person`, in `context`."
+  [kb ts context]
+  (doseq [t ts]
+    (v/assert kb (list 'unary_predicate t) context)
+    (v/assert kb (list 'genl t 'person) context)
+    (v/assert kb (list 'time_varying_relation t) context)))
+
+(defn- declare-member-fn!
+  "Declare `f` a binary fluent function in `context`, and assert the moments
+  `t1 < t2 < t3` as `time_point`s with the two `instantBefore` links."
+  [kb f t1 t2 t3 context]
+  (v/assert kb (list 'reifiable_function f) context)
+  (v/assert kb (list 'result f 'fluent) context)
+  (doseq [t [t1 t2 t3]] (v/assert kb (list 'time_point t) context))
+  (doseq [[a b] [[t1 t2] [t2 t3]]] (v/assert kb (list 'instantBefore a b) context)))
+
+(tu/deftest-kb a-membership-fluent-clash-reads-the-two-types-at-one-moment
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (testing "the first type holds from three, and the second joins it at four"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+        (let [vs (v/membership-fluent-violations kb MemberFn W)]
+          (is (= #{{:function MemberFn :subject Ada :instant FiveOClock
+                    :types #{stage_a stage_b} :kind :diachronic}}
+                 vs))
+          (is (= {MemberFn vs} (v/all-membership-fluent-violations kb W))))))))
+
+(tu/deftest-kb a-membership-fluent-ended-where-the-other-begins-is-no-clash
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (testing "the first type ends where the second begins, so no moment carries both"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'terminates Thaw (list MemberFn Ada stage_a) FourOClock) W)
+        (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+        (is (empty? (v/membership-fluent-violations kb MemberFn W)))
+        (is (= {} (v/all-membership-fluent-violations kb W)))))))
+
+(tu/deftest-kb the-states-of-matter-separation-is-a-membership-fluent-clash
+  (tu/with-terms [PhaseFn Portion Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (is (true? (v/disjoint? kb 'solid 'liquid W)))
+      (declare-member-fn! kb PhaseFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list PhaseFn Portion 'solid) ThreeOClock) W)
+      (testing "a portion still solid when liquid starts holds both at once"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'initiates Thaw (list PhaseFn Portion 'liquid) FourOClock) W)
+        (is (= #{{:function PhaseFn :subject Portion :instant FiveOClock
+                  :types #{'solid 'liquid} :kind :disjoint}}
+               (v/membership-fluent-violations kb PhaseFn W))))
+      (testing "ending the solid state where the liquid one begins leaves no clash"
+        (v/assert kb (list 'terminates Thaw (list PhaseFn Portion 'solid) FourOClock) W)
+        (is (empty? (v/membership-fluent-violations kb PhaseFn W)))))))
+
+(tu/deftest-kb a-membership-fluent-clash-is-the-same-in-two-arrival-orders
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell
+          expected #{{:function MemberFn :subject Ada :instant FiveOClock
+                      :types #{stage_a stage_b} :kind :diachronic}}
+          premises [(list 'happens Freeze ThreeOClock)
+                    (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock)
+                    (list 'happens Thaw FourOClock)
+                    (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock)
+                    (list 'diachronicallyDisjoint stage_a stage_b)
+                    (list 'instantBefore ThreeOClock FourOClock)
+                    (list 'instantBefore FourOClock FiveOClock)]]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'reifiable_function MemberFn) W)
+      (v/assert kb (list 'result MemberFn 'fluent) W)
+      (doseq [t [ThreeOClock FourOClock FiveOClock]] (v/assert kb (list 'time_point t) W))
+      (doseq [order [premises (reverse premises)]]
+        (let [hs (mapv #(v/assert kb % W) order)]
+          (try
+            (is (= expected (v/membership-fluent-violations kb MemberFn W)) (str order))
+            (finally (run! #(v/retract! kb %) hs))))))))
+
+(tu/deftest-kb ^:slow a-membership-fluent-clash-is-the-same-in-sampled-arrival-orders
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell
+          expected #{{:function MemberFn :subject Ada :instant FiveOClock
+                      :types #{stage_a stage_b} :kind :diachronic}}
+          decl  (list 'diachronicallyDisjoint stage_a stage_b)
+          h1    (list 'happens Freeze ThreeOClock)
+          i1    (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock)
+          h2    (list 'happens Thaw FourOClock)
+          i2    (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock)
+          b1    (list 'instantBefore ThreeOClock FourOClock)
+          b2    (list 'instantBefore FourOClock FiveOClock)
+          all   [h1 i1 h2 i2 decl b1 b2]
+          run   (fn [premises]
+                  (let [hs (mapv #(v/assert kb % W) premises)]
+                    (try (v/membership-fluent-violations kb MemberFn W)
+                         (finally (run! #(v/retract! kb %) hs)))))]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'reifiable_function MemberFn) W)
+      (v/assert kb (list 'result MemberFn 'fluent) W)
+      (doseq [t [ThreeOClock FourOClock FiveOClock]] (v/assert kb (list 'time_point t) W))
+      (let [rest-facts [h1 i1 b1 b2]
+            orders (concat (map #(concat rest-facts %)
+                                (tu/permutations [decl h2 i2]))
+                           (map #(tu/shuffled % all) (range 1 13)))]
+        (is (= 18 (count orders)) "the six orders of the core premises and the 12 shuffles")
+        (testing "6 orders of [decl h2 i2] after [h1 i1 b1 b2], and 12 seeded shuffles of all seven"
+          (doseq [order orders]
+            (is (= expected (run order)) (str order))))
+        (testing "retracting a premise leaves the violations of a KB built without it"
+          (doseq [p all]
+            (let [without (run (remove #{p} all))
+                  hs      (mapv #(v/assert kb % W) all)]
+              (try
+                (is (= expected (v/membership-fluent-violations kb MemberFn W)) (str p))
+                (v/retract! kb (v/handle-of kb p W))
+                (is (= without (v/membership-fluent-violations kb MemberFn W))
+                    (str "retracting " p))
+                (finally (run! #(v/retract! kb %) hs))))))))))
+
+(tu/deftest-kb membership-fluent-clashes-reach-kb-integrity-and-the-violations-ledger
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W  'CxWell
+          v1 {:function MemberFn :subject Ada :instant FiveOClock
+              :types #{stage_a stage_b} :kind :diachronic}]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (v/assert kb (list 'happens Thaw FourOClock) W)
+      (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+      (v/clear-violations! kb)
+      (testing "the audit files each violation once in the violations ledger"
+        (is (= #{v1} (v/membership-fluent-violations kb MemberFn W)))
+        (v/all-membership-fluent-violations kb W)
+        (let [es (filterv #(= :membership-fluent (:violation %)) (v/violations kb))
+              d  (:detail (first es))]
+          (is (= 1 (count es)))
+          (is (= W (:context (first es))))
+          (is (= v1 (select-keys d [:function :subject :instant :types :kind])))
+          (is (string? (:message d)))
+          (is (seq (:message d)))))
+      (testing "kb-integrity reports the clash under :membership-fluent and files nothing"
+        (v/clear-violations! kb)
+        (let [report (v/kb-integrity kb #{} W {:categories #{:membership-fluent}})]
+          (is (= :gap (:status report)))
+          (is (= [v1] (:membership-fluent report)))
+          (is (empty? (filter #(= :membership-fluent (:violation %)) (v/violations kb))))
+          (is (contains? (v/kb-integrity kb #{} W) :membership-fluent)
+              "and the default sweep runs the pass"))))))
+
+(tu/deftest-kb an-initially-true-membership-fluent-holds-at-every-time-point
+  (tu/with-terms [MemberFn Ada stage_a stage_b Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'initially (list MemberFn Ada stage_a)) W)
+      (v/assert kb (list 'initially (list MemberFn Ada stage_b)) W)
+      (testing "both initially-true fluents hold at every time_point"
+        (is (= #{{:function MemberFn :subject Ada :instant ThreeOClock
+                  :types #{stage_a stage_b} :kind :diachronic}
+                 {:function MemberFn :subject Ada :instant FourOClock
+                  :types #{stage_a stage_b} :kind :diachronic}
+                 {:function MemberFn :subject Ada :instant FiveOClock
+                  :types #{stage_a stage_b} :kind :diachronic}}
+               (v/membership-fluent-violations kb MemberFn W))))
+      (testing "a terminator at four leaves the clash before it and clears the moments after"
+        (v/assert kb (list 'happens Thaw FourOClock) W)
+        (v/assert kb (list 'terminates Thaw (list MemberFn Ada stage_a) FourOClock) W)
+        (is (= #{{:function MemberFn :subject Ada :instant ThreeOClock
+                  :types #{stage_a stage_b} :kind :diachronic}
+                 {:function MemberFn :subject Ada :instant FourOClock
+                  :types #{stage_a stage_b} :kind :diachronic}}
+               (v/membership-fluent-violations kb MemberFn W)))))))
+
+(tu/deftest-kb a-timeless-disjoint-pair-is-a-membership-fluent-clash
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'disjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (v/assert kb (list 'happens Thaw FourOClock) W)
+      (v/assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)
+      (is (= #{{:function MemberFn :subject Ada :instant FiveOClock
+                :types #{stage_a stage_b} :kind :disjoint}}
+             (v/membership-fluent-violations kb MemberFn W))))))
+
+(tu/deftest-kb a-membership-fluent-clash-is-not-refused-at-assert
+  (tu/with-terms [MemberFn Ada stage_a stage_b Freeze Thaw ThreeOClock FourOClock FiveOClock]
+    (let [W 'CxWell]
+      (declare-member-types! kb [stage_a stage_b] W)
+      (v/assert kb (list 'diachronicallyDisjoint stage_a stage_b) W)
+      (declare-member-fn! kb MemberFn ThreeOClock FourOClock FiveOClock W)
+      (v/assert kb (list 'happens Freeze ThreeOClock) W)
+      (v/assert kb (list 'initiates Freeze (list MemberFn Ada stage_a) ThreeOClock) W)
+      (v/assert kb (list 'happens Thaw FourOClock) W)
+      (let [h (v/try-assert kb (list 'initiates Thaw (list MemberFn Ada stage_b) FourOClock) W)]
+        (is (integer? h))
+        (is (v/believed? kb h))
+        (is (seq (v/membership-fluent-violations kb MemberFn W)))))))
+
 (tu/deftest-kb a-rigid-but-non-eternal-fact-in-one-year-slice-is-unknown-in-an-unrelated-year
   ;; The contrast: person carries (time_invariant_relation person) in organism.txt but no
   ;; eternal_predicate mark — core.txt says a rigid type need not be eternal. 1800 is a
@@ -724,7 +968,7 @@
         (v/assert kb (list 'endDate E '(MonthFn 2000 12)) U M)
         (is (= {:p1 :true :p2 :true :gap :unknown} (read)))))))
 
-(tu/deftest-kb an-intermittent-existence-places-one-membership-per-unbroken-piece
+(tu/deftest-kb an-intermittent-existence-bounds-the-read-in-each-unbroken-piece
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn P1 P2 Exists]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -734,23 +978,23 @@
                          :p2 (verdict kb (list 'human k) (slice U P2))
                          :gap (verdict kb (list 'human k) (slice U gap-moment))})
           exists #(v/assert kb (list 'timeOf E Exists) U M)]
-      (testing "the application arriving before the existence still places a membership in each piece"
+      (testing "the application arriving before the existence still reads true in each piece and unknown in the gap"
         (v/assert kb (list 'person E) U M)
         (v/assert kb (list 'result FirstbornChildFn 'human) U M)
         (two-piece-existence! kb P1 P2 Exists)
         (exists)
         (is (= {:p1 :true :p2 :true :gap :unknown} (read)))
-        (is (= 2 (count (distinct (map :context
+        (is (= 1 (count (distinct (map :context
                                        (v/sentexes-matching kb (list 'human k) '?ctx)))))))
       (testing "retracting the timeOf leaves the monad placement the KB without it gives"
         (v/retract! kb (v/handle-of kb (list 'timeOf E Exists) U))
         (is (= {:p1 :true :p2 :true :gap :true} (read))))
-      (testing "retracting a piece's partOf leaves one membership"
+      (testing "retracting a piece's partOf bounds the read to the piece that remains"
         (exists)
         (v/retract! kb (v/handle-of kb (list 'partOf P2 Exists) U))
         (is (= {:p1 :true :p2 :unknown :gap :unknown} (read)))))))
 
-(tu/deftest-kb ^:slow an-intermittent-existence-places-the-same-memberships-in-every-arrival-order
+(tu/deftest-kb ^:slow an-intermittent-existence-bounds-every-arrival-order-the-same
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn P1 P2 Exists]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -797,7 +1041,7 @@
   Answers `{:orders #{read …} :retracted {key [never retracted]}}`: the distinct `(read)`
   answers over the orders, and per premise the answer of the KB that never stated it
   beside the answer after its retraction.  Each run starts from a KB holding none of them
-  and no map of `k`'s expression `E`."
+  and no map of `k`'s expression `E`; a nil `k` clears no map."
   [kb premises k E read]
   (let [ks       (vec (keys premises))
         asserted (atom [])
@@ -805,7 +1049,7 @@
                    (doseq [h (reverse (flatten @asserted))]
                      (when (integer? h) (try (v/retract! kb h) (catch Throwable _))))
                    (reset! asserted [])
-                   (when-let [h (v/handle-of kb (list 'natFormula k E) U)]
+                   (when-let [h (and k (v/handle-of kb (list 'natFormula k E) U))]
                      (try (v/retract! kb h) (catch Throwable _))))
         state!   (fn [order] (clear!) (reset! asserted (mapv #((premises %)) order)))
         answer   (fn [order] (state! order) (let [a (read)] (clear!) a))]
@@ -821,6 +1065,69 @@
   "The contexts holding a believed `(type k)`."
   [kb type k]
   (set (map :context (v/sentexes-matching kb (list type k) '?ctx))))
+
+(tu/deftest-kb a-result-type-of-a-non-reifiable-application-reads-the-values-existence
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (let [E    (list FirstbornChildFn Albert)
+          read (fn [] {:monad    {:1890 (verdict kb (list 'human E) (slice '(DatetimeFn "1890")))
+                                  :1903 (verdict kb (list 'human E) (slice '(DatetimeFn "1903")))}
+                       :universe {:1890 (verdict kb (list 'human E) (slice U '(DatetimeFn "1890")))
+                                  :1903 (verdict kb (list 'human E) (slice U '(DatetimeFn "1903")))}})
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(do (v/assert kb (list 'unary_function FirstbornChildFn) U M)
+                           (v/assert kb (list 'arg FirstbornChildFn 1 'human) U M)
+                           (v/assert kb (list 'result FirstbornChildFn 'human) U M))
+               :bound #(v/assert kb (list 'birthDate E '(MonthFn 1902 1)) U M)
+               :app   #(v/assert kb (list 'person E) U M)}
+           nil E read)]
+      (testing "the written application reads unknown before the bound and true after in both monads"
+        (is (= #{{:monad    {:1890 :unknown :1903 :true}
+                  :universe {:1890 :unknown :1903 :true}}}
+               orders)))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted]
+          (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb the-issue-minimal-case-reads-unknown-before-the-birth-and-true-after
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'unary_function FirstbornChildFn) U)
+    (v/assert kb (list 'arg FirstbornChildFn 1 'human) U)
+    (v/assert kb (list 'result FirstbornChildFn 'human) U)
+    (let [E (list FirstbornChildFn Albert)]
+      (v/assert kb (list 'birthDate E '(MonthFn 1902 1)) U)
+      (testing "the issue's minimal case reads unknown before the birth and true after"
+        (is (= :unknown (verdict kb (list 'human E) (slice '(DatetimeFn "1890")))))
+        (is (= :true (verdict kb (list 'human E) (slice '(DatetimeFn "1903")))))))))
+
+(tu/deftest-kb a-bound-in-a-deployment-context-filters-the-result-type-prover-for-a-reader-that-sees-it
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxTra CxDesk CxForge q]
+    (doseq [c [CxTra CxDesk CxForge]] (v/assert kb (list 'context c) U))
+    (v/assert kb (list 'genlCx CxDesk CxTra) U M)
+    (v/assert kb (list 'genlCx CxForge CxTra) U M)
+    (v/assert kb (list 'unary_function FirstbornChildFn) U M)
+    (v/assert kb (list 'arg FirstbornChildFn 1 'human) U M)
+    (v/assert kb (list 'result FirstbornChildFn 'human) CxTra M)
+    (let [E (list FirstbornChildFn Albert)]
+      (v/assert kb (list 'startDate E '(MonthFn 2024 1)) CxDesk M)
+      (testing "a reader that sees the deployment bound hides the type before the start and keeps it after"
+        (is (= :unknown (verdict kb (list 'human E) (slice CxDesk '(MonthFn 2023 6)))))
+        (is (= :true (verdict kb (list 'human E) (slice CxDesk '(MonthFn 2024 6))))))
+      (testing "a sibling reader that does not see the bound keeps the type before the start"
+        (is (= :true (verdict kb (list 'human E) (slice CxForge '(MonthFn 2023 6))))))
+      (testing "a result type declared eternal is not bounded by existence"
+        (v/assert kb (list 'unary_predicate q) U M)
+        (v/assert kb (list 'time_invariant_relation q) U M)
+        (v/assert kb (list 'disjoint q 'sempiternal) U M)
+        (v/assert kb (list 'eternal_predicate q) U M)
+        (v/assert kb (list 'result FirstbornChildFn q) CxTra M)
+        (is (= :true (verdict kb (list q E) (slice CxDesk '(MonthFn 2023 6))))))
+      (testing "a result on a non-reifiable function with no bound answers its type"
+        (is (= :true (verdict kb (list 'time_interval (list 'DatetimeFn "2020"))
+                              (slice CxDesk '(MonthFn 2023 6)))))))))
 
 (tu/deftest-kb a-result-membership-is-placed-the-same-whichever-context-writes-the-application-first
   (tu/with-terms [Albert FirstbornChildFn CxA CxB]
@@ -863,7 +1170,7 @@
       (testing "retracting a premise leaves the answers the KB that never stated it gives"
         (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
 
-(tu/deftest-kb a-mention-in-a-slice-places-the-membership-the-mint-could-not-place
+(tu/deftest-kb a-mention-in-a-slice-places-the-membership-in-each-piece-of-the-context-time
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 P3 ExistsA ExistsB]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -891,7 +1198,7 @@
                            :p3     (verdict kb (list 'human k) (slice CxStory P3))
                            :stored (set (map :context
                                              (v/sentexes-matching kb (list 'human k) '?ctx)))})]
-      (testing "both orders place one membership, at the meet of the two intermittent times"
+      (testing "both orders place one membership per piece of the context's intermittent time"
         (let [time-first (do (a! (list 'timeOf E ExistsB) U)
                              (a! (list 'person E) CxStory)
                              (let [r (read)] (clear!) r))
@@ -899,7 +1206,7 @@
                              (a! (list 'timeOf E ExistsB) U)
                              (let [r (read)] (clear!) r))]
           (is (= {:p1 :true :p2 :unknown :p3 :unknown} (dissoc time-first :stored)))
-          (is (= 1 (count (:stored time-first))))
+          (is (= 2 (count (:stored time-first))))
           (is (= time-first fact-first))))
       (testing "retracting the declaration removes the membership"
         (a! (list 'timeOf E ExistsB) U)
@@ -915,7 +1222,7 @@
         (is (= :true (:p1 (read))))
         (clear!)))))
 
-(tu/deftest-kb a-value-existing-outside-the-context-time-has-no-membership-there
+(tu/deftest-kb a-value-existing-outside-the-context-time-reads-unknown-there
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn CxStory]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -930,14 +1237,14 @@
            k E #(hash-map :2000 (verdict kb (list 'human k) (slice CxStory '(DatetimeFn "2000-06")))
                           :2001 (verdict kb (list 'human k) (slice CxStory '(DatetimeFn "2001-06")))
                           :stored (count (stored-contexts kb 'human k))))]
-      (testing "the time is stored in every order and places no membership"
-        (is (= #{{:2000 :unknown :2001 :unknown :stored 0}} orders)))
+      (testing "the time is stored in every order, the membership stays in the context's time slice, and the read answers unknown where the value's existence misses"
+        (is (= #{{:2000 :unknown :2001 :unknown :stored 1}} orders)))
       (testing "retracting the time places the membership the KB without it holds"
         (is (= {:2000 :true :2001 :unknown :stored 1} (second (:time retracted)))))
       (testing "retracting a premise leaves the answers the KB that never stated it gives"
         (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
 
-(tu/deftest-kb a-value-existing-in-a-named-time-disjoint-from-the-context-time-mints-no-slice
+(tu/deftest-kb a-value-existing-in-a-named-time-disjoint-from-the-context-time-reads-unknown
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 Never]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -948,8 +1255,8 @@
           k (nat/constant-for nat-read/nat-namespace E)]
       (v/assert kb (list 'person E) CxStory M)
       (v/assert kb (list 'timeOf E P2) U M)
-      (testing "the point order shows the two times disjoint, so no membership is placed"
-        (is (= #{} (stored-contexts kb 'human k)))
+      (testing "the membership is placed in the context's time slice and the disjoint existence hides it there"
+        (is (= 1 (count (stored-contexts kb 'human k))))
         (is (= :unknown (verdict kb (list 'human k) (slice CxStory P1)))))
       (testing "and no slice at their intersection is minted"
         (is (nil? (nat/existing-context kb (list 'CxTimeFn CxStory (list 'TimeIntersectionFn P1 P2)))))))))
@@ -971,7 +1278,7 @@
       (testing "retracting a premise leaves the answers the KB that never stated it gives"
         (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
 
-(tu/deftest-kb a-stated-bound-of-a-piece-re-places-the-result-membership
+(tu/deftest-kb a-stated-bound-of-a-piece-bounds-the-result-membership-in-every-order
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 Exists]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -994,12 +1301,12 @@
            k E #(hash-map :p1 (verdict kb (list 'human k) (slice CxStory P1))
                           :p2 (verdict kb (list 'human k) (slice CxStory P2))
                           :gap (verdict kb (list 'human k) (slice CxStory gap-moment))))]
-      (testing "the pieces' bounds arriving after the application still place one membership per piece"
+      (testing "the pieces' bounds arriving after the application still bound the read in each piece"
         (is (= #{{:p1 :true :p2 :true :gap :unknown}} orders)))
       (testing "retracting a premise leaves the answers the KB that never stated it gives"
         (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
 
-(tu/deftest-kb a-genlcx-edge-re-places-the-result-membership
+(tu/deftest-kb a-genlcx-edge-bounds-the-result-membership-for-the-declaring-context
   (tu/with-terms [Albert FirstbornChildFn CxA CxParent]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
     (let [E (list FirstbornChildFn Albert)
@@ -1012,14 +1319,14 @@
                :edge  #(v/assert kb (list 'genlCx CxA CxParent) U M)}
            k E #(hash-map :1890 (verdict kb (list 'human k) (slice CxA '(DatetimeFn "1890")))
                           :1903 (verdict kb (list 'human k) (slice CxA '(DatetimeFn "1903")))))]
-      (testing "the bound the edge makes visible to the declaring context places the membership in every order"
+      (testing "the bound the edge makes visible to the declaring context bounds the membership in every order"
         (is (= #{{:1890 :unknown :1903 :true}} orders)))
-      (testing "retracting the edge leaves the unbounded placement"
+      (testing "retracting the edge leaves the unbounded read"
         (is (= {:1890 :true :1903 :true} (second (:edge retracted)))))
       (testing "retracting a premise leaves the answers the KB that never stated it gives"
         (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
 
-(tu/deftest-kb the-placement-and-the-existence-check-read-a-bound-from-the-context-they-hold-in
+(tu/deftest-kb the-existence-check-reads-a-bound-from-the-context-it-holds-in
   (declare-cxtimefn! kb)
   (tu/with-terms [Albert Ann FirstbornChildFn CxBio CxOther]
     (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
@@ -1156,16 +1463,19 @@
     (v/assert kb (list 'cxTimeOf CxStory ExistsA) U M)
     (v/assert kb (list 'result FirstbornChildFn 'human) CxStory M)
     (let [E (list FirstbornChildFn Albert)
-          k (nat/constant-for nat-read/nat-namespace E)]
+          k (nat/constant-for nat-read/nat-namespace E)
+          stored #(stored-contexts kb 'human k)]
       (v/assert kb (list 'person E) CxStory M)
       (is (= 2 (count (v/sentexes-matching kb (list 'human k) '?ctx))))
-      (testing "a disjoint existence is stored and the membership is placed nowhere"
-        (v/assert kb (list 'timeOf E ExistsB) U M)
-        (is (true? (v/ask? kb (list 'timeOf k ExistsB) U)))
-        (is (empty? (v/sentexes-matching kb (list 'human k) '?ctx)))
-        (is (= :unknown (verdict kb (list 'human k) (slice CxStory P1))))))))
+      (testing "a disjoint existence is stored and the membership stays in the context's time slices, unknown at the slice its existence misses"
+        (let [before (stored)]
+          (v/assert kb (list 'timeOf E ExistsB) U M)
+          (is (true? (v/ask? kb (list 'timeOf k ExistsB) U)))
+          (is (= before (stored)))
+          (is (= 2 (count (v/sentexes-matching kb (list 'human k) '?ctx))))
+          (is (= :unknown (verdict kb (list 'human k) (slice CxStory P1)))))))))
 
-(tu/deftest-kb a-write-that-would-place-an-empty-meet-keeps-the-piece-that-still-holds
+(tu/deftest-kb a-bound-stated-in-a-bounded-context-hides-the-piece-it-does-not-cover
   (declare-cxtimefn! kb)
   (doseq [order [:time-first :fact-first]]
     (tu/with-terms [Albert FirstbornChildFn CxStory P1 P2 P3 ExistsA ExistsB]
@@ -1207,6 +1517,88 @@
           (is (true? (v/ask? kb (list 'human k) (slice CxStory '(YearFn 2000)))))
           (is (true? (v/ask? kb (list 'human k) (slice CxOther '(MonthFn 2000 6)))))
           (is (= 2 (count (v/sentexes-matching kb (list 'human k) '?ctx)))))))))
+
+(tu/deftest-kb the-default-monad-slice-reads-the-same-as-a-cxuniverse-slice
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn]
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          read (fn [] {:universe (result-membership-verdicts kb 'human k)
+                       :monad {:1890 (verdict kb (list 'human k) (slice '(DatetimeFn "1890")))
+                               :1903 (verdict kb (list 'human k) (slice '(DatetimeFn "1903")))}})
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(v/assert kb (list 'result FirstbornChildFn 'human) U M)
+               :bound #(v/assert kb (list 'startDate E '(MonthFn 1902 1)) U M)
+               :app   #(v/assert kb (list 'person E) U M)}
+           k E read)]
+      (testing "every arrival order answers the same in a slice of CxMonad and of CxUniverse"
+        (is (= #{{:universe {:1890 :unknown :1903 :true}
+                  :monad {:1890 :unknown :1903 :true}}} orders)))
+      (testing "retracting a premise leaves the same answers in both monads"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-bound-stated-in-a-deployment-context-bounds-the-membership-for-a-reader-that-sees-it
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxTra CxDesk CxForge]
+    (doseq [c [CxTra CxDesk CxForge]] (v/assert kb (list 'context c) U))
+    (v/assert kb (list 'genlCx CxDesk CxTra) U M)
+    (v/assert kb (list 'genlCx CxForge CxTra) U M)
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)
+          read (fn [] {:desk-2023 (verdict kb (list 'human k) (slice CxDesk '(MonthFn 2023 6)))
+                       :desk-2024 (verdict kb (list 'human k) (slice CxDesk '(MonthFn 2024 6)))
+                       :forge-2023 (verdict kb (list 'human k) (slice CxForge '(MonthFn 2023 6)))
+                       :stored (stored-contexts kb 'human k)})
+          {:keys [orders retracted]}
+          (every-order-and-retraction
+           kb {:decl  #(v/assert kb (list 'result FirstbornChildFn 'human) CxTra M)
+               :bound #(v/assert kb (list 'startDate E '(MonthFn 2024 1)) CxDesk M)
+               :app   #(v/assert kb (list 'person E) CxDesk M)}
+           k E read)]
+      (testing "the bound in CxDesk hides the membership from a reader that sees CxDesk and not from the sibling reader in CxForge"
+        (is (= #{{:desk-2023 :unknown :desk-2024 :true :forge-2023 :true :stored #{CxTra}}} orders)))
+      (testing "retracting the bound changes the read with no stored row moving"
+        (is (= {:desk-2023 :true :desk-2024 :true :forge-2023 :true :stored #{CxTra}}
+               (second (:bound retracted)))))
+      (testing "retracting a premise leaves the answers the KB that never stated it gives"
+        (doseq [[kk [never after]] retracted] (is (= never after) (str kk " retracted")))))))
+
+(tu/deftest-kb a-monotonic-membership-is-filtered-at-the-read
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Ann CxStory]
+    (v/assert kb (list 'context CxStory) U)
+    (v/assert kb (list 'startDate Ann '(MonthFn 1902 1)) U M)
+    (let [h (v/assert kb (list 'human Ann) CxStory M)]
+      (testing "a monotonic membership reads unknown in a slice before the value exists and true in one after"
+        (is (= :unknown (verdict kb (list 'human Ann) (slice CxStory '(DatetimeFn "1890")))))
+        (is (= :true (verdict kb (list 'human Ann) (slice CxStory '(DatetimeFn "1903"))))))
+      (testing "the fact stays believed with no defeat or clash"
+        (is (true? (v/believed? kb h)))
+        (is (not-any? #(contains? (:nogood %) h) (concat (v/conflicts kb) (v/contradictions kb))))))))
+
+(tu/deftest-kb an-eternal-result-type-is-not-bounded-by-existence
+  (declare-cxtimefn! kb)
+  (tu/with-terms [Albert FirstbornChildFn CxTra CxDesk q]
+    (doseq [c [CxTra CxDesk]] (v/assert kb (list 'context c) U))
+    (v/assert kb (list 'genlCx CxDesk CxTra) U M)
+    (v/assert kb (list 'reifiable_function FirstbornChildFn) U M)
+    (v/assert kb (list 'unary_predicate q) U M)
+    (v/assert kb (list 'time_invariant_relation q) U M)
+    (v/assert kb (list 'disjoint q 'sempiternal) U M)
+    (v/assert kb (list 'eternal_predicate q) U M)
+    (v/assert kb (list 'result FirstbornChildFn q) CxTra M)
+    (let [E (list FirstbornChildFn Albert)
+          k (nat/constant-for nat-read/nat-namespace E)]
+      (v/assert kb (list 'startDate E '(MonthFn 2024 1)) CxDesk M)
+      (v/assert kb (list 'person E) CxDesk M)
+      (testing "the membership of an eternal result type reads true in a slice before the value's start"
+        (is (= :true (verdict kb (list q k) (slice CxDesk '(MonthFn 2023 6)))))
+        (is (= :true (verdict kb (list q k) (slice CxTra '(MonthFn 2023 6))))))
+      (testing "the membership is stored in the declaring context's monad"
+        (is (= #{CxTra} (stored-contexts kb q k)))))))
 
 (defn- named-year-2000!
   "Make `t` a named time interval covering the year 2000, its bounds stated as instants."

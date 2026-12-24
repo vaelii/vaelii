@@ -2278,29 +2278,12 @@
 ;; one merge, beside `derive-functional-equalities`, `equate-existing` and
 ;; `equate-under-edge`.
 ;;
-;; Not a free permutation of all four.  `one-outcome!` over the 24 orderings reds on the six
-;; where the filler in the wider context (`CxFuUp`) is asserted last, after the mark, the
-;; other filler and the edge.  That gap is in the fact-arrives trigger: `core.clj`'s
-;; `derive-functional-equalities` call scopes the clash search to the arriving fact's own
-;; context, never to a reader below it that sees that context through a standing `genlCx`
-;; edge.  These rows keep the edge last, with the mark and both fillers free before it
-;; (issue #43); the six unaffected orderings are green.
-(defn- one-outcome-edge-last!
-  "`one-outcome!`'s reading, restricted to the orderings that put `edge-op` **last**
-  after every permutation of `free-ops` — the shape `one-outcome!` cannot express, since
-  its chains interleave freely rather than fixing one op at the tail of every walk.
-  Built from the namespace's own `permutations` and `outcome-census` rather than a new
-  helper of its own, since one caller does not earn a third combinator beside
-  `one-outcome!` / `one-outcome-under!`."
-  [label free-ops edge-op observe]
-  (let [trials (mapv #(conj (vec %) edge-op) (permutations free-ops))
-        census (outcome-census trials observe)]
-    (is (= 1 (count census))
-        (str label ": " (count census) " distinct outcomes across " (count trials)
-             " orderings with the edge last —" (census-report census)))
-    (key (first (sort-by (comp :at val) census)))))
+;; All four arrival orders merge.  When the filler in the wider context (`CxFuUp`) arrives
+;; last, `special/derive-functional-equalities` sweeps every reader at or below that
+;; context (`special/merge-readers`), so the reader below the edge (`CxFuLow`) sees both
+;; fillers and derives the equality there.
 
-(deftest a-functional-mark-derives-when-a-context-edge-arrives-last
+(deftest a-functional-mark-derives-across-a-context-edge-in-every-order
   (let [mark    #(v/assert % '(functional fuP) 'CxFuUp)
         fact-up #(v/assert % '(fuP FuTom FuV1) 'CxFuUp {:strength :monotonic})
         fact-lo #(v/assert % '(fuP FuTom FuV2) 'CxFuLow {:strength :monotonic})
@@ -2309,21 +2292,17 @@
                   {:merged (boolean (v/same-class? kb 'FuV1 'FuV2 'CxFuLow))
                    :equals (some? (v/handle-of kb '(equals FuV1 FuV2) 'CxFuLow))})]
     (is (= {:merged true :equals true}
-           (one-outcome-edge-last! "functional mark, context edge arriving last"
-                                   [mark fact-up fact-lo] edge observe))
-        "whichever order the mark and the two fillers arrived in, the reader below
-         derives the equality once the edge that joins it to both lands — matching what
-         `equate-existing` and `equate-under-edge` already guarantee for their own
-         arrival orders"))
+           (one-outcome! "functional mark, context edge in every order"
+                         [mark fact-up fact-lo edge] observe))
+        "every order of the mark, the two fillers and the edge derives the equality at
+         the reader below the edge, including the six where the wider-context filler
+         arrives last"))
   (tu/clear-kb! (tu/test-kb)))
 
-(deftest an-antisymmetric-mark-derives-when-a-context-edge-arrives-last
+(deftest an-antisymmetric-mark-derives-across-a-context-edge-in-every-order
   ;; The antisymmetric twin, over a converse pair instead of two fillers of one argument
   ;; — `relation_properties_test/an-antisymmetric-converse-derives-an-equality` is the
-  ;; same clash in one context; this is that clash split across the widened ancestor set.  Same
-  ;; scoping as the functional test above and for the identical reason: the converse in
-  ;; the wider context (`CxAuUp`) arriving dead last hits the same pre-existing
-  ;; fact-arrival gap, unrelated to this arm's own trigger.
+  ;; same clash in one context; this is that clash split across the widened ancestor set.
   (let [mark     #(v/assert % '(anti_symmetric auP) 'CxAuUp)
         conv-up  #(v/assert % '(auP AuAlice AuBob) 'CxAuUp {:strength :monotonic})
         conv-low #(v/assert % '(auP AuBob AuAlice) 'CxAuLow {:strength :monotonic})
@@ -2332,26 +2311,21 @@
                    {:merged (boolean (v/same-class? kb 'AuAlice 'AuBob 'CxAuLow))
                     :equals (some? (v/handle-of kb '(equals AuAlice AuBob) 'CxAuLow))})]
     (is (= {:merged true :equals true}
-           (one-outcome-edge-last! "antisymmetric mark, context edge arriving last"
-                                   [mark conv-up conv-low] edge observe))
-        "the converse forces the merge from the reader below once the edge that joins it
-         to both lands, however the mark and the two directions arrived"))
+           (one-outcome! "antisymmetric mark, context edge in every order"
+                         [mark conv-up conv-low edge] observe))
+        "every order of the mark, the two converse directions and the edge derives the
+         equality at the reader below the edge, including the six where the
+         wider-context converse arrives last"))
   (tu/clear-kb! (tu/test-kb)))
 
 (deftest a-functional-mark-merges-across-a-context-edge-regardless-of-unrelated-kb-noise
-  ;; b3bfb23b (#43 follow-up): `special/equate-under-context-edge`'s candidate walk
-  ;; once read every stored fact under *any* functional/functionalInArg-marked
-  ;; predicate anywhere in the KB, capped only by `*exposure-instance-budget*` with no
-  ;; relationship to the arriving edge's own contexts.  Past a KB-wide size threshold
-  ;; that made the cut depend on handle-assignment order: the same three facts and two
-  ;; edges, asserted in a different order, merged in one ordering and not another --
-  ;; an outright order-independence violation, not only a completeness gap.  The fix
-  ;; (`tax/context-move`'s `:seen`) scopes the walk to what the edge itself connects, so
-  ;; an unrelated marked predicate's own noise -- however much of it, and whichever
-  ;; side of the merge's own ops it lands on -- must never change whether this merge
-  ;; completes.  The budget is bound well below the noise's size so an unscoped walk
-  ;; would have spent it entirely on the noise before ever reaching this scenario's own
-  ;; three facts.
+  ;; `special/equate-under-context-edge` reads its candidates from what the arriving
+  ;; `genlCx` move connects (`move-merge-candidates`), capped at
+  ;; `tax/*exposure-instance-budget*`.  An unrelated marked predicate's facts must not
+  ;; enter that candidate set, however many there are and whenever they arrive.  The
+  ;; budget is bound below the noise's size, so an unscoped walk would spend it on the
+  ;; noise before reaching this scenario's own facts.  The sweep walks `ordering-sample`
+  ;; of the 120 orderings; the given order puts the noise ahead of the edge.
   (let [mark    #(v/assert % '(functional nzP) 'CxNzUp)
         fact-up #(v/assert % '(nzP NzTom NzV1) 'CxNzUp {:strength :monotonic})
         fact-lo #(v/assert % '(nzP NzTom NzV2) 'CxNzLow {:strength :monotonic})
@@ -2365,8 +2339,8 @@
                    :equals (some? (v/handle-of kb '(equals NzV1 NzV2) 'CxNzLow))})]
     (binding [tax/*exposure-instance-budget* 4]
       (is (= {:merged true :equals true}
-             (one-outcome-edge-last! "functional mark, context edge last, KB-wide noise"
-                                     [mark fact-up fact-lo noise] edge observe))
+             (one-outcome! "functional mark, context edge, KB-wide noise"
+                           [mark fact-up fact-lo noise edge] observe ordering-sample))
           "an unrelated marked predicate's own noise must not change whether -- or in
            which orderings -- the edge-triggered merge completes")))
   (tu/clear-kb! (tu/test-kb)))

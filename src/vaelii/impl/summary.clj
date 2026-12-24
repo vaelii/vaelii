@@ -11,6 +11,7 @@
   rebuilds it.  See docs/overlay.md, \"A base changed below its end\", and docs/indexing.md."
   (:require [vaelii.impl.capabilities :as cap]
             [vaelii.impl.io.fingerprint :as fp]
+            [vaelii.impl.overlay.follow :as follow]
             [vaelii.impl.protocols :as p]))
 
 (def block-size
@@ -165,6 +166,9 @@
     (try
       (when old (fold-record! family :sentex h old -1))
       (fold-record! family :sentex h (assoc s :id h) 1)
+      (if old
+        (follow/note-store-removed! inner [:sx+ h] h old)
+        (follow/note-store! inner [:sx+ h]))
       h
       (catch Throwable t
         (rollback! t (cond
@@ -184,6 +188,9 @@
     (try
       (when old (fold-record! family :justification h old -1))
       (fold-record! family :justification h (assoc j :id h) 1)
+      (if old
+        (follow/note-store-removed! inner [:jd+ h] h old)
+        (follow/note-store! inner [:jd+ h]))
       h
       (catch Throwable t
         (rollback! t (cond
@@ -197,24 +204,31 @@
   [inner family id]
   (let [old (when (stored-before? family (long id)) (p/get-sentex inner id))]
     (when old (fold-record! family :sentex id old -1))
-    (p/delete-sentex! inner id)))
+    (p/delete-sentex! inner id)
+    (if old
+      (follow/note-store-removed! inner [:sx- id] id old)
+      (follow/note-store! inner [:sx- id]))))
 
 #_{:clj-kondo/ignore [:unused-private-var]}
 (defn- delete-justification*
   [inner family id]
   (let [old (when (stored-before? family (long id)) (p/get-justification inner id))]
     (when old (fold-record! family :justification id old -1))
-    (p/delete-justification! inner id)))
+    (p/delete-justification! inner id)
+    (if old
+      (follow/note-store-removed! inner [:jd- id] id old)
+      (follow/note-store! inner [:jd- id]))))
 
 #_{:clj-kondo/ignore [:unused-private-var]}
 (defn- noting-sink
   "`sink`, folding each record it takes into `family` once its handle is known."
-  [sink family kind]
+  [inner sink family kind]
   (reify
     p/RecordSink
     (write-record! [_ rec]
       (let [h (p/write-record! sink rec)]
         (fold-record! family kind h (assoc rec :id h) 1)
+        (follow/note-store! inner (if (= kind :sentex) [:sx+ h] [:jd+ h]))
         h))
     java.io.Closeable
     (close [_] (.close ^java.io.Closeable sink))))
@@ -222,20 +236,28 @@
 #_{:clj-kondo/ignore [:unused-private-var]}
 (defn- delete-sentexes*
   [inner family ids]
-  (doseq [id ids
-          :let [old (when (stored-before? family (long id)) (p/get-sentex inner id))]
-          :when old]
-    (fold-record! family :sentex id old -1))
-  (cap/delete-sentexes inner ids))
+  (let [olds (into {} (keep (fn [id]
+                              (when-let [old (when (stored-before? family (long id))
+                                               (p/get-sentex inner id))]
+                                (fold-record! family :sentex id old -1)
+                                [id old])))
+                   ids)]
+    (cap/delete-sentexes inner ids)
+    (follow/note-store-removals! inner (mapv (fn [id] [[:sx- id] id (get olds id)]) ids))))
 
 #_{:clj-kondo/ignore [:unused-private-var]}
 (defn- delete-justifications*
   [inner family ids]
-  (doseq [id ids
-          :let [old (when (stored-before? family (long id)) (p/get-justification inner id))]
-          :when old]
-    (fold-record! family :justification id old -1))
-  (cap/delete-justifications inner ids))
+  (let [olds (into {} (keep (fn [id]
+                              (when-let [old (when (stored-before? family (long id))
+                                               (p/get-justification inner id))]
+                                (fold-record! family :justification id old -1)
+                                [id old])))
+                   ids)]
+    (cap/delete-justifications inner ids)
+    (if (seq olds)
+      (follow/note-store-removals! inner (mapv (fn [id] [[:jd- id] id (get olds id)]) ids))
+      (follow/note-store-all! inner (mapv (fn [id] [:jd- id]) ids)))))
 
 (def ^:private record-methods
   "The `RecordStore` methods the wrapper forwards; the four record writes fold the record's
@@ -254,9 +276,9 @@
     (delete-justification! [_ id] (delete-justification* inner family id))
     (put-provenance [_ id prov] (p/put-provenance inner id prov))
     (delete-provenance! [_ id] (p/delete-provenance! inner id))
-    (mark-premise [_ id strength] (p/mark-premise inner id strength))
-    (unmark-premise! [_ id] (p/unmark-premise! inner id))
-    (clear-records! [_] (p/clear-records! inner))])
+    (mark-premise [_ id strength] (p/mark-premise inner id strength) (follow/note-store! inner [:prem id]) nil)
+    (unmark-premise! [_ id] (p/unmark-premise! inner id) (follow/note-store! inner [:prem id]) nil)
+    (clear-records! [_] (p/clear-records! inner) (follow/note-store! inner [:clear]) nil)])
 
 (def ^:private capability-methods
   "The optional capabilities the wrapper answers for any inner store: the `cap/` helpers
@@ -285,11 +307,12 @@
                                          :axis :records :kind rkind :option :fork-dirs}))))
     p/BulkLoading
     (open-sentex-sink [_ opts]
-                      (noting-sink (cap/sentex-sink inner opts) family :sentex))
+                      (noting-sink inner (cap/sentex-sink inner opts) family :sentex))
     (open-justification-sink [_ opts]
-                             (noting-sink (cap/justification-sink inner opts) family :justification))
+                             (noting-sink inner (cap/justification-sink inner opts) family :justification))
     p/BulkAnnotating
-    (mark-premise-batch [_ id->strength] (cap/mark-premises inner id->strength) nil)
+    (mark-premise-batch [_ id->strength] (cap/mark-premises inner id->strength)
+                        (follow/note-store-all! inner (mapv (fn [[id _]] [:prem id]) id->strength)) nil)
     (put-provenance-batch [_ entries] (cap/put-all-provenance inner entries) nil)
     p/BulkDeleting
     (delete-sentex-batch [_ ids] (delete-sentexes* inner family ids) nil)

@@ -1,8 +1,8 @@
 # Consequence preview
 
 - **Covers:** what a batch of adds and removes would do to belief, computed then
-  rolled back at the same handles; the same diff after a batch lands
-  (`edit-with-consequences!`).
+  rolled back at the same handles; a caller's read with the batch in force (`:read`);
+  the same diff after a batch lands (`edit-with-consequences!`).
 - **Not here:** how belief itself is computed and revised on a real write →
   [nmtms.md](nmtms.md); whether a batch would be admitted at all →
   [api.md](api.md); the same diff delivered after every settle → [feed.md](feed.md).
@@ -22,7 +22,8 @@
 ;;     :bounded?         bool
 ;;     :rollback-truncated bool
 ;;     :owed-releases    n
-;;     :release-path     :deferred | :swept}
+;;     :release-path     :deferred | :swept
+;;     :read             v}            ; the :read function's value, when :read is given
 ```
 
 `check` ([api.md](api.md), "Validating without writing") answers whether a batch would
@@ -71,6 +72,11 @@ the drop ([inference.md](inference.md)), and the covered justification and any s
 alone supports stay at their handles. The drop keeps its conclusion believed, so the answer
 reports no removal for the covered justification
 (`preview_test/a-preview-whose-settle-makes-a-tagged-rule-s-drop-leaves-the-kb-byte-identical`).
+A preserving witness's drop is off as well (`chain/*drop-preserving-witnesses?*`): the
+covered firing and any conclusion it alone supports stay at their handles, in the batch
+and in the rollback. That drop can change belief, because the justification that named a
+covered claim is dropped and its conclusion goes OUT. A preview can therefore omit a
+removal the apply makes.
 The placement sync's drop of a placement its routes no longer give is off as well
 (`chain/*drop-stale-placements?*`). A placement whose supporter the batch suspends stays
 stored and goes OUT. The rollback's settle keeps it at its handle or drops it.
@@ -78,7 +84,9 @@ stored and goes OUT. The rollback's settle keeps it at its handle or drops it.
 The **rollback** settles with the sweep back on. That settle collects a conclusion the
 preview's own removals brought into being: removing a blocker releases an exception,
 `rechain-exception-rules` derives the conclusion at a fresh handle, and restoring the
-premise blocks it again, so the sweep takes it.
+premise blocks it again, so the sweep takes it. The rollback makes no preserving-witness
+drop (`chain/*drop-preserving-witnesses?*` is false): a covered firing the batch found stays
+at its handle.
 
 ## The answer
 
@@ -157,6 +165,35 @@ silent about that clash, and this key is where it shows.
 [storage.md](storage.md#and-until-it-is-rebuilt-the-kb-does-not-accept-writes) states why
 a dry run must refuse with it.
 
+## Reading inside the preview
+
+`{:read f}` calls `f` as `(f kb contexts)` after the settle and before the rollback,
+while the batch is in force:
+
+```clojure
+(preview kb batch {:read (fn [kb contexts] (mapv #(kb-integrity kb candidates %) contexts))})
+;; => {… :read [{:status :gap …}]}
+```
+
+`contexts` is a vector of the stored contexts of the batch's sentexes, in content order:
+the distinct stored contexts of the sentexes its accepted adds land as and of the stored
+sentexes its accepted removals name. An add's context in `contexts` is where its sentex
+is stored — the context an `(ist Cx S)` names, the reified context slot's `cx/`
+constant, CxUniverse for a forced-decontextualized predicate, or the entry's context.
+`f`'s value is returned as-is under `:read`; the key is absent when the option is absent
+or nil. `f` must only read, and running it writes nothing and settles nothing itself: the
+preview settles once, as it does without `:read`.
+
+Every write is taken back whatever `f` returns or throws. A throw from `f` propagates
+after the rollback; the rollback restores the KB unless a bound cut it
+(`:rollback-truncated`, [Cost](#cost)), in which case the re-checks it did not finish
+wait on the queue. The answer's other keys are read before `f` runs, so `f` cannot change
+them; a violation `f` files on the preview's thread is removed with the batch and is not
+reported in `:violations`.
+
+Under `oplog/replay!` the read is not called: the operation log's frame carries the batch
+and the options without `:read`, and a read is not replayed.
+
 ## What a preview omits
 
 A preview's settle keeps the withheld-mint releases owed, as an open's settles do
@@ -182,9 +219,12 @@ violations ledger, the program, the owed drops, and the **refusal record**, whic
 the batch's own content refused would otherwise leave holding handles the rollback took
 away ([exceptions.md](exceptions.md), "A refused firing is remembered as bindings"). An
 entry the batch consumed comes back through the rollback's own re-chain. The owed drops go
-back before the rollback's settle, which makes each drop the queue owes: a drop the batch
-owed at a conclusion it found is not made there
+back before the rollback's settle, which makes the tagged-rule drops the queue owes: a drop
+the batch owed at a conclusion it found is not made there
 (`preview_test/a-preview-keeps-a-justification-an-ended-except-left-beside-its-cover`).
+The rollback's settle makes no preserving-witness drop (`chain/*drop-preserving-witnesses?*`
+is false): it clears and re-notes a stale preserving witness, leaving it owed for the next
+settle with the flag true.
 
 A constraint entry records the `genl` and `genlCx` generations it was decided under, and
 `settle` re-asks an entry whose generations moved. A declaration waiting on a type bound
@@ -225,6 +265,7 @@ that throws after writing). The two entry points differ in **when** they roll ba
 | a `:remove` | `jtms/suspend-premise`, restored | suspended and settled, restored by a rollback; then a real teardown, never reached by one |
 | `settle`'s sweep | off for the batch | on, as for any write |
 | a tagged rule's drop | owed for the batch | owed for the adds, made in the committed phase |
+| a preserving witness's drop | off for the batch and the rollback | owed for the adds, made in the committed phase; off in a rollback |
 | the placement sync's stale drops | off for the batch | on, as for any write |
 | the change feed | off for the whole preview | off for the rollback; the batch's own event is never delivered |
 | the rollback's settle | under the batch's `:max-derivations` and `:rollback-max-ms`; `:rollback-truncated` reports a cut | unbounded, so the write is put back whole |
@@ -274,7 +315,8 @@ compares the answer with the reading over every stored `contradicts`.
 
 The operation log records a preview as a write, because the handles it allocates stay
 allocated. `oplog/replay!` runs the logged preview's writes and rollback, and takes none
-of its reads: no reading before the batch, no touched set, no diff and no dilemma report
+of its reads: no reading before the batch, no touched set, no diff, no dilemma report and
+no `:read` function
 (`oplog_seal_test/a-restore-replays-a-preview-s-writes-and-rollback-and-none-of-its-reads`).
 
 A batch whose conclusions cascade costs what the cascade costs; `:max-depth` and

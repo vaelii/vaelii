@@ -182,7 +182,7 @@
   (is (v/disjoint? kb 'construct 'organism SOCX))
   (is (v/disjoint? kb 'construct 'human SOCX))
   (is (v/disjoint? kb 'construct 'computer SOCX) "a construct runs on a computer and is not one")
-  (is (v/disjoint? kb 'construct 'computational_system SOCX) "a construct is never its own process")
+  (is (v/disjoint? kb 'construct 'running_software SOCX) "a construct is never its own process")
   (is (v/disjoint? kb 'construct 'organization SOCX) "a construct is one person, not a body of them")
   (is (not (tu/holds-genl 'construct 'person 'CxWell))))
 
@@ -199,7 +199,7 @@
     (is (tu/holds-ask (list 'hasSeat Mind Pod) CxHome))
     (is (tu/holds-ask (list 'hasSeat Mind Spare) CxHome) "a construct can run in two seats")
     (is (not (tu/holds-ask (list 'equals Pod Spare) CxHome)))
-    (is (tu/holds-genl 'seat 'computational_system SOCX))
+    (is (tu/holds-genl 'seat 'running_software SOCX))
     (is (v/disjoint? kb 'construct 'seat SOCX) "a construct is never its own seat")
     (is (not (tu/holds-ask (list 'runsOn Mind Box) CxHome)) "runsOn is the seat's, not the construct's")))
 

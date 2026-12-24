@@ -1089,19 +1089,20 @@
           (is (contains? (first (ffirst runs)) decl))
           (is (not (contains? (first (ffirst runs)) edge)))
           (is (contains? ref #{decl edge}))))
-      (testing "over a default genl edge a default cover also installs, which the declaration defeats with the cover"
+      (testing "over a default genl edge a default cover also installs: the one interval nogood weighs all three"
         (let [[runs ref] (related-declaration-runs (conj base (w edge U) (w cover U)))]
           (is (= 1 (count runs)) (pr-str runs))
-          (is (contains? (first (ffirst runs)) decl))
-          (is (not-any? (first (ffirst runs)) [edge cover]))
-          (is (contains? ref #{decl edge}))))
-      (testing "over a default genl edge a monotonic cover also installs, which the declaration defeats beside the cover's clash"
+          (is (= #{#{decl edge cover}} (second (ffirst runs))))
+          (is (every? (first (ffirst runs)) [decl edge cover]))
+          (is (contains? ref #{decl edge cover}))))
+      (testing "over a default genl edge a monotonic cover also installs, and the declaration defeats the edge"
         (let [[runs ref] (related-declaration-runs (conj base (w edge U) (w cover U :monotonic)))]
           (is (= 1 (count runs)) (pr-str runs))
-          (is (= #{#{cover decl}} (second (ffirst runs))))
+          (is (= #{} (second (ffirst runs))) "the decided clash is no report")
           (is (every? (first (ffirst runs)) [decl cover]))
           (is (not (contains? (first (ffirst runs)) edge)))
-          (is (contains? ref #{decl edge}))))
+          (is (contains? ref #{decl edge cover}))
+          (is (contains? ref #{cover decl}))))
       (testing "a cover naming the part the disjoint separates from its whole"
         (let [[runs ref] (related-declaration-runs (conj base (w cover U :monotonic)))]
           (is (= 1 (count runs)) (pr-str runs))

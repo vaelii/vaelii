@@ -60,17 +60,17 @@
         - CxSocial.txt    — what acquaintance follows from; employment as one way
                                  of belonging; the general relationship and
                                  dwelling vocabulary over two persons.
-        - CxTra.txt       — vocabulary that is generally useful but specific to
-                                 one domain: relations over software tools, their
-                                 invocations and receipts and the abilities they
-                                 confer, media resources and DNS names, the kinds
-                                 the relations are typed over, computers and what
-                                 runs on them, access to a resource and to the
-                                 files a path names, pull requests on a forge
-                                 and who may merge them, and
+        - CxTra.txt       — vocabulary that is generally useful but specific to one
+                                 domain: software tools, their invocations, receipts
+                                 and abilities, media resources and DNS names, the
+                                 kinds they are typed over, computers and what runs
+                                 on them, access to a resource and to the files a path
+                                 names, the filesystems that store them and the mount
+                                 namespaces and execution environments that resolve
+                                 them, pull requests on a forge and who may merge them,
                                  the perception relations perceives, sees, seeImage
-                                 and watchVideo, and relationship and plural-
-                                 identity vocabulary narrower than CxSocial's. Opt-in.
+                                 and watchVideo, and relationship and plural-identity
+                                 vocabulary narrower than CxSocial's. Opt-in.
 
   The topology, most general (top) to most specific (bottom): CxUniverse holds the upper
   ontology; each of the seven theories sees CxUniverse and not the other middle

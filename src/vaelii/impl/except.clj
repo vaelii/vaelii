@@ -314,22 +314,42 @@
   (when (and (seq? s) (= sx/defeat-functor (first s)) (= 2 (count s)))
     (sx/handle-id (second s))))
 
+(def ^:private no-stop
+  "The `stop?` predicate that stops at no handle: the calls that read a whole support
+  share it, so `support` finds the re-check's memo."
+  (constantly false))
+
+(def ^:dynamic *support-memo*
+  "`{:tms tms :m java.util.HashMap}` mapping `[handle past-premises?]` to the support
+  region `support` walked, or nil (default).  `with-recheck-memos` binds it over one
+  re-check, whose reads hold the network and the records still."
+  nil)
+
 (defn support
   "`h` and its justification ancestors: every handle a justification of one of them rests
   on, transitively, not descending past a premise unless `past-premises?`, and leaving
   out each handle `stop?` names, which the read takes at its label.  A premise's other
   justifications decide its class, not its belief, so only a class read descends past
-  it."
+  it.  Under `*support-memo*` a call with `no-stop` answers from the memo."
   ([tms h stop?] (support tms h stop? false))
   ([tms h stop? past-premises?]
-   (if (stop? h)
-     #{}
-     (graph/reach-all [h]
-                      (fn [d]
-                        (when-not (and (not past-premises?) (jtms/premise? tms d))
-                          (into [] (comp (keep #(jtms/justification tms %)) (mapcat jtms/rests-on)
-                                         (remove stop?))
-                                (jtms/supports tms d))))))))
+   (let [memo (when (and *support-memo* (identical? stop? no-stop)
+                         (identical? tms (:tms *support-memo*)))
+                (:m *support-memo*))
+         k    [h past-premises?]]
+     (if-let [hit (and memo (.get ^java.util.Map memo k))]
+       hit
+       (let [region (if (stop? h)
+                      #{}
+                      (graph/reach-all [h]
+                                       (fn [d]
+                                         (when-not (and (not past-premises?) (jtms/premise? tms d))
+                                           (into [] (comp (keep #(jtms/justification tms %))
+                                                          (mapcat jtms/rests-on)
+                                                          (remove stop?))
+                                                 (jtms/supports tms d))))))]
+         (when memo (.put ^java.util.Map memo k region))
+         region)))))
 
 ;; ---- a defeat met again on one read: the cycle, broken in content order ------------
 ;;
@@ -697,7 +717,7 @@
   Nothing is re-derived (docs/nmtms.md, \"Where the layer stops\").  Asks only of a
   justification a forced handle reaches."
   [{:keys [tms recs tax up] :as st} region forced with-excepts? asked]
-  (let [clear?     #(not-any? forced (support tms % (constantly false)))
+  (let [clear?     #(not-any? forced (support tms % no-stop))
         edge-gone? (memoize
                     (fn [h]
                       (let [[f a b] (some-> (p/get-sentex recs h) :sentence)]
@@ -742,7 +762,7 @@
   verdict is read.  With `st`, a read's state, a justification resting on a forced witness
   edge stands where the reader reaches the path's ends another way (`rerouted`)."
   [tms excepted? h st]
-  (let [region (support tms h (constantly false))
+  (let [region (support tms h no-stop)
         forced (into #{} (filter excepted?) region)]
     (and (seq forced)
          (not (contains? (jtms/region-in tms region region #{} forced
@@ -755,8 +775,9 @@
   "Does a stored `except` with a premise mark or a justification name a handle of `h`'s
   support (`jtms/support-reaches?`)?  An except hides `h` only by naming one of those
   handles while IN, and one with neither is OUT, so a false answer stands in for both
-  support walks below.  Within a chaining run the answers are held, keyed by the stored
-  except count, and each except read is watched (`jtms/watch-support!`)."
+  support walks below.  Within a chaining run or the settle re-check the answers are held,
+  keyed by the stored except count, and each except read is watched
+  (`jtms/watch-support!`)."
   [kb h]
   (let [idx        (:index kb)
         tms        (reasoning/tms kb)
@@ -766,6 +787,26 @@
                                  (boolean (some supported? (reads/as-stored-naming idx sx/except-functor %))))
                            [::named (reads/stored-count-with-functor idx sx/except-functor)])))
 
+(def ^:dynamic *closure-memo*
+  "`{:kb kb :m java.util.HashMap}` mapping `[ctx read?]` to the `except-closure-hidden-fn`
+  predicate, or nil (default).  `with-recheck-memos` binds it over one re-check, so one
+  predicate and its per-handle memo serve every candidate at a placement."
+  nil)
+
+(defmacro with-recheck-memos
+  "Run `body` with one `except-closure-hidden-fn` predicate per `(kb, ctx, read?)` and one
+  `support` region per handle shared by the re-check's reads.  A nested call over the same
+  KB reuses the outer memos.  Bind this only over reads: a write to the network or a
+  stored record can make either memo stale, so the settle binds it around the re-check's
+  reads and again after the guard defeats are placed."
+  [kb & body]
+  `(let [kb# ~kb]
+     (if (and *closure-memo* (identical? kb# (:kb *closure-memo*)))
+       (do ~@body)
+       (binding [*closure-memo* {:kb kb# :m (java.util.HashMap.)}
+                 *support-memo* {:tms (reasoning/tms kb#) :m (java.util.HashMap.)}]
+         ~@body))))
+
 (defn except-closure-hidden-fn
   "A predicate `(fn [handle])` answering whether `ctx` reads `handle`, IN in the network, as
   hidden by the excepts alone: an except in force there names it, or names a handle every
@@ -773,16 +814,24 @@
   states an except (`except-hidden-fn`).  What a placement reads, a firing's and a
   nogood's alike: the stored `except`s and the network, and no `defeat`.  With `read?`, the
   visibility a read asks, a firing that rests on an excepted witness edge stands where
-  `ctx` reaches the path's ends another way (`rerouted`).  The predicate holds a memo for
-  its own lifetime."
+  `ctx` reaches the path's ends another way (`rerouted`).  Under `with-recheck-memos` one
+  predicate and its per-handle memo serve a re-check."
   ([kb ctx] (except-closure-hidden-fn kb ctx false))
   ([kb ctx read?]
-   (when-let [excepted? (except-hidden-fn kb ctx)]
-     (let [tms (reasoning/tms kb)
-           st  (when read? {:kb kb :ctx ctx :tms tms :recs (:records kb) :tax (reasoning/taxonomy kb)
-                            :memo (volatile! {})})]
-       (memoize (fn [h] (boolean (and (jtms/in? tms h) (named-in-support? kb h)
-                                      (except-hidden-in tms excepted? h st)))))))))
+   (let [m     *closure-memo*
+         cache (when (and m (identical? kb (:kb m))) (:m m))
+         k     [ctx read?]]
+     (if (and cache (.containsKey ^java.util.Map cache k))
+       (.get ^java.util.Map cache k)
+       (let [hidden?
+             (when-let [excepted? (except-hidden-fn kb ctx)]
+               (let [tms (reasoning/tms kb)
+                     st  (when read? {:kb kb :ctx ctx :tms tms :recs (:records kb)
+                                      :tax (reasoning/taxonomy kb) :memo (volatile! {})})]
+                 (memoize (fn [h] (boolean (and (jtms/in? tms h) (named-in-support? kb h)
+                                                (except-hidden-in tms excepted? h st)))))))]
+         (when cache (.put ^java.util.Map cache k hidden?))
+         hidden?)))))
 
 (defn- reaching-targets
   "The handles of `targets` that a handle `supports?` answers for rests on through any
@@ -804,50 +853,65 @@
                            (jtms/dependents tms d))
                      (dec left) acc)))))
 
+(defn- visible-except-targets
+  "The handles the stored `except` facts stated in a context of `ctxs` name."
+  [idx recs ctxs]
+  (into [] (comp (keep #(except-of recs %)) (distinct))
+        (reads/as-stored-with-functor-in idx sx/except-functor (set ctxs))))
+
 (defn- genlCx-excepts
   "`[context except-handle]` for each stored `except` naming a handle in the support of a
-  `genlCx` supporter in the supporter summary `sups` (`tax/supporter-summary`'s keys), and
-  for each stored `except` of one of those, transitively.  While no more `except`s are stored than `sups`
-  counts, the direct ones are read forward from their targets (`reaching-targets`, under
-  the same budget); otherwise from each supporter's support, one probe per handle
-  (`reads/as-stored-naming-by-context`), with no target set built.  The targets are read
-  in every context, as `named-entries` reads them: an `except` hides a supporter from
-  every reader under its context.  Nothing read while no `except` is stored."
-  [kb {n :count :keys [supports? handles]}]
+  `genlCx` supporter in the supporter summary `sups`, and each stored `except` of one of
+  those, transitively.  While no more `except`s are stored than `sups` counts (with
+  `seen`, stated in a context of `seen`), the direct ones are read forward from their
+  targets (`reaching-targets`, under the same budget).  Otherwise they are read from each
+  supporter's support, one probe per handle (`reads/as-stored-naming-by-context`).
+  Without `seen`, targets are read in every context, as `named-entries` reads them.
+  Nothing read while no `except` is stored."
+  [kb {n :count :keys [supports? handles]} seen]
   (let [idx (:index kb)]
     (when (reads/stores-any? idx sx/except-functor)
       (let [tms    (reasoning/tms kb)
-            naming (fn [h] (for [[c hs] (reads/as-stored-naming-by-context idx sx/except-functor h)
+            recs   (:records kb)
+            naming (fn [h] (for [[c hs] (reads/as-stored-naming-by-context idx sx/except-functor h seen)
                                  eh hs]
                              [c eh]))
-            direct (if-some [ts (when (<= (reads/stored-count-with-functor idx sx/except-functor)
+            vctxs  (when seen
+                     (set (first (reads/as-stored-contexts-with-functor idx sx/except-functor seen))))
+            direct (if-some [ts (when (<= (if seen
+                                            (reads/stored-count-with-functor-in idx sx/except-functor vctxs)
+                                            (reads/stored-count-with-functor idx sx/except-functor))
                                           (long n))
-                                  (reaching-targets tms (reads/as-stored-named-global idx sx/except-functor)
-                                                    supports? n))]
+                                  (let [targets (if seen
+                                                  (visible-except-targets idx recs vctxs)
+                                                  (reads/as-stored-named-global idx sx/except-functor))]
+                                    (reaching-targets tms targets supports? n)))]
                      (mapcat naming ts)
-                     (mapcat (fn [s] (mapcat naming (support tms s (constantly false) true))) (handles)))]
-        ((fn step [todo seen]
+                     (mapcat (fn [s] (mapcat naming (support tms s no-stop true))) (handles)))]
+        ((fn step [todo done]
            (lazy-seq
             (when-let [[[_ eh :as e] & more] (seq todo)]
-              (if (contains? seen eh)
-                (step more seen)
-                (cons e (step (concat more (naming eh)) (conj seen eh)))))))
+              (if (contains? done eh)
+                (step more done)
+                (cons e (step (concat more (naming eh)) (conj done eh)))))))
          direct #{})))))
 
 (defn genlCx-except-contexts
   "The contexts stating an `except` that reaches the support of a `genlCx` supporter in
   the supporter summary `sups` (`genlCx-excepts`), with the contexts stating an `except`
-  of one of those, transitively, as a sorted set: what splits the readers under a moved edge into classes
-  (`tax/context-move`)."
-  [kb sups]
-  (into (sorted-set-by #(compare (str %1) (str %2))) (map first) (genlCx-excepts kb sups)))
+  of one of those, transitively, as a sorted set.  The set splits the readers under a
+  moved edge into classes (`tax/context-move`).  When `seen` is given, only `except`s
+  stated in a context of `seen` are read."
+  ([kb sups] (genlCx-except-contexts kb sups nil))
+  ([kb sups seen]
+   (into (sorted-set-by #(compare (str %1) (str %2))) (map first) (genlCx-excepts kb sups seen))))
 
 (defn genlCx-excepted?
   "Does a stored `except` reach the support of a `genlCx` supporter in `sups`
   (`genlCx-excepts`)?  `kb/supporter-reaches?` reads this as the `genlCx` filter's presence
   check."
   [kb sups]
-  (boolean (seq (genlCx-excepts kb sups))))
+  (boolean (seq (genlCx-excepts kb sups nil))))
 
 (defn- cascade-contexts
   "The contexts stating an `except` that names a handle of `hs`, or names one of those
@@ -884,7 +948,7 @@
   (let [idx (:index kb)]
     (boolean
      (when (and (reads/stores-any? idx sx/except-functor) (named-in-support? kb handle))
-       (let [ctxs (cascade-contexts idx (support (reasoning/tms kb) handle (constantly false)))]
+       (let [ctxs (cascade-contexts idx (support (reasoning/tms kb) handle no-stop))]
          (some #(when-let [hidden? (except-closure-hidden-fn kb %)] (hidden? handle))
                (reader-meets kb handle ctxs)))))))
 
@@ -896,7 +960,7 @@
   (let [idx (:index kb)]
     (boolean (when (reads/stores-any? idx sx/defeat-functor)
                (some #(reads/stored-naming? idx sx/defeat-functor %)
-                     (support (reasoning/tms kb) handle (constantly false)))))))
+                     (support (reasoning/tms kb) handle no-stop))))))
 
 (defn- named-entries
   "`[[defeat targets] [except targets]]`, each entry keyed by its functor and present when
@@ -1410,7 +1474,7 @@
                                 (reads/as-stored-with-functor-in idx sx/defeat-functor up))
                           (some (fn [k]
                                   (some (fn [m] (some #(reads/as-stored-naming idx sx/defeat-functor % up)
-                                                      (support tms m (constantly false))))
+                                                      (support tms m no-stop)))
                                         (keys (tax/supporters tax k))))
                                 (concat (map #(vector :prop :symmetric %) (get-in t [:props :symmetric]))
                                         (for [[p gs] (:commuting t), g gs] [:commuting p g])
@@ -1471,7 +1535,7 @@
                               (mapcat #(rest (:antecedents %))))
                     region)]
     (into #{} (filter (fn [t] (some #(in-force? st %) (reads/as-stored-naming idx sx/defeat-functor t up))))
-          (into #{} (mapcat #(support tms % (constantly false))) marks))))
+          (into #{} (mapcat #(support tms % no-stop)) marks))))
 
 (defn- forced-member-fn
   "`(fn [h])`: is the handle `h` a forced-monotonic literal under the reader's
@@ -1534,7 +1598,7 @@
    (let [forced? (forced-member-fn st)
          marks?  (mark-hazard? st)
          region  (when (or excepted? marks?)
-                   (into #{} (mapcat #(support tms % (constantly false) true)) members))
+                   (into #{} (mapcat #(support tms % no-stop true)) members))
          ex      (cond-> #{}
                    excepted? (into (filter #(and (excepted? %) (not= spared %))) region)
                    marks?    (into (mark-defeated st region)))]
@@ -1992,7 +2056,7 @@
                                                                             (reads/as-stored-naming idx sx/defeat-functor % up))
                                                                     (conflicts-naming st %)))
                                                    (distinct))
-                                          (support tms handle (constantly false))))))))
+                                          (support tms handle no-stop)))))))
 
 (defn defeats-of
   "The defeats naming `handle` that are in force at `ctx`, and the placed conflicts `ctx`

@@ -898,6 +898,22 @@
     (doall (for [_ (range 60)]
              (nanos (v/argue kb '(pcf0 PCX) 'CxPerf {:max-depth 3}))))))
 
+(defn- ground-genl-dead-conjunct
+  "`query` of a ground `genl` that does not hold, over a KB whose one lifting rule leaves
+  two literals no fact, prover or rule answers, at `:max-depth n`, in batches of ten
+  queries per reading.  The dead conjunct prunes the child, so one node expands whatever
+  the depth: measured 1.07x (1.54 against 1.64 ms per batch).  A search that rewrites the
+  open `genl` at each depth measures 15.56x at the same sizes (12.5 against 193.8 ms)."
+  [n]
+  (let [kb (fresh-kb)]
+    (doseq [s ['(arity versionOf 2) '(binary_predicate relA) '(binary_predicate relB)
+               '(implies (and (versionOf ?p ?v) (versionOf ?g ?gv) (genl ?p ?g))
+                         (genl ?v ?gv))]]
+      (v/assert kb s 'CxPerf))
+    (doall (for [_ (range 60)]
+             (nanos (dotimes [_ 10]
+                      (v/query kb '(genl relA relB) 'CxPerf {:max-depth n})))))))
+
 (defn- taxonomy-belief-flip
   "One `genl` edge defeated and revived repeatedly, in a taxonomy of n edges.  Each settle
   relabels a region of one handle and hands it to `tax/refresh-beliefs`, which brings the cached
@@ -2076,10 +2092,9 @@
   ```
 
   The membership family holds the nogood, so `chain/place-nogoods!` forces the pass's
-  `:reach` (`special/drain-context-moves!`).  Its `:below` reads, per lower end, every
-  context the contexts under it see (`tax/context-move`'s `:seen`), which one walk up from
-  those contexts answers.  A union of their ancestor sets costs the chain under the end
-  times the chain above it, a cube of the chain over the pass."
+  `:reach` (`special/drain-context-moves!`).  Its `:below` is the union of the moves'
+  `:below`, which `tax/pass-reach` answers from one walk over the pass's region: each
+  context is labeled with the moves whose `:under` and `up(super)` hold it."
   [n]
   (doall (for [_ (range 4)]
            (let [kb (fresh-kb)
@@ -2757,6 +2772,31 @@
            (v/assert kb (list 'except (list 'sentexHandle h)) 'CxGseHide M))))
      (doall (for [_ (range 60)]
               (nanos (v/retract! kb (v/assert kb '(genlCx CxGseSub CxGseUp) 'CxUniverse M))))))))
+
+(defn- genlcx-edge-beside-unseen-excepts
+  "A `(genlCx CxGuxSub CxGuxUp)` edge asserted and retracted, beside n `except`s stated in
+  `CxGuxHide`, a context no reader under `CxGuxSub` sees.  Each names a fact no `genlCx`
+  edge rests on; one more names `hStand` = `(genlCx CxGuxStand CxPerf)` and is stated in
+  `CxGuxUp`, which the readers see through the edge.  n standing `(genlCx CxU<i> CxPerf)`
+  edges keep the supporter count above the `except` count.  The move's `except` read covers
+  the contexts the readers under `CxGuxSub` see (`tax/context-seen`), so the n `except`s
+  in `CxGuxHide` are not read.  The one in `CxGuxUp` reaches `hStand`, a `genlCx`
+  supporter; it also keeps the filter check answered by its `:tax-named` count."
+  [n]
+  (let [kb     (fresh-kb)
+        M      {:strength :monotonic}
+        hStand (v/assert kb '(genlCx CxGuxStand CxPerf) 'CxUniverse M)]
+    (v/assert kb '(genlCx CxGuxUp CxPerf) 'CxUniverse M)
+    (v/assert kb '(genlCx CxGuxHide CxPerf) 'CxUniverse M)
+    (v/assert kb (list 'except (list 'sentexHandle hStand)) 'CxGuxUp M)
+    (dotimes [i n]
+      (v/assert kb (list 'genlCx (symbol (str "CxU" i)) 'CxPerf) 'CxUniverse M))
+    (v/with-deferred-settle kb
+      (dotimes [i n]
+        (let [h (v/assert kb (list 'gux_p (symbol (str "PGux" i))) 'CxPerf M)]
+          (v/assert kb (list 'except (list 'sentexHandle h)) 'CxGuxHide M))))
+    (doall (for [_ (range 60)]
+             (nanos (v/retract! kb (v/assert kb '(genlCx CxGuxSub CxGuxUp) 'CxUniverse M)))))))
 
 (defn- excepts-in-one-settle-beside-excepts
   "16 facts and an `except` of each, asserted under one deferred settle, beside n
@@ -3459,6 +3499,27 @@
        (nanos (v/assert kb (list 'pTripleDet (hub "PTA" i) (hub "PTB" (quot i 10)) i)
                         'CxPerf {}))))))
 
+(defn- recover-tuples-under-a-mark
+  "One `recover` of n tuples `(prmC0Rel i PrmB)` on a predicate marked `(functional
+  prmC0Rel)`, with eight chains of n supertypes above it, divided by n.
+
+  `rebuild-candidates!` holds the taxonomy still and keeps each functor's marks
+  (`tuple/*functor-marks*`), so the mark's ancestor closure is read once; reading the mark
+  per tuple walks the closure once per tuple."
+  [n]
+  (let [kb (fresh-kb)
+        m  {:strength :monotonic}
+        q  'prmC0Rel
+        node (fn [j i] (symbol (str "prmK" j "N" i "Rel")))]
+    (v/with-deferred-settle kb
+      (v/assert kb (list 'functional q) 'CxPerf m)
+      (doseq [j (range 8)
+              i (range n)]
+        (v/assert kb (list 'genl (if (zero? i) q (node j (dec i))) (node j i))
+                  'CxPerf m))
+      (doseq [i (range n)] (v/assert kb (list q i 'PrmB) 'CxPerf m)))
+    (doall (for [_ (range 3)] (quot (nanos (v/recover kb)) n)))))
+
 (defn- assert-over-standing-excepts
   "One assert of a fact naming nothing, on a KB carrying n believed `(except
   (sentexHandle H))` facts, each hiding a decoy the fact does not name.
@@ -3682,7 +3743,8 @@
   tuples, none of them its converse.
 
   The converse family reads the converse the tuple's own arguments name, one trie read of
-  `(pct b a)` per converse functor (`tuple/stored-converses`), and keeps no stored tuple;
+  `(pct b a)` per converse functor (`tuple/opposing-converses` through
+  `tuple/stored-converse-claims`), and keeps no stored tuple;
   a read that walked the functor's tuples, or the tuples sharing an argument, grows with n."
   [n]
   (let [kb (fresh-kb)]
@@ -6863,6 +6925,35 @@
   (let [dir (doto (perf-disk-dir) (delete-tree!) (.mkdirs))]
     (v/open-kb {:backend :disk-log :dir (.getAbsolutePath dir) :recover? false})))
 
+(defn- fork-count-cost
+  "Per fork assert, a fork of `n` own records over a 2,000-record base at one predicate.
+  A touched key's `kv-count` reads the base's own count plus the delta maintained at each
+  write; building the merged member set instead makes each assert grow with the fork's
+  records."
+  [n]
+  (let [base (fresh-kb)
+        M    {:strength :monotonic}
+        fact #(list 'pfc_dog (symbol (str "Pfc" %1 %2)))]
+    (dotimes [i 2000] (v/assert base (fact "D" i) 'CxPerf (assoc M :chain? false)))
+    (let [f (v/fork base)]
+      (try
+        (doall (for [b (range (quot n 10))]
+                 (nanos (dotimes [j 10]
+                          (v/assert f (fact "F" (+ (* 10 b) j)) 'CxPerf M)))))
+        (finally (v/close! f) (v/clear! base))))))
+
+(defn- fork-base-write-forks
+  "Per fresh base assert with `n` mounted forks over the base: the base appends a handle
+  delta to each fork's queue and takes no fork lock."
+  [n]
+  (let [base  (fresh-kb)
+        forks (vec (repeatedly n #(v/fork base)))]
+    (try
+      (doall (for [i (range 200)]
+               (nanos (v/assert base (list 'pfb_dog (symbol (str "Pfb" i)))
+                                'CxPerf {:strength :monotonic}))))
+      (finally (run! v/close! forks) (v/clear! base)))))
+
 (defn- fork-follow
   "Per arrival, a durable fork's reopen over a base that gained `arrivals` records since its
   last mount: `rebase/follow-base!` and `rebase/fire-arrivals!`, timed together.  The base
@@ -7145,8 +7236,7 @@
 ;;
 ;; Each KB below states a nogood's members in two contexts and reads it at their maximal
 ;; common descendant, the vantage.  A check times one operation against one population
-;; and asserts the cost is flat in it, or linear where the operation names the
-;; population.
+;; and asserts the cost is flat in it, or linear where the operation names the population.
 
 (def ^:private vantage-lattice
   '[[CxPlA CxUniverse] [CxPlB CxUniverse] [CxPlSide CxUniverse]
@@ -7801,7 +7891,7 @@
   `(disjoint pcs_top_t pcs_other_t)`, all :monotonic in CxUniverse.  The cover nogood over
   `(pcs_s_t PCS_i)`, `(pcs_d1_t PCS_i)` and the timed `(pcs_d2_t PCS_i)` has 2^n routes,
   and the `disjoint` nogood of `pcs_s_t` and either denier is placed wherever each would
-  be (`chain/membership-routes`), so the cover places none."
+  be (`membership/membership-routes`), so the cover places none."
   [n]
   (let [kb (fresh-kb)
         M  {:strength :monotonic}
@@ -7970,6 +8060,40 @@
     (doall (for [_ (range 60)]
              (nanos (dotimes [_ 10] (count (v/prove kb '(pbq_b ?x) 'CxPerf))))))))
 
+(defn- intersection-rule-beside-a-supertype
+  "An `able`/`may`/`can` intersection membership rule whose combined predicate is a `genl`
+  of both conjuncts, over a chain of `n` types above the kind: `(able Alice kayaking)`
+  then the assert of `(may Alice kayaking)`, timed per assert over three readings.
+
+  **The settle's re-check round** (`settle`): the rule's firing for the inherited
+  supertype is blocked because its own conclusion `(can Alice ...)` matches the
+  antecedent.  The re-check queue is non-empty after the 16-pass fixpoint.  A settle that
+  repeats its fixpoint for that queue runs it up to eight times.  A kind with no supertype queues nothing."
+  [n]
+  (let [m    {:strength :monotonic}
+        rule '(set/forwardRule
+               (set/oneJustificationRule
+                (implies (and (able ?doer ?kind) (may ?doer ?kind)) (can ?doer ?kind))))
+        kind (fn [i] (cond (zero? i) 'kayaking
+                           (= 1 i) 'happening
+                           :else (symbol (str "ir_k" i))))]
+    (doall
+     (for [_ (range 3)]
+       (let [kb (fresh-kb)]
+         (v/with-deferred-settle kb
+           (doseq [d ['(binary_predicate able) '(binary_predicate may)
+                      '(binary_predicate can)
+                      '(set/monotonic (genl can able))
+                      '(set/monotonic (genl can may))
+                      '(transitiveInArg able 2 genl)
+                      '(transitiveInArg may 2 genl)
+                      rule]]
+             (v/assert kb d 'CxPerf m))
+           (dotimes [i (dec n)]
+             (v/assert kb (list 'genl (kind i) (kind (inc i))) 'CxPerf m)))
+         (v/assert kb '(able Alice kayaking) 'CxPerf)
+         (nanos (v/assert kb '(may Alice kayaking) 'CxPerf)))))))
+
 (def ^:private groups
   "The subsystem each check's timed operation runs in, as `{group what-it-covers}`.  A
   group name passed to `--only` runs its checks, so a change to one subsystem runs the
@@ -8020,8 +8144,7 @@
    ;; fetch per fact naming the term, to find the two types it holds.  The bound is the file's standing 2.0 for a flat claim: twice the
    ;; worse healthy reading, and under half the defective one at this size step.  The gap
    ;; is a claim about the 8x step and grows with it — the defective shape is linear in n
-   ;; and this is not — so a wider pair would separate further and none is needed to
-   ;; fail it.
+   ;; and this is not — so a wider pair would separate further and none is needed to fail it.
    {:name      :membership-read-under-busy-term
     :group     :membership
     :claim     "a membership question is flat in the facts that name the term but state no type"
@@ -8209,8 +8332,7 @@
    ;; Both ends measured 2026-10-28 by `lein perf --only`, CPU per defeat.  Healthy: 1.04x
    ;; (1.054 against 1.094 ms).  With each walk reading the reader's reasons, the
    ;; fixpoint's candidates and the second routes over the premise's justifications:
-   ;; 11.55x (1.972 against 22.770 ms).  The bound is the file's standing 2.0 for a flat
-   ;; claim.
+   ;; 11.55x (1.972 against 22.770 ms).  The bound is the file's standing 2.0 for a flat claim.
    {:name      :defeats-beside-a-wide-premise
     :group     :placement
     :claim     "32x the justifications of a premise every defeated target rests on costs under 2x per defeat in the settle that stores it"
@@ -8340,6 +8462,13 @@
     :sizes     [8 128]
     :max-ratio 14.0
     :run       contrapositive-chain}
+
+   {:name      :ground-genl-dead-conjunct
+    :group     :taxonomy
+    :claim     "a ground genl that does not hold expands one node whatever the depth bound: 4x the depth costs under 2x"
+    :sizes     [4 16]
+    :max-ratio 2.0
+    :run       ground-genl-dead-conjunct}
 
    {:name      :taxonomy-belief-flip
     :group     :taxonomy
@@ -8854,6 +8983,20 @@
     :max-ratio 2.0
     :run       overlay-selectivity}
 
+   {:name      :fork-count-cost
+    :group     :index
+    :claim     "a fork's assert over a 2,000-record base costs under 2x at 3,200 fork records at one predicate as at 200 — a touched key's count is the base count plus a maintained delta"
+    :sizes     [200 3200]
+    :max-ratio 2.0
+    :run       fork-count-cost}
+
+   {:name      :fork-base-write-forks
+    :group     :index
+    :claim     "a fresh base assert with 64 mounted forks costs under 2.5x one with 4 — the base appends a handle delta to each fork's queue"
+    :sizes     [4 64]
+    :max-ratio 2.5
+    :run       fork-base-write-forks}
+
    {:name      :fork-follow-arrivals
     :group     :index
     :claim     "a durable fork's reopen over a grown base costs, per record the base gained, what it costs for sixteen times fewer (a fork of 100 records)"
@@ -9294,16 +9437,14 @@
     :max-ratio 2.0
     :run       assert-context-edge-beside-cycle}
 
-   ;; A chain moved in one pass beside a held nogood: each move walks its own `:seen`, a
-   ;; chain's length, so a healthy reading grows with the chain, and the bound separates
-   ;; that from the square of it.  Both ends measured under `--only`, 2026-10-10, load
-   ;; 20-35: with `:seen` the union of every ancestor set under the lower end, 53.25x
-   ;; (0.802 against 42.684 ms/op); with one walk, 5.97x (0.319 against 1.902).
+   ;; A chain moved in one pass beside a held nogood: the pass reads its moves in one
+   ;; labeled walk (`tax/pass-reach`).  One walk up per move, 3.63x at 8x the edges (0.308
+   ;; against 1.119 ms/op, load 5.4); one walk for the pass, 0.93x (0.271 against 0.253).
    {:name      :genlcx-chain-moved-beside-a-nogood
     :group     :chaining
-    :claim     "a chain of 8x the genlCx edges moved in one pass beside a held nogood costs under 16x per edge"
+    :claim     "a chain of 8x the genlCx edges moved in one pass beside a held nogood costs under 2x per edge"
     :sizes     [128 1024]
-    :max-ratio 16.0
+    :max-ratio 2.0
     :run       genlcx-chain-moved-beside-a-nogood}
 
    ;; Measured under `--only` at load 50-100, 2026-10-25: 0.15x (0.126 against 0.019
@@ -9598,8 +9739,7 @@
     :run       edge-stratification-unreached}
 
    ;; Measured 2026-10-14 per batch of 500 checks: 0.869 ms at 8 and 0.296 ms at 128
-   ;; (0.34x).  Walking from every reader above the upper end, 45.9 ms against 917 ms
-   ;; (20x).
+   ;; (0.34x).  Walking from every reader above the upper end, 45.9 ms against 917 ms (20x).
    {:name      :edge-stratification-subsumed
     :group     :taxonomy
     :claim     "a genl edge the closure already holds is flat in the excepted rules reading its upper end"
@@ -10792,6 +10932,13 @@
     :max-ratio 2.0
     :run       tuple-mark-determinant-write}
 
+   {:name      :recover-tuples-under-a-mark
+    :group     :tuples
+    :claim     "8x the tuples under a functional mark with eight growing supertype chains costs a recover under 2x per tuple"
+    :sizes     [200 1600]
+    :max-ratio 2.0
+    :run       recover-tuples-under-a-mark}
+
    ;; `vantage-unrelated-write`, `whole-beside-loser-consequences`,
    ;; `vantage-dissolving-write`, `dissolving-beside-loser-consequences`,
    ;; `vantage-context-edge-unreached`, `context-edge-making-nogoods-whole`,
@@ -10861,6 +11008,14 @@
     :sizes     [64 1024]
     :max-ratio 2.0
     :run       #(genlcx-edge-beside-seen-excepts % true)}
+
+   ;; Before the change, 3.12x at 64x the excepts (1.201 against 3.751 ms/op, load 5.5); narrowed, 1.16x.
+   {:name      :genlcx-edge-beside-unseen-excepts
+    :group     :exceptions
+    :claim     "64x the excepts stated where no reader under a genlCx edge's sub sees them costs under 2x per edge asserted and retracted"
+    :sizes     [64 4096]
+    :max-ratio 2.0
+    :run       genlcx-edge-beside-unseen-excepts}
 
    {:name      :listener-write-beside-defeats
     :group     :placement
@@ -11155,7 +11310,18 @@
     :claim     "16x the permuting marks costs under 2x per read of a monotonic fact where a defeat is seen"
     :sizes     [64 1024]
     :max-ratio 2.0
-    :run       monotonic-read-beside-marks}])
+    :run       monotonic-read-beside-marks}
+
+   ;; Both ends measured 2026-12-15 by `lein perf --only`.  Healthy (5d6cfa592): 30.84x,
+   ;; 38.60x, 40.14x and 45.83x (3.902 -> 178.801 ms last; 4.623 -> 142.550, 4.926 ->
+   ;; 190.155, 5.765 -> 231.395 others).  Defective (cafdd0946): 154.62x, 171.19x and
+   ;; 199.62x warmed (2.640 -> 526.937 ms).  100x is about twice the worse healthy reading and under the defective reading.
+   {:name      :intersection-rule-beside-a-supertype
+    :group     :chaining
+    :claim     "one genl supertype above an intersection rule's kind costs under 100x per may assert — the settle runs its 16-pass re-check fixpoint once, not once per re-check round"
+    :sizes     [1 2]
+    :max-ratio 100.0
+    :run       intersection-rule-beside-a-supertype}])
 
 ;; ---- the runner ---------------------------------------------------------
 

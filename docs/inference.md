@@ -206,9 +206,12 @@ a tagged rule places nothing when a stored justification of the same rule for th
 conclusion covers it (`chain/covers?`, `chain/covering-justification`). The conclusion is
 stored at the firing's placement context, or at a `genlCx` ancestor of it where the
 conclusion is held at every reader (`res/held-everywhere?`). A covering justification
-meets three conditions:
+meets four conditions:
 
 - the stored justification is valid: `jtms/justification-confers` answers its class;
+- the context it concludes at reads no `:guard`, `:blocked` or `:void` verdict on it
+  (`exc/justification-verdicts`): a justification under a guard defeat in force there
+  (docs/naf.md) stays stored and covers no firing;
 - it outranks the firing: it confers a higher class, or the same class with a content key
   at or below the firing's;
 - each of its antecedents outside the firing's is held at every reader
@@ -217,17 +220,26 @@ meets three conditions:
 A firing's content key (`chain/firing-key`) is the `[sentence context]` of each
 antecedent other than the rule, greatest first under `nm/compare-form`. A firing that
 outranks a stored one replaces it: `chain/drop-outranked-firings!` drops each stored
-justification of the rule for the conclusion that the new one covers. A conclusion
-holding one justification of the rule holds the one of highest class and, within that
-class, of lowest content key. A justification stored while a defeat or an `except` held
-two readers apart stays when the split ends, so a conclusion can hold more than one. The
-belief check below also keeps more than one.
+justification of the rule for the conclusion that the new one covers. A justification
+under a `:guard`, `:blocked` or `:void` verdict at the conclusion's context drops none
+(`exc/justification-verdicts`, `chain/best-justification`). Among the rule's
+justifications no such verdict hides, a conclusion holds the one of highest class and,
+within that class, of lowest content key. A justification under a guard defeat therefore
+stays stored beside the believed one, which can be the higher content key. A
+justification stored while a defeat or an `except` held two readers apart stays when the
+split ends, so a conclusion can hold more than one. The belief check below also keeps more
+than one.
 
 Each placement of a tagged rule's firing owes the settle a drop at its conclusion
-(`chain/note-owed-drop!`, the `:owed-drops` queue). The settle makes the owed drops in the
-content order of the conclusions (`chain/run-owed-drops!`), at its start and in each pass.
-The start comes before the settle decides whether it owes a pass, so an owed drop does not
-stop a settle that owes nothing from skipping its passes. The conclusion's
+(`chain/note-owed-drop!`, the `:owed-drops` queue). A `defeat` sentex stored, removed or
+relabelled owes a drop at its target for each tagged rule whose firing concludes it
+(`special/recheck-defeat-target`), since the move can lift a guard verdict on it. The settle
+makes the owed drops in the content order of the conclusions (`chain/run-owed-drops!`), at
+its start and in each pass.
+The start comes before the settle decides whether it owes a pass, so an owed tagged-rule
+drop does not stop a settle that owes nothing from skipping its passes. A preserving-witness
+entry in the same queue does prevent the skip while `chain/*drop-preserving-witnesses?*` is
+true, because a pass clears it. The conclusion's
 highest-ranked justification drops each justification of the rule it covers, at the
 conclusion and at the same sentence stored at a context below the conclusion's
 (`chain/lower-conclusions`). The lower drops need the conclusion held at every reader, as
@@ -268,7 +280,9 @@ drop comes second also keeps a justification that does not rest on the other. Wh
 two holds more than one justification then depends on arrival order, and their belief is
 the same in every arrival order.
 
-The check runs at two points. `place-conseq` runs it per firing. `fire-rules-for` runs it
+The check runs at two points. `place-conseq` runs it per firing, before the refusal check
+(`chain/refusal-reason`): a covered firing places nothing whatever that check answers, and
+the re-ask below joins it again once the cover ends. `fire-rules-for` runs it
 once per trigger before the join (`chain/trigger-covered?`), when the consequent is
 ground under the trigger's bindings and no `except` is stored. The check reads the
 conclusion at the rule's context, the trigger's, and their ancestors. A justification
@@ -291,8 +305,9 @@ the conclusion) when the stored justification:
 - rests on a handle an `except` arrived for or left (`special/recheck-except`);
 - concludes a handle a defeat or an `except` targets, since a conclusion it hides at a
   reader covers no firing placed below it;
-- is removed: `integrate/apply-removals!` and `core/retract-storage!` read the record
-  before deleting it;
+- is removed: `integrate/apply-removals!`, `core/retract-storage!` and
+  `chain/drop-stale-preserving-firings!` read the record before deleting it and queue
+  `special/note-removed-firings!`;
 - is newly blocked.
 
 A datum whose class rose (`jtms/touched-up`) fires the tagged rules over it again
@@ -957,7 +972,7 @@ and its membership `(s x)`, at each placement of the membership and a path from 
 that sees no path of `:monotonic` edges. The reading's informant is `edgeReading`, and its
 justification holds the membership and the path's edge supporters. A climb is a
 `:strict-links` of its route too, so the nogood over `(s x)` is placed only where a
-`:monotonic` path is seen. `chain/membership-routes` drops a climb from both lists when
+`:monotonic` path is seen. `membership/membership-routes` drops a climb from both lists when
 every supporter of every edge on every path from `s` to `q` is `:monotonic`: such a climb
 holds at every reader and owes no reading.
 
@@ -1349,6 +1364,21 @@ so reads the mentions of the applications its trigger reaches and no other
 A mention is a use as `named_application` reads one: the payload of a `natFormula` or
 `rewriteOf` fact, a quoting function's arguments and a modal attitude's payload are
 syntax, so none of them is a mention.
+
+The prover and the join both read the value's existence when the type `k` is
+existence-bounded at the asking context (`existence/existence-bounded-positions`). The
+answer then requires the context's time to overlap the value's existence factors visible
+from that context (`existence/existence-visible?`, [time.md](time.md#reading-a-membership-through-the-values-existence)).
+No visible bound is no restriction (`Forever`), a KB storing no existence mark answers
+as before, and a type that is eternal or not existence-bounded is unaffected. The prover
+reads the query context's time through `res/read-times`, so an unwritten slice answers
+by the read hint. In the forward join the rule's context is the goal context; each
+placement context is also checked (`place-conseq`). A bound arriving after a firing drops
+the justifications the bound blocks at their conclusion context
+(`chain/drop-blocked-result-type-firings!`), and a bound or classification departing
+re-joins the rules `chain/result-type-rejoin-handles` names in the settle pass. A
+`result` on a non-reifiable function with no visible bound keeps answering its type, and
+nothing is minted on `result`.
 
 Three arrivals start the joins no trigger reaches (`chain/result-type-seeds`), each
 binding `?x` to an application with its mentions as the candidates the settle reads:
@@ -1801,6 +1831,35 @@ goal again. A carried literal equal to the goal does not count: a conjunction ho
 copies of one goal would drop the rewrite of each. `inference_test`'s
 `a-residual-that-asks-its-own-goal-again-builds-no-node` asserts one node per depth at
 depth 8.
+
+**A dead conjunct prunes the node** (`dead-literal?`). `step!` drops a child when one of
+its literals is a positive atomic literal with a non-variable symbol functor and at least
+two arguments. The literal must have no candidate rule (`provers/candidate-rules`), no
+stored match (`rewrite-query/fact-matches`), and no registered prover that could answer it
+(`provers/prover-answerable?`). No descendant can answer such a literal: another
+literal's rewrite can only instantiate its variables, and the literal has no rule, no
+stored match and no prover under any instantiation. A deferred literal, a formula head, a
+dotted or negated sentence, a variable- or compound-functor literal, a unary literal, a
+nonground rewrite endpoint (`rewrite-nonground-endpoint?`) and a rule-head step are never
+pruned. A prover or the registry may answer them once their inputs are bound.
+`prover-answerable?` reads the functor against each registered prover's claimed functors,
+the `:modal` mark and inherit positions a prover reads, and answers true for a prover
+whose answer set it cannot name. The `:transitive`, `:symmetric`, `:reflexive` and inverse
+provers apply to the goal as written, so `applicable-provers` decides them. A ground `genl`
+that does not hold now expands one node instead of searching through the rules concluding
+`genl`: the lifting rules' residual holds a `chosenVersionOf` or `versionOf` conjunct no
+fact, prover or rule answers. `search-tree` runs the search `query` runs and prunes too.
+`why-not`'s nearest report asks the node engine for the unpruned tree (`:prune-dead?
+false`), because the rules that nearly fired are the rewrites whose dead child was
+dropped. `inference_test`'s `a-ground-genl-over-an-unmatchable-lifting-rule-completes-empty`
+and `a-ground-genl-between-predicates-that-does-not-hold-completes-empty` assert the two
+shapes. `a-literal-whose-only-match-is-a-spec-stored-fact-is-not-pruned`,
+`a-rewrite-endpoint-another-literal-binds-is-not-pruned` and
+`a-deferred-literal-bound-by-the-rest-of-the-node-is-answered` assert the soundness
+boundaries. `every-arrival-order-of-the-modal-mark-kb-is-prover-answerable` and
+`every-arrival-order-of-the-inherit-declaration-kb-is-prover-answerable` witness the
+`:modal` and inherit fallbacks, and `an-unnamed-prover-makes-a-goal-prover-answerable` the
+unnamed-prover path.
 
 **An interrupted thread stops the search between two expansions.** `step!` reads the
 thread's interrupt flag before it pops a node and throws `InterruptedException`, leaving
@@ -2534,7 +2593,9 @@ Where a **complete** prover owns a goal, its own estimate is authoritative inste
 (`provers/est-goal`), mirroring `solve-goal-with`: a `genl` conjunct is answered from
 the cached closure, so its cost is the closure's size, not the handful of stored
 edges. A *partial* prover's estimate is not used — several are constants, and the
-index models fan-out better.
+index models fan-out better. The one partial estimate `est-goal` returns is
+`provers/deferred-est`, from an applicable prover that reports it; `est-under` drops it
+to 1 once the variables that prover reads are bound.
 
 The forward join (`chain/join-order`) consults no prover for a `genl` literal, and
 `chain/solve-closure` answers one with an end bound from that end's global closure, the
@@ -3225,6 +3286,42 @@ the union and never the reverse, and the union includes the claimant. Why the gu
 in the engine rather than in each prover is
 [defenses.md](defenses.md#completeness-is-a-claim-about-a-provers-sources-not-about-a-predicate).
 
+### Backed predicates
+
+A prover that answers from a source the KB does not store implements
+`vaelii.impl.types.prover/BackingProver` beside `Prover`.  Its `backs?` method answers
+whether it backs a predicate at a context, from its own configuration and with no network
+call.  `provers/backed-predicate?` asks every registered backing prover, and
+`provers/shadowing-channels` opens the `:backed` channel for the goal's predicate, or the
+literal a negation wraps, when one answers true.  No prover claiming completeness 100
+then runs alone, so a goal a federated source could reach is unioned with the complete
+claimants' answers.
+
+A federated prover implements `solve` only.  It is not a `SupportingProver`, so it
+answers a query at level 6 or 7 and is not an antecedent of a forward firing:
+`chain/solve-computed` asks `solve-goal-reporting-support`, which consults
+`SupportingProver`s alone.  Its answer has no record, handle or premise mark, so it has
+no `why` and no `retract!`, and nothing stored rests on it.  A closed-extent grant
+(`closed_extent_predicate`, `closedExtentForArg` or its binary spellings) over a backed
+predicate is refused as `:backed-closed-world` at `assert`, `check` and `try-assert`.  A
+grant stored before the prover was registered stops answering, because `ClosedExtentProver`
+asks `backed-predicate?` first.  `unknown` over a body that names a backed predicate
+refuses the same way, so an empty answer from the source is not negation.
+
+A backing prover that also implements `vaelii.impl.types.prover/BackingContexts` names
+its contexts in `backed-contexts`.  `provers/backing-contexts` asks each such prover which
+of its contexts backs the goal's predicate, and `provers/ingredient-contexts` adds those
+contexts to the joint read (`vantage/readers`).  A context named only in a prover's
+configuration is in no `genlCx` edge and holds no stored fact.  The joint read asks it
+only through this protocol: `ask` at a variable context and `CxInference` answer from it,
+and `ask` at an explicit context answers where that context sees the source's context.
+
+A `:max-cost` ceiling below the tier of a `BackingProver` that would answer the goal is
+refused as `:backed-excluded` (`cost-capped-provers`); the answer is not returned from the
+stored facts alone.  `vaelii.core/remaining-ms` returns the milliseconds left on the bound
+read's deadline, or nil outside a budget, so a prover that makes a blocking call sets its
+timeout from it.
+
 `cost` is a tier keyword, not a millisecond count — one question, is the answer something
 you **look up**, **compute**, or **search for**: `:lookup` < `:compute` < `:search`
 (`provers/cost-tiers`), naming the *shape* of the work rather than a duration no
@@ -3312,7 +3409,7 @@ Built-in provers (`default-provers`, held per-KB in an atom):
   expressions work; an unbound variable or unknown operator yields no solution; a
   ground `?result` slot is checked rather than bound. Complete (100).
 - **EvaluableProver** — `lessThan` / `greaterThan` **computed** from ground numeric
-  arguments rather than looked up (nothing is stored). Both are **variable arity**: a
+  arguments rather than looked up (nothing is stored). Both are **unbounded arity**: a
   ground chain `(lessThan 1 2 3)` is checked end to end — every adjacent pair must
   hold — not just as a binary comparison. Complete for a ground comparison, so a rule
   antecedent like `(lessThan ?bx ?by)` is discharged by computation once its variables
@@ -3473,7 +3570,7 @@ Built-in provers (`default-provers`, held per-KB in an atom):
 - **AdmitsArgnumProver** — `(admitsArgnum P n)`, whether a well-formed application of `P`
   has a positive position `n`, computed from `P`'s length, inherited through `genl`
   included (`arity/relation-length`, [taxonomy.md](taxonomy.md#arity)), and its
-  `variable_arity` release (`arity/released?`), both read the same at every context
+  `unbounded_arity` release (`arity/released?`), both read the same at every context
   (`admits-position?`)
   rather than read from a stored fact. Ground relation and position only. `:lookup`,
   complete (100). core.txt states the same definition as eight backward rules, so the
@@ -3501,6 +3598,33 @@ from plain fns; `query-plan kb goal context`
 returns the applicable provers with their `est-bindings`, `cost` tier, and
 `completeness`. This is where a specialized solver (arithmetic, a temporal
 reasoner, an external service) plugs in.
+
+### Conjunctive provers
+
+A prover that answers two or more literals of a conjunction in one read implements
+`vaelii.impl.types.prover/ConjunctiveProver` beside `Prover`.  `claim-conjunction` returns
+the literals it answers together and any comparison literals over their variables that
+that read applies, or nil.  `provers/registry-bounds` adds `:group-solver` when a
+registered prover implements the protocol, and `res/prove-from` consults it before its
+ordered join.  A claim removes the claimed literals and comparison filters from the
+frame's goals, computes the variables the rest of the frame and the query's `answer-vars`
+need, and calls `solve-claimed` once for the group.  The remaining goals join the group's
+bindings.
+
+The engine uses a claim only when each claimed literal is applicable to the prover and no
+other prover answers a claimed literal or a comparison filter at the context.  A stored
+fact matching either makes `FactProver` an answerer, so the ordered join runs instead.
+Any other applicable prover makes the engine decline the claim, and so does a candidate
+rule for a claimed literal or filter when rules can fire at the frame's depth.  A claimed
+literal with a candidate rule that the depth cut refuses sets the search's `:truncated?`
+flag, as the leaf branch does, so `prove-within` reports the cut and `prove` with
+`:refuse-depth-cut?` refuses `:depth-cut`.
+The `:backed` channel and `sole-prover` are
+unchanged: a complete prover still does not run alone on a backed goal, and the hook
+never overrides its answer.  A `BackingContexts` prover's source-only context is asked
+through the fan (`vantage/placing-provers` excludes it from post-hoc placement), and the
+hook runs in each reader context where `backs?` holds.  The node engine
+(`inference/solve-inline`) answers per literal.
 
 ### Wrapping a plain fn: `add-evaluatable`
 

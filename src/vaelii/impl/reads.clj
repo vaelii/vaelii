@@ -581,11 +581,15 @@
 
 (defn as-stored-naming-by-context
   "The positive `(functor (sentexHandle h))` facts **stored**, as one `[context handles]`
-  pair per context stating one: the children under the prefix and the leaf under each."
-  [index functor h]
-  (let [pre (naming-prefix functor h)]
-    (keep (fn [c] (let [hs (p/leaf-at index (conj pre c))] (when (seq hs) [c hs])))
-          (p/children index pre))))
+  pair per context stating one: the children under the prefix and the leaf under each.
+  With `contexts`, only contexts of the set are read: a context outside it costs a
+  membership test, not a leaf read."
+  ([index functor h] (as-stored-naming-by-context index functor h nil))
+  ([index functor h contexts]
+   (let [pre (naming-prefix functor h)]
+     (keep (fn [c] (when (or (nil? contexts) (contains? contexts c))
+                     (let [hs (p/leaf-at index (conj pre c))] (when (seq hs) [c hs]))))
+           (p/children index pre)))))
 
 (defn as-stored-naming
   "The handles of the positive `(functor (sentexHandle h))` facts **stored** in a context

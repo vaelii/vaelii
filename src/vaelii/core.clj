@@ -45,6 +45,7 @@
             [vaelii.impl.disk.backend :as disk]
             [vaelii.impl.disk.durability :as dur]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.feed :as feed]
             [vaelii.impl.fluent :as fluent]
             [vaelii.impl.foreign :as foreign]
@@ -71,6 +72,7 @@
             [vaelii.impl.observe :as observe]
             [vaelii.impl.oplog :as oplog]
             [vaelii.impl.opts :as opts]
+            [vaelii.impl.overlay.follow :as follow]
             [vaelii.impl.overlay.rebase :as rebase]
             [vaelii.impl.plan :as plan]
             [vaelii.impl.predall :as predall]
@@ -202,9 +204,25 @@
                  :reasoners (kb/reasoners-of kb)
                  :recover? false}]
      (releasing-on-throw spec #(let [k (doto (kb/open-kb spec recover reindex rebase/follow-base!) recover)]
+                                 (rebase/set-base-kb! k kb)
                                  (doto (kb/register-reasoners! k (kb/reasoners-of k))
                                    finish-follow!
                                    (settle-registered! [])))))))
+
+(defn merge!
+  "Move fork `kb`'s own records into its base at the handles they hold.  Apply the fork's
+  retractions, releases and overrides to the base and derive again there, then empty the
+  fork's own half so it keeps following its base.  Returns a map counting the moved
+  sentexes, justifications, overrides and retracted base records.  The fork must have
+  been taken with `fork` from a live base KB.  docs/overlay.md, \"Merge\"."
+  [kb]
+  (follow/apply-pending-for-write! kb)
+  (let [base (rebase/base-of kb)]
+    (when-not base
+      (throw (ex-info (str "merge! moves a fork's writes into the base KB it was forked from,"
+                           " and this fork was not opened by fork over a live base KB")
+                      {:type :frozen-base :op "merge!"})))
+    (rebase/merge! kb base)))
 
 (def default-chain-opts
   "The bounds a chaining run takes when `opts` names none: `:max-term-depth`, the
@@ -546,6 +564,12 @@
   [sentex]
   (sx/index-terms sentex))
 
+(defn negate
+  "The opposite of a literal: (not P) for P and P for (not P), canonicalized.  Takes a
+  sentence, not a sentex."
+  [sentence]
+  (sx/negate sentence))
+
 (defn negative?
   "Is `sentex` a negative literal — a sentex whose sentence is `(not S)`?  Canonical form
   leaves at most one `not`, at the head, so the head decides it.  False for a rule, which
@@ -700,7 +724,7 @@
 (defn relation?
   "Is `term` a relation of two or more places by what the KB stores of it, visible from
   `context` (default `?ctx`, every context): an `(arity P n)` declaration or exact-arity
-  class membership of two or more, or a `variable_arity` membership, or, where none of these
+  class membership of two or more, or an `unbounded_arity` membership, or, where none of these
   answers, a length of two or more inherited through `genl`.  A `genl` edge between
   two relations puts both in `types`; such a node is a relation and not a type, and a node
   with an arity of one or none is a type.  No spelling is read.  docs/taxonomy.md."
@@ -709,7 +733,7 @@
 
 (defn relation-arity
   "The exact number of places that binds `term`, its own or one inherited through `genl`,
-  or nil when no exact length binds it (a `variable_arity` relation, or none stored).
+  or nil when no exact length binds it (an `unbounded_arity` relation, or none stored).
   Read the same at every context.  docs/taxonomy.md, \"Arity\"."
   [kb term] (kb/relation-arity kb term))
 
@@ -994,6 +1018,7 @@
   hazard is read before the problem is built, so the accepted-write path allocates
   nothing."
   [kb where]
+  (follow/apply-pending-for-write! kb)
   ;; A hazard standing over an *empty* store is retired here rather than refused: this is
   ;; the write that starts filling it, so the network it builds is this KB's own.  The
   ;; importer never reaches this entry point — it writes at the dump's own handles, around the
@@ -1515,18 +1540,19 @@
 
 (defn- rollback-batch!
   "Restore the KB to the state the batch found it in, at the handles it wrote (the handle
-  counter stays moved, docs/preview.md).
-
-  Takes `batch-baseline`'s snapshot plus `:audit` (`entry/*premise-audit*`), `:suspended`
-  (`[[handle strength] …]`), an optional `:mark` (`entry/*write-mark*`) above which every
-  record is removed before the settle, an optional `:sink` (`integrate/removal-sink`)
-  scoping the orphan sweep, and an optional `:bound` the settle runs under.  Returns
-  `{:truncated? bool :bounds #{…}}`; a failure with `:bound` present refuses
-  `:rollback-failed` (docs/preview.md, \"Cost\")."
+  counter stays moved, docs/preview.md).  The rollback's settle makes no preserving-witness
+  drop (`chain/*drop-preserving-witnesses?*` is false), so a covered firing the batch found
+  stays at its handle.  Takes `batch-baseline`'s snapshot plus `:audit`
+  (`entry/*premise-audit*`), `:suspended` (`[[handle strength] …]`), an optional `:mark`
+  (`entry/*write-mark*`) above which every record is removed before the settle, an optional
+  `:sink` (`integrate/removal-sink`) scoping the orphan sweep, and an optional `:bound` the
+  settle runs under.  Returns `{:truncated? bool :bounds #{…}}`; a failure with `:bound`
+  present refuses `:rollback-failed` (docs/preview.md, \"Cost\")."
   [kb baseline]
   (let [truncated (volatile! #{})]
     (try
-      (chain/call-unbounded #(rollback-batch-unbounded! kb baseline truncated))
+      (binding [chain/*drop-preserving-witnesses?* false]
+        (chain/call-unbounded #(rollback-batch-unbounded! kb baseline truncated)))
       {:truncated? (boolean (seq @truncated)) :bounds @truncated}
       (catch Throwable t
         (if (contains? baseline :bound)
@@ -1582,7 +1608,8 @@
                   rules/*negated-keys-memo*  (or rules/*negated-keys-memo* (volatile! nil))
                   exc/*reader-states*        (or exc/*reader-states* (volatile! nil))
                   chain/*rollback-scope*     true
-                  chain/*drop-covered?*      false]
+                  chain/*drop-covered?*      false
+                  chain/*drop-preserving-witnesses?* false]
           (dur/as-unit #(do (suspend-and-settle! kb hs suspended) (chain/check-stop!))))
         (catch Throwable t
           (try
@@ -1605,12 +1632,14 @@
     f))
 
 (defn- make-owed-drops!
-  "Settle `kb`, unbounded and with the drop on, when a tagged rule's drop is owed: the
-  drops a write made none of while a throw could still take it back
-  (`chain/*drop-covered?*`).  A shutdown does not stop it."
+  "Settle `kb`, unbounded and with the drop on, when a tagged rule's or a preserving
+  witness's drop is owed: the drops a write made none of while a throw could still take it
+  back (`chain/*drop-covered?*`, `chain/*drop-preserving-witnesses?*`).  A shutdown does
+  not stop it."
   [kb]
   (when (seq @(reasoning/owed-drops kb))
     (binding [chain/*drop-covered?* true
+              chain/*drop-preserving-witnesses?* true
               dur/*abortable?*      false]
       (chain/call-unbounded #(settle/settle-write kb false)))))
 
@@ -1653,7 +1682,8 @@
                                  exc/*reader-states*
                                  (or exc/*reader-states* (volatile! nil))
                                  chain/*rollback-scope* true
-                                 chain/*drop-covered?*  false]
+                                 chain/*drop-covered?*  false
+                                 chain/*drop-preserving-witnesses?* false]
                          ;; the write a rollback takes back whole, so a shutdown or the
                          ;; caller's bound may stop it
                          (dur/as-unit #(chain/call-with-stop
@@ -1879,7 +1909,7 @@
 (defn try-assert
   "`assert`, refusing a sentence that would open a definitional clash with believed
   content visible from `context`.  The refusal is `:definitional-clash`, carrying the kind
-  in `:violation` (the fourteen kinds: docs/api.md, \"Refusing a clash\"), the members it
+  in `:violation` (the fifteen kinds: docs/api.md, \"Refusing a clash\"), the members it
   clashes with in `:clashes-with`, and `:entailed-from` when a mint clashes; the call
   stores nothing.  An `:unsatisfiable-network` is refused after the settle unless `opts`
   carries `:refuse-unsatisfiable? false`.  Every other refusal, argument and return value
@@ -1986,6 +2016,7 @@
           {:type :not-well-formed :sentence sentence :message (str "not well-formed: " p)})
        #(some-> (problem (fn [] (checks/check-except-target kb sentence))) vector)
        #(some-> (problem (fn [] (checks/check-fact-stratified kb sentence context))) vector)
+       #(some-> (problem (fn [] (provers/check-backed-grant! kb sentence context))) vector)
        #(some-> (problem (fn [] (checks/check-exact-present kb sentence context))) vector)
        #(some-> (problem (fn [] (checks/check-time-slice-clash kb sentence context))) vector)
        #(some-> (problem (fn [] (checks/constraint-checks kb sentence context))) vector)]))))
@@ -2480,6 +2511,7 @@
   `VAELII_ASSERTIVE_ARG_TYPES=0`.  It runs no forward chaining.  `record-arg-types!` draws
   the same facts and can stop, resume and set a fact aside (docs/argtypes.md)."
   [kb]
+  (follow/apply-pending-for-write! kb)
   (let [res (argpass/run-all kb)]
     (viol/report kb (:violations res))
     (settle/settle kb)
@@ -2568,6 +2600,7 @@
   (`:unknown-option`)."
   ([kb] (forward-chain kb nil))
   ([kb opts]
+   (follow/apply-pending-for-write! kb)
    (check-opts! :chain opts forward-chain-opt-keys "forward-chain")
    (let [keep?  (= :keep (:on-stop opts))
          cb     (:on-progress opts)
@@ -2684,20 +2717,24 @@
   which answers empty, unless the producer would order it below a minted context: then
   it is the `cx/` constant its content names, read in a KB holding those edges
   (`context-nat/unwritten-read`).  A context whose extent is restated in another reads
-  as that one (`kb/context-home`).  The KB carries the reader's time for the time filter
-  (`res/with-reader-times`).  A readable application's arguments are typed first
-  (`checks/check-context-application`).  See docs/context-nat.md."
+  as that one (`kb/context-home`).  The KB carries the reader's time and the existence
+  filter (`res/with-reader-times`, `res/with-existence-filter`) when the store holds an
+  existence mark; a readable application's arguments are typed first.  See docs/context-nat.md."
   [kb ctx]
   (checks/check-context-application kb ctx)
-  (let [k (nat/maybe-reify-context kb ctx false)]
+  (let [k (nat/maybe-reify-context kb ctx false)
+        time-filter? (res/time-filter-active? kb)
+        marks? (existence/existence-marks-stored? kb)]
     (let [[c read-kb] (or (when (and (= nat-read/no-match k)
                                      (not-any? #(nat-read/reifiable-ground-nat? kb %) (rest ctx)))
                             (context-nat/unwritten-read kb (apply list ctx)))
                           [(or (kb/context-home kb k) k) kb])]
-      [c (if (res/time-filter-active? kb)
+      [c (cond-> read-kb
+           (or time-filter? marks?)
            (res/with-reader-times
-             read-kb c (binding [res/*time-filter* false] (vec (provers/cx-time-of kb ctx ctx))))
-           read-kb)])))
+             c (binding [res/*time-filter* false] (vec (provers/cx-time-of kb ctx ctx))))
+           time-filter? (res/with-time-filter)
+           marks? (res/with-existence-filter (existence/read-filter)))])))
 
 (defn- ist-goal
   "`[goal context kb]` for a read whose goal may be an `(ist Ctx S)`: the sentence to ask,
@@ -3065,7 +3102,8 @@
   nothing and returns nil.  A non-handle, a vector of handles included, is refused
   (`:bad-handle`).  An unrecovered KB accepts it."
   [kb handle m]
-  (when-some [h (the-handle handle "add-provenance")]
+  (follow/apply-pending-for-write! kb)
+  (when-some [h (kb/resolve-handle kb (the-handle handle "add-provenance"))]
     (let [cur (p/get-provenance (:records kb) h)]
       ;; `m` cannot reach the store's own entry, which `provenance` does not show either
       (p/put-provenance (:records kb) h (merge cur (dissoc m integrate/spellings-key)))
@@ -3081,7 +3119,7 @@
   ([kb handle] (sentexes-naming kb handle nil))
   ([kb handle opts]
    (check-opts! :extent opts extent-opt-keys "sentexes-naming")
-   (if-some [h (the-handle handle "sentexes-naming")]
+   (if-some [h (kb/resolve-handle kb (the-handle handle "sentexes-naming"))]
      (believed-filter kb opts (records-of kb (reads/as-stored-naming-handle (:index kb) h)))
      ())))
 
@@ -3609,12 +3647,12 @@
 
 (defn abduce
   "What would have to be true for `goal` to be provable in `context`.
-
   Answers
 
       {:solutions   [binding-map …]     `prove`'s, unprojected, under the hypotheses
        :hypotheses  [{:sentence :context :handle} …]   irredundant; empty = proved outright
-       :refused     [sentence …]        dead ends not assumed, when none proved
+       :refused     [sentence …]        dead ends with no candidate within `:max-depth` (the
+                                        dead end or a granted `genl` spec), when none proved
        :context     CxAbductionX
        :status      :complete | :capped}
 
@@ -3780,13 +3818,17 @@
 
 (defn- node-debugger-read
   "The shared read of `search-tree` and `compare-tacticians`: check the goal's shape and
-  `opts` against `opt-keys`, prepare the conjunction, and run the node-engine fn `run`."
-  [run kb goal context opts opt-keys fn-name]
-  (check-shape! (conjunction-goal-problem goal))
-  (let [[goal context kb] (checked-ist-goal kb goal context)
-        d     (query-depth opts opt-keys fn-name)
-        goals (quasiquote/prepare-conjunction-for-read kb goal context)]
-    (run kb goals context (query-node-opts kb context d opts))))
+  `opts` against `opt-keys`, prepare the conjunction, and run the node-engine fn `run`.
+  `extra` merges into the node engine's options after `query-node-opts` — an internal key
+  the public opt checks refuse, as `:prune-dead? false` for `why-not`'s nearest report."
+  ([run kb goal context opts opt-keys fn-name]
+   (node-debugger-read run kb goal context opts opt-keys fn-name nil))
+  ([run kb goal context opts opt-keys fn-name extra]
+   (check-shape! (conjunction-goal-problem goal))
+   (let [[goal context kb] (checked-ist-goal kb goal context)
+         d     (query-depth opts opt-keys fn-name)
+         goals (quasiquote/prepare-conjunction-for-read kb goal context)]
+     (run kb goals context (merge (query-node-opts kb context d opts) extra)))))
 
 (defn search-tree
   "The backward search for `goal` in `context` as data: every node the frontier reached,
@@ -3826,13 +3868,42 @@
   [kb]
   (mapv #(provers/describe-prover kb %) (provers/registry kb)))
 
+(defn registered-provers
+  "Every prover registered on `kb`, as the values themselves, in registry order — the
+  records `add-prover` holds, for a caller that reads its own prover's configuration.
+  `provers` returns the description map of each instead."
+  [kb]
+  (provers/registry kb))
+
 (defn add-prover
   "Register an additional prover on `kb`: a value `prover` builds, or a record implementing
-  `vaelii.impl.types.prover/Prover`."
+  `vaelii.impl.types.prover/Prover`.  `remove-prover` takes one back."
   [kb prover]
   (let [before (qkb/registered-calculi kb)]
     (swap! (:provers kb) conj prover)
     (settle-registered! kb before)))
+
+(defn remove-prover
+  "Remove `prover` from the provers registered on `kb`, returning `kb`.  The first
+  registered prover equal to `prover` is removed; a prover not registered leaves `kb`
+  unchanged.  A value `add-prover` registered, or a built-in, is removable the same way."
+  [kb prover]
+  (let [before (qkb/registered-calculi kb)]
+    (swap! (:provers kb)
+           (fn [ps]
+             (let [[pre post] (split-with #(not= % prover) ps)]
+               (if (seq post)
+                 (vec (concat pre (rest post)))
+                 ps))))
+    (settle-registered! kb before)))
+
+(defn remaining-ms
+  "Milliseconds left before the bound read's deadline, or nil when no deadline is bound.
+  A prover that makes a blocking call reads it to set its timeout; `ask-within`,
+  `prove-within` and the metered reads bind the deadline."
+  []
+  (when-let [dl budget/*deadline*]
+    (max 0 (quot (- (long dl) (long (budget/now))) 1000000))))
 
 (defn prover
   "A prover built from plain fns, the value `add-prover` registers.  Every fn takes
@@ -4532,6 +4603,25 @@
   [kb context]
   (fluent/all-functional-at-instant-violations kb context))
 
+(defn membership-fluent-violations
+  "The moments in `context` at which one subject holds two types a declaration separates,
+  carried as membership fluents `(f subject type)` of the binary fluent function `f`, as a
+  set of maps `{:function f :subject s :instant t :types #{a b} :kind k}`.  `:kind` is
+  `:disjoint` for a separation `disjoint?` reads and `:diachronic` for a
+  `diachronicallyDisjoint` declaration alone.  Each violation is filed in the `violations`
+  ledger under `:membership-fluent` unless an equal entry stands there.  The fillers are
+  the `initiates` and `initially` facts `context` sees, and the moments are the three
+  `functional-at-instant-violations` reads (docs/time.md, \"Membership fluents\")."
+  [kb f context]
+  (fluent/membership-fluent-violations kb f context))
+
+(defn all-membership-fluent-violations
+  "Audit every binary fluent function with a membership fluent filler believed in
+  `context`, and return `{f #{violation…} …}` — a function that clashes nowhere is
+  omitted, so an empty map is a clean sweep."
+  [kb context]
+  (fluent/all-membership-fluent-violations kb context))
+
 (defn kb-integrity
   "Run the bounded, read-only integrity sweep in `context`.  `candidate-terms` is a finite
   set of ground terms (`:bad-args` otherwise).  Answers `{:status :audited :candidate-count
@@ -4727,7 +4817,7 @@
       (binding [integrate/*removed-sink*  sink
                 observe/*write-record*    (settle/write-record kb)
                 special/*producer-moves* (or special/*producer-moves* (special/producer-moves))]
-        (let [handle (the-handle handle "retract!")
+        (let [handle (kb/resolve-handle kb (the-handle handle "retract!"))
               _      (when-let [problem (or (checks/forcing-retraction-problem kb handle "retract!")
                                             (special/mint-rule-retraction-problem kb handle "retract!"))]
                        (throw (ex-info (:message problem) (dissoc problem :message))))
@@ -4858,7 +4948,7 @@
     (doseq [entry add]
       (check-shape! (add-entry-shape-problem entry)))
     (doseq [h remove]
-      (when-some [h (the-handle h "edit")]
+      (when-some [h (kb/resolve-handle kb (the-handle h "edit"))]
         (when (nil? (p/get-sentex (:records kb) h))
           (throw (ex-info (str "no sentex is stored under handle " h)
                           {:type :unknown-handle :handle h})))))
@@ -4902,6 +4992,7 @@
                             (or exc/*reader-states* (volatile! nil))
                             special/*owed-subsumption* owed
                             chain/*drop-covered?*    false
+                            chain/*drop-preserving-witnesses?* false
                             settle/*touched-sink*    (or touched settle/*touched-sink*)
                             settle/*touched-in-sink* (or was-in settle/*touched-in-sink*)]
                     ;; a shutdown may stop this phase, which the catch takes back whole
@@ -4919,13 +5010,13 @@
                                (when (seq seeds) (chain/chain-all kb seeds opts)))))
                          (doseq [[i h] (map-indexed vector remove)]
                            (vreset! at [:remove i h])
-                           (when-some [h (the-handle h "edit")]
+                           (when-some [h (kb/resolve-handle kb (the-handle h "edit"))]
                              (when-let [problem (teardown-refusal kb h "edit!")]
                                (throw (ex-info (:message problem) (dissoc problem :message))))))
                          (vreset! at [:remove])
                          (when (or loss (chain/bounded?))
-                           (suspend-and-settle! kb (keep #(the-handle % "edit") remove) suspended
-                                                (some? loss))
+                           (suspend-and-settle! kb (keep #(kb/resolve-handle kb (the-handle % "edit")) remove)
+                                                suspended (some? loss))
                            (chain/check-stop!))
                          (when-let [problem (when loss
                                               (loss added
@@ -4949,7 +5040,7 @@
                 (binding [*defer-settle?* true]
                   (chain/call-unbounded
                    #(reduce (fn [acc h]
-                              (let [h (the-handle h "edit")
+                              (let [h (kb/resolve-handle kb (the-handle h "edit"))
                                     r (retract-storage! kb h)]
                                 (-> acc
                                     (update :sentences into (:sentences r))
@@ -5251,9 +5342,9 @@
   on such a handle (docs/nmtms.md, \"A read with no reader\")?  `belief-status` explains
   the answer.  nil and unknown handles answer false; a non-handle is refused with
   `:bad-handle`."
-  ([kb handle] (exc/believed-own? kb (the-handle handle "believed?")))
+  ([kb handle] (exc/believed-own? kb (kb/resolve-handle kb (the-handle handle "believed?"))))
   ([kb handle context]
-   (let [h (the-handle handle "believed?")]
+   (let [h (kb/resolve-handle kb (the-handle handle "believed?"))]
      (boolean (and (jtms/in? (reasoning/tms kb) h)
                    (not (exc/excepted? kb h context))
                    (when-let [sx (p/get-sentex (:records kb) h)]
@@ -5268,7 +5359,7 @@
   the handle (`exc/withdrawn-fn`); an except does not withdraw.  Nil and unknown handles report absent storage and raw
   belief.  A malformed handle is refused (`:bad-handle`)."
   [kb handle context]
-  (let [h       (the-handle handle "belief-status")
+  (let [h       (kb/resolve-handle kb (the-handle handle "belief-status"))
         stored  (when-some [h h] (p/get-sentex (:records kb) h))
         raw-in? (boolean (jtms/in? (reasoning/tms kb) h))
         {:keys [exceptions excepted?]} (exc/exception-status kb h context)
@@ -5322,7 +5413,7 @@
   part of the contract.  nil (`handle-of` of an absent sentence) answers nil; a
   non-handle (a vector of handles included) is refused (`:bad-handle`)."
   [kb handle]
-  (when-some [h (the-handle handle "sentex")]
+  (when-some [h (kb/resolve-handle kb (the-handle handle "sentex"))]
     (p/get-sentex (:records kb) h)))
 
 (defn canonical-sentex
@@ -5351,7 +5442,7 @@
   context)` needs nothing stored.  A sentence holding a value the encoding does not cover
   (a map, a `Date`) is refused `:not-encodable`."
   ([kb handle]
-   (when-some [h (the-handle handle "digest")]
+   (when-some [h (kb/resolve-handle kb (the-handle handle "digest"))]
      (digest/digest kb h)))
   ([kb sentence context]
    (let [csx (canonical-sentex kb sentence context)
@@ -5366,7 +5457,7 @@
   ([kb handles] (digests kb handles nil))
   ([kb handles opts]
    (opts/check! opts #{:provenance?} "digests" nil)
-   (digest/digests kb handles (boolean (:provenance? opts)))))
+   (digest/digests kb (mapv #(kb/resolve-handle kb %) handles) (boolean (:provenance? opts)))))
 
 (defn justification
   "The justification for an id, or nil — nil in, nil out; a non-id is refused
@@ -5382,7 +5473,7 @@
   and retracting its supports cannot take it OUT; a derived sentex is the other case,
   and `supporting-justifications` is what shows why.  False for a handle the TMS has
   no node for."
-  [kb handle] (jtms/premise? (reasoning/tms kb) (the-handle handle "premise?")))
+  [kb handle] (jtms/premise? (reasoning/tms kb) (kb/resolve-handle kb (the-handle handle "premise?"))))
 
 (defn mint-rule-kind
   "The declaring kind (`arg`, `genlArg`, `resultArg`, …) whose mints are justified under
@@ -5395,7 +5486,7 @@
   it is OUT — the effective strength of the belief after settling.  nil for a nil
   handle too; a non-handle is refused (`:bad-handle`)."
   [kb handle]
-  (when-some [h (the-handle handle "defeat-class")]
+  (when-some [h (kb/resolve-handle kb (the-handle handle "defeat-class"))]
     (jtms/defeat-class (reasoning/tms kb) h)))
 
 (defn- in-content-order
@@ -5409,7 +5500,7 @@
   "The justifications `edge` (a TMS reader over a handle) returns, in content order.
   Empty for a nil handle; a non-handle is refused (`:bad-handle`)."
   [kb handle fname edge]
-  (if-some [h (the-handle handle fname)]
+  (if-some [h (kb/resolve-handle kb (the-handle handle fname))]
     (in-content-order kb (keep #(justification kb %) (edge (reasoning/tms kb) h)))
     ()))
 
@@ -5439,7 +5530,7 @@
   `context` exempts (`:exempt`).  Belief here is `why`'s reading, with the excepts not
   applied.  Empty for a nil handle; a non-handle is refused (`:bad-handle`)."
   [kb handle context]
-  (if-some [h (the-handle handle "justification-verdicts")]
+  (if-some [h (kb/resolve-handle kb (the-handle handle "justification-verdicts"))]
     (exc/justification-verdicts kb h context)
     {}))
 
@@ -5730,14 +5821,36 @@
     (cond-> {:term s :separation sep}
       (= :overlaps sep) (assoc :witness w :via v))))
 
+(defn- intersection-rule?
+  "Does a believed rule visible from `context` conclude `(k ?r)` from exactly `(K ?r)` and
+  `(A ?r)`, with `K` one of `predicate`, `function` and `relation` and `A` an
+  `arity_type`?  Such a rule states what an `intersection` fact states, whatever its
+  direction: `core.txt` states the arity-policy intersections as inert rules."
+  [kb k context]
+  (let [here? (here-fn kb context)]
+    (some (fn [{as :antecedent c :consequent :as rule}]
+            (and (here? rule) (believed? kb (:id rule))
+                 (seq? c) (= 2 (count c)) (= k (first c)) (sx/variable? (second c))
+                 (= 2 (count as))
+                 (every? #(and (seq? %) (= 2 (count %)) (symbol? (first %)) (= (second c) (second %))) as)
+                 (let [[kind & others] (sort-by #(if ('#{predicate function relation} %) 0 1)
+                                                (map first as))]
+                   (and ('#{predicate function relation} kind)
+                        (= 1 (count others))
+                        (isa? kb (first others) 'arity_type context)))))
+          (records-of kb (reads/as-stored-rules-by-consequent-in
+                          (:index kb) k
+                          (if (scoped-read? context) (context-up kb context) (set (contexts kb))))))))
+
 (defn- arity-class?
   "Does knowing a relation's arity imply its membership in `k`, read from the KB at
   `context`?  It does where `k` is an `arity_type`, where a `predicateTypeByArity` or
-  `functionTypeByArity` fact maps `k` to a length, and where an `intersection` fact makes
-  `k` an `arity_type` intersected with `predicate`, `function` or `relation`.  A `genl` edge
-  alone does not."
+  `functionTypeByArity` fact maps `k` to a length, and where an `intersection` fact or an
+  `intersection-rule?` rule makes `k` an `arity_type` intersected with `predicate`,
+  `function` or `relation`.  A `genl` edge alone does not."
   [kb k context]
   (or (isa? kb k 'arity_type context)
+      (intersection-rule? kb k context)
       (some (fn [{s :sentence}]
               (case (nm/functor s)
                 (predicateTypeByArity functionTypeByArity) true
@@ -6175,7 +6288,7 @@
   false}`; ask `why-not` (docs/nmtms.md).  An unknown handle (nil included) is a node
   `{:stored? false}`.  `{:content? true}` names every sentex by content (docs/overlay.md)."
   ([kb handle]
-   (let [root   (the-handle handle "why")
+   (let [root   (kb/resolve-handle kb (the-handle handle "why"))
          reader (exc/verdict-reader kb)]
      (loop [work [root] nodes {}]
        (if (empty? work)
@@ -6231,16 +6344,19 @@
 
 (defn- why-not-handle
   "`why-not` of a stored handle — the original arity, factored out so the sentence
-  arity can delegate to it."
-  [kb handle]
+  arity can delegate to it.  `reader` is the context whose belief the answer explains;
+  nil reads the context the sentex is stored in.  `:context` in the answer is the
+  storing context."
+  [kb handle reader]
   (let [sx       (sentex kb handle)
         base     {:handle handle :sentence (readable-sentence sx) :context (:context sx)}
-        excepted (delay (excepted-argument kb (:sentence base) (:context sx)))]
+        reader   (or reader (:context sx))
+        excepted (delay (excepted-argument kb (:sentence base) reader))]
     (cond
       (nil? sx)         (assoc base :believed? false :reason :not-stored)
-      ;; belief as the sentex's own context reads it: IN, and not hidden there by an
-      ;; except or a scoped defeat (`res/believed-at?`)
-      (res/believed-at? kb handle (:context sx)) (assoc base :believed? true)
+      ;; belief as `reader` reads it: IN, and not hidden there by an except or a scoped
+      ;; defeat (`res/believed-at?`)
+      (res/believed-at? kb handle reader) (assoc base :believed? true)
       ;; a firing an exception blocks is stored with a guard defeat
       ;; (docs/exceptions.md), and excepted is the more specific answer than the rest
       (some? @excepted)
@@ -6258,10 +6374,10 @@
                               {:sentence r
                                :handle   (kb/find-sentex-handle kb r (:context sx))
                                :rewrites (jtms/supersession (reasoning/tms kb) handle)}))
-      ;; the loser of a placed nogood whose defeat is in force at its own context: the
+      ;; the loser of a placed nogood whose defeat is in force at the reading context: the
       ;; other members of each such nogood, and the defeats
-      (seq (exc/defeats-of kb handle (:context sx)))
-      (let [ds (exc/defeats-of kb handle (:context sx))]
+      (seq (exc/defeats-of kb handle reader))
+      (let [ds (exc/defeats-of kb handle reader)]
         (assoc base :believed? false :reason :defeated
                :contradicted-by (contradicted-by-entries
                                  kb (into [] (comp (mapcat #(apply concat (exc/defeat-member-sets kb %)))
@@ -6271,21 +6387,21 @@
                                           ds))
                :grounds (clashes/defeat-grounds kb ds)
                :defeats ds))
-      ;; IN in the network and removed from belief at its own context by a placed defeat
-      ;; that context sees, of it or of what it rests on
+      ;; IN in the network and removed from belief at the reading context by a placed
+      ;; defeat it sees, of it or of what it rests on
       (and (jtms/in? (reasoning/tms kb) handle)
-           (seq (exc/defeats-hiding kb handle (:context sx))))
+           (seq (exc/defeats-hiding kb handle reader)))
       (assoc base :believed? false :reason :withdrawn
              :withdrawn-by (mapv (fn [d]
                                    (let [o (sentex kb (kb/defeat-target (:sentence (sentex kb d))))]
                                      {:handle (:id o) :sentence (readable-sentence o)
                                       :context (:context o) :vantage (:context (sentex kb d))
                                       :defeat d}))
-                                 (exc/defeats-hiding kb handle (:context sx))))
+                                 (exc/defeats-hiding kb handle reader)))
       (and (jtms/in? (reasoning/tms kb) handle)
-           (exc/excepted-in-network? kb handle (:context sx)))
+           (exc/excepted-in-network? kb handle reader))
       (assoc base :believed? false :reason :excepted
-             :exceptions (mapv :handle (:exceptions (exc/exception-status kb handle (:context sx)))))
+             :exceptions (mapv :handle (:exceptions (exc/exception-status kb handle reader))))
       ;; held OUT by the labeller: a tuple whose length breaks its functor's, or a fact
       ;; whose argument fails its declared type (docs/nmtms.md); or a rule held unbelieved
       ;; by an open application its context respells nowhere (docs/nat.md)
@@ -6296,7 +6412,7 @@
           b (assoc :binding b)
           v (assoc :conviction v)))
       :else
-      (let [vs      (exc/justification-verdicts kb handle (:context sx))
+      (let [vs      (exc/justification-verdicts kb handle reader)
             void?   #(= :void (get vs (:id %)))
             js      (supporting-justifications kb handle)
             support (vec (for [j (remove void? js)]
@@ -6319,7 +6435,7 @@
                                          (if (jtms/forced? (reasoning/tms kb) :void (:id j))
                                            (decide/unforced-antecedents kb r (checks/union-reading kb) b a)
                                            (decide/unforced-antecedents
-                                            kb r (exc/forced-reading kb (:context sx)) b a)))}))
+                                            kb r (exc/forced-reading kb reader) b a)))}))
                                   (filter void? js)))
           (some #(= :inert (:verdict %)) support)
           (assoc base :believed? false :reason :inert :support support)
@@ -6393,10 +6509,14 @@
   the goal is unified with the rule's consequent and the antecedents are judged under those
   bindings.  Ranked by satisfied antecedents, most first, ties broken on content (the rule's
   sentence, then what is missing, then the bindings), never on the rule's handle
-  (docs/defenses.md)."
+  (docs/defenses.md).  The tree is unpruned (`:prune-dead? false`), since a rule that
+  nearly fired is the rewrite whose dead child was dropped."
   [kb sentence context n max-depth max-ms]
   (try
-    (let [tree  (search-tree kb sentence context {:max-depth max-depth :max-ms max-ms})
+    (let [tree  (node-debugger-read inference/search-tree kb sentence context
+                                    {:max-depth max-depth :max-ms max-ms}
+                                    search-tree-opt-keys "search-tree"
+                                    {:prune-dead? false})
           nodes (:nodes tree)
           dead  (dead-frontier nodes)
           rows  (distinct
@@ -6461,16 +6581,27 @@
                       cands)]
       (peek (first (sort-by (comp nm/print-key first) (seq (or (seq most) cands))))))))
 
+(defn- why-not-reader
+  "The context whose belief a sentence-arity `why-not` answer reads for `handle`:
+  `context` when it sees the context storing the sentex, else nil, which reads the
+  storing context."
+  [kb handle context]
+  (when (and (symbol? context)
+             (not (sx/variable? context))
+             (when-let [sx (sentex kb handle)]
+               (tax/sees? (reasoning/taxonomy kb) context (:context sx))))
+    context))
+
 (defn why-not
   "Why does the KB *not* believe `handle`?  The complement of `why`, as data:
   `{:handle h :sentence S :context C :believed? false :reason <keyword> …}`, with one
   `:reason` per way a handle goes unbelieved (`:not-stored`, `:superseded`, `:defeated`,
   `:withdrawn`, `:inert`, `:forced-conclusion`, `:unsupported`, `:excepted`,
   `:closed-extent`).  A believed handle yields `{:believed? true}`.  A nil handle is
-  `:not-stored`; a non-handle is refused (`:bad-handle`).  The sentence arity adds
-  `:unmentioned`, the goal's unmentioned predicates with the contexts that store them;
-  `{:nearest n}` adds the n closest rules (`why-not-opt-keys`).  docs/api.md, \"Contract notes: `why-not`\"."
-  ([kb handle] (why-not-handle kb (the-handle handle "why-not")))
+  `:not-stored`; a non-handle is refused (`:bad-handle`).  The sentence arity reads
+  `context` and adds `:unmentioned`, the goal's unmentioned predicates with the contexts
+  that store them; `{:nearest n}` adds the n closest rules (`why-not-opt-keys`).  docs/api.md, \"Contract notes: `why-not`\"."
+  ([kb handle] (why-not-handle kb (kb/resolve-handle kb (the-handle handle "why-not")) nil))
   ([kb sentence context]
    (let [[sentence context kb] (checked-ist-goal kb sentence context)
          ;; the stored spelling of a ground reifiable NAT is its constant, looked up where
@@ -6478,13 +6609,13 @@
          s (nat-read/maybe-reify-for-read kb sentence context true)
          h (kb/find-sentex-handle kb s (stored-context kb s context))]
      (if h
-       (why-not-handle kb h)
+       (why-not-handle kb h (why-not-reader kb h context))
        (if-let [exc (excepted-argument kb sentence context)]
          (merge {:handle h :sentence sentence :context context :believed? false
                  :reason :excepted}
                 exc)
          (if-let [h (inherited-sentex-handle kb sentence context)]
-           (why-not-handle kb h)
+           (why-not-handle kb h (why-not-reader kb h context))
            (let [u (quality/unmentioned kb sentence context)]
              (cond-> {:handle nil :sentence sentence :context context :believed? false
                       ;; a closed extent is the more specific answer: the KB says the extent is
@@ -6561,15 +6692,26 @@
                         (assoc :handle nil)))
         entries))
 
+(defn- batch-write-contexts
+  "The stored contexts a previewed batch writes in, in content order: the distinct
+  contexts of the sentexes its accepted adds landed as and its accepted removes name.
+  `handles` are the values `assert` returned for the accepted adds."
+  [kb handles batch bad-remove]
+  (let [context-of (fn [h] (when (integer? h) (:context (p/get-sentex (:records kb) h))))
+        added   (keep context-of (mapcat #(if (sequential? %) % [%]) handles))
+        removed (keep-indexed (fn [i h]
+                                (when-not (bad-remove i)
+                                  (context-of h)))
+                              (:remove batch))]
+    (nm/sort-by-content-key identity (distinct (concat added removed)))))
+
 (defn preview
   "What would this batch do to the KB, **without** leaving it done.  `batch` is `edit`'s
-  shape, `{:add [[sentence context opts?] …] :remove [handle …]}`.  The adds are asserted,
-  the removes suspended, belief settles once, the difference is read off, and every write
-  is taken back.  Returns
+  shape, `{:add [[sentence context opts?] …] :remove [handle …]}`.  It asserts the adds,
+  suspends the removes, settles once, reads the difference and takes every write back.
 
     {:believed-added   [{:sentence S :context C :handle h|nil :premise? bool
-                         :justification {:informant i :strength k :rule S
-                                         :antecedents [S …]}} …]
+                         :justification {:informant i :strength k :rule S :antecedents [S …]}} …]
      :believed-removed [{:sentence S :context C :handle h :reason kw :detail {…}} …]
      :refused          [ …`check-edit` shape… ]
      :violations       [ …`violations` shape… ]
@@ -6577,26 +6719,28 @@
      :bounded?         bool
      :rollback-truncated bool
      :owed-releases    n
-     :release-path     :deferred | :swept}
-
+     :release-path     :deferred | :swept  :read v}
   Each half is in content order, `:handle` is nil for content the batch created, `:reason`
   is `why-not`'s, and the standing dilemmas are subtracted from `:contradictions`.  A
   `:refused` line is skipped and the rest previewed.  `opts`: `:max-depth`,
   `:max-term-depth`, `:max-derivations`, `:max-results` (a positive integer capping each
-  half; `:bounded?` reports a cut), `:rollback-max-ms` (the wall clock the rollback's
-  settle runs under; none by default) and `:release-withheld?` (runs the release sweep,
-  `:release-path :swept`).  A bad key, a bad cap and an unrecovered KB are refused
-  (`:unknown-option`, `:unrecovered-kb`); a rollback that cannot put the batch back is
-  refused `:rollback-failed`.  Under `oplog/replay!` it returns nil.  docs/preview.md."
+  half), `:rollback-max-ms` (the rollback settle's wall clock) and `:release-withheld?`
+  (runs the release sweep).  `:read` is a function called as `(f kb contexts)` with the
+  batch in force after the settle and before the rollback.  Its value is returned under
+  `:read`, and `contexts` are the stored contexts of the sentexes its accepted adds land
+  as and its accepted removes name, in content order.  A bad key, a bad cap and an
+  unrecovered KB are refused (`:unknown-option`, `:unrecovered-kb`); a rollback that
+  cannot put the batch back is refused `:rollback-failed`.  Under `oplog/replay!` it
+  returns nil.  docs/preview.md."
   ([kb batch] (preview kb batch nil))
   ([kb batch opts]
    ;; a batch `edit` refuses outright is refused here too
    (check-writable! kb "preview")
    (check-edit-batch! batch)
    (check-opts! :bound opts #{:max-depth :max-term-depth :max-derivations :max-results
-                              :rollback-max-ms :release-withheld?} "preview")
+                              :rollback-max-ms :release-withheld? :read} "preview")
    (when-some [n (:max-results opts)] (check-limit! n "preview :max-results"))
-   (opts/check-values! (select-keys opts [:rollback-max-ms]) "preview")
+   (opts/check-values! (select-keys opts [:rollback-max-ms :read]) "preview")
    (let [refused    (check-edit kb batch)
          bad-add    (into #{} (comp (filter #(= :add (:in %))) (map :index)) refused)
          bad-remove (into #{} (comp (filter #(= :remove (:in %))) (map :index)) refused)
@@ -6607,6 +6751,7 @@
          touched    (atom #{})
          suspended  (volatile! [])
          thrown     (atom [])
+         added      (volatile! [])
          truncated? (atom false)
          chain-opts (select-keys opts [:max-depth :max-term-depth :max-derivations])
          rollback-bound (cond-> {}
@@ -6628,6 +6773,7 @@
        (with-bindings {#'feed/*enabled?* false
                        #'settle/*sweep?* false
                        #'chain/*drop-covered?* false
+                       #'chain/*drop-preserving-witnesses?* false
                        #'chain/*drop-stale-placements?* false
                        ;; the suspensions, and the rollback's re-marks, flip labels no
                        ;; settle made
@@ -6643,7 +6789,7 @@
                    :when (not (bad-add i))
                    :let [[sentence context entry-opts] entry]]
              (try
-               (assert kb sentence context (merge entry-opts chain-opts))
+               (vswap! added conj (assert kb sentence context (merge entry-opts chain-opts)))
                (catch clojure.lang.ExceptionInfo e
                  (swap! thrown conj (assoc (select-keys (ex-data e) [:type])
                                            :in :add :index i :entry entry
@@ -6660,21 +6806,26 @@
          (when report?
            (let [region  (sort @touched)
                  in-now  #(when-let [sx (p/get-sentex (:records kb) %)]
-                            (res/believed-at? kb % (:context sx)))]
+                            (res/believed-at? kb % (:context sx)))
+                 answer  {:believed-added   (mapv #(preview-added-entry kb %) (filter in-now region))
+                          :believed-removed (mapv #(preview-removed-entry kb %)
+                                                  (clojure.core/remove in-now region))
+                          :refused          (into refused @thrown)
+                          :violations       (viol/filed-by-batch kb filed)
+                          ;; the standing dilemmas are subtracted after the rollback
+                          :contradictions   (clashes/opened kb (-> @touched
+                                                                   (into (keys @audit))
+                                                                   (into (map first) @suspended)))
+                          :bounded?         @truncated?
+                          :owed-releases    (- (special/owed-releases kb)
+                                               (count (:owed (:queues baseline))))
+                          :release-path     (if sweep? :swept :deferred)}
+                 read-fn (:read opts)]
              (reset! result
-                     {:believed-added   (mapv #(preview-added-entry kb %) (filter in-now region))
-                      :believed-removed (mapv #(preview-removed-entry kb %)
-                                              (clojure.core/remove in-now region))
-                      :refused          (into refused @thrown)
-                      :violations       (viol/filed-by-batch kb filed)
-                      ;; the standing dilemmas are subtracted after the rollback
-                      :contradictions   (clashes/opened kb (-> @touched
-                                                               (into (keys @audit))
-                                                               (into (map first) @suspended)))
-                      :bounded?         @truncated?
-                      :owed-releases    (- (special/owed-releases kb)
-                                           (count (:owed (:queues baseline))))
-                      :release-path     (if sweep? :swept :deferred)}))))
+                     (if (some? read-fn)
+                       (assoc answer :read (read-fn kb (batch-write-contexts kb @added batch
+                                                                             bad-remove)))
+                       answer)))))
        (finally
          (binding [settle/*relabelled-before?* true
                    special/*release-withheld?* false]
@@ -6963,6 +7114,7 @@
   reset to 0 (they only bound future forward chaining).  docs/storage.md, \"Persistence &
   recovery\"."
   [kb]
+  (follow/apply-pending-for-write! kb)
   (recovery/recover kb))
 
 (defn reindex
@@ -6971,6 +7123,7 @@
   a torn record/index write and the migration for an index layout change; see
   `vaelii.impl.reindex`.  Returns {:sentexes n :rules n}."
   [kb]
+  (follow/apply-pending-for-write! kb)
   (let [result (reindex/reindex kb)]
     (recover kb)
     (kb/note-hazards! kb {:no-index false})
@@ -6999,7 +7152,8 @@
   and a disjointness or argument clash go unchecked: screen them with `check` while the KB
   has belief.  docs/storage.md, \"Editing the records of a KB without belief\"."
   [kb batch]
-  (let [h #(the-handle % "edit-records!")]
+  (follow/apply-pending-for-write! kb)
+  (let [h #(kb/resolve-handle kb (the-handle % "edit-records!"))]
     (record-edit/apply! kb (cond-> batch
                              (contains? batch :remove)
                              (update :remove #(into [] (map h) %))
@@ -7024,6 +7178,7 @@
   docs/storage.md, \"Editing the records of a KB without belief\"."
   ([kb] (settle-record-edits! kb nil))
   ([kb opts]
+   (follow/apply-pending-for-write! kb)
    (opts/check! opts #{:seeds :arg-types? :on-progress :max-ms :stop? :max-derivations}
                 "settle-record-edits!"
                 "A key nothing reads would leave its sweep or its mints undone.")
@@ -7146,6 +7301,7 @@
   KB (an empty in-memory state) or immediately before reloading content — the form a
   reset-and-reload uses.  Returns the KB."
   [kb]
+  (follow/apply-pending-for-write! kb)
   (p/clear-records! (:records kb))
   (p/clear-index! (:index kb))
   ;; a hazard is a claim about the records that were there, and there are none now; a read
@@ -7207,6 +7363,7 @@
   matcher's alpha index) and every listener `watch` registered on this KB value.  An
   in-memory `:space` is released by `clear!`."
   [kb]
+  (follow/unregister! kb)
   (feed/unregister-all! kb)
   ;; The incremental matcher's alpha index first: it holds only RAM, and nothing below reads it.
   (rete/forget-kb! kb)
@@ -7589,13 +7746,51 @@
   "Argumentation stub for the both-provable case: a `:monotonic` justification beats a
   `:default` one.  Returns `:true` if the positive side wins, `:false` if the negative
   side wins, or nil if the clash cannot be resolved this way (leaving `:contradiction`)."
-  [kb asent context]
+  [kb asent opposite context]
   (let [pos (argue-defeat-class kb asent context)
-        neg (argue-defeat-class kb (list 'not asent) context)]
+        neg (argue-defeat-class kb opposite context)]
     (cond
       (and (= pos :monotonic) (= neg :default)) :true
       (and (= pos :default) (= neg :monotonic)) :false
       :else nil)))
+
+(defn- argue-defeat-why
+  "A `why` graph for `sentence` at `context` grounded in `reports`, the placed defeats of
+  its opposite (`clashes/defeats-against`).  The root node is `sentence`, not a premise,
+  with one `:support` entry per report.  Each entry rests on the report's winners and
+  grounds, each expanded through `why`.  The root's `:defeat-class` is the strongest
+  class those premises confer."
+  [kb sentence context reports]
+  (let [side     (fn [m] (select-keys m [:handle :sentence :context]))
+        because  (fn [r]
+                   (->> (concat (:winners r) (:grounds r))
+                        (map side)
+                        (nm/sort-by-content-key (juxt :sentence :context) nm/compare-form)
+                        (mapv :handle)))
+        class-of (fn [hs]
+                   (if (and (seq hs) (every? #(= :monotonic (defeat-class kb %)) hs))
+                     :monotonic
+                     :default))
+        supports (mapv (fn [r]
+                         (let [hs (because r)]
+                           {:informant 'defeat
+                            :strength  (class-of hs)
+                            :verdict   :supports
+                            :because   hs}))
+                       reports)
+        nodes    (into {}
+                       (mapcat (fn [h] (:nodes (why kb h)))
+                               (distinct (mapcat :because supports))))
+        root     {:handle       nil
+                  :sentence     (sx/canon sentence)
+                  :context      context
+                  :believed?    true
+                  :defeat-class (if (some #(= :monotonic (:strength %)) supports)
+                                  :monotonic
+                                  :default)
+                  :premise?     false
+                  :support      supports}]
+    {:root nil :nodes (assoc nodes nil root)}))
 
 (def argue-opt-keys
   "Every key `argue` reads: `query-opt-keys`, and `:content?`, which names every sentex in
@@ -7604,24 +7799,23 @@
 
 (defn argue
   "Four-valued epistemic status of a ground assertion.  Queries both `asent` and its
-  explicit negation `(not asent)` and returns a map:
+  opposite `(negate asent)` and returns a map:
 
       {:verdict     :true | :false | :unknown | :contradiction
-       :for         <results for asent, when provable>
-       :against     <results for (not asent), when provable>
-       :for-why     <`why`'s graph for asent, when stored and believed>
-       :against-why <`why`'s graph for (not asent), when stored and believed>
-       :for-derivation     <the search's proof tree, or below a positive depth one leaf>
-       :against-derivation <the same, for (not asent)>
-       :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods
-                    that defeat a stored asent at context>}
+       :for         <results for asent, when provable>; :against <the same for (negate asent)>
+       :for-why     <`why`'s graph for asent: stored and believed, or grounded in the placed defeats of (negate asent)>
+       :against-why <`why`'s graph for (negate asent), when stored and believed>
+       :for-derivation     <the search's proof tree, or below a positive depth one leaf; :against-derivation, the same for (negate asent)>
+       :defeated-by <the `:defeat` reports, `conflicts`' shape, of the placed nogoods that defeat a stored asent at context>}
 
   A side carries at most one of `:for-why` and `:for-derivation`, and a derivation leaf a
-  `SupportingProver` answered names the sentexes it was read from (`:supports`).  Without
-  opts it uses `ask`; pass `{:max-depth N}` for rules to fire.  `opts` is
-  `argue-opt-keys`; another key is refused (`:unknown-option`).  When both sides are
-  provable the verdict is `:contradiction` unless a `:monotonic` justification beats a
-  `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
+  `SupportingProver` answered names the sentexes it was read from (`:supports`).  An `asent`
+  whose opposite has a placed defeat in force at `context` is `:true` when neither side is
+  provable and `asent` has no placed defeat; `:for-why` is then rooted at `asent` and names
+  the defeat's winners and grounds.  Without opts it uses `ask`; `{:max-depth N}` fires
+  rules.  `opts` is `argue-opt-keys`; another key is refused (`:unknown-option`).  When
+  both sides are provable the verdict is `:contradiction` unless a `:monotonic`
+  justification beats a `:default` one (docs/nmtms.md, \"Observation beats expectation\")."
   ([kb asent context] (argue kb asent context nil))
   ([kb asent context opts]
    (opts/check! opts argue-opt-keys "argue"
@@ -7635,7 +7829,7 @@
        (cond-> r
          (:for r)     (update :for #(nm/sort-by-content-key order %))
          (:against r) (update :against #(nm/sort-by-content-key order %))))
-     (let [neg       (list 'not asent)
+     (let [neg       (sx/negate asent)
            dl        (budget/deadline opts)
            for-r     (argue-results kb asent context (remaining-clock opts dl))
            against-r (argue-results kb neg context (remaining-clock opts dl))
@@ -7652,6 +7846,8 @@
            against-d (when (and neg? (not against-j))
                        (argue-derivation kb neg context (remaining-clock opts dl) against-r))
            defeats   (when-not pos? (not-empty (clashes/defeats-against kb asent context)))
+           opposite-defeats (when (and (not pos?) (not neg?))
+                              (not-empty (clashes/defeats-against kb neg context)))
            base      (cond-> {}
                        pos?      (assoc :for for-r)
                        neg?      (assoc :against against-r)
@@ -7663,8 +7859,12 @@
        (cond
          (and pos? (not neg?)) (assoc base :verdict :true)
          (or defeats (and neg? (not pos?))) (assoc base :verdict :false)
-         (and (not pos?) (not neg?)) (assoc base :verdict :unknown)
-         :else (if-let [resolved (argue-resolve-contradiction kb asent context)]
+         (and (not pos?) (not neg?))
+         (if opposite-defeats
+           (assoc base :for-why (argue-defeat-why kb asent context opposite-defeats)
+                  :verdict :true)
+           (assoc base :verdict :unknown))
+         :else (if-let [resolved (argue-resolve-contradiction kb asent neg context)]
                  (assoc base :verdict resolved)
                  (assoc base :verdict :contradiction)))))))
 
@@ -7725,11 +7925,14 @@
 
 (defn- unbounded-args
   "`args` with the caller's bound (`:max-ms`, `:stop?`, `:progress-every-ms`,
-  `:rollback-max-ms`) taken out of every option map: a logged write completed, so its
-  replay takes no clock."
-  [args]
-  (mapv #(if (map? %) (dissoc % :max-ms :stop? :progress-every-ms :rollback-max-ms) %)
-        args))
+  `:rollback-max-ms`) taken out of every map: a logged write completed, so its replay
+  takes no clock.  `preview`'s opts map also loses `:read`, a callback no replay runs."
+  [op args]
+  (let [args (mapv #(if (map? %) (dissoc % :max-ms :stop? :progress-every-ms :rollback-max-ms) %)
+                   args)]
+    (if (and (= :preview op) (> (count args) 1) (map? (peek args)))
+      (conj (pop args) (dissoc (peek args) :read))
+      args)))
 
 (defn- logged
   "Write entry point `g`, routed through the operation log as `op` of `class` and counted
@@ -7751,7 +7954,7 @@
                               (do (seal/retire-unlogged! kb)
                                   (apply g kb args))
                               (try
-                                (oplog/run-op kb op class (unbounded-args args) #(op-inputs op)
+                                (oplog/run-op kb op class (unbounded-args op args) #(op-inputs op)
                                               (fn [inputs] (with-op-inputs inputs #(apply g kb args))))
                                 (catch clojure.lang.ExceptionInfo e
                                   (when (and (#{:shutdown-abort :interrupted} (:type (ex-data e)))
@@ -7807,6 +8010,7 @@
    :load-text!               [:load-text :seal]
    :set-solver               [:set-solver :config]
    :add-prover               [:add-prover :config]
+   :remove-prover            [:remove-prover :config]
    :add-evaluatable          [:add-evaluatable :config]
    :add-reasoner             [:add-reasoner :config]})
 
@@ -7873,6 +8077,7 @@
     :exists-violations :filed-violations
     :explain-levels :export! :export-text! :exposed-clashes :find-sentexes
     :find-sentexes-all :find-terms :functional-at-instant-violations :genl? :genls
+    :all-membership-fluent-violations :membership-fluent-violations
     :handle-of :handles :has-prop? :inverse-of :isa? :ist :justification
     :justification-verdicts
     :kb-integrity :kb-quality :last-program :lookup :max-common-specs :max-context-children
@@ -7880,6 +8085,7 @@
     :owed-releases :arg-types-owed :covers-of :separating-covers
     :possible-relations
     :premise? :props :provable? :prove :prove-within :provenance :provers
+    :registered-provers
     :qualitative-network :qualitative-scenario :qualitative-scenarios :query
     :query-plan :query-status :query? :relation? :relation-arity :representative :same-class?
     :search-tree

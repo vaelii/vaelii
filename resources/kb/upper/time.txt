@@ -369,6 +369,43 @@
 (arg holdsAt 1 fluent)
 (arg holdsAt 2 time_point)
 
+(comment holdsFor
+         "(holdsFor ?fluent ?duration) means that ?fluent has held without a break for at least ?duration up to an observation watermark of ?fluent. Some stretch that holdsSinceThrough names runs from its start to the watermark it reaches for ?duration or longer. The largest ?duration for which holdsFor holds is how long ?fluent has held, as far as ?fluent is observed. Derived by CxChange and never stated. See docs/time.md.")
+(positiveExampleComment holdsFor "a lamp switched on at midnight on 1 January, never switched off, and observed through midnight on 11 January holds for 10 days")
+(negativeExampleComment holdsFor "a lamp switched on at midnight on 1 January with no observation watermark holds for no duration, however long ago it was switched on")
+(borderlineExampleComment holdsFor "a lamp on from 1 January and off on 7 January, observed through 5 January and through 11 January, holds for 4 days to the 5 January watermark and not for 10")
+(set/monotonic (instance_relation_predicate holdsFor))
+(set/monotonic (time_varying_relation holdsFor))
+(arg holdsFor 1 fluent)
+(arg holdsFor 2 measure)
+
+(comment holdsSince
+         "(holdsSince ?fluent ?instant) means that ?fluent has held without a break from ?instant up to an observation watermark of ?fluent (observedThrough). An `event` `initiates` ?fluent at ?instant, and ?instant is at or before the watermark. No `event` that `terminates` ?fluent is stated after ?instant and at or before the watermark. The open end is the watermark, not the present: holdsSince says ?fluent was observed to hold through the watermark, never that ?fluent still holds. A fluent initiated again while it holds has a stretch from each initiation, and the earliest stretch is its longest. Derived by CxChange and never stated. See docs/time.md.")
+(positiveExampleComment holdsSince "a lamp switched on at midnight on 1 January and observed through 11 January with no switch-off holds since 1 January")
+(negativeExampleComment holdsSince "a lamp switched on 1 January, off 5 January and on again 7 January holds since 7 January and not since 1 January")
+(set/monotonic (instance_relation_predicate holdsSince))
+(set/monotonic (time_varying_relation holdsSince))
+(arg holdsSince 1 fluent)
+(arg holdsSince 2 time_point)
+
+(comment holdsSinceThrough
+         "(holdsSinceThrough ?fluent ?since ?watermark) means that ?fluent has held without a break from ?since up to ?watermark, and ?watermark is an observation watermark of ?fluent: the latest reading on a moment that observedThrough names for ?fluent. An `event` `initiates` ?fluent at ?since, and ?since is at or before ?watermark. No `event` that `terminates` ?fluent is stated after ?since and at or before ?watermark. A fluent observed through several moments has a watermark from each, and a stretch reaches some of them and not others. holdsSince and holdsFor both read holdsSinceThrough, so a stretch's length is measured to a watermark the stretch reaches. Derived by CxChange and never stated. See docs/time.md.")
+;; Both ends of the stretch are arguments, so whether ?fluent held from ?since through
+;; ?watermark does not change with the time it is asked.  eternal_predicate is the
+;; strongest true classification (docs/oe-principles.md, "strongest form").  holdsSince
+;; and holdsFor are time-varying: each new reading on an observedThrough moment can add a
+;; watermark some stretch reaches, so what they prove grows as more is observed.
+(positiveExampleComment holdsSinceThrough "a lamp switched on at midnight on 1 January and observed through midnight on 11 January holds since 1 January through the 11 January watermark")
+(negativeExampleComment holdsSinceThrough "a lamp switched on 1 January and off 7 January does not hold since 1 January through an 11 January watermark, because the switch-off falls within the span")
+(ternary_predicate holdsSinceThrough)
+(set/monotonic (eternal_predicate holdsSinceThrough))
+(arg holdsSinceThrough 1 fluent)
+(arg holdsSinceThrough 2 time_point)
+(arg holdsSinceThrough 3 time_point)
+
+(termsRelated holdsSince holdsFor holdsSinceThrough observedThrough)
+(termsRelated holdsSince holdsAt)
+
 (comment includesInstant
          "(includesInstant ?thing ?instant) means that ?instant falls within ?thing: at or after (StartFn ?thing) and before (EndFn ?thing), the half-open convention of the calendar terms. A point outside the thing's bounds refutes it, and a point inside a range where a bound is uncertain leaves it unknown either way. See docs/time.md.")
 (implementationNote includesInstant "Answered from the instant network, and from a stored fact where one states it.")
@@ -457,6 +494,19 @@
 (set/monotonic (eternal_predicate instantNotAfter))
 (arg instantNotAfter 1 time_point)
 (arg instantNotAfter 2 time_point)
+
+(comment instantAtOrBefore
+         "(instantAtOrBefore ?instant1 ?instant2) means that ?instant1 falls at or before ?instant2, the same moment or an earlier one: instantBefore, instantNotAfter or instantEqual of the two moments, or one term for both.")
+(implementationNote instantAtOrBefore "The default registry answers instantAtOrBefore from its genl edges from instantBefore, instantNotAfter and instantEqual, from its reflexive declaration, which holds of two terms in one equality class, and from its transitive declaration. An unknown query expands no rule, so the default registry is what answers instantAtOrBefore inside one (docs/naf.md). The default registry answers instantNotAfter only where an instantNotAfter fact is stated, and the :point reasoner answers instantNotAfter from the whole order.")
+(set/monotonic (instance_relation_predicate instantAtOrBefore))
+(set/monotonic (eternal_predicate instantAtOrBefore))
+(set/monotonic (reflexive instantAtOrBefore))
+(set/monotonic (transitive instantAtOrBefore))
+(set/monotonic (genl instantBefore instantAtOrBefore))
+(set/monotonic (genl instantNotAfter instantAtOrBefore))
+(set/monotonic (genl instantEqual instantAtOrBefore))
+(arg instantAtOrBefore 1 time_point)
+(arg instantAtOrBefore 2 time_point)
 
 (comment instantNotBefore
          "(instantNotBefore ?instant1 ?instant2) means that ?instant1 falls at or after ?instant2. Either instantAfter or instantEqual, the ≥ of time. The complement of instantBefore, which over three jointly exhaustive relations is exactly its negation.")
@@ -614,6 +664,15 @@
 (arg calendarMonth 1 integer)
 (arg calendarMonth 2 positive_integer)
 (arg calendarMonth 3 time_interval)
+
+(comment observedThrough
+         "(observedThrough ?fluent ?moment) means that every `event` that `initiates` or `terminates` ?fluent up to the latest known lower bound on ?moment is stated. An observer states a clock reading (instantNotBefore ?moment T) only once the observer has stated each such `event` up to T. The latest reading, (tightestStartBoundOf ?moment T), is ?fluent's observation watermark. What holds of ?fluent is known up to the watermark, and past the watermark a missing terminator means not observed yet. Several fluents an observer records together can share one ?moment. observedThrough is the time-bounded counterpart of closedExtentForArg. Up to the watermark, the stated `initiates` and `terminates` facts with ?fluent as argument 2 are all there are, where (closedExtentForArg terminates 2 ?fluent) would close the `terminates` extent at every time. See docs/time.md.")
+(positiveExampleComment observedThrough "a daily job that reads a service's complete audit journal, states the moment each caller started or stopped, and then states the time it read the journal up to as a reading on ?moment")
+(negativeExampleComment observedThrough "a fluent whose initiating events are stated as they are heard of, with no observer stating how far its record is complete")
+(set/monotonic (instance_relation_predicate observedThrough))
+(set/monotonic (eternal_predicate observedThrough))
+(arg observedThrough 1 fluent)
+(arg observedThrough 2 time_point)
 
 (comment overlapDuration
          "(overlapDuration ?interval1 ?interval2 ?duration) means that ?duration is how long ?interval1 and ?interval2 overlap. Zero when they are temporallyDisjoint, the contained length when one is a subintervalOf the other, and at most the shorter length otherwise.")
@@ -802,7 +861,6 @@
          "(TimeIntersectionFn . ?times) means the time all of ?times have in common: the meet over subtimeOf, the largest time that is a subtime of each. So (TimeIntersectionFn (DatetimeRangeFn \"2000-01\" \"2000-06\") (DatetimeRangeFn \"2000-04\" \"2000-09\")) is April through June 2000, and the intersection of a year and a moment in it is that moment. Two times that share no time have no intersection. An application of two times is a subtime of each by the rules beside it, which read a believed time for both, and a subinterval of each where both are believed time_intervals. See docs/time.md.")
 (implementationNote TimeIntersectionFn "An unreifiable_function application, so the arguments are readable inside the term.")
 (unreifiable_function TimeIntersectionFn)
-(variable_arity_function TimeIntersectionFn)
 (unbounded_arity_function TimeIntersectionFn)
 (arityMin TimeIntersectionFn 2)
 (meetFunctionOf TimeIntersectionFn subtimeOf)
@@ -854,7 +912,6 @@
 
 (comment timeIntersectionOf
          "(timeIntersectionOf ?intersection . ?times) means that ?intersection is the time all of ?times have in common, the time (TimeIntersectionFn . ?times) names. TimeIntersectionFn is the corresponding function, and its value is the first argument. Nothing reads this predicate: the rules beside TimeIntersectionFn read the term. See docs/time.md.")
-(variable_arity_predicate timeIntersectionOf)
 (unbounded_arity_predicate timeIntersectionOf)
 (set/monotonic (eternal_predicate timeIntersectionOf))
 (arityMin timeIntersectionOf 3)

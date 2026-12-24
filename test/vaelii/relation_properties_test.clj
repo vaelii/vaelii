@@ -306,7 +306,7 @@
 
 (tu/deftest-kb an-unmergeable-converse-under-a-descended-mark-is-decided-in-every-order
   ;; A converse of two numbers is found under the tuple's own functor
-  ;; (`tuple/converse-handles`), so both directions are spelled with the sub-predicate.
+  ;; (`tuple/opposing-converses`), so both directions are spelled with the sub-predicate.
   (tu/with-terms [atOrAbove atOrAboveStrict]
     (is (= #{[[false true] {:conflicts #{} :contradictions #{}}]}
            (readings kb {:mark     #(v/assert kb (list 'anti_symmetric atOrAbove) U)

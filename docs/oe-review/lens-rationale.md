@@ -5,14 +5,14 @@
 - **Assumes:** you know `comment`, `seeAlso` and `termsRelated` from [oe-principles.md](../oe-principles.md).
 
 - **Scope:** whether each decision states its reason, each comment states meaning, each definition and each comment's claim is represented, and each declined option is banked.
-- **Principles:** 11: P01, P13, P43, P44, P45, P48, P49, P46, B04, B05, N4.
+- **Principles:** 12: P01, P13, P43, P44, P45, P48, P49, P46, P57, B04, B05, N4.
 - **Input:** this file and the diff under review. [README.md](README.md) gives the run, the finding format and the coverage table.
 
 ## Principles
 
 ### P01: give the rationale
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L9–15.
+Source: [`docs/oe-principles.md` § give the rationale](../oe-principles.md#give-the-rationale).
 
 > *State the context and reason with every principle and design decision*
 >
@@ -24,17 +24,17 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L9–15.
 
 ### P13: meaning, not name
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L95–98.
+Source: [`docs/oe-principles.md` § meaning, not name](../oe-principles.md#meaning-not-name).
 
 > *Comments state the meaning, not the term again*
 >
 > **specPrinciple:** references in seeAlso
 >
-> A comment that restates the term's name adds nothing. Say what membership or the relation *means*, with examples, including the hard ones.
+> A comment that restates the term's name adds nothing. Say what membership or the relation *means*, and give examples, including the hard ones, as the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings).
 
 ### P43: references in seeAlso
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L322–325.
+Source: [`docs/oe-principles.md` § references in seeAlso](../oe-principles.md#references-in-seealso).
 
 > *References go in seeAlso/termsRelated, not comment prose*
 >
@@ -44,19 +44,21 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L322–325.
 
 ### P44: OE over code over text
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L327–332.
+Source: [`docs/oe-principles.md` § OE over code over text](../oe-principles.md#oe-over-code-over-text).
 
 > *Prefer representation over code over prose*
 >
 > **specPrinciple:** represent the definition, state the comment, references in seeAlso, state the expected data first
 >
-> Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB.
+> Knowledge stated in the KB beats knowledge enforced only in code, which beats knowledge written only in prose. A representation is the most precise form, and the engine can check it. Code is checked, but the KB cannot read it. Prose is neither checked nor readable by the KB. In general, the more logical a form is, the better, and the more freeform its text, the worse.
 >
-> **Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it.
+> **Example:** a term's examples climb the same ladder. An example in a `comment` ("such as a process") is the worst form: nothing marks it as an example. A `positiveExampleComment` is better, because it states that the string is an example, of which term, and of which kind. A `positiveExample` is better still, because `curation_test` proves its quoted sentence in the example's own context. A rule that concludes the membership is best.
+>
+> **Audit:** for each constraint a PR adds in code or in prose, ask whether the KB could state it. For each example a PR adds to a comment ("such as", "for example", "e.g."), state it as a general fact or rule where the KB can (a `genl` edge, a rule). Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings.
 
 ### P45: represent the definition
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
+Source: [`docs/oe-principles.md` § represent the definition](../oe-principles.md#represent-the-definition).
 
 > *State a new term's definition as rules, not only in its comment*
 >
@@ -71,7 +73,7 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L334–342.
 
 ### P48: state the comment
 
-Source: vaelii develop `docs/oe-principles.md` L344–349.
+Source: [`docs/oe-principles.md` § state the comment](../oe-principles.md#state-the-comment).
 
 > *Each declarative sentence in a comment is a candidate fact*
 >
@@ -83,7 +85,7 @@ Source: vaelii develop `docs/oe-principles.md` L344–349.
 
 ### P49: possessives are relations
 
-Source: vaelii develop `docs/oe-principles.md` L351–356.
+Source: [`docs/oe-principles.md` § possessives are relations](../oe-principles.md#possessives-are-relations).
 
 > *"X's Y" asserts a relation between X and Y*
 >
@@ -95,7 +97,7 @@ Source: vaelii develop `docs/oe-principles.md` L351–356.
 
 ### P46: bank the decision
 
-Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
+Source: [`docs/oe-principles.md` § bank the decision](../oe-principles.md#bank-the-decision).
 
 > *If you think about something and decide not to do it, bank that decision*
 >
@@ -104,6 +106,20 @@ Source: vaelii v0.36.0 `docs/oe-principles.md` L344–350.
 > **Audit:** for each property, edge or declaration a vocab PR weighed and declined, the KB states its negation. Behind each `(not …)` mark stands a decision someone made.
 >
 > **Example:** `partOf` is not antisymmetric, since two coextensive regions stay two regions, so abstract.txt states `(not (anti_symmetric partOf))`. `anti_symmetric` is forced-monotonic, so that denial is believed while no `(anti_symmetric partOf)` is, and loses to one that is. core.txt's `(not (transitiveInArg orthogonal 1 genl))` is another.
+
+### P57: name the settling principle
+
+Source: [`docs/oe-principles.md` § name the settling principle](../oe-principles.md#name-the-settling-principle).
+
+> *A modelling decision names the principle that settles it, or what that principle leaves open*
+>
+> Every modelling decision a PR makes or asks for names the principle that settles it. Most modelling questions are already settled by a principle stated in `docs/oe-principles.md`. A decision that names its principle can be checked against the principle. A decision that names none can be checked only against whoever made it. The principle that settles it then stays unapplied. Naming the principle costs one sentence per decision. A principle named wrongly is visible to the next reviewer.
+>
+> An ask for a decision names the principle that applies and completes one sentence: "The principle says ___; what it leaves open is ___." When the principle leaves nothing open, the principle decides. No ask is sent. When no principle covers the case, the ask names the closest principle and why it does not fit. The owner's time then goes to what the principles leave open or do not cover. That open or uncovered part is where a principle gets minted or refined.
+>
+> **Audit:** for every modelling decision a PR makes or puts to the owner, ask which principle settled it, or what that principle left open. A decision that names no principle is a finding, and so is a case no principle covers that does not name the closest principle and why it does not fit.
+>
+> **Example:** whether to separate a new type from `sempiternal` went to the owner as a choice between two options, with no principle named. A member of the type ends when it is deleted, so the separation is true. **classify before you constrain** settles where the separation is stated. No true parent of the type would derive the separation, so the separation is stated on the type itself. No ask is needed.
 
 ### B04: durable prose
 
@@ -119,11 +135,9 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 ### N4: naming.md: Reserved words
 
-Source: vaelii v0.36.0 `docs/naming.md` L356–438.
+Source: [`docs/naming.md` § Reserved words](../naming.md#reserved-words).
 
-L358–364:
-
-> These are about a **word**: the prose
+> …These are about a **word**: the prose
 > vocabulary the docs, the docstrings and the KB comments are held to.
 >
 > Every noun in the tree names something at exactly one of four strata. A word carrying two
@@ -132,7 +146,7 @@ L358–364:
 ## Questions for the diff
 
 1. For each new principle, design decision or KB comment that records a choice, check that the text states the problem the choice solves and its cost. A bare imperative is a finding.
-2. For each comment, check that it says what membership or the relation means, with examples that include a hard case. A comment that restates the term's name, or a clause that a definitional assertion already states, is a finding.
+2. For each comment, check that it says what membership or the relation means, and that the term's example lines (`positiveExample`, `negativeExample`, `borderlineExample` or their `…ExampleComment` siblings) include a hard case. A comment that restates the term's name, or a clause that a definitional assertion already states, is a finding.
 3. For each pointer to another term inside a comment, move the pointer to `seeAlso` or `termsRelated`.
 4. For each sentence of a new term's comment, ask whether vaelii can state the sentence as a fact or a rule (`set/inertRule` for a rule that must not fire). The comment keeps only what cannot be represented.
 5. For each constraint the PR adds in code or in prose, ask whether the KB could state it.
@@ -145,6 +159,8 @@ L358–364:
 12. For each possessive ("X's Y") in a comment the diff adds or changes, name the relation it claims (made by, owned by, part of, about) and query the KB for the fact that states it. An empty query is a finding, fixed by stating the fact or by rewriting the comment to claim only what the KB states.
 13. For each pair of `seeAlso` assertions the diff states in both directions between two terms, replace the pair with one `termsRelated` assertion between the two terms. `seeAlso` is one-way, so stating it both ways restates one link twice; `termsRelated` states that same link once.
 14. For each `seeAlso` assertion the diff adds whose second argument names a term the diff does not define, ask whether a reader who starts at that existing term should reach the first argument's term. If so, the reference is symmetric: add a `termsRelated` assertion between the two terms, or a `seeAlso` back from the existing term to the new one. A `seeAlso` is read only from its first argument, so the existing term's own partners never surface the new term on their own.
+15. For each example the diff adds to a comment ("such as", "for example", "e.g."), state it as a general fact or rule where the KB can (a `genl` edge, a rule). Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings (P44). An example left in a comment is a finding.
+16. For each modelling option the PR text puts to the owner, and each owner's decision the PR cites, check that the text names the principle that applies and what the principle leaves open. Where no principle applies, the text names the closest principle and why it does not fit, as the principle's Audit asks. An ask that names no principle is a finding, fixed by naming the principle and deciding where the principle leaves nothing open.
 
 ## A finding contains
 
@@ -165,7 +181,7 @@ Flag:
 (comment geneticKinPredicateOf "(geneticKinPredicateOf ?unqualified ?genetic) means ?genetic is the genetic reading of ?unqualified.")
 ```
 
-Pass: a comment that says what makes two things stand in the genetic reading of a kinship predicate, with one example pair and one hard case.
+Pass: a comment that says what makes two things stand in the genetic reading of a kinship predicate, with one example pair and one hard case as the term's example lines.
 
 ### RA2: a declined decision left unstated
 
@@ -247,3 +263,29 @@ Pass:
 ```
 
 when the link is symmetric, or the one-way `seeAlso` kept with a sentence in `hires`'s comment saying why a reader at `employs` need not reach `hires`.
+
+### RA7: an example left in a comment
+
+Flag:
+
+```clojure
+(comment work_unit "A computation that a scheduler runs to completion, such as a process.")
+```
+
+with the example "a process" in the comment.
+
+Pass:
+
+```clojure
+(comment work_unit "A computation that a scheduler runs to completion.")
+(positiveExampleComment work_unit "a process")
+(negativeExampleComment work_unit "a daemon process, which runs until its host stops and never completes")
+```
+
+No general fact places processes below `work_unit`, and the KB has no individual process for a `positiveExample` to quote, so the string sibling is the strongest form the example has.
+
+### RA8: an ask for a decision that names no principle
+
+Flag: PR text that asks the owner "should `hosted_thing` be disjoint from `sempiternal`, 🅰️ yes or 🅱️ no?" and names no principle.
+
+Pass: PR text that says "a member of `hosted_thing` ends when it is deleted, so the separation from `sempiternal` is true. **classify before you constrain**: no true parent of `hosted_thing` would derive it, so the separation is stated on `hosted_thing`; the principle leaves nothing open", with the separation stated in the KB.

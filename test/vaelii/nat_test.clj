@@ -1905,6 +1905,196 @@
         (v/retract! kb d)
         (is (= [[] false] (state)) "held as written again")))))
 
+(defn- stored-rule-antecedents
+  "`(and (stored (holdsIn ?c (?p ?x))) (monotonic (genl ?p animal)))`: a variable-functor
+  application inside a `stored` antecedent, beside a `monotonic` bound on its functor."
+  [holdsIn animal]
+  (list 'and (list 'stored (list holdsIn '?c (list '?p '?x)))
+        (list 'monotonic (list 'genl '?p animal))))
+
+(defn- stored-rule-sentences
+  "A forward rule and a backward rule over `stored-rule-antecedents`, concluding
+  `(heardOf ?c ?p)` and `(toldOf ?c ?p)`."
+  [holdsIn heardOf toldOf animal]
+  (let [antes (stored-rule-antecedents holdsIn animal)]
+    [(list 'set/forwardRule (list 'implies antes (list heardOf '?c '?p)))
+     (list 'implies antes (list toldOf '?c '?p))]))
+
+(defn- stored-rule-state
+  "The forward answers, the backward answers and the forward rule's stored firings of a
+  forward and a backward rule pair concluding `heardOf` and `toldOf`."
+  [kb heardOf toldOf]
+  (vector (set (v/query kb (list heardOf '?c '?p) 'CxUniverse))
+          (answers kb :dfs (list toldOf '?c '?p) ['?c '?p])
+          (into #{} (filter (fn [s] (and (seq? s) (= heardOf (first s)))))
+                (stored-sentences kb))))
+
+(defn- stored-rule-steps
+  "The sentences of one `via` (`:direct` or `:genl`) build of the stored-antecedent
+  witness: the `formula` declaration on `stored`, the `genl` edge for `:genl`, the two
+  rules and the facts."
+  [via Rex Doc dog animal note holdsIn heardOf toldOf]
+  (cond-> {:arg   [(list 'arg 'stored 1 (if (= via :genl) note 'formula))]
+           :rules (stored-rule-sentences holdsIn heardOf toldOf animal)
+           :fact  [(list 'genl dog animal) (list holdsIn Doc (list dog Rex))]}
+    (= via :genl) (assoc :genl [(list 'genl note 'formula)])))
+
+(defn- stored-rule-strength
+  "The assert options for a sentence of `stored-rule-steps`: `:monotonic` on a `genl`
+  edge, the default otherwise."
+  [s]
+  (if (= 'genl (first s)) {:strength :monotonic} {}))
+
+(tu/deftest-kb a-formula-declaration-of-stored-releases-a-rule-reading-through-it
+  ;; with no ontology loaded the declaration arrives after the rule; the rule's
+  ;; `(stored ...)` antecedent files under `holdsIn`'s and `genl`'s keys, not `stored`'s
+  (tu/with-cleared-kb [kb tu/isolated-fresh]
+    (tu/with-terms [Rex Doc dog animal holdsIn heardOf]
+      (v/assert kb (list 'genl dog animal) 'CxUniverse {:strength :monotonic})
+      (v/assert kb (list holdsIn Doc (list dog Rex)) 'CxUniverse)
+      (let [h (v/assert kb (list 'set/forwardRule
+                                 (list 'implies (stored-rule-antecedents holdsIn animal)
+                                       (list heardOf '?c '?p)))
+                        'CxUniverse)]
+        (is (= :inert (:reason (v/why-not kb h))) "held")
+        (v/assert kb '(arg stored 1 formula) 'CxUniverse {:strength :monotonic})
+        (is (not= :inert (:reason (v/why-not kb h))) "released")
+        (is (v/ask? kb (list heardOf Doc dog) 'CxUniverse) "fires")))))
+
+(tu/deftest-kb a-formula-declaration-of-stored-releases-a-rule-reading-through-it-in-every-order
+  ;; the declaration types `stored`'s argument `formula` directly, or `note` that a
+  ;; `genl` edge puts under it; every arrival order leaves the same answers, and
+  ;; retracting the declaration or the edge holds the rule again
+  (doseq [via   [:direct :genl]
+          order (tu/orders (cond-> [:arg :rules :fact] (= via :genl) (conj :genl)))]
+    (tu/with-cleared-kb [kb tu/isolated-fresh]
+      (tu/with-terms [Rex Doc dog animal note holdsIn heardOf toldOf]
+        (let [steps (stored-rule-steps via Rex Doc dog animal note holdsIn heardOf toldOf)
+              hs    (into {} (map (fn [step]
+                                    [step (mapv #(v/assert kb % 'CxUniverse (stored-rule-strength %))
+                                                (steps step))]))
+                          order)
+              reads #(stored-rule-state kb heardOf toldOf)
+              live  [#{{'?c Doc '?p dog}} #{{'?c Doc '?p dog}} #{(list heardOf Doc dog)}]
+              inert [#{} #{} #{}]]
+          (is (= live (reads)) (str via " " order " live"))
+          (v/retract! kb (first (:arg hs)))
+          (is (= inert (reads)) (str via " " order " the declaration leaves: held"))
+          (v/assert kb (first (steps :arg)) 'CxUniverse
+                    (stored-rule-strength (first (steps :arg))))
+          (is (= live (reads)) (str via " " order " the declaration returns: live"))
+          (when (= via :genl)
+            (v/retract! kb (first (:genl hs)))
+            (is (= inert (reads)) (str order " the genl edge leaves: held"))
+            (v/assert kb (first (steps :genl)) 'CxUniverse
+                      (stored-rule-strength (first (steps :genl))))
+            (is (= live (reads)) (str order " the genl edge returns: live"))))))))
+
+(tu/deftest-kb a-formula-declaration-of-stored-retracted-reads-as-a-kb-built-without-it
+  (doseq [via [:direct :genl]
+          premise (if (= via :genl) [:arg :genl] [:arg])]
+    (tu/with-terms [Rex Doc dog animal note holdsIn heardOf toldOf]
+      (let [build (fn [kb omit]
+                    (let [steps (stored-rule-steps via Rex Doc dog animal note holdsIn heardOf toldOf)
+                          hs    (into {} (map (fn [step]
+                                                [step (mapv #(v/assert kb % 'CxUniverse (stored-rule-strength %))
+                                                            (steps step))]))
+                                      (remove #{omit} (cond-> [:arg :rules :fact]
+                                                        (= via :genl) (conj :genl))))
+                          reads #(stored-rule-state kb heardOf toldOf)]
+                      [hs reads]))]
+        (let [retracted (tu/with-cleared-kb [kb tu/isolated-fresh]
+                          (let [[hs reads] (build kb nil)]
+                            (v/retract! kb (first (premise hs)))
+                            (reads)))
+              without   (tu/with-cleared-kb [kb tu/isolated-fresh]
+                          (let [[_ reads] (build kb premise)]
+                            (reads)))]
+          (is (= without retracted) (str via " " premise " retracted")))))))
+
+(tu/deftest-kb a-formula-declaration-of-monotonic-releases-a-rule-reading-through-it-in-every-order
+  ;; `(monotonic (genl (?fn ?x) animal))` files under `genl`, not `monotonic`; the
+  ;; declaration on `monotonic` reads the term index to find the rule
+  (let [declaration (list 'arg 'monotonic 1 'formula)
+        rule        (fn [animal tagged heardOf]
+                      (list 'set/forwardRule
+                            (list 'implies (list 'and (list 'monotonic (list 'genl '(?fn ?x) animal))
+                                                 (list tagged '?x))
+                                  (list heardOf '?x '?fn))))
+        held?       (fn [kb h] (= :inert (:reason (v/why-not kb h))))]
+    (doseq [order (tu/orders [:arg :rule])]
+      (tu/with-cleared-kb [kb tu/isolated-fresh]
+        (tu/with-terms [animal tagged heardOf]
+          (let [steps {:arg [declaration] :rule [(rule animal tagged heardOf)]}
+                hs    (into {} (map (fn [step]
+                                      [step (mapv #(v/assert kb % 'CxUniverse) (steps step))]))
+                            order)
+                h     (first (:rule hs))]
+            (is (not (held? kb h)) (str order " live"))
+            (v/retract! kb (first (:arg hs)))
+            (is (held? kb h) (str order " the declaration leaves: held"))
+            (v/assert kb declaration 'CxUniverse)
+            (is (not (held? kb h)) (str order " the declaration returns: live"))))))
+    (let [retracted (tu/with-cleared-kb [kb tu/isolated-fresh]
+                      (tu/with-terms [animal tagged heardOf]
+                        (let [h (v/assert kb (rule animal tagged heardOf) 'CxUniverse)]
+                          (v/assert kb declaration 'CxUniverse)
+                          (v/retract! kb (v/handle-of kb declaration 'CxUniverse))
+                          (held? kb h))))
+          without   (tu/with-cleared-kb [kb tu/isolated-fresh]
+                      (tu/with-terms [animal tagged heardOf]
+                        (let [h (v/assert kb (rule animal tagged heardOf) 'CxUniverse)]
+                          (held? kb h))))]
+      (is (= without retracted) "the declaration retracted"))))
+
+(defn- negated-rule-sentences
+  "A forward rule and a backward rule whose antecedent is `(not (holdsIn ?c (?p ?x)))`,
+  concluding `(heardOf ?c ?p)` and `(toldOf ?c ?p)`."
+  [holdsIn heardOf toldOf]
+  (let [ante (list 'not (list holdsIn '?c (list '?p '?x)))]
+    [(list 'set/forwardRule (list 'implies ante (list heardOf '?c '?p)))
+     (list 'implies ante (list toldOf '?c '?p))]))
+
+(tu/deftest-kb a-formula-declaration-releases-a-negated-antecedent-rule-in-every-order
+  ;; `(not (holdsIn ?c (?p ?x)))` files under `[:not holdsIn]`, so the declaration on
+  ;; `holdsIn` reads the negated antecedent bucket
+  (doseq [order (tu/orders [:arg :rules :fact])]
+    (tu/with-cleared-kb [kb tu/isolated-fresh]
+      (tu/with-terms [Rex Doc dog holdsIn heardOf toldOf]
+        (let [declaration (list 'arg holdsIn 2 'formula)
+              steps       {:arg   [declaration]
+                           :rules (negated-rule-sentences holdsIn heardOf toldOf)
+                           :fact  [(list 'not (list holdsIn Doc (list dog Rex)))]}
+              hs          (into {} (map (fn [step]
+                                          [step (mapv #(v/assert kb % 'CxUniverse) (steps step))]))
+                                order)
+              reads       #(stored-rule-state kb heardOf toldOf)
+              live        [#{{'?c Doc '?p dog}} #{{'?c Doc '?p dog}} #{(list heardOf Doc dog)}]
+              inert       [#{} #{} #{}]]
+          (is (= live (reads)) (str order " live"))
+          (v/retract! kb (first (:arg hs)))
+          (is (= inert (reads)) (str order " the declaration leaves: held"))
+          (v/assert kb declaration 'CxUniverse)
+          (is (= live (reads)) (str order " the declaration returns: live"))))))
+  (tu/with-terms [Rex Doc dog holdsIn heardOf toldOf]
+    (let [build (fn [kb omit]
+                  (let [steps {:arg   [(list 'arg holdsIn 2 'formula)]
+                               :rules (negated-rule-sentences holdsIn heardOf toldOf)
+                               :fact  [(list 'not (list holdsIn Doc (list dog Rex)))]}
+                        hs    (into {} (map (fn [step]
+                                              [step (mapv #(v/assert kb % 'CxUniverse) (steps step))]))
+                                    (remove #{omit} [:arg :rules :fact]))
+                        reads #(stored-rule-state kb heardOf toldOf)]
+                    [hs reads]))]
+      (let [retracted (tu/with-cleared-kb [kb tu/isolated-fresh]
+                        (let [[hs reads] (build kb nil)]
+                          (v/retract! kb (first (:arg hs)))
+                          (reads)))
+            without   (tu/with-cleared-kb [kb tu/isolated-fresh]
+                        (let [[_ reads] (build kb :arg)]
+                          (reads)))]
+        (is (= without retracted) "the declaration retracted")))))
+
 ;; ---- an application that was never minted --------------------------------
 
 (tu/deftest-kb a-never-minted-application-in-a-goal-equals-only-itself-and-its-congruent-spellings

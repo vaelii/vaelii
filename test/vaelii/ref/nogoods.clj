@@ -117,25 +117,30 @@
                   (conj route e))))]
       (set (walk lower #{lower})))))
 
-(defn- related-routes
-  "Every acyclic route from `lower` up to `upper` over the believed `genl` sentences and
-  the part edges of the believed `covering`s, each as the set of sentences stating its
-  edges: a `genl` edge states itself, and a part edge is stated by its cover."
+(defn- related-supporters
+  "The believed sentences stating an edge on some route from `lower` up to `upper` at
+  the view.  A believed `(genl u v)` is included when `u` is in `lower`'s closure and
+  `upper` is in `v`'s.  A believed `covering` is included when a part `p` is in `lower`'s
+  closure and `upper` is in its whole's.  Empty when `lower` is `upper` or no route
+  exists."
   [view lower upper]
-  (let [edges (concat (for [[_ u v :as e] (genl-edges view)] [e u v])
-                      (for [c (:believed view)
-                            :when (and (tuple? c) (= 'covering (first c)) (<= 4 (count c)))
-                            p (drop 2 c)]
-                        [c p (second c)]))
-        out   (group-by second edges)]
-    (letfn [(walk [u seen]
-              (if (= u upper)
-                [#{}]
-                (for [[s _ v] (get out u)
-                      :when (not (contains? seen v))
-                      route (walk v (conj seen v))]
-                  (conj route s))))]
-      (set (walk lower #{lower})))))
+  (if (= lower upper)
+    #{}
+    (let [below  (up view lower)
+          genls  (filter (fn [s]
+                           (and (tuple? s) (= 'genl (first s)) (= 3 (count s))
+                                (contains? below (second s))
+                                (contains? (up view (nth s 2)) upper)))
+                         (:believed view))
+          covers (filter (fn [c]
+                           (and (tuple? c) (= 'covering (first c)) (<= 4 (count c))
+                                (some (fn [p]
+                                        (and (not= p (second c))
+                                             (contains? below p)
+                                             (contains? (up view (second c)) upper)))
+                                      (drop 2 c))))
+                         (:believed view))]
+      (into (into #{} genls) covers))))
 
 (defn- predicate-spelled?
   "Is `x` spelled as a predicate of arity 2 or more (docs/naming.md): it starts lowercase
@@ -228,9 +233,9 @@
   memberships, with both declarations in `:ground`.
 
   A declaration over two types one of which is in the other's closure is a nogood of the
-  declaration and the sentences stating one route of edges between them
-  (`related-routes`), one per route, with an empty `:ground`: every member is weighed
-  (docs/reference.md, decision 8). A route of one cover part edge is the cover pair
+  declaration and every believed `genl` or `covering` sentence stating an edge on a route
+  between them (`related-supporters`). Its `:ground` is empty, and every member is
+  weighed (docs/reference.md, decision 8). A single covering part edge is the cover pair
   `covering` reads. One membership whose own closure holds both separated types convicts
   nothing."
   [view]
@@ -253,11 +258,9 @@
       (for [[_ t1 t2 :as d] decls
             :let  [lower (cond (contains? (up view t1) t2) t1
                                (contains? (up view t2) t1) t2)]
-            :when lower
-            route (related-routes view lower (if (= lower t1) t2 t1))
-            :when (not (and (= 1 (count route)) (= 'covering (first (first route)))))]
+            :when lower]
         {:kind    :disjoint
-         :members (conj route d)
+         :members (conj (related-supporters view lower (if (= lower t1) t2 t1)) d)
          :ground  #{}})))))
 
 ;; ---- functional and functionalInArg ------------------------------------------
@@ -422,8 +425,8 @@
   The declaration is a ground, not a member.
 
   A cover naming a part that a believed `(disjoint P W)` or `(disjoint W P)` separates from
-  its whole is a two-member nogood of the cover and the `disjoint`, with an empty `:ground`,
-  both weighed (docs/reference.md, decision 8)."
+  its whole is a two-member nogood of the cover and the `disjoint`, both weighed.  An
+  interval with another supporter holds the cover and is the one (docs/reference.md, 8)."
   [view]
   (let [edges   (genl-edges view)
         covers  (filterv #(and (tuple? %) (= 'covering (first %)) (<= 4 (count %)))
@@ -453,7 +456,8 @@
       (for [[_ w & parts :as cv] covers
             [_ a b :as d] (declarations view 'disjoint 2)
             :when (and (not= a b)
-                       (or (and (= a w) (some #{b} parts)) (and (= b w) (some #{a} parts))))]
+                       (or (and (= a w) (some #{b} parts)) (and (= b w) (some #{a} parts)))
+                       (= #{cv} (related-supporters view (if (= a w) b a) w)))]
         {:kind :covering :members #{cv d} :ground #{}})))))
 
 ;; ---- supertype --------------------------------------------------------------

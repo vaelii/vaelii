@@ -30,7 +30,6 @@
             [vaelii.impl.provers :as provers]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.recheck :as recheck]
-            [vaelii.impl.resolution :as res]
             [vaelii.impl.rules :as rules]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.settle-phases :as phases]
@@ -184,8 +183,8 @@
                (not (arity/classes-queued? (reasoning/taxonomy kb) @(reasoning/nogood-candidates kb))))
         []
         (let [fresh (into [] (keep #(p/get-sentex recs %)) (sort (arity/take-classes! kb)))
-              r     (merge-with into (chain/arity-classes-moved! kb fresh false)
-                                (chain/arity-classes-moved! kb moved true)
+              r     (merge-with into (when (seq fresh) (chain/arity-classes-moved! kb fresh false))
+                                (when (seq moved) (chain/arity-classes-moved! kb moved true))
                                 (chain/arity-class-ends-moved! kb (arity/take-class-ends! kb)))]
           (violations/report kb (:violations r))
           (:new r))))))
@@ -403,7 +402,6 @@
              observe/*reach-memo*          nil
              observe/*held-values*         nil
              tax/*visible-neighbours-cache* nil
-             res/*membership-memo*         nil
              inherit/*memo*                nil
              exc/*routes*                  nil]
      ~@body))
@@ -957,11 +955,11 @@
 
 (def ^:private owed
   "The keys of `pass-work` a pass applies whatever the blocked set does: the datums whose
-  belief came back, the facts a departed edge owes a re-join, the mints, lifts and merges
-  owed, and the mint placements a
-  `genlCx` edge displaced (`:dropped`, applied by `pass-work` itself), so the pass after
-  a drop drains what the drop queued."
-  [:revived :departed :mnew :dropped])
+  belief came back, the facts a departed edge owes a re-join, the existence bounds a
+  departed bound owes a result-type re-join, the mints, lifts and merges owed, and the
+  mint placements a `genlCx` edge displaced (`:dropped`, applied by `pass-work` itself),
+  so the pass after a drop drains what the drop queued."
+  [:revived :departed :exdep :mnew :dropped])
 
 (defn- owes-nothing?
   "Is every key of `ks` empty in the pass work `w`?"
@@ -1003,6 +1001,7 @@
         _       (post-defeat-moves! kb region negs (:defeats checked))
         _       (when-not *rebuilding?* (special/recheck-route-gains! kb))
         queued  (drain-recheck! kb)
+        exdep   (special/take-existence-departures! kb)
         ;; the targets whose own-context belief a defeat moved with no relabel
         dmoves  (if *rebuilding?* {} (withdrawal-moves kb (defeat-moves kb (set @region))))
         _       (some->> (special/existence-belief-moved kb (into (set (:back dmoves)) (:gone dmoves)))
@@ -1061,7 +1060,8 @@
                  kb (into (or (:surplus wdrawn) (sorted-set))
                           (special/covered-merges kb (:covered moves))))]
     {:region region :queued queued :revived revived :back back :departed departed
-     :mnew mnew :wdrawn wdrawn :dropped dropped :dmoves dmoves}))
+     :mnew mnew :wdrawn wdrawn :dropped dropped :dmoves dmoves
+     :exdep (when-not *rebuilding?* exdep)}))
 
 (defn- guarded-records
   "The records of the rule firings among `cands`: the firings a guard, or a contrary
@@ -1076,29 +1076,40 @@
   "`w` with what its queued exceptions block: the blocked set as it is (`:was`) and as the
   queue and the withdrawn mints leave it (`:new`), the visibility transitions that owe the
   blanket re-join whether or not anything blocked (`:forced`), the rules an arrival can
-  release (`:aggs`), and the refusals the queue released (`:free`, and `:over` for an
-  overflowed rule), the targets whose guard defeats moved (`:gmoved`), and the rules a
-  separation move re-joins over the types it moved (`:sep`)."
+  release (`:aggs`), the refusals the queue released (`:free`, `:over` for an overflowed
+  rule), the targets whose guard defeats moved (`:gmoved`), the rules a separation move
+  re-joins over the types it moved (`:sep`), and the preserving firings a covered reading
+  replaced (`:pres`).  The reads share one reach memo, one except-closure predicate per
+  placement, one support region per handle, and fresh memos after the guard defeats."
   [kb {:keys [queued wdrawn] :as w}]
-  (let [was  (jtms/blocked (reasoning/tms kb))
-        cands (recheck/exception-candidates kb queued)
-        new  (into (recheck/exception-blocked-set kb queued cands) (:blocked wdrawn))
-        ;; the re-decided guarded firings place their guard defeats, before the sweep
-        ;; deletes the blocked ones
-        gmoved (chain/place-guard-defeats!
-                kb (map (fn [j] [j (not (contains? new (:id j)))]) (guarded-records kb cands))
-                *sweep?*)
-        aggs (rejoin-on-arrival-rules kb queued)
-        {free :free over :overflow} (recheck/released-refusals kb queued)]
-    (assoc w :was was :new new :gmoved gmoved :forced (vec (forced-recheck-rules queued))
-           :aggs aggs :free free :over over :sep (typed-rejoins queued))))
+  (let [tms (reasoning/tms kb)
+        was (jtms/blocked tms)]
+    (binding [jtms/*reach-memo* (jtms/run-reach-memo tms)]
+      (let [[cands pres new]
+            (exc/with-recheck-memos kb
+              (let [{cands :cands pres :pres} (recheck/candidate-sets kb queued)
+                    pres (chain/stale-preserving-firings
+                          kb (into pres (chain/owed-preserving-drops kb)))]
+                [cands pres (into (recheck/exception-blocked-set kb queued cands)
+                                  (:blocked wdrawn))]))
+            ;; the re-decided guarded firings place their guard defeats, before the sweep
+            ;; deletes the blocked ones
+            gmoved (chain/place-guard-defeats!
+                    kb (map (fn [j] [j (not (contains? new (:id j)))]) (guarded-records kb cands))
+                    *sweep?*)
+            aggs (rejoin-on-arrival-rules kb queued)
+            {free :free over :overflow} (exc/with-recheck-memos kb
+                                          (recheck/released-refusals kb queued))]
+        (assoc w :was was :new new :gmoved gmoved :forced (vec (forced-recheck-rules queued))
+               :aggs aggs :free free :over over :sep (typed-rejoins queued) :pres pres)))))
 
 (defn- apply-pass!
-  "Block what `w` blocks, sweep what that excepts, and re-chain what the pass owes: the
+  "Block what `w` blocks, sweep what that excepts, re-chain what the pass owes: the
   released refusals, the revived datums and the mints on one agenda; the departed facts
-  silently, as the retraction path's re-join is; and the rules the pass released.
-  `asked` takes the mints withdrawn."
-  [kb {:keys [was new wdrawn queued free revived mnew departed aggs over sep]}
+  silently, as the retraction path's re-join is; and the rules the pass released.  Then
+  drop the preserving firings a covered reading replaced (`:pres`), or owe them where a
+  throw can take the write back.  `asked` takes the mints withdrawn."
+  [kb {:keys [was new wdrawn queued free revived mnew departed aggs over sep exdep pres]}
    asked]
   ;; read before the sweep, which deletes justifications — and so are the re-joins the
   ;; withdrawn mints' firings owe (`special/withdrawn-edge-seeds`)
@@ -1128,9 +1139,27 @@
       ;; joins over the whole extent, except a rule a separation move alone queued, which
       ;; joins over the types it moved; a rebuild re-chains none (`*rebuilding?*`)
       (when-not *rebuilding?*
-        (let [full (into (set released) (concat (blanket-recheck-rules queued) aggs over swept))]
+        (let [erejoin (when (seq exdep)
+                        (into #{} (mapcat #(chain/result-type-rejoin-handles kb %)) exdep))
+              full    (into (set released)
+                            (concat (blanket-recheck-rules queued) aggs over swept erejoin))]
           (binding [chain/*moved-types* (apply dissoc sep full)]
-            (rechain-exception-rules kb (into full (keys sep)))))))))
+            (rechain-exception-rules kb (into full (keys sep))))))
+      (let [owed (seq (chain/owed-preserving-drops kb))]
+        (when (or (seq pres) owed)
+          (let [stale (seq (chain/stale-preserving-firings kb pres))]
+            (if chain/*drop-preserving-witnesses?*
+              (let [done (volatile! false)]
+                (try
+                  (when stale (chain/drop-stale-preserving-firings! kb stale))
+                  (chain/clear-owed-preserving-drops! kb)
+                  (vreset! done true)
+                  (finally
+                    (when-not @done
+                      (chain/clear-owed-preserving-drops! kb)
+                      (chain/note-owed-preserving-drop! kb pres)))))
+              (do (chain/clear-owed-preserving-drops! kb)
+                  (when stale (chain/note-owed-preserving-drop! kb stale))))))))))
 
 ;; ---- a settle that owes nothing -------------------------------------------------
 ;; docs/nmtms.md, "A settle that owes nothing"
@@ -1151,7 +1180,8 @@
                :drained-by #{#'except-move-seeds #'special/recheck-route-gains!
                              #'special/drain-context-moves! #'reask-seeds}}
    :mints     {:atom reasoning/mint-queues :sparse true
-               :drained-by #{#'released-subsumed #'subsumed-blocks #'special/drain-context-moves!}}
+               :drained-by #{#'released-subsumed #'subsumed-blocks #'special/drain-context-moves!
+                             #'special/take-existence-departures!}}
    :preserved {:atom reasoning/preserved-clashes :drained-by #{#'chain/place-inherited!}}
    :cands     {:atom reasoning/nogood-candidates :sparse true}
    :respell   {:atom reasoning/respell}})
@@ -1306,14 +1336,14 @@
                       {:type ::skip-owed :found found :moved moved})))))
 
 (defn- settle*
-  "Relabel, find the inherited clashes, and re-evaluate the `exceptWhen` exceptions the
-  triggers queued, to a joint fixpoint of at most `max-settle-passes` passes.  A pass
-  that leaves the blocked set as it was, queues, revives and releases nothing, leaves no
-  refresh owed (`arity/moved?`) and no nogood placement queued (`chain/placement-queued?`)
-  and leaves the argument holds no queued read (`argument/owes-read?`) ends the loop.
-  Every other pass counts in `settle-stats`' `:iterations`.  A settle that owes nothing
-  up front (`owes-nothing-up-front?`) runs no pass.  Returns the spellings superseded
-  since the last settle (`settle-finish`)."
+  "Relabel, find inherited clashes, and re-evaluate queued `exceptWhen` exceptions to a
+  fixpoint of at most `max-settle-passes` passes.  A pass that leaves the blocked set as
+  it was, queues, revives and releases nothing, leaves no refresh owed (`arity/moved?`),
+  no nogood placement queued (`chain/placement-queued?`) and no argument hold read owed
+  (`argument/owes-read?`) ends the loop.  An owed preserving drop with
+  `*drop-preserving-witnesses?*` true prevents that end and the skip, forcing a pass to
+  clear it.  A settle that owes nothing up front (`owes-nothing-up-front?`) runs no pass.
+  Returns `{:retired spellings :converged? bool}`, `settle-finish`'s superseded spellings and convergence."
   [kb]
   ;; one `settle-phases` record per settle, filed by `finish-settle` at each return
   (phases/begin-settle!)
@@ -1332,10 +1362,13 @@
                    (tax/restore-depths (reasoning/taxonomy kb)))
           _      (when-not *rebuilding?* (chain/run-owed-drops! kb))
           {:keys [asked checked]} (pass-state)]
-      (if (owes-nothing-up-front? kb region)
+      (if (and (owes-nothing-up-front? kb region)
+               (or (not chain/*drop-preserving-witnesses?*)
+                   (empty? (chain/owed-preserving-drops kb))))
         (do (when *check-skip?* (check-skip! kb region))
             (dur/check-abort!)
-            (finish-settle kb 1 0 false {:gone #{} :back #{}}))
+            {:retired    (finish-settle kb 1 0 false {:gone #{} :back #{}})
+             :converged? true})
         (loop [pass 1, moved 0, reseeded #{}, region region]
           ;; a pass boundary is a point a shutdown can stop a write at
           (dur/check-abort!)
@@ -1348,14 +1381,20 @@
                                 (argument/owes-read? kb)))]
             (if (and (not arity?) (empty? (:queued w)) (empty? (:blocked (:wdrawn w)))
                      (owes-nothing? w owed)
+                     (or (not chain/*drop-preserving-witnesses?*)
+                         (empty? (chain/owed-preserving-drops kb)))
                      (or *rebuilding?* (not (chain/placement-queued? kb))))
-              (finish-settle kb pass moved (moved? moved) (:dmoves w))
+              {:retired    (finish-settle kb pass moved (moved? moved) (:dmoves w))
+               :converged? true}
               (let [w (block-work kb w)]
                 (if (and (not arity?) (= (:new w) (:was w))
                          (not (and *rechain-queued?* (seq (:queued w))))
-                         (owes-nothing? w (into owed [:forced :aggs :free :over :gmoved :sep]))
+                         (owes-nothing? w (into owed [:forced :aggs :free :over :gmoved :sep :pres]))
+                         (or (not chain/*drop-preserving-witnesses?*)
+                             (empty? (chain/owed-preserving-drops kb)))
                          (or *rebuilding?* (not (chain/placement-queued? kb))))
-                  (finish-settle kb pass moved (moved? moved) (:dmoves w))   ; unproductive pass: converged
+                  {:retired    (finish-settle kb pass moved (moved? moved) (:dmoves w)) ; unproductive pass: converged
+                   :converged? true}
                   (do (apply-pass! kb w asked)
                       (if (< pass max-settle-passes)
                         (recur (inc pass) (inc moved)
@@ -1365,7 +1404,8 @@
                                          :msg  (str "exception re-check did not converge in "
                                                     max-settle-passes " passes; giving up")
                                          :data {:passes pass :blocked (count (:new w))}})
-                            (finish-settle kb pass (inc moved) (moved? (inc moved)) nil)))))))))))))
+                            {:retired    (finish-settle kb pass (inc moved) (moved? (inc moved)) nil)
+                             :converged? false}))))))))))))
 
 (def ^:private max-unmerge-rounds
   "How many times `settle` re-seeds an un-merge and settles again before it logs
@@ -1499,10 +1539,10 @@
 
 (defn settle
   "Settle belief (`settle*`) under a belief hold, re-settle while an un-merge gives
-  spellings back, a merge retires spellings that fired, or a region placement queued a
-  re-check (at most `max-unmerge-rounds` rounds), then deliver the moved region to the
-  feed listeners.  Returns nil.  The rounds: docs/nmtms.md, \"The other half: a spelling
-  an un-merge gives back\"."
+  spellings back, a merge retires spellings that fired, or a converged `settle*` left a
+  re-check queued (at most `max-unmerge-rounds` rounds), then deliver the moved region to
+  the feed listeners.  Returns nil.  The rounds: docs/nmtms.md, \"The other half: a
+  spelling an un-merge gives back\"."
   [kb]
   (binding [special/*release-withheld?* (and special/*release-withheld?*
                                              (not (special/take-first-deferral! kb)))
@@ -1523,18 +1563,19 @@
                   ;; a dropped firing relabelled its region outside a settle, so the next
                   ;; settle reconciles the caches with it before discovery reads them
                   ;; a later round's region is what the drop moved, not the whole store
-                  retired (binding [*unmerged-sink*       seeds
-                                    *rechain-queued?*    rechain?
-                                    *relabelled-before?* (or *relabelled-before?* dropped?)
-                                    discovery/*whole-store-region?* (and discovery/*whole-store-region?*
-                                                                         (= 1 round))]
-                            (settle* kb))
+                  {:keys [retired converged?]}
+                  (binding [*unmerged-sink*       seeds
+                            *rechain-queued?*    rechain?
+                            *relabelled-before?* (or *relabelled-before?* dropped?)
+                            discovery/*whole-store-region?* (and discovery/*whole-store-region?*
+                                                                 (= 1 round))]
+                    (settle* kb))
                   [respelled valued] (respelled-seeds kb)
                   back    (into (vec @seeds) respelled)
                   dropped (withdraw-retired-firings! kb retired)]
               (cond
                 (and (empty? back) (empty? valued) (not dropped)
-                     (empty? @(reasoning/recheck kb))
+                     (or (not converged?) (empty? @(reasoning/recheck kb)))
                      (not (and *sweep?* (chain/queued-values? kb)))) nil
                 (>= round max-unmerge-rounds)
                 (trove/log! {:level :warn :id ::unmerge-fixpoint
@@ -1552,7 +1593,7 @@
                            kb (into back (lost-derivation-seeds
                                           kb (special/lost-descended-derivations kb back false)))))
                         (recur (inc round) dropped
-                               (boolean (seq @(reasoning/recheck kb))))))))
+                               (and converged? (boolean (seq @(reasoning/recheck kb)))))))))
           (finally
             (publish-belief! held))))
       (feed/deliver! kb)

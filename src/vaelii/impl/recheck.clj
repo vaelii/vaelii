@@ -7,6 +7,7 @@
   `exception-blocked-set` and `released-refusals`.  See docs/exceptions.md, \"Narrowing
   the re-check to the firings a trigger can reach\"."
   (:require [vaelii.impl.chain :as chain]
+            [vaelii.impl.except :as exc]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.naming :as nm]
@@ -310,88 +311,124 @@
                 (contains? ctxs (:context (p/get-sentex recs (:consequence j))))))
             firings)))
 
+(defn- preserving-rule?
+  "Does the rule record `rsx` carry an antecedent on a predicate a declaration preserves?"
+  [kb rsx]
+  (boolean
+   (some #(and (sequential? %) (seq %)
+               (let [f (nm/functor %)]
+                 (and (symbol? f) (not= 'not f) (inherit/declared-about? kb f))))
+         (:antecedent rsx))))
+
+(defn candidate-sets
+  "The justifications a settle pass re-decides, as `{:cands #{jid …} :pres #{jid …}}`.
+  `:cands` is `exception-candidates`' set.  `:pres` is the firings a preserving re-check
+  (`::special/preserving`) can have covered, or every firing of a rule with a preserved
+  antecedent queued `:all` or `:all-rejoin`, for `chain/drop-stale-preserving-firings!`.
+  One question memo holds every marker's `moved-goal-test` reads."
+  [kb queued]
+  (binding [jtms/*reach-memo* (jtms/run-reach-memo (reasoning/tms kb))]
+    (exc/with-recheck-memos kb
+      (inherit/with-memo
+        (let [tms      (reasoning/tms kb)
+              cross?   (memoize #(cross-argument-predicate? kb %))
+              norm     (merge-normalizer kb)
+              blocked  (delay (jtms/blocked tms))
+              test-for (memoize #(inherit/moved-goal-test kb %))
+              genl-for (memoize #(when-not norm (genl-pair-test kb %)))
+              pres     (volatile! #{})
+              cands    (into #{}
+                             (mapcat (fn [[rh triggers]]
+                                       (let [firings (delay (jtms/dependents tms rh))
+                                             all?    (#{:all :all-rejoin} triggers)
+                                             moved   (when-not all?
+                                                       (special/different-rechecked-terms kb rh triggers))
+                                             pres-triggers (when-not all?
+                                                             (filter #(and (map? %) (::special/preserving %))
+                                                                     triggers))
+                                             pres-rsx (when (or (seq pres-triggers) all?)
+                                                        (p/get-sentex (:records kb) rh))
+                                             pres-cands (when pres-rsx
+                                                          (cond
+                                                            (and all? (preserving-rule? kb pres-rsx)) @firings
+                                                            (seq pres-triggers)
+                                                            (preserving-candidates
+                                                             kb pres-rsx @firings
+                                                             (keep ::special/preserving pres-triggers)
+                                                             test-for norm)))]
+                                         (when pres-cands (vswap! pres into pres-cands))
+                                         (cond
+                                           (#{:all :all-rejoin} triggers) @firings
+                                           moved (firings-naming kb @firings moved)
+                                           :else
+                                           (let [sens   (remove withdrawal-marker? triggers)
+                                                 marks  (filter withdrawal-marker? triggers)
+                                                 shapes (when (seq sens) (trigger-shapes sens norm))
+                                                 rsx    (or pres-rsx
+                                                            (when (or (seq marks) (not= :all shapes))
+                                                              (p/get-sentex (:records kb) rh)))
+                                                 block-lits (when rsx
+                                                              (concat (mapcat rules/watched-literals
+                                                                              (apply concat (provers/rule-exceptions kb rh)))
+                                                                      (rules/naf-queries rsx)
+                                                                      (rules/aggregate-queries rsx)
+                                                                      (chain/redecided-negative-antecedents kb rsx)))
+                                                 pres-sents (keep ::special/preserving marks)
+                                                 seps   (keep ::special/separation marks)]
+                                             (cond
+                                               (and (seq sens) (or (= :all shapes) (empty? block-lits)))
+                                               @firings                       ; nothing to narrow by
+                                               (and (seq marks) (nil? rsx)) @firings
+                                               :else
+                                               (concat
+                                                ;; the bindings are on the record: the network keeps only
+                                                ;; what belief is computed from (`jtms/graph-just`)
+                                                (when-let [reach? (when (seq sens)
+                                                                    (firing-test kb block-lits shapes cross? norm
+                                                                                 (genl-for sens)))]
+                                                  (filter (fn [jid]
+                                                            (if-let [j (p/get-justification (:records kb) jid)]
+                                                              (reach? (:bindings j))
+                                                              false))
+                                                          @firings))
+                                                (when-let [eq (special/different-moved-terms kb rsx sens)]
+                                                  (firings-naming kb @firings eq))
+                                                (when (or (some #{::special/entailment} marks)
+                                                          (some ::special/entailment-support marks))
+                                                  (entailment-candidates kb rsx @firings block-lits blocked
+                                                                         (keep ::special/entailment-support marks)))
+                                                ;; a computed answer moves with every source the prover
+                                                ;; reads, which no argument of the firing names
+                                                (when (some #{::special/computed} marks) @firings)
+                                                (when (some #{::special/deniable} marks)
+                                                  (filter #(chain/guard-owed? kb %) @firings))
+                                                (when-let [cs (seq (keep ::special/placed-in marks))]
+                                                  (firings-placed-in kb @firings (into #{} cat cs)))
+                                                (when (seq seps) (firings-naming kb @firings (into #{} cat seps)))
+                                                (when-let [ms (seq (keep ::special/merged marks))]
+                                                  (firings-naming kb @firings (into #{} cat ms)))
+                                                (when (seq pres-sents) pres-cands)
+                                                (except-candidates tms rh (keep ::special/except-closure marks))))))))
+                                     queued))]
+          {:cands cands :pres @pres})))))
+
 (defn exception-candidates
   "The justifications of the queued rules whose block condition the queued triggers could
-  have flipped: one record fetch per rule, none for one queued `:all`.  The block literals
-  are the exception conjuncts (`rules/watched-literals`), the NAF inner queries, the
-  aggregate bodies and the closed-extent negatives
-  (`chain/redecided-negative-antecedents`, docs/naf.md).  A withdrawal marker adds the
-  firings its test keeps (`entailment-candidates`, `preserving-candidates`,
-  `except-candidates`, `firings-naming`, `chain/guard-owed?`, `firings-placed-in`);
-  `::computed` keeps every firing.  A `different`-only rule's triggers narrow to the
-  firings naming the terms they moved (`special/different-rechecked-terms`), and a
+  have flipped.  A rule's record is fetched once for a marker or a non-flat trigger, and once
+  for a rule queued `:all` or `:all-rejoin` to test for a preserved antecedent.  The block
+  literals are the exception conjuncts (`rules/watched-literals`), the NAF inner queries, the
+  aggregate bodies and the closed-extent negatives (`chain/redecided-negative-antecedents`,
+  docs/naf.md).  A withdrawal marker adds its test's firings (`entailment-candidates`,
+  `preserving-candidates`, `except-candidates`, `firings-naming`, `chain/guard-owed?`,
+  `firings-placed-in`); `::computed` keeps every firing.  A `different`-only rule's triggers
+  narrow to the firings naming the terms they moved (`special/different-rechecked-terms`); a
   `different` guard keeps those naming a moved term (`special/different-moved-terms`).
 
   One question memo (`inherit/with-memo`) holds every marker's `moved-goal-test` reads:
   markers one settle pass queues share their terms, and a `genl` edge into a broad type
   reads that type's whole reach.  The re-check moves no belief, so the memo needs none."
   [kb queued]
-  (inherit/with-memo
-    (let [tms      (reasoning/tms kb)
-          cross?   (memoize #(cross-argument-predicate? kb %))
-          norm     (merge-normalizer kb)
-          blocked  (delay (jtms/blocked tms))
-          test-for (memoize #(inherit/moved-goal-test kb %))
-          genl-for (memoize #(when-not norm (genl-pair-test kb %)))]
-      (into #{}
-            (mapcat (fn [[rh triggers]]
-                      (let [firings (delay (jtms/dependents tms rh))
-                            moved   (when-not (#{:all :all-rejoin} triggers)
-                                      (special/different-rechecked-terms kb rh triggers))]
-                        (cond
-                          (#{:all :all-rejoin} triggers) @firings
-                          moved (firings-naming kb @firings moved)
-                          :else
-                          (let [sens   (remove withdrawal-marker? triggers)
-                                marks  (filter withdrawal-marker? triggers)
-                                shapes (when (seq sens) (trigger-shapes sens norm))
-                                rsx    (when (or (seq marks) (not= :all shapes))
-                                         (p/get-sentex (:records kb) rh))
-                                block-lits (when rsx
-                                             (concat (mapcat rules/watched-literals
-                                                             (apply concat (provers/rule-exceptions kb rh)))
-                                                     (rules/naf-queries rsx)
-                                                     (rules/aggregate-queries rsx)
-                                                     (chain/redecided-negative-antecedents kb rsx)))
-                                pres   (keep ::special/preserving marks)
-                                seps   (keep ::special/separation marks)]
-                            (cond
-                              (and (seq sens) (or (= :all shapes) (empty? block-lits)))
-                              @firings                       ; nothing to narrow by
-                              (and (seq marks) (nil? rsx)) @firings
-                              :else
-                              (concat
-                               ;; the bindings are on the record: the network keeps only
-                               ;; what belief is computed from (`jtms/graph-just`)
-                               (when-let [reach? (when (seq sens)
-                                                   (firing-test kb block-lits shapes cross? norm
-                                                                (genl-for sens)))]
-                                 (filter (fn [jid]
-                                           (if-let [j (p/get-justification (:records kb) jid)]
-                                             (reach? (:bindings j))
-                                             false))
-                                         @firings))
-                               (when-let [eq (special/different-moved-terms kb rsx sens)]
-                                 (firings-naming kb @firings eq))
-                               (when (or (some #{::special/entailment} marks)
-                                         (some ::special/entailment-support marks))
-                                 (entailment-candidates kb rsx @firings block-lits blocked
-                                                        (keep ::special/entailment-support marks)))
-                               ;; a computed answer moves with every source the prover
-                               ;; reads, which no argument of the firing names
-                               (when (some #{::special/computed} marks) @firings)
-                               (when (some #{::special/deniable} marks)
-                                 (filter #(chain/guard-owed? kb %) @firings))
-                               (when-let [cs (seq (keep ::special/placed-in marks))]
-                                 (firings-placed-in kb @firings (into #{} cat cs)))
-                               (when (seq seps) (firings-naming kb @firings (into #{} cat seps)))
-                               (when-let [ms (seq (keep ::special/merged marks))]
-                                 (firings-naming kb @firings (into #{} cat ms)))
-                               (when (seq pres)
-                                 (preserving-candidates kb rsx @firings pres test-for
-                                                        norm))
-                               (except-candidates tms rh (keep ::special/except-closure marks)))))))))
-            queued))))
+  (:cands (candidate-sets kb queued)))
 
 (defn exception-blocked-set
   "The blocked set after re-deciding, for each of `exception-candidates`' firings,
@@ -404,13 +441,15 @@
   ([kb _queued cands]
    (let [tms   (reasoning/tms kb)
          held  (into #{} (remove cands) (jtms/blocked tms))]
-     (binding [chain/*computed-answer-memo* (volatile! {})]
-       (with-open [r (progress/start ::exception-blocked "settle: decide the exceptions again" (count cands))]
-         (into held
-               (filter (fn [jid]
-                         (when-let [j (p/get-justification (:records kb) jid)]
-                           (chain/justification-excepted? kb j))))
-               (progress/each r cands)))))))
+     (binding [chain/*computed-answer-memo* (volatile! {})
+               jtms/*reach-memo* (jtms/run-reach-memo tms)]
+       (exc/with-recheck-memos kb
+         (with-open [r (progress/start ::exception-blocked "settle: decide the exceptions again" (count cands))]
+           (into held
+                 (filter (fn [jid]
+                           (when-let [j (p/get-justification (:records kb) jid)]
+                             (chain/justification-excepted? kb j))))
+                 (progress/each r cands))))))))
 
 (defn released-refusals
   "The recorded refusals the queued triggers may have released: `{:free [[rule-handle
@@ -422,47 +461,49 @@
   (let [refused @(reasoning/refused kb)]
     (if (empty? refused)
       {:free [] :overflow []}
-      (let [cross? (memoize #(cross-argument-predicate? kb %))
-            norm   (merge-normalizer kb)]
-        (reduce
-         (fn [acc [rh triggers]]
-           (let [recs (get refused rh)]
-             (cond
-               (nil? recs)        acc
-               (= :overflow recs) (update acc :overflow conj rh)
-               :else
-               (let [seps   (when (set? triggers) (keep ::special/separation triggers))
-                     ;; separation markers alone keep the refusals naming a moved type,
-                     ;; and a `different`-only rule's triggers those naming a term they moved
-                     moved? (if-let [ts (special/different-rechecked-terms kb rh triggers)]
-                              #(special/names-any? ts %)
-                              (when (and (seq seps) (every? ::special/separation triggers))
-                                (partial special/names-any? (into #{} cat seps))))
-                     shapes (if (and (set? triggers) (some withdrawal-marker? triggers))
-                              :all             ; a marker keeps every refusal, as `:all` does
-                              (trigger-shapes triggers norm))
-                     rsx    (when-not (= :all shapes) (p/get-sentex (:records kb) rh))
-                     ;; the three block conditions the record covers, frames peeled
-                     ;; as in `exception-candidates`
-                     lits   (when rsx
-                              (concat (mapcat rules/watched-literals
-                                              (apply concat (provers/rule-exceptions kb rh)))
-                                      (rules/naf-queries rsx)
-                                      (chain/redecided-negative-antecedents kb rsx)))]
-                 (reduce (fn [acc e]
-                           (case (chain/refusal-state kb rh e)
-                             :free (update acc :free conj [rh e])
-                             :dead (do (chain/drop-refusal! kb rh e) acc)
-                             acc))
-                         acc
-                         (cond
-                           moved?      (filter #(moved? (:bindings %)) recs)
-                           (seq lits)  (let [reach? (firing-test kb lits shapes cross? norm
-                                                                 (when-not norm (genl-pair-test kb triggers)))
-                                             eq     (special/different-moved-terms kb rsx triggers)]
-                                         (filter #(or (and reach? (reach? (:bindings %)))
-                                                      (and eq (special/names-any? eq (:bindings %))))
-                                                 recs))
-                           :else       recs))))))
-         {:free [] :overflow []}
-         queued)))))
+      (binding [jtms/*reach-memo* (jtms/run-reach-memo (reasoning/tms kb))]
+        (exc/with-recheck-memos kb
+          (let [cross? (memoize #(cross-argument-predicate? kb %))
+                norm   (merge-normalizer kb)]
+            (reduce
+             (fn [acc [rh triggers]]
+               (let [recs (get refused rh)]
+                 (cond
+                   (nil? recs)        acc
+                   (= :overflow recs) (update acc :overflow conj rh)
+                   :else
+                   (let [seps   (when (set? triggers) (keep ::special/separation triggers))
+                         ;; separation markers alone keep the refusals naming a moved type,
+                         ;; and a `different`-only rule's triggers those naming a term they moved
+                         moved? (if-let [ts (special/different-rechecked-terms kb rh triggers)]
+                                  #(special/names-any? ts %)
+                                  (when (and (seq seps) (every? ::special/separation triggers))
+                                    (partial special/names-any? (into #{} cat seps))))
+                         shapes (if (and (set? triggers) (some withdrawal-marker? triggers))
+                                  :all             ; a marker keeps every refusal, as `:all` does
+                                  (trigger-shapes triggers norm))
+                         rsx    (when-not (= :all shapes) (p/get-sentex (:records kb) rh))
+                         ;; the three block conditions the record covers, frames peeled
+                         ;; as in `exception-candidates`
+                         lits   (when rsx
+                                  (concat (mapcat rules/watched-literals
+                                                  (apply concat (provers/rule-exceptions kb rh)))
+                                          (rules/naf-queries rsx)
+                                          (chain/redecided-negative-antecedents kb rsx)))]
+                     (reduce (fn [acc e]
+                               (case (chain/refusal-state kb rh e)
+                                 :free (update acc :free conj [rh e])
+                                 :dead (do (chain/drop-refusal! kb rh e) acc)
+                                 acc))
+                             acc
+                             (cond
+                               moved?      (filter #(moved? (:bindings %)) recs)
+                               (seq lits)  (let [reach? (firing-test kb lits shapes cross? norm
+                                                                     (when-not norm (genl-pair-test kb triggers)))
+                                                 eq     (special/different-moved-terms kb rsx triggers)]
+                                             (filter #(or (and reach? (reach? (:bindings %)))
+                                                          (and eq (special/names-any? eq (:bindings %))))
+                                                     recs))
+                               :else       recs))))))
+             {:free [] :overflow []}
+             queued)))))))

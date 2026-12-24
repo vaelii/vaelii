@@ -36,3 +36,4 @@ CLAUDE.local.md
 
 # handoff notes between concurrent sessions; never tracked
 tmp/
+.greenshift/

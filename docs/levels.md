@@ -95,7 +95,11 @@ about storage:
   ([equality.md](equality.md));
 - the **time filter** (`res/time-visible-fn`) — a stored positive fact in a context with a
   bounded `cxTimeOf` is hidden at a reader whose time does not overlap that time
-  ([time.md](time.md#reading-a-fact-through-its-contexts-time)).
+  ([time.md](time.md#reading-a-fact-through-its-contexts-time));
+- the **existence filter** (`existence/read-filter`, attached by `res/with-existence-filter`)
+  — a stored positive fact whose predicate is existence-bounded at an argument position is
+  hidden at a reader whose time does not overlap that argument's existence
+  ([time.md](time.md#reading-a-membership-through-the-values-existence)).
 
 `sentexes-matching` returns the stored sentex records; level 2 wraps each in the uniform result
 map. Everything else is shared, so the two cannot drift — `levels_test` asserts it: the
@@ -166,10 +170,21 @@ That claim is stopped from over-reaching not by the prover but by the **engine**
 `provers/sole-prover` asks `provers/shadowing-channels` whether this KB could reach the
 goal by a route no computed prover reads — an `(transitiveInArg P n R)` declaration
 (`:preserving`), a rule whose consequent unifies with the goal (`:rules`), a
-declared `(inverse P Q)` (`:inverse`), or a **calendar term** in an argument, whose fields
-carry an ordering no stored fact does (`:calendar`, [time.md](time.md)) — and if any of the
-four bears, nobody runs alone and the union runs instead, whatever was claimed. So above
-level 4 a result never *disappears* going up the stack; it can only lose its handle.
+declared `(inverse P Q)` (`:inverse`), a `negates` declaration (`:negates`), a
+**calendar term** in an argument, whose fields carry an ordering no stored fact does
+(`:calendar`, [time.md](time.md)), a `Forever` goal (`:forever`), or a predicate a
+registered `BackingProver` backs (`:backed`, [inference.md](inference.md#backed-predicates))
+— and if any bears, nobody runs alone and the union runs instead, whatever was claimed.
+So above level 4 a result never *disappears* going up the stack; it can only lose its
+handle.
+
+A `BackingProver` ([inference.md](inference.md#backed-predicates)) answers at level 6 from
+a source the KB does not store.  The attribution sentence above still holds for it: a
+result that appears at level 6 and not at 5 is attributable to the registry.  A level-6
+answer is not a function of state this process holds: the same KB and goal can answer
+differently at two times with no write, and a level-6 query can block on a network call.
+`escalate` may name level 6 for a goal that needs the source, and `explain-levels` runs
+the source query at levels 6 and 7.
 
 The result reports the engine's own dispatch rather than the stack
 papering over it. If you want the stored sentex behind an answer, ask at the level

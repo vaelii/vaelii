@@ -35,20 +35,21 @@
 
 (deftest a-test-var-fails-for-a-failure-reported-after-its-body-before-the-next-one
   (let [fails! #(dosync (commute t/*report-counters* update :fail (fnil inc 0)))]
-    (is (= ["TESTVERDICT\tclojure.core/inc\tpass"
-            "TESTVERDICT\tclojure.core/dec\tfail"
-            "TESTVERDICT\tclojure.core/str\tfail"]
-           (verdict-lines
-            (fn []
-              (t/report {:type :begin-test-var :var #'inc})
-              (t/report {:type :end-test-var :var #'inc})
-              (t/report {:type :begin-test-var :var #'dec})
-              (t/report {:type :end-test-var :var #'dec})
-              ;; an `:each` fixture's check, after the body's `:end-test-var`
-              (fails!)
-              (t/report {:type :begin-test-var :var #'str})
-              (fails!)
-              (t/report {:type :end-test-ns :ns *ns*})))))))
+    (is (= ["TESTVERDICT\tclojure.core/inc\tpass\t0"
+            "TESTVERDICT\tclojure.core/dec\tfail\t0"
+            "TESTVERDICT\tclojure.core/str\tfail\t0"]
+           (mapv #(str/replace % #"\t\d+$" "\t0")
+                 (verdict-lines
+                  (fn []
+                    (t/report {:type :begin-test-var :var #'inc})
+                    (t/report {:type :end-test-var :var #'inc})
+                    (t/report {:type :begin-test-var :var #'dec})
+                    (t/report {:type :end-test-var :var #'dec})
+                    ;; an `:each` fixture's check, after the body's `:end-test-var`
+                    (fails!)
+                    (t/report {:type :begin-test-var :var #'str})
+                    (fails!)
+                    (t/report {:type :end-test-ns :ns *ns*}))))))))
 
 (defn- with-script
   "Call `f` with a scratch directory holding a copy of `scripts/test-selector.sh` and the
@@ -94,6 +95,13 @@
             (is (= 1 exit))
             (is (str/includes? out "  lein test :only a.b-test/c\n"))
             (is (not (str/includes? out "a.b-test/d")))))
+        (testing "a skipped red test is listed apart and leaves the run without a verdict"
+          (let [{:keys [exit out]} (red-run dir (into ["TESTVERDICT\ta.b-test/c\tskip"
+                                                       "TESTVERDICT\ta.b-test/d\tfail"] totals))]
+            (is (= 2 exit))
+            (is (str/includes? out "1 of 2 red test(s) skipped") out)
+            (is (str/includes? out "  lein test :only a.b-test/c\n") out)
+            (is (not (str/includes? out "all 2 red test(s) fail")) out)))
         (testing "a test without a verdict, and a run without totals"
           (is (= 2 (:exit (red-run dir (into ["TESTVERDICT\ta.b-test/c\tfail"] totals)))))
           (is (= 2 (:exit (red-run dir ["TESTVERDICT\ta.b-test/c\tfail"])))))))))

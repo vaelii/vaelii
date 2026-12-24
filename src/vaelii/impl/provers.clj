@@ -18,6 +18,7 @@
             [vaelii.impl.decide.argument :as argument]
             [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.existence :as existence]
             [vaelii.impl.graph :as graph]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.jtms :as jtms]
@@ -27,6 +28,7 @@
             [vaelii.impl.observe :as observe]
             [vaelii.impl.opts :as opts]
             [vaelii.impl.plan :as plan]
+            [vaelii.impl.point-order :as point-order]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.qcn-kb :as qkb]
             [vaelii.impl.reads :as reads]
@@ -37,8 +39,9 @@
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.prover :as prover-types
-             :refer [Prover SupportingProver applicable? completeness cost
-                     est-bindings solve solve-with-support support-functors
+             :refer [Prover SupportingProver BackingProver BackingContexts ConjunctiveProver
+                     applicable? backs? backed-contexts claim-conjunction solve-claimed
+                     completeness cost est-bindings solve solve-with-support support-functors
                      support-sources]]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.impl.violations :as violations]))
@@ -103,6 +106,39 @@
             nil)]
     (boolean (or (= 'Forever y) (and (some? y) (sx/variable? y))))))
 
+(defn backed-predicate?
+  "Does a registered `BackingProver` back `pred` at `context`?  A local read of each
+  backing prover's configuration, never a network call."
+  [kb pred context]
+  (boolean
+   (and (symbol? pred)
+        (some (fn [pr] (and (cap/has? BackingProver pr) (backs? pr kb pred context)))
+              (registry kb)))))
+
+(defn- backed-in-formula
+  "The predicate `form` names that a registered `BackingProver` backs at `context`, or
+  nil.  The walk reads connectives and quantifiers; a quoted form is syntax and is not
+  read."
+  [kb form context]
+  (cond
+    (not (sequential? form)) nil
+    :else
+    (let [f (first form)]
+      (cond
+        (contains? '#{Quote Quasiquote} f) nil
+        (contains? '#{and or implies} f) (some #(backed-in-formula kb % context) (rest form))
+        (contains? '#{not unknown} f) (backed-in-formula kb (second form) context)
+        (contains? '#{thereExists forall exists} f) (backed-in-formula kb (nth form 2) context)
+        (symbol? f) (when (backed-predicate? kb f context) f)
+        :else nil))))
+
+(defn- backed-closed-world
+  "The `ex-info` refusal for closed-world negation over the backed predicate `pred`."
+  [pred sentence context]
+  (ex-info (str "closed-world negation is refused over " pred ": a registered prover"
+                " backs it from a source the KB does not store")
+           {:type :backed-closed-world :sentence sentence :context context :predicate pred}))
+
 (defn shadowing-channels
   "The ways this KB could reach `goal` that a **computed** prover does not read: the set a
   conditionally-complete prover checks before claiming its answers are a superset of
@@ -115,16 +151,19 @@
   - `:inverse`: a declared `(inverse P Q)` for a goal about `P`, unless the calculus owning
     `P` owns `Q` and its converse table implies the pair (`unread-inverse?`).
   - `:negates`: a `(not (Q …))` goal with `Q` at or below a side of a `negates` declaration.
-  - `:calendar`: an argument of the goal, or of the literal it negates, that is a calendar
-    term.
+  - `:calendar`: an argument of the goal or of the literal it negates that is a calendar term.
   - `:forever`: a goal `ForeverProver` answers (`forever-goal?`).
+  - `:backed`: a `BackingProver` backs the goal's predicate at `context` (`backed-predicate?`).
 
   Absorbed, so not a channel: a stored fact, a merged term, `symmetric` / `transitive` /
   `reflexive` over a calculus's own predicate, and `arg` type inference and the metadata
   provers.  See docs/inference.md."
   [kb goal context]
   (when (sequential? goal)
-    (let [pred (nm/functor goal)]
+    (let [pred  (nm/functor goal)
+          gpred (if (sx/negation? goal)
+                  (when (sequential? (second goal)) (nm/functor (second goal)))
+                  pred)]
       (cond-> #{}
         (seq (inherit/positions kb pred context))            (conj :preserving)
         (concludes-goal? kb goal context)                   (conj :rules)
@@ -133,7 +172,8 @@
              (seq (tax/negates-over (reasoning/taxonomy kb) (first (second goal)) context)))
         (conj :negates)
         (some datetime/time-term? (nm/args (cond-> goal (sx/negation? goal) second))) (conj :calendar)
-        (forever-goal? goal)                                 (conj :forever)))))
+        (forever-goal? goal)                                 (conj :forever)
+        (backed-predicate? kb gpred context)                 (conj :backed)))))
 
 (defn sole-prover
   "The prover that may answer `goal` **alone**, or nil for the union path.
@@ -922,7 +962,7 @@
 (def evaluable-predicates
   "Predicates a prover computes from its ground arguments rather than looks up.
 
-  - `lessThan` / `greaterThan`: variable-arity arithmetic comparisons, `(lessThan 1 2 3)`
+  - `lessThan` / `greaterThan`: unbounded-arity arithmetic comparisons, `(lessThan 1 2 3)`
     states 1 < 2 < 3.  `greaterThan` is folded to `lessThan` when stored (`vaelii.impl.sentex`)
     and answered directly when asked.
   - `integer`: the unary EDN-kind check, which lets the sign-refined integer collections in
@@ -1185,7 +1225,7 @@
             ;; yields no solution, so a failing `(matchesPattern ?x p)` is a sound negative
             ;; witness the way `integer` is for a non-integer.
             (and (= 2 (count (rest goal))) (ground? goal))
-            ;; lessThan / greaterThan: the variable-arity arithmetic comparisons
+            ;; lessThan / greaterThan: the unbounded-arity arithmetic comparisons
             (and (>= (count (rest goal)) 2)
                  (every? number? (rest goal)))))))
   (est-bindings [_ _ _ _] 1)
@@ -1230,7 +1270,7 @@
   (est-bindings [_ _ _ _] 1)
   (cost         [_ _ _ _] :lookup)
   ;; Authoritative for a ground goal: the answer is computed from the relation's length,
-  ;; inherited through `genl` included (`arity/relation-length`), and its `variable_arity`
+  ;; inherited through `genl` included (`arity/relation-length`), and its `unbounded_arity`
   ;; release (`arity/released?`), each read the same at every context.
   (completeness [_ _ _ _] 100)
   (solve [_ kb goal _]
@@ -1798,6 +1838,18 @@
 
 ;; ---- result types: what a function application is ------------------------------
 
+(defn- result-type-exists-at?
+  "Does the value `x` exist at `context` when `k` is an existence-bounded predicate there:
+  does `context`'s time overlap `x`'s existence factors visible from `context`?  A `k` not
+  existence-bounded at `context`, a KB storing no existence mark, and an application with
+  no visible bound are unrestricted.  The reader's times come from `res/read-times`, so a
+  slice nobody wrote into answers by its hint.  See docs/time.md, \"Reading a membership
+  through the value's existence\"."
+  [kb k x context]
+  (or (not (existence/existence-marks-stored? kb))
+      (empty? (existence/existence-bounded-positions kb k context))
+      (existence/existence-visible? kb x context (res/read-times kb context context))))
+
 (defn- result-type-goal?
   "Is `goal` `(k x)`, `k` a symbol and `x` a ground application of a named function, on
   a KB that declares a result type?"
@@ -1819,8 +1871,11 @@
   ;; is a contribution of none rather than a "no"
   (completeness [_ _ _ _] 50)
   (solve [_ kb [k x] context]
-    (let [tax (reasoning/taxonomy kb)]
-      (if (some #(tax/genl? tax % k context) (nat-read/visible-result-types kb x context)) [{}] []))))
+    (let [tax (reasoning/taxonomy kb)
+          ts  (nat-read/visible-result-types kb x context)]
+      (if (and (some #(tax/genl? tax % k context) ts)
+               (result-type-exists-at? kb k x context))
+        [{}] []))))
 
 ;; ---- argN: a position inside a written formula --------------------------------
 
@@ -1949,19 +2004,32 @@
   [kb]
   (into #{} (comp (filter #(instance? EvaluatableFn %)) (map :pred)) (registry kb)))
 
+(def ^:private temporal-distance-prover-class
+  "The class name of `vaelii.impl.stp/TemporalDistanceProver`, which `provers` cannot
+  require because `stp` requires `provers`.  `input-vars` scopes its two-instant reading
+  to this built-in prover, not to a user prover registered on the functor."
+  "vaelii.impl.stp.TemporalDistanceProver")
+
 (defn- input-vars
   "The variables of `goal` prover `p` reads to compute an answer: every argument but an
-  `EvaluatableFn`'s `:result` slot, `argN`'s formula, and every argument for any other
-  prover.  The rest are the variables the answer binds."
+  `EvaluatableFn`'s `:result` slot, `argN`'s formula, `temporalDistance`'s two instants
+  on `TemporalDistanceProver`, `tightestStartBoundOf`'s first argument on
+  `TightestStartBoundProver`, and every argument for any other prover.  The rest are the
+  variables the answer binds."
   [p goal]
   (let [args (vec (rest goal))]
-    (sx/form-variables
-     (cond
-       (and (instance? EvaluatableFn p) (:result p))
-       (let [i (out-index (:result p) (count args))]
-         (keep-indexed (fn [j a] (when (not= j i) a)) args))
-       (and (instance? ArgPositionProver p) (arg-position-goal? goal)) [(nth goal 3)]
-       :else args))))
+    (or (point-order/tightest-start-bound-input-vars p goal)
+        (sx/form-variables
+         (cond
+           (and (instance? EvaluatableFn p) (:result p))
+           (let [i (out-index (:result p) (count args))]
+             (keep-indexed (fn [j a] (when (not= j i) a)) args))
+           (and (instance? ArgPositionProver p) (arg-position-goal? goal)) [(nth goal 3)]
+           (and (sequential? goal) (= 'temporalDistance (first goal))
+                (= 4 (count goal))
+                (= temporal-distance-prover-class (.getName (class p))))
+           [(nth goal 1) (nth goal 2)]
+           :else args)))))
 
 (defn- deferred-reads
   "The variables of `goal` read (`input-vars`) by the provers among `ps` that report
@@ -2411,9 +2479,11 @@
   ;; authoritative: `unknown` is not assertible, so no other prover holds a claim on it
   (completeness [_ _ _ _] 100)
   (solve [_ kb goal context]
-    (if (as-guard #(conjunction-derivable? kb (sx/naf-query-conjuncts goal) {} context))
-      []                                          ; S is derivable → (unknown S) fails
-      [{}])))                                     ; S is not derivable → (unknown S) holds
+    (if-let [p (backed-in-formula kb (second goal) context)]
+      (throw (backed-closed-world p goal context))
+      (if (as-guard #(conjunction-derivable? kb (sx/naf-query-conjuncts goal) {} context))
+        []                                          ; S is derivable → (unknown S) fails
+        [{}]))))                                    ; S is not derivable → (unknown S) holds
 
 (defrecord ThereExistsProver []
   Prover
@@ -2501,6 +2571,31 @@
   (or (closed-extent? kb (nm/functor sentence) context)
       (closed-extent-for-arg? kb sentence context)))
 
+(def ^:private closed-extent-grant-functors
+  '#{closed_extent_predicate closedExtentForArg
+     closedExtentForArg1 closedExtentForArg2 closedExtentForArg3
+     closedExtentForArg4 closedExtentForArg5})
+
+(defn backed-closed-extent-problem
+  "The refusal map for a closed-extent grant `sentence` on a predicate a registered
+  `BackingProver` backs at `context`, or nil.  Closed-world negation is refused over a
+  backed predicate."
+  [kb sentence context]
+  (when (and (sequential? sentence)
+             (contains? closed-extent-grant-functors (nm/functor sentence)))
+    (let [pred (second sentence)]
+      (when (backed-predicate? kb pred context)
+        {:type :backed-closed-world :sentence sentence :context context :predicate pred
+         :message (str "closed-world negation is refused over " pred ": a registered"
+                       " prover backs it from a source the KB does not store")}))))
+
+(defn check-backed-grant!
+  "Throw `:backed-closed-world` when `sentence` is a closed-extent grant on a predicate a
+  registered `BackingProver` backs at `context`."
+  [kb sentence context]
+  (when-let [{:keys [predicate]} (backed-closed-extent-problem kb sentence context)]
+    (throw (backed-closed-world predicate sentence context))))
+
 (defrecord ClosedExtentProver []
   Prover
   ;; `(not (P a …))` where P's extent is declared complete from here, whole or for the
@@ -2509,6 +2604,7 @@
   (applicable?  [_ kb goal context]
     (and (rules/negative-literal? goal)
          (empty? (sx/free-vars goal))
+         (not (backed-predicate? kb (nm/functor (second goal)) context))
          (closed-extent-for? kb (second goal) context)))
   (est-bindings [_ _ _ _] 1)                    ; a ground test: it holds or it does not
   ;; a bounded level-6 subquery on the positive goal, so at worst a closure
@@ -3803,6 +3899,42 @@
   [kb]
   (:answers (support-summary kb)))
 
+(defn- claimed-functors
+  "The functors a registered prover claims by class: a default prover's
+  `default-prover-functors`, an `EvaluatableFn`'s predicate, or a `SupportingProver`'s
+  non-empty `support-functors`.  Nil when the prover is one whose answer set this
+  namespace cannot name — an arbitrary `add-prover` function or record, or a
+  `SupportingProver` outside the default map whose `support-functors` is empty."
+  [pr]
+  (cond
+    (contains? default-prover-functors (class pr)) (get default-prover-functors (class pr))
+    (instance? EvaluatableFn pr)                   #{(:pred pr)}
+    (cap/has? SupportingProver pr)                 (not-empty (support-functors pr))
+    :else                                          nil))
+
+(defn prover-answerable?
+  "Could a registered prover answer `goal`, or some instantiation of its variables, in
+  `context`?  False only when no prover applies to `goal` as written, no registered prover
+  could answer its functor on another instantiation, and its functor carries no `:modal`
+  mark or inherit declaration a prover reads.  The `:transitive`, `:symmetric`,
+  `:reflexive` and inverse provers apply as written, so `applicable-provers` decides them.
+  A `FactProver` is left out: the caller asks `rewrite-query/fact-matches` for stored
+  matches.  A registered prover whose answer set this namespace cannot name makes every
+  goal prover-answerable, so a caller pruning on false keeps every prover's answers."
+  [kb goal context]
+  (let [pv (registry kb)
+        f  (when (sequential? goal) (first goal))]
+    (or (boolean (seq (remove fact-prover? (applicable-provers kb pv goal context))))
+        (boolean
+         (and (symbol? f)
+              (not (sx/variable? f))
+              (or (some (fn [pr]
+                          (let [claimed (claimed-functors pr)]
+                            (or (nil? claimed) (contains? claimed f))))
+                        pv)
+                  (tax/has-prop? (reasoning/taxonomy kb) :modal f context)
+                  (seq (inherit/positions kb f context))))))))
+
 (defn support-est-override
   "An `:est-override` for `vaelii.impl.plan/order` that costs a literal a registered
   `SupportingProver` answers by that prover's `est-bindings`, the largest where several
@@ -4115,15 +4247,30 @@
       (map? (:calculus pr)) (held (:context-predicates (:calculus pr)))
       (cap/has? SupportingProver pr) (held (support-sources pr)))))
 
+(defn backing-contexts
+  "The contexts a registered `BackingContexts` prover answers `goal`'s predicate in, for
+  the joint read: a context named only in a prover's configuration is in no `genlCx` edge
+  and holds no stored fact, so `vantage/readers` finds it only here.  A local read of
+  each backing prover's configuration; no network call."
+  [kb goal]
+  (when (sequential? goal)
+    (let [pred (nm/functor goal)]
+      (into #{}
+            (for [pr (registry kb)
+                  :when (and (cap/has? BackingContexts pr) (cap/has? BackingProver pr))
+                  ctx (backed-contexts pr)
+                  :when (backs? pr kb pred ctx)]
+              ctx)))))
+
 (defn ingredient-contexts
   "The contexts holding a stored fact some answer of a computed prover to `goal` rests on:
   `prover-ingredient-contexts` of every prover `goal` dispatches to at `'?ctx` other than the
-  stored-fact prover.  A context outside the `genlCx` lattice sees only itself, so it
-  answers a computed goal only when it holds every ingredient; these are the contexts
-  `vantage/readers` adds for it."
+  stored-fact prover, plus the contexts a `BackingContexts` prover answers `goal` in.  A
+  context outside the `genlCx` lattice sees only itself, so it answers a computed goal only
+  when it holds every ingredient; these are the contexts `vantage/readers` adds for it."
   [kb goal]
   (when (sequential? goal)
-    (into #{}
+    (into (backing-contexts kb goal)
           (comp (remove fact-prover?)
                 (mapcat #(prover-ingredient-contexts kb % goal)))
           (applicable-provers kb (registry kb) goal '?ctx))))
@@ -4255,18 +4402,16 @@
 
   Only a complete prover's estimate is returned, mirroring `solve-goal-with`, which runs it
   alone.  With none, `vaelii.impl.plan` uses the index model instead.  The one partial
-  estimate is `deferred-est`, from an applicable `SupportingProver` that computes the goal
-  from an open argument, so the goal waits for its binders."
+  estimate is `deferred-est`, from an applicable prover that computes the goal from an open
+  argument, so the goal waits for its binders."
   [kb goal context]
   (let [applicable (applicable-provers kb (registry kb) goal context)]
     (if-let [complete (sole-prover kb applicable goal context)]
       (est-bindings complete kb goal context)
-      (let [supporting (:provers (support-summary kb))]
-        (when (some #(and (some (partial identical? %) supporting)
-                          (= deferred-est (budget/checked-call
-                                           (fn [] (est-bindings % kb goal context)))))
-                    applicable)
-          deferred-est)))))
+      (when (some #(= deferred-est (budget/checked-call
+                                    (fn [] (est-bindings % kb goal context))))
+                  applicable)
+        deferred-est))))
 
 (defn registry-est-override
   "`est-goal` as the `:est-override` a backward chainer plans with (`res/prove-from`,
@@ -4286,14 +4431,88 @@
           (under goal (into #{} (filter (set bound)) (sx/form-variables goal)))
           e)))))
 
+(defn conjunctive-provers
+  "The registered provers implementing `ConjunctiveProver`."
+  [kb]
+  (filterv #(cap/has? ConjunctiveProver %) (registry kb)))
+
+(defn- no-other-answerer?
+  "Does no other prover answer `lit` at `context`?  A stored fact matching `lit` makes
+  `FactProver` an answerer."
+  [kb pr lit context]
+  (and (empty? (res/matches-visible kb lit context))
+       (empty? (remove fact-prover?
+                       (remove #(identical? pr %)
+                               (applicable-provers kb (registry kb) lit context))))))
+
+(defn- conjunctive-claimant
+  "The first `ConjunctiveProver` claim over `literals` covering `first-lit` that passes the
+  engine's checks.  Each claimed literal is applicable to the prover; no other prover
+  answers a claimed literal or a comparison filter, and a stored fact makes `FactProver`
+  an answerer.  When `rules-can-fire?` is true, no claimed literal or filter has a
+  candidate rule.  Returns `[prover claim]` or nil."
+  [kb provers literals first-lit context rules-fn rules-can-fire?]
+  (some (fn [pr]
+          (when-let [claim (claim-conjunction pr kb literals context)]
+            (let [lits   (vec (:literals claim))
+                  filts  (vec (:filters claim))
+                  in-set (set literals)
+                  ok?    (and (>= (count lits) 2)
+                              (every? in-set lits)
+                              (every? in-set filts)
+                              (some #{first-lit} lits)
+                              (every? #(and (applicable? pr kb % context)
+                                            (no-other-answerer? kb pr % context))
+                                      lits)
+                              (every? #(no-other-answerer? kb pr % context) filts)
+                              (or (not rules-can-fire?)
+                                  (not-any? #(seq (rules-fn %)) (concat lits filts))))]
+              (when ok? [pr claim]))))
+        provers))
+
+(defn- conjunctive-solver
+  "The `:group-solver` `prove-from` consults before its ordered join, or nil when no
+  registered prover implements `ConjunctiveProver`.  Given the frame's `goals`,
+  `bindings`, `context`, `rules-fn` and `rules-can-fire?`, the solver returns a claim
+  `{:remove #{index ...} :literals [literal ...] :vars #{var ...} :solve (fn [project]
+  bindings)}` or nil."
+  [kb]
+  (when-let [cps (seq (conjunctive-provers kb))]
+    (fn [goals bindings context rules-fn rules-can-fire?]
+      (let [subst     (mapv (fn [g]
+                              (if (and (seq? g) (symbol? (first g)))
+                                (res/substitute g bindings)
+                                g))
+                            goals)
+            first-lit (first subst)]
+        (when (and (seq? first-lit) (symbol? (first first-lit))
+                   (not (sx/deferred-literal? first-lit)))
+          (when-let [[pr claim] (conjunctive-claimant kb cps subst first-lit context
+                                                      rules-fn rules-can-fire?)]
+            (let [forms  (into (set (:literals claim)) (:filters claim))
+                  remove (into #{} (keep-indexed (fn [i g]
+                                                   (when (and (seq? g)
+                                                              (contains? forms g))
+                                                     i)))
+                               subst)]
+              {:remove   remove
+               :literals (vec (:literals claim))
+               :vars     (sx/form-variables (vec (:literals claim)))
+               :solve    (fn [project]
+                           (solve-claimed pr kb claim context {:project project}))})))))))
+
 (defn registry-bounds
   "Search bounds whose leaf is the prover registry: `solve-goal`, costed by
   `registry-est-override`.  A backward search then answers a literal it does not rewrite by
   transitivity, an evaluable, a calculus or an inferred argument type as well as by a
-  stored fact, so a rule expansion never answers less than `ask` does."
+  stored fact, so a rule expansion never answers less than `ask` does.  When a registered
+  prover implements `ConjunctiveProver`, `:group-solver` lets the search answer a claimed
+  group of literals in one read before its ordered join."
   [kb context]
-  {:leaf-solver  solve-goal
-   :est-override (registry-est-override kb context)})
+  (let [group-solver (conjunctive-solver kb)]
+    (cond-> {:leaf-solver  solve-goal
+             :est-override (registry-est-override kb context)}
+      group-solver (assoc :group-solver group-solver))))
 
 ;; ---- exceptWhen: evaluating a rule's exception ---------------------------
 ;; This lives here because three consumers must agree on it: forward chaining, the
@@ -4491,16 +4710,29 @@
   [kb goal context]
   (project goal (solve-goal kb goal context)))
 
+(defn- excluded-backer
+  "The first `BackingProver` the ceiling excluded that would answer `goal` at `context`,
+  or nil.  A capped query over a backed predicate would otherwise answer from the stored
+  facts alone and report `:complete`; `cost-capped-provers` refuses it instead."
+  [kb goal context capped]
+  (when (sequential? goal)
+    (let [kept (set capped)]
+      (some (fn [p]
+              (when (and (not (contains? kept p))
+                         (cap/has? BackingProver p)
+                         (budget/checked-call (fn [] (applicable? p kb goal context))))
+                p))
+            (registry kb)))))
+
 (defn cost-capped-provers
   "The registry minus provers whose `cost` tier exceeds `max-cost` (a tier keyword,
-  see `cost-tiers`); a nil `max-cost` keeps them all.  This is `budget`'s `:max-cost`
-  applied to the query engine — under time pressure, keep the cheap tiers and drop the
-  closures.  `:lookup` is therefore the only ceiling that currently narrows anything:
-  `:search` is unoccupied (`cost-tiers`), so it and `:compute` keep the whole registry.
+  see `cost-tiers`); a nil `max-cost` keeps them all.  `:lookup` is the only ceiling that
+  narrows anything today: `:search` is unoccupied, so it and `:compute` keep the registry.
 
-  A `max-cost` that is not one of the three is **refused**, rather than read as no
-  ceiling at all: a caller writing `:cheap` for `:lookup` is asking to exclude the
-  expensive tier, and the one reading of a typo that is certainly wrong is to run it."
+  A `max-cost` outside the tiers is **refused** (`:unknown-option`), not read as no
+  ceiling.  A ceiling that excludes a `BackingProver` which would answer `goal` is refused
+  as `:backed-excluded`: the answer would otherwise come from the stored facts alone and
+  report `:complete`."
   [kb goal context max-cost]
   (if (nil? max-cost)
     (registry kb)
@@ -4508,24 +4740,33 @@
                       (throw (ex-info (str "no such cost tier: " (pr-str max-cost)
                                            " — want one of " (pr-str cost-tiers))
                                       {:type :unknown-option :mismatch :bad-value :max-cost max-cost
-                                       :known cost-tiers})))]
-      (filterv (fn [p]
-                 (or (<= (goal-cost-rank p kb goal context) ceiling)
-                     ;; `unknown` is closed-world: dropping its prover does not leave the
-                     ;; query merely incomplete, it INVERTS the answer — an empty result
-                     ;; for `(unknown S)` reads as "S is derivable" — and the engine would
-                     ;; report that as `:complete`.  Kept past the cap: it is applicable
-                     ;; only to `unknown` goals, so retaining it narrows nothing else, and
-                     ;; a wrong answer outranks a best-effort cost bound.  `thereExists`
-                     ;; and the aggregates under-report rather than invert, so they stay
-                     ;; droppable.
-                     (instance? UnknownProver p)))
-               (registry kb)))))
+                                       :known cost-tiers})))
+          capped  (filterv (fn [p]
+                             (or (<= (goal-cost-rank p kb goal context) ceiling)
+                                 ;; `unknown` is closed-world: dropping its prover does not leave the
+                                 ;; query merely incomplete, it INVERTS the answer — an empty result
+                                 ;; for `(unknown S)` reads as "S is derivable" — and the engine would
+                                 ;; report that as `:complete`.  Kept past the cap: it is applicable
+                                 ;; only to `unknown` goals, so retaining it narrows nothing else, and
+                                 ;; a wrong answer outranks a best-effort cost bound.  `thereExists`
+                                 ;; and the aggregates under-report rather than invert, so they stay
+                                 ;; droppable.
+                                 (instance? UnknownProver p)))
+                           (registry kb))]
+      (when-let [p (excluded-backer kb goal context capped)]
+        (throw (ex-info (str "a backing prover is excluded by :max-cost " (pr-str max-cost)
+                             ": " (nm/functor goal) " is backed by a source whose prover's cost"
+                             " tier is above the ceiling — raise :max-cost or drop it")
+                        {:type :backed-excluded :predicate (nm/functor goal)
+                         :max-cost max-cost :prover (.getSimpleName (class p))})))
+      capped)))
 
 (defn ask-capped
   "`ask`, but only provers at or below the `max-cost` tier participate (nil = all).
   A goal answerable only by a dropped tier yields nothing — the effect the
-  qualitative bound asks for.  Lazy, for `vaelii.core/ask-within` to `budget/collect`."
+  qualitative bound asks for — unless a `BackingProver` the ceiling excluded would
+  answer it, which is refused as `:backed-excluded`.  Lazy, for
+  `vaelii.core/ask-within` to `budget/collect`."
   [kb goal context max-cost]
   (project goal (solve-goal-with kb (cost-capped-provers kb goal context max-cost) goal context)))
 

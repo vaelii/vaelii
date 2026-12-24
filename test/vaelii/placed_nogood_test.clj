@@ -156,6 +156,111 @@
   (doseq [k [:l :w :g]]
     (is (= [#{} #{}] (retracting-takes-it-out k)) (str "retracting " k))))
 
+(tu/deftest-kb a-placement-whose-ground-a-merge-superseded-is-re-justified-over-the-live-ground
+  (tu/with-terms [cat dog Rex CxA CxB CxD touches Ann Bea]
+    (lattice! kb CxA CxB CxD)
+    (let [l (v/assert kb (list cat Rex) CxA)
+          w (v/assert kb (list dog Rex) CxB {:strength :monotonic})
+          g (v/assert kb (list touches Ann Bea) 'CxUniverse)]
+      (place! kb #{l w} #{g})
+      (let [ctr (sole (v/sentexes-with-functor kb 'contradicts))]
+        (v/assert kb (list 'sameAs Ann Bea) 'CxUniverse)
+        (let [rep (v/representative kb Ann 'CxUniverse)
+              g2  (v/handle-of kb (list touches rep rep) 'CxUniverse)
+              tms (reasoning/tms kb)]
+          (is (not (jtms/in? tms g)))
+          (is (jtms/in? tms g2))
+          (place! kb #{l w} #{g2})
+          (is (empty? (v/supporting-justifications kb (:id ctr))))
+          (let [js (v/supporting-justifications
+                    kb (:id (sole (v/sentexes-with-functor kb 'contradicts))))]
+            (is (= 1 (count js)))
+            (is (contains? (set (:antecedents (first js))) g2))
+            (is (not (contains? (set (:antecedents (first js))) g)))))))))
+
+(tu/deftest-kb a-placement-whose-superseded-ground-leaves-no-placement-is-dropped
+  (tu/with-terms [cat dog Rex CxA CxB CxD touches Ann Bea beside Cy Dee CxE]
+    (lattice! kb CxA CxB CxD)
+    (v/assert kb (list 'genlCx CxE 'CxUniverse) 'CxUniverse)
+    (let [l (v/assert kb (list cat Rex) CxA)
+          w (v/assert kb (list dog Rex) CxB {:strength :monotonic})
+          g (v/assert kb (list touches Ann Bea) 'CxUniverse)]
+      (place! kb #{l w} #{g})
+      (is (= 1 (count (v/sentexes-with-functor kb 'contradicts))))
+      (v/assert kb (list 'sameAs Ann Bea) 'CxUniverse)
+      (let [g3 (v/assert kb (list beside Cy Dee) CxE)]
+        (is (not (jtms/in? (reasoning/tms kb) g)))
+        (place! kb #{l w} #{g3})
+        (is (empty? (v/sentexes-with-functor kb 'contradicts)))
+        (is (empty? (v/sentexes-with-functor kb 'defeat)))))))
+
+(defn- merge-ground-reading
+  "Build a KB over `lattice!` by asserting `ops` in order: `:l` and `:w` the members,
+  `:g` the ground `(touches Ann Bea)`, `:m` the merge `(sameAs Ann Bea)`.  Place the nogood
+  once the members and the ground are stored and again at the end over the live ground,
+  after retracting `retract-key`'s handle when given.  Answers the placements as
+  `[sentence context antecedent-roles]` per supporting justification, the roles naming
+  members, the ground by its IN label, and each other antecedent's functor."
+  [ops retract-key]
+  (tu/with-neutral-kb [kb tu/fresh]
+    (tu/with-terms [cat dog Rex CxA CxB CxD touches Ann Bea]
+      (lattice! kb CxA CxB CxD)
+      (let [tms   (reasoning/tms kb)
+            state (volatile! {:l nil :w nil :g nil :m nil :placed? false})
+            live  (fn []
+                    (let [rep  (v/representative kb Ann 'CxUniverse)
+                          twin (v/handle-of kb (list touches rep rep) 'CxUniverse)]
+                      (cond
+                        (and twin (jtms/in? tms twin))     twin
+                        (and (:g @state) (jtms/in? tms (:g @state))) (:g @state))))
+            place (fn []
+                    (when (and (:l @state) (:w @state) (:g @state) (live))
+                      (chain/place-nogood! kb #{(:l @state) (:w @state)} #{(live)})
+                      (settle/settle kb)))]
+        (doseq [op ops]
+          (case op
+            :l (vswap! state assoc :l (v/assert kb (list cat Rex) CxA))
+            :w (vswap! state assoc :w (v/assert kb (list dog Rex) CxB {:strength :monotonic}))
+            :g (vswap! state assoc :g (v/assert kb (list touches Ann Bea) 'CxUniverse))
+            :m (vswap! state assoc :m (v/assert kb (list 'sameAs Ann Bea) 'CxUniverse)))
+          (when (and (not (:placed? @state)) (:l @state) (:w @state) (:g @state))
+            (vswap! state assoc :placed? true)
+            (place)))
+        (when retract-key
+          (v/retract! kb (retract-key @state)))
+        (when (:placed? @state)
+          (when (and (every? #(jtms/in? tms %) [(:l @state) (:w @state)])
+                     (live))
+            (place)))
+        (let [g     (:g @state)
+              rep   (v/representative kb Ann 'CxUniverse)
+              g2    (v/handle-of kb (list touches rep rep) 'CxUniverse)
+              names {cat 'cat dog 'dog Rex 'Rex touches 'touches Ann 'Ann Bea 'Bea
+                     CxA 'CxA CxB 'CxB CxD 'CxD}
+              norm  #(clojure.walk/postwalk (fn [x] (get names x x)) %)
+              role  (fn [h]
+                      (cond
+                        (contains? #{(:l @state) (:w @state)} h) :member
+                        (contains? #{g g2} h) (if (jtms/in? tms h) :ground :superseded-ground)
+                        :else (nm/functor (:sentence (v/sentex kb h)))))]
+          (into #{} (for [s (concat (v/sentexes-with-functor kb 'contradicts)
+                                    (v/sentexes-with-functor kb 'defeat))
+                          j (v/supporting-justifications kb (:id s))]
+                      [(norm (resolved kb (:sentence s)))
+                       (norm (:context s))
+                       (set (map role (:antecedents j)))])))))))
+
+(tu/deftest-kb a-superseded-ground-places-alike-in-every-arrival-order-and-retraction
+  (let [expected (merge-ground-reading [:l :w :g] nil)]
+    (testing "every arrival order of the members, the ground and the merge places one justified nogood"
+      (is (= #{expected}
+             (into #{} (map #(merge-ground-reading % nil)) (tu/orders [:l :w :g :m])))))
+    (testing "retracting each premise leaves the placement a KB built without it has"
+      (doseq [p [:l :w :g :m]]
+        (is (= (merge-ground-reading (remove #{p} [:l :w :g :m]) nil)
+               (merge-ground-reading [:l :w :g :m] p))
+            (str "retracting " p))))))
+
 (defn- placed-after
   "The placed sentexes once `ops` run in order on a fresh KB: each asserts one sentence of
   the nogood of `a-nogood-is-placed-…` over a `disjoint` ground, or the edge `(genlCx CxB

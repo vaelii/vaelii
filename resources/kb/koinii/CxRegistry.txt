@@ -15,7 +15,7 @@
 
 (comment registered_agent
          "(registered_agent ?agent) means that ?agent is a registered koinii participant. The membership mark of the registry: an id earns a place here only by an admin register-agent, so 'which agents exist' is the extent of this one predicate — a plain context-scoped read of CxRegistry. The id is a stable individual constant (CapitalCamelCase, e.g. AgentAtlas); its per-agent context is CxAtlas by convention (identity/context-for), so identity fixes where the agent may write.")
-(genl registered_agent thing)
+(genl registered_agent agent)
 
 (comment displayNameOf
          "(displayNameOf ?agent ?name) means that ?name is the human-readable label for ?agent. Declared functional: one display name to an agent, so a second, different label is not a second fact but a correction (retract the old, assert the new). The stable id is what everything else keys on; the display name is for a reader.")

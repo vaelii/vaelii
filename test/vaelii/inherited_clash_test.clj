@@ -845,3 +845,97 @@
       (is (= 1 (count (inherited-reports kb down_kind))))
       (is (= 2 (recover!)))
       (is (= 1 (count (inherited-reports kb down_kind)))))))
+
+(tu/deftest-kb a-negates-clash-with-an-inherited-upward-claim-is-reported
+  (doseq [[strength reading] [[:default :contradictions] [:monotonic :conflicts]]]
+    (tu/with-terms [mayP prohibitsP specific general Agent]
+      (v/assert kb (list 'binary_predicate mayP) U)
+      (v/assert kb (list 'binary_predicate prohibitsP) U)
+      (v/assert kb (list 'genl specific general) U {:strength strength})
+      (v/assert kb (list 'transitiveInArg mayP 2 'genl) U {:strength strength})
+      (v/assert kb (list 'negates prohibitsP mayP) U)
+      (v/assert kb (list mayP Agent specific) U {:strength strength})
+      (v/assert kb (list prohibitsP Agent general) U {:strength strength})
+      (let [rs (inherited-reports kb mayP)
+            r  (first rs)]
+        (is (= 1 (count rs)))
+        (is (= (list mayP Agent general) (:sentence (:inherited r))))
+        (is (= (v/handle-of kb (list mayP Agent specific) U) (:claim (:inherited r))))
+        (is (= (set (map #(v/handle-of kb % U)
+                         [(list 'transitiveInArg mayP 2 'genl)
+                          (list 'genl specific general)
+                          (list 'negates prohibitsP mayP)]))
+               (set (:via (:inherited r)))))
+        (is (= reading (if (seq (filter #(about? mayP %) (v/contradictions kb)))
+                         :contradictions :conflicts)))
+        (is (v/ask? kb (list mayP Agent general) U))
+        (is (= :contradiction (:verdict (v/argue kb (list mayP Agent general) U))))))))
+
+(tu/deftest-kb a-negates-clash-with-an-inherited-downward-claim-is-reported
+  (tu/with-terms [mayP prohibitsP specific general Agent]
+    (v/assert kb (list 'binary_predicate mayP) U)
+    (v/assert kb (list 'binary_predicate prohibitsP) U)
+    (v/assert kb (list 'genl specific general) U mono)
+    (v/assert kb (list 'transitiveInArgInverse prohibitsP 2 'genl) U mono)
+    (v/assert kb (list 'negates prohibitsP mayP) U)
+    (v/assert kb (list prohibitsP Agent general) U mono)
+    (v/assert kb (list mayP Agent specific) U mono)
+    (let [r (first (inherited-reports kb prohibitsP))]
+      (is (some? r))
+      (is (= (list prohibitsP Agent specific) (:sentence (:inherited r))))
+      (is (= (v/handle-of kb (list prohibitsP Agent general) U) (:claim (:inherited r))))
+      (is (= (set (map #(v/handle-of kb % U)
+                       [(list 'transitiveInArgInverse prohibitsP 2 'genl)
+                        (list 'genl specific general)
+                        (list 'negates prohibitsP mayP)]))
+             (set (:via (:inherited r)))))
+      (is (= 1 (count (v/conflicts kb))))
+      (is (v/ask? kb (list prohibitsP Agent specific) U)))))
+
+(tu/deftest-kb a-negates-clash-reads-a-sub-predicate-of-the-negating-side
+  (tu/with-terms [mayP subMay prohibitsP specific general Agent]
+    (v/assert kb (list 'binary_predicate mayP) U)
+    (v/assert kb (list 'binary_predicate subMay) U)
+    (v/assert kb (list 'genl subMay mayP) U mono)
+    (v/assert kb (list 'binary_predicate prohibitsP) U)
+    (v/assert kb (list 'genl specific general) U mono)
+    (v/assert kb (list 'transitiveInArg subMay 2 'genl) U mono)
+    (v/assert kb (list 'negates prohibitsP mayP) U)
+    (v/assert kb (list subMay Agent specific) U mono)
+    (v/assert kb (list prohibitsP Agent general) U mono)
+    (let [r (first (inherited-reports kb subMay))]
+      (is (some? r))
+      (is (= (list subMay Agent general) (:sentence (:inherited r))))
+      (is (= (v/handle-of kb (list subMay Agent specific) U) (:claim (:inherited r)))))))
+
+(tu/deftest-kb retracting-the-negates-declaration-withdraws-the-inherited-clash
+  (tu/with-terms [mayP prohibitsP specific general Agent]
+    (v/assert kb (list 'binary_predicate mayP) U)
+    (v/assert kb (list 'binary_predicate prohibitsP) U)
+    (v/assert kb (list 'genl specific general) U)
+    (v/assert kb (list 'transitiveInArg mayP 2 'genl) U)
+    (let [decl (v/assert kb (list 'negates prohibitsP mayP) U)]
+      (v/assert kb (list mayP Agent specific) U)
+      (v/assert kb (list prohibitsP Agent general) U)
+      (is (seq (inherited-reports kb mayP)))
+      (is (seq (v/contradictions kb)))
+      (v/retract! kb decl)
+      (is (empty? (inherited-reports kb mayP)))
+      (is (empty? (v/contradictions kb))))))
+
+(tu/deftest-kb the-negates-inherited-clash-is-found-in-every-arrival-order
+  (is (= #{true}
+         (into #{}
+               (for [order (tu/orders [:decl :edge :source :contrary])]
+                 (tu/with-terms [mayP prohibitsP specific general Agent]
+                   (v/assert kb (list 'binary_predicate mayP) U)
+                   (v/assert kb (list 'binary_predicate prohibitsP) U)
+                   (v/assert kb (list 'transitiveInArg mayP 2 'genl) U)
+                   (let [write {:decl     #(v/assert kb (list 'negates prohibitsP mayP) U)
+                                :edge     #(v/assert kb (list 'genl specific general) U)
+                                :source   #(v/assert kb (list mayP Agent specific) U)
+                                :contrary #(v/assert kb (list prohibitsP Agent general) U)}]
+                     (doseq [k order] ((write k)))
+                     (let [r (first (inherited-reports kb mayP))]
+                       (and (some? r)
+                            (= (list mayP Agent general) (:sentence (:inherited r))))))))))))

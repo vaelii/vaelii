@@ -208,6 +208,7 @@ missing. The last column names the test that asserts the departure, or `none`.
 | order | a symmetric fold of two bare rows ([canonicalization.md](canonicalization.md#a-mark-arriving-after-the-facts-migrates-them)) | The lower handle survives. The two rows state one proposition, so no belief reads which one stays. | `none` |
 | order | the browser's listings ([web.md](web.md#a-cap-is-not-an-answer-rank-first-then-cap)) | A listing is in handle order, because paging re-slices one sequence at an offset and a content order moves under every write. | `web_test/a-term-with-thousands-of-sentexes-is-walkable-to-the-end` |
 | order | an ASP solve at the time limit ([asp.md](asp.md#the-time-limit)) | Under an installed `:asp` solver, a solve the wall clock stops decides nothing that round, and which solves it stops depends on the machine's speed and load. `VAELII_ASP_SOLVE_LIMIT` stops a search by its conflict count instead, by default at 100,000, at the same point on every machine ([asp.md](asp.md#the-solve-limit)). The time limit stays as the backstop against a process that does not stop, and is the only limit when the solve limit is set to 0. | `asp_aspif_test/a-solve-past-the-time-limit-is-interrupted-not-answered` |
+| order | a goal a `BackingProver` answers ([inference.md](inference.md#backed-predicates)) | The source answers at query time, so the same KB and goal can answer differently at two times with no write. The answer is not stored or relabelled, and no `why` names it. | `none` |
 | locality | an aggregate over a transitive relation ([aggregate.md](aggregate.md#what-it-costs)) | Every arriving `(ancestorOf a b)` re-joins the rule over every node, and each grouping re-reads its ancestor set. | `none` (`lein bench-aggchain` measures it) |
 | locality | the supersession reconcile ([equality.md](equality.md#what-a-merge-does)) | A `genlCx` edge removed, or a schematic rewrite rule removed, re-examines every superseded datum while any is superseded, since either can retire an entry no class move names (`special/reconcile-removed-supersession!`). A `genlCx` edge stored re-examines the superseded datums stored in a context below its `sub` (`special/reconcile-move`). | `none` |
 | locality | the structural `genlCx` producer ([context-nat.md](context-nat.md#the-structural-genlcx-producer)) | The reconcile re-runs over every context of a declared function, and pairing one sibling group is O(k²) in it. It runs once per edge, on the transition into belief. | `none` |
@@ -1294,14 +1295,13 @@ denying side would answer more, and it would need a second strength on a read th
 family names members off. The engine takes the smaller rule ([taxonomy.md](taxonomy.md),
 *A separation answers a denial*).
 
-The checks read the same denial. The cover refutation reads each part's denial through
-the prover registry (`checks/cover-problem`), and a prover the checks did not read
-would split one denial into two readings: `argue` would report a `:contradiction` that
-`contradictions` does not list. A derived denial names no stored sentex by itself, so a
-cover it refutes would have no opposing handle, and the write would be refused where a
-stated clash is stored. `res/separation-denials` therefore returns the denying memberships
-with each denial, and the refuted cover names them as members, so the write is stored and
-placed.
+The checks read the same rule. `membership/cover-deniers` is the one cover-denier
+function: `membership/term-nogoods` reads it over the unscoped taxonomy, and
+`checks/cover-problem` reads it at the asserting context under the same monotonic
+soundness rule as `res/separation-denials`. A denial of a part through a separation names
+the denying membership as a member, so a cover it refutes names an opposing handle, the
+write is stored, and the settle places it. `provers/DisjointnessNegationProver` reads
+`res/separation-denials` for `(not (T x))` at a query.
 
 ### An implied `genl` edge still seeds its subtree
 
@@ -1928,7 +1928,9 @@ answer it, because it is about the sources the prover does not read.  The engine
 once per goal in `sole-prover`: a claimant runs alone only when `shadowing-channels` is
 empty, so a new channel is one edit and a prover registered through `add-prover` is
 guarded without its author knowing the mechanism.  The guard moves a goal from one prover
-to the union and never the reverse, and the union includes the claimant.
+to the union and never the reverse, and the union includes the claimant.  The `:backed`
+channel is the route from a source outside the KB: a `BackingProver` that backs the goal's
+predicate at the context ([inference.md](inference.md#backed-predicates)).
 
 Declaring provers per predicate in the declaration is the same claim in another place,
 and it fails for three reasons.  `applicable?` inspects the goal rather than the
@@ -2430,19 +2432,24 @@ is asked.
 A rule that blocks only on a terminator known to lie strictly inside the span answers
 `holdsAt` across a terminator whose moment the KB has not ordered against the span, and
 that answer claims more than the KB knows: the fluent may have ended before the asked
-moment. Inertia blocks on every terminator that `instantBefore`, `instantNotAfter` or
-`instantNotBefore` does not place outside the span, so `holdsAt` holds only where each
+moment. Inertia blocks on every terminator that `instantAtOrBefore`, `instantBefore`, `instantNotBefore`
+or `equals` does not place outside the span, so `holdsAt` holds only where each
 known terminator is known to lie outside it
 ([time.md](time.md#change-over-time-events-fluents-and-inertia)).
 
-The rule reads `instantBefore` beside the two non-strict orders, and `(unknown (equals …))`
-for a terminator at the span's own moment. `different` in that place proves nothing of an
+The rule reads `(unknown (instantAtOrBefore …))` at the start, and `instantBefore`,
+`instantNotBefore` and `(unknown (equals …))` at the asked moment. `different` in place of
+`equals` proves nothing of an
 `indeterminate_term` moment, so a terminator there would never block. A forward rule deriving `instantNotAfter` from
 `instantBefore` states `(genl instantBefore instantNotAfter)` as a rule, which the
 integrity sweep reports as a gap, and its stored conclusions enter the point network as
 stated links and change the culprits it names. Declaring the two non-strict orders
 `reflexive` and `transitive` makes the default registry answer them, and only `:point`
 answers a derived relation (`point_test/without-the-prover-only-the-declared-transitivity-answers`).
+`instantAtOrBefore` carries the `genl` edges from `instantBefore`, `instantNotAfter` and
+`instantEqual` and the `reflexive` and `transitive` declarations. The default registry therefore answers
+`instantAtOrBefore` inside the `unknown`, and `instantNotAfter` and the point network keep
+the links and answers they have.
 
 
 ## Operations and the daemon

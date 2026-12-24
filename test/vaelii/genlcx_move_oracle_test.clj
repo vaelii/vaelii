@@ -23,6 +23,7 @@
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.special :as special]
+            [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.ref.gen :as gen]
             [vaelii.test-util :as tu])
@@ -346,10 +347,10 @@
                         (vreset! moves nil)
                         r)))
                   special/context-move*
-                  (fn [kb ctxs sub super off]
+                  (fn [kb ctxs sub super off seen]
                     ;; the move's own walk reads `sub`'s ancestor set without the edge,
                     ;; which the bound is not about
-                    (let [m (binding [reads/*contexts-read* nil] (cmove kb ctxs sub super off))]
+                    (let [m (binding [reads/*contexts-read* nil] (cmove kb ctxs sub super off seen))]
                       (when @moves (vswap! moves conj m))
                       m))]
       (close! (run-ops! world ops)))
@@ -361,3 +362,36 @@
     (is (some (comp seq :read) (mapcat second runs)))
     (doseq [[seed ds] runs]
       (is (empty? (into [] (keep #(not-empty (remove (:named %) (:read %)))) ds)) (str "seed " seed)))))
+
+(tu/deftest-kb a-pass-reach-answers-each-move-as-its-own-walk-does
+  (doseq [seed (range 40)]
+    (let [world (gen-world seed)
+          run   (run-ops! world (:ops world))]
+      (try
+        (let [kb     (:kb run)
+              tax    (reasoning/taxonomy kb)
+              recs   (:records kb)
+              active (into []
+                           (keep (fn [h]
+                                   (let [s (:sentence (p/get-sentex recs h))]
+                                     (when (and (seq? s) (= 'genlCx (first s)) (= 3 (count s))
+                                                (symbol? (nth s 1)) (symbol? (nth s 2)))
+                                       [(nth s 1) (nth s 2)]))))
+                           (reads/as-stored-with-functor (:index kb) 'genlCx))
+              ctxs   (conj (vec (:contexts world)) 'CxUniverse 'CxIsolated)
+              pairs  (vec (distinct (concat active (for [a ctxs b ctxs] [a b]))))
+              shared (tax/pass-reach tax pairs)]
+          (doseq [e pairs]
+            (let [m    (tax/context-move tax (first e) (second e) #{} (constantly true) nil)
+                  want {:under @(:under m) :seen @(:seen m) :below @(:below m)}
+                  got  {:under ((:under-of shared) e)
+                        :seen  ((:seen-of shared) e)
+                        :below ((:below-of shared) e)}]
+              (is (= want got) (str "seed " seed " move " e))))
+          (let [ms (mapv (fn [e] (tax/context-move tax (first e) (second e) #{} (constantly true) nil))
+                         active)]
+            (is (= {:under (into #{} (mapcat #(deref (:under %))) ms)
+                    :below (into #{} (mapcat #(deref (:below %))) ms)}
+                   ((:union-of shared) active))
+                (str "seed " seed " union"))))
+        (finally (close! run))))))

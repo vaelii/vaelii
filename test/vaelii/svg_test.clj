@@ -29,6 +29,12 @@
       (is (str/ends-with? (peek ls) "…"))
       (is (= svg/label-cap (count (peek ls)))))))
 
+(deftest a-long-name-breaks-at-underscores-before-it-breaks-inside-a-run
+  (is (= ["forced_decontextualized_" "predicate"]
+         (:lines (svg/measure {:term 'forced_decontextualized_predicate}))))
+  (is (= ["short_" (apply str (repeat 32 "y")) (str (apply str (repeat 8 "y")) "_tail")]
+         (:lines (svg/measure {:term (symbol (str "short_" (apply str (repeat 40 "y")) "_tail"))})))))
+
 (deftest a-long-sentence-wraps-over-three-lines-before-it-is-cut
   (let [rule "(implies (and (parentOf ?x ?y) (parentOf ?y ?z)) (grandparentOf ?x ?z))"
         n    (svg/measure {:term 1 :display rule :cap svg/sentence-cap})]
@@ -195,6 +201,61 @@
       (is (every? #(= (- (/ (:w centre) 2)) (first (peek (:points %))))
                   (filter (comp neg? :side) placed))))
     (is (= (svg/flank-height items 12) (+ (* 2 svg/node-h) 12)) "two a side, one gap between")))
+
+(deftest a-left-right-layered-drawing-runs-layers-across-and-stacks-each-column
+  (let [placed (svg/layered (at-layer '[r 0] '[b 1] '[a 1] '[x 2] '[y 2])
+                            (edges '[b r] '[a r] '[x b] '[y a])
+                            {:level 76 :gap 20 :orient :lr})
+        at     (by-term placed)]
+    (is (< (:x (at 'r)) (:x (at 'a)) (:x (at 'x))) "layers run left to right")
+    (is (= (:x (at 'a)) (:x (at 'b))) "one layer is one column")
+    (is (< (:y (at 'a)) (:y (at 'b))) "a column orders its nodes along the cross axis")
+    (is (= [] (svg/faults placed)))))
+
+(deftest a-left-right-edge-spanning-layers-bends-around-the-boxes-between
+  (let [placed (svg/layered (at-layer '[thing 0] '[spatial 1] '[physical 2] '[temporal 2]
+                                      '[spatiotemporal 3] '[cavity 4])
+                            (edges '[spatial thing] '[physical spatial] '[temporal thing]
+                                   '[spatiotemporal physical] '[spatiotemporal temporal]
+                                   '[cavity spatiotemporal])
+                            {:level 76 :gap 20 :orient :lr})
+        long   (first (filter #(= ['temporal 'thing] [(:from %) (:to %)]) (:edges placed)))]
+    (is (< 2 (count (:points long))) "the long edge bends")
+    (is (= [] (svg/faults placed)))))
+
+(deftest a-left-right-group-frame-encloses-its-column-block
+  (let [ns     (-> (at-layer '[top 0] '[a 1] '[bb 1] '[ccc 1] '[dd 1])
+                   (update 1 assoc :group 0) (update 2 assoc :group 0) (update 3 assoc :group 1))
+        placed (svg/layered ns (edges '[a top] '[bb top] '[ccc top] '[dd top])
+                            {:level 76 :gap 20 :group-gap 32 :orient :lr
+                             :groups {0 {:rank 0 :lines ["partition 1:" "covers, disjoint"]}
+                                      1 {:rank 1 :lines ["covering:" "covers"]}}})
+        at     (by-term placed)
+        [f g]  (:frames placed)
+        inside? (fn [fr n] (let [[l r] [(- (:x n) (/ (:w n) 2)) (+ (:x n) (/ (:w n) 2))]
+                                 [t b] [(- (:y n) (/ (:h n) 2)) (+ (:y n) (/ (:h n) 2))]]
+                             (and (<= (:x fr) l) (<= r (+ (:x fr) (:w fr)))
+                                  (<= (:y fr) t) (<= b (+ (:y fr) (:h fr))))))]
+    (is (= 2 (count (:frames placed))))
+    (is (inside? f (at 'a)))
+    (is (inside? f (at 'bb)))
+    (is (inside? g (at 'ccc)))
+    (is (not-any? #(inside? % (at 'dd)) [f g]))
+    (is (= [] (svg/faults placed)))))
+
+(deftest a-left-right-flank-sits-above-and-below-the-centre-with-no-faults
+  (let [centre (assoc (svg/measure {:term 'parentOf}) :x 0 :y 0)
+        items  (for [[t label side] '[[childOf "inverse" -1] [fatherOf "genlInverse" -1]
+                                      [(BloodKinFn parentOf) "bloodKinPredicateOf" 1]
+                                      [causal "arg1, arg2" 1]]]
+                 {:node (svg/measure {:term t}) :label label :side side})
+        placed (svg/flank centre items {:gap 12 :reach 36 :lane-pad 8 :orient :lr})
+        scene  {:nodes (cons centre (map :node placed))
+                :edges (map #(select-keys % [:points :label :label-at]) placed)}]
+    (is (= [] (svg/faults scene)))
+    (is (every? #(pos? (:y (:node %))) (filter (comp neg? :side) placed)) "side -1 is below")
+    (is (every? #(neg? (:y (:node %))) (filter (comp pos? :side) placed)) "side 1 is above")
+    (is (every? #(and (contains? % :label-at) (contains? % :points)) placed))))
 
 ;; ---- what a finished picture holds ---------------------------------------
 

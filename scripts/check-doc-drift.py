@@ -1680,6 +1680,9 @@ E16_GLOBAL_ALLOW = {
     # A fact in CxUniverse is seen from every context, so its merge readers are the
     # contexts storing a partner.
     ("src/vaelii/impl/special.clj", "merge-readers"),
+    # The membership candidates are keyed by term over every context; the reader's
+    # ancestor set filters the entries afterwards.
+    ("src/vaelii/impl/checks.clj", "believed-membership-entries"),
     # A genlCx move's slice sweep finds the maps naming a slice of a context it shows in
     # every context, and `provers/slice-parts` decides whether each names a slice.
     ("src/vaelii/impl/special.clj", "named-slices"),
@@ -1729,6 +1732,7 @@ E16_GLOBAL_ALLOW = {
     ("src/vaelii/impl/checks.clj", "stored-stratification-graph"),
     ("src/vaelii/impl/checks.clj", "edge-negation-cycle"),
     ("src/vaelii/impl/checks.clj", "cycle-closing-rules"),
+    ("src/vaelii/impl/checks.clj", "concludes-merge?"),
     ("src/vaelii/impl/checks.clj", "declared-firings"),
     ("src/vaelii/impl/chain.clj", "rule-firing-report"),
     ("src/vaelii/impl/nat.clj", "corresponded-rules"),
@@ -1786,6 +1790,10 @@ E16_GLOBAL_ALLOW = {
     ("src/vaelii/impl/chain.clj", "transitive-rejoin-rules"),
     ("src/vaelii/impl/chain.clj", "reflexive-rejoin-rules"),
     ("src/vaelii/impl/chain.clj", "type-rule-reader"),
+    # A departed existence statement has no reader context, and any rule may place in a
+    # context that sees it, so the candidate rules are read in every context; each firing
+    # checks existence at its own placement context.
+    ("src/vaelii/impl/chain.clj", "result-type-rejoin-handles"),
     ("src/vaelii/impl/chain.clj", "closure-rejoin-rules"),
     ("src/vaelii/impl/chain.clj", "lazy-table"),
     ("src/vaelii/impl/kb.clj", "stores-engine-rule?"),
@@ -1944,7 +1952,7 @@ E17_ALLOW = {
     # The existence re-derivation's candidates and its presence check: a `genl` edge
     # stated in any context changes the subtypes some context reads, and each candidate
     # re-derives with reads scoped to its own context.
-    ("src/vaelii/impl/checks.clj", "stores-below?"),
+    ("src/vaelii/impl/existence.clj", "stores-below?"),
     ("src/vaelii/impl/special.clj", "stored-facts-of"),
     ("src/vaelii/impl/special.clj", "facts-under-move"),
     # A term merge restates the premises of every context, so a disjoint declaration in
@@ -1969,7 +1977,24 @@ E17_ALLOW = {
     ("src/vaelii/impl/wff.clj", "sees-genl-path?"),
     ("src/vaelii/impl/wff.clj", "negation-walk"),
     ("src/vaelii/impl/wff.clj", "genl-negation-cycle"),
+    # The stratification graph reads every `reflexive` mark and its closure unscoped, as
+    # it reads `genl`, and a cycle's members are the marks that walk read.
+    ("src/vaelii/impl/wff.clj", "merge-reached"),
+    ("src/vaelii/impl/checks.clj", "cycle-members"),
+    ("src/vaelii/impl/wff.clj", "merges?"),
+    ("src/vaelii/impl/wff.clj", "reflexive-at-or-below?"),
+    ("src/vaelii/impl/wff.clj", "reflexive-negation-cycle"),
+    ("src/vaelii/impl/checks.clj", "concludes-merge?"),
+    ("src/vaelii/impl/checks.clj", "reflexive-negation-cycle"),
     ("src/vaelii/impl/checks.clj", "edge-negation-cycle"),
+    # An arrival trigger: a mark or a swap edge stated in any context can bring a stored
+    # tuple under a converse mark, so the trigger reads the KB-wide mark set; each reader
+    # scopes the marks it reads.
+    ("src/vaelii/impl/special.clj", "converse-mark-over?"),
+    # The tuple routes are unscoped, a superset over every reader
+    # (`decide/unscoped-closures`); the placement requires a visible supporter per key at
+    # each placement context.
+    ("src/vaelii/impl/decide/tuple.clj", "signed-convicting"),
     ("src/vaelii/impl/checks.clj", "stored-stratification-graph"),
     ("src/vaelii/impl/checks.clj", "stratification-graph-current?"),
     ("src/vaelii/impl/checks.clj", "genls-problem"),
@@ -1990,6 +2015,9 @@ E17_ALLOW = {
     ("src/vaelii/impl/chain.clj", "declared-functions"),
     ("src/vaelii/impl/chain.clj", "result-type-uppers"),
     ("src/vaelii/impl/chain.clj", "result-type-seeds"),
+    # The candidate rules a departed bound or classification can move: the statement has no
+    # reader context and each firing checks existence at its own placement context.
+    ("src/vaelii/impl/chain.clj", "result-type-rejoin-handles"),
     ("src/vaelii/impl/chain.clj", "closure-rejoins"),
     ("src/vaelii/impl/chain.clj", "solve-separation"),
     ("src/vaelii/impl/chain.clj", "separated-from"),
@@ -2016,6 +2044,13 @@ E17_ALLOW = {
     # reads the closure that test reads.
     ("src/vaelii/impl/context_nat.clj", "reconcile-pair"),
     ("src/vaelii/impl/inherit.clj", "moved-in"),
+    # The candidate spec set is a superset over readers; `claims` and `positions` are
+    # scoped to the asking context.
+    ("src/vaelii/impl/inherit.clj", "negating-claims"),
+    # Discovery's trigger over every context, a superset over readers.
+    ("src/vaelii/impl/inherit.clj", "negating-predicates"),
+    # Unscoped over-approximating readings for discovery's vantages (docs/inherit.md).
+    ("src/vaelii/impl/inherit.clj", "denial-readings"),
     ("src/vaelii/impl/inherit.clj", "witness?"),
     # a preservation along genlCx is a claim about the context topology, read with no
     # `except` holes (docs/inherit.md, "From whose vantage")
@@ -2127,10 +2162,9 @@ E17_ALLOW = {
     # in every context, as a relation's length does.
     ("src/vaelii/impl/decide/arity.clj", "reaches-class?"),
     ("src/vaelii/impl/decide/arity.clj", "class-paths"),
-    ("src/vaelii/impl/chain.clj", "arity-class-ends-moved!"),
     # A membership nogood's routes read every active edge, and a climb they drop holds at
     # every reader.
-    ("src/vaelii/impl/chain.clj", "membership-routes"),
+    ("src/vaelii/impl/decide/membership.clj", "membership-routes"),
     ("src/vaelii/impl/chain.clj", "resync-arity-classes!"),
     # The functors whose length a moved edge or binding can have moved, and the arity
     # pairs stored in CxUniverse, are read over every edge, as a relation's length is.
@@ -2211,7 +2245,7 @@ E17_ALLOW = {
     ("src/vaelii/impl/integrate.clj", "permuting?"),
     ("src/vaelii/impl/integrate.clj", "recanonicalizing-subject"),
     ("src/vaelii/impl/integrate.clj", "rows-a-mention-spells"),
-    ("src/vaelii/impl/kb.clj", "permuting-literal?"),
+    ("src/vaelii/impl/resolution.clj", "permuting-literal?"),
     ("src/vaelii/impl/nat_read.clj", "reifiable-function?"),
     ("src/vaelii/impl/quasiquote.clj", "ensure-quasiquote-functions"),
     ("src/vaelii/impl/resolution.clj", "opaque-fn"),
@@ -2258,7 +2292,7 @@ E17_ALLOW = {
     ("src/vaelii/impl/decide/tuple.clj", "prop-marks"),
     ("src/vaelii/impl/decide/tuple.clj", "det-marks"),
     ("src/vaelii/impl/decide/tuple.clj", "note-converse!"),
-    ("src/vaelii/impl/decide/tuple.clj", "converse-functors"),
+    ("src/vaelii/impl/decide/tuple.clj", "marked-converses"),
     ("src/vaelii/impl/decide/tuple.clj", "convicting"),
     ("src/vaelii/impl/decide/tuple.clj", "under-marks"),
     ("src/vaelii/impl/inherit.clj", "asymmetric-supporters"),
@@ -2509,12 +2543,12 @@ E24_ALLOW = {
     "maintains the network or what is stored from it, which follow support: a reader filters what it derives": {
         "core": "forward-chain",
         "impl/chain": """
-            arrival-admit delta-facts drop-outranked-firings! fire-rule-over-pairs fire-rules-for:4
+            arrival-admit delta-facts drop-outranked-firings! fire-rule-over-pairs fire-rules-for:3
             guard-owed? inheritance-withdrawn? key-supporters lazy-antecedent-rules mentioned-applications
             place-fact-conclusion process-datum reask! reask-raised! refusal-live?
             reified-plan rejoin-in-full rejoin-lazy-readers-over-types
             rejoin-qualitative rerecord-refusals! stale-closure-rejoins sync-value!
-            declared-members descent-placements:2 firing-class place-justified-with
+            declared-members descent-placements:2 firing-class place-justified-with:2
             solve-closure subsumption-support:2 sync-arity-classes!""",
         "impl/checks": "declared-firings stored-rule-node:2 stratification-graph-current?",
         "impl/clashes": "placed-verdicts",
@@ -2583,11 +2617,11 @@ E24_ALLOW = {
     },
     "weighs the defeat class of an IN record, which a verdict, a priority, a strength test or a report reads and belief does not carry": {
         "core": "defeat-class",
-        "impl/checks": "antitransitivity-problems asymmetry-problems inherited-opposing",
+        "impl/checks": "antitransitivity-problems",
         "impl/clashes": "clash-report inert-reports report-of",
         "impl/decide": "holding-class",
         "impl/decide/arity": "monotonic-members",
-        "impl/decide/tuple": "monotonic-member?",
+        "impl/decide/tuple": "monotonic-member? reading-class",
         "impl/discovery": "member-priority preserving-entry:2",
         "impl/except": "support-read verdict-at verdict-at-reader",
         "impl/inherit": "defeat-classes extent-index strongest-per-tuple",
@@ -2595,7 +2629,7 @@ E24_ALLOW = {
         "impl/qcn_kb": "CalculusProver.solve-with-support asserted-pairs",
     },
     "defines the label and the defeat class the other entries read": {
-        "impl/jtms": "defeat-class in-datums in? justification-confers:3 network-in? raw-in?",
+        "impl/jtms": "defeat-class in-datums in? justification-confers:3 network-in? raw-in?:2",
     },
 }
 E24_LISTED = {(f"src/vaelii/{f}.clj", d.partition(":")[0]): int(d.partition(":")[2] or 1)

@@ -62,8 +62,12 @@
             (is (str/includes? heading "id=\"probe-action\""))
             (is (str/includes? heading (str "probe " dog)))))
         (testing "its menu item is in the menubar on every page"
-          (is (re-find #"(?s)<nav class=\"menubar\">.*<a href=\"/ext/probe/hello\">Probe</a>"
-                       (:body (request app :get "/")))))
+          (let [body (:body (request app :get "/"))]
+            (is (re-find #"(?s)<nav class=\"menubar\">.*<a href=\"/ext/probe/hello\">Probe</a>"
+                         body))
+            (is (re-find #"(?s)<div class=\"menubar-ext\"><a href=\"/ext/probe/hello\">Probe</a>"
+                         body)
+                "the extension's links sit on a line of their own")))
         (testing "its assets are linked from the head and served under /ext/"
           (let [body (:body (request app :get "/"))]
             (is (str/includes? body "href=\"/ext/probe.css\""))

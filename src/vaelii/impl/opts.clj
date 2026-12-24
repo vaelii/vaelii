@@ -89,6 +89,7 @@
     #(and (number? %) (not (neg? (double %))))]
    [:on-progress       "a function"             fn?]
    [:stop?             "a function"             fn?]
+   [:read              "a function"             fn?]
    [:on-stop           ":rollback or :keep"     #{:rollback :keep}]
    [:counters?         "true or false"          boolean?]
    [:believed?         "true or false"          boolean?]

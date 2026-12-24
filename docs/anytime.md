@@ -121,6 +121,13 @@ or a frontier entry, and the continuation runs that one leaf without the deadlin
 resume loop under a fixed budget terminates here too. The other readers of the same walk
 — the asymmetry check at `assert`, settle, forward chaining — run under no deadline.
 
+**A clock-bounded node-engine search stops on the heap mark.** `inference/step!` reads
+`caches/heap-critical?` before expanding a node when a deadline is bound, and returns the
+interrupted signal. `search-within`, `search-report`, `search-tree` and
+`compare-tacticians` report `:timeout` from that signal, and a plain `query` refuses
+`:budget-exhausted` with `:status :timeout`. An unbounded search reads no heap mark. See
+[caches.md](caches.md#the-heap-mark).
+
 ## The partial-result contract
 
 `collect` (and `prove-within`) return one shape:

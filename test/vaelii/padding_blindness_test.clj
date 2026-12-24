@@ -266,6 +266,16 @@
    [:assert '(disjoint st_d st_a) 'CxStB {}]
    [:except 2 'CxStA]])
 
+(def ^:private excepts-beside-a-moved-edge
+  "Eight facts in CxStA, an `except` of each, and a `genlCx` edge under CxStA: the edge's
+  move reads the excepts stated in CxStA, more than the stored `genlCx` facts, so the
+  read falls to every supporter's extent."
+  (into (vec (for [i (range 8)]
+               [:assert (list (nth '[st_a st_b st_c st_d st_e] (mod i 5))
+                              (symbol (str "St" i))) 'CxStA {}]))
+        (concat (for [i (range 8)] [:except i 'CxStA])
+                [[:assert '(genlCx CxStC CxStA) 'CxUniverse mono]])))
+
 (def known-padding-reads
   "Each site that reads a handle of P during a stream write at HEAD: the frame prefix that
   names it (the innermost frame of the stack at the read that any row names), what it
@@ -291,8 +301,8 @@
                                [:assert '(genl st_d st_a) 'CxStA {}]]}}
    :move-except-contexts
    {:frame "vaelii.impl.special$move_except_contexts"
-    :reads "every `except`, on a `genlCx` edge under a context an except is stated in"
-    :world {:pad [:contradicts] :ops except-beside-sameas}}
+    :reads "every supporter's extent, when the `except` read covers more than the stored `genlCx` facts"
+    :world {:pad [:mint] :ops excepts-beside-a-moved-edge}}
    :place-inherited
    {:frame "vaelii.impl.chain$place_inherited_BANG_"
     :reads "every inherited-clash nogood and its placed justifications, republished whole"

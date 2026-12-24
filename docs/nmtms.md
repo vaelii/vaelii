@@ -108,7 +108,7 @@ not it loads the upper layer:
 
 | member | forced-monotonic because |
 |---|---|
-| `arity`, the fifteen exact-arity classes, the six variable-arity classes, `arityMin` | grounds of the arity family |
+| `arity`, the fifteen exact-arity classes, `unbounded_arity` and its two specializations, `arityMin` | grounds of the arity family |
 | `irreflexive`, `anti_symmetric` | grounds of the self and converse family |
 | `functional`, `functionalInArg`, `anti_transitive`, `asymmetric`, `negates` | grounds of the tuple-mark family |
 | `genl` between two predicates of arity 2 or more: arguments spelled as predicates, or minted constants whose length bindings give two or more places ([naming.md](naming.md)) | grounds of the arity, self and converse, and tuple-mark families, which read the stored predicate edges |
@@ -119,7 +119,7 @@ not it loads the upper layer:
 | `injective_predicate`, `surjective_predicate`, `bijective_predicate` | premises of `core.txt`'s rules concluding `functional`, `functionalInArg`, `injective_predicate` and `surjective_predicate` (decision 17) |
 | `functionCorrespondingPredicate`, `result` | premises of `core.txt`'s rule concluding `(arg P n T)` from a function's `result`, since `arg` is forced-monotonic |
 | `functionCorrespondingBinaryPredicate` | the premise of `core.txt`'s rule concluding `(functionCorrespondingPredicate F P 2)`, which is forced-monotonic |
-| `fixed_arity`, `fixed_arity_predicate`, `fixed_arity_function`, `bounded_arity`, `at_least_binary`, `at_least_ternary`, `at_least_quaternary`, `at_least_quinary`, `arityMax`, `admitsArgnum` | the arity policies, read beside the arity bindings, so a policy goes OUT only by retraction as a length does |
+| `fixed_arity`, `fixed_arity_predicate`, `fixed_arity_function`, `bounded_arity`, `at_least_binary`, `at_least_ternary`, `at_least_quaternary`, `at_least_quinary`, `admitsArgnum` | the arity policies, read beside the arity bindings, so a policy goes OUT only by retraction as a length does |
 | `relation`, `predicate`, `function`, `truth_valued_relation`, `logical_constant`, `logical_connective`, `quantifier`, `symbol`, `context`, `unrepresented_term` and its value kinds (`boolean`, `character`, `keyword`, `number`, `integer` and its four sign classes, `string`) | the term kinds: a clash between two of them is a conflict and never a defeat, so a `:default` `(predicate X)` beside a `:default` `(string X)` is reported in `conflicts` with both believed |
 | `greaterThan`, `lessThan` | the numeric comparators: each holds of numbers only, and `core.txt`'s rules concluding `at_least_binary` through `at_least_quinary` read `greaterThan` beside `arity` and `arityMin` |
 | `quantityGreaterThan`, `quantityGreaterThanOrEqual`, `quantityLessThan`, `quantityLessThanOrEqual`, `sameQuantity` | the quantity comparators, computed from the unit table as the numeric comparators are from the numbers |
@@ -478,9 +478,10 @@ predicate, and a length binding against an engine term's shape or the bound term
 ([taxonomy.md](taxonomy.md#arity)).
 `checks/refuses-assert?` answers false for a clash that names the other stored members
 of its nogood (`checks/arbitrable?`), so the entry point stores it, and what is stored is
-a function of what was offered. A declaration over two `genl`-related types, and a cover naming a part
-disjoint from its whole, are stored like any other declaration, and each is a hard clash
-`conflicts` reports
+a function of what was offered. A declaration over two `genl`-related types, and a cover
+naming a part disjoint from its whole, are stored by `assert` like any other declaration.
+`try-assert` refuses the second-arriving sentence of that shape with `:violation
+:disjoint-related`, and the settle places the declaration's interval nogood
 ([Declarations over related types](#declarations-over-related-types)). A tuple under
 `irreflexive`, a non-mergeable `anti_symmetric` converse and a tuple whose length breaks
 its predicate's arity binding are stored in every order, and each is placed as a nogood
@@ -962,10 +963,12 @@ three, and a read runs the last at its reader:
      stored `(typeLargerThan maine_coon chihuahua)` does under an `asymmetric` mark on
      `typeLargerThan` or a super-predicate of it (`inherit/converse-claim`), and as a stored
      membership `(S x)` does when a separation holds `S` apart from a preserved `P`
-     whose claim reaches `(P x)` (`inherit/separated-claims`). The
+     whose claim reaches `(P x)` (`inherit/separated-claims`), and as a claim of a
+     predicate a `negates` declaration sets against the stored claim's predicate does
+     (`inherit/negating-claims`). The
      members are the stored claim and everything the reading rests on: the general claim,
      the declaration that permits the move, the relation edges the reach travelled, and
-     any `(transitive R)` or `(symmetric …)` the reading hangs on. An inherited claim has
+     any `(transitive R)`, `(symmetric …)` or `negates` declaration the reading hangs on. An inherited claim has
      no sentex to defeat instead of its reasons, so `decide/verdict` weighs that set as it
      weighs any other. Priority is the rebuttal range. Discovery reads the settle's
      region and what it re-opens, since a `genl` edge changes what reaches whose tuple
@@ -1310,6 +1313,10 @@ Rounds are bounded by `max-unmerge-rounds` (8); two is the structure of every re
 and reaching the eighth is logged as a bug rather than looping. Two other designs, moving
 the reconcile into the settle loop and a re-enter signal from `settle-finish`, cost more
 elsewhere: [why](defenses.md#an-un-merge-re-seeds-through-a-second-channel).
+A third round runs for a re-check queued after a converged `settle*`, such as the one a
+defeat placed in `settle-finish` posts for its target (`settle/post-defeat-moves!`). A
+pass loop that gave up at `max-settle-passes` leaves its queued rules in the re-check atom
+for the next settle rather than starting a round.
 
 The same rounds carry the opposite flip. `settle-finish` returns the spellings superseded
 since the last settle, and `settle` drops each rule firing that names one of them as an
@@ -1619,7 +1626,9 @@ of the denial and the `except`.
 
 A `siblingDisjointException` exempts its pair from the separation marks only at the
 readers that believe it ([taxonomy.md](taxonomy.md)): written below a vantage, it takes the
-vantage's membership defeat out of force there and below (`membership/exempt-at?`).
+vantage's membership defeat out of force there and below (`membership/exempt-at?`). It
+exempts no `diachronicallyDisjoint` declaration, which is not a mark, and a cover is
+exempted only where the exception removes a refutation the reader would otherwise read.
 
 #### Vantages that disagree
 
@@ -1829,11 +1838,12 @@ one. The mechanism has three parts, and a family adds one row to each:
    own arguments at the store and removal choke points (`decide/note-candidate!`). Its
    rows are a superset over every context, so a family reads the unscoped closures there
    through one map (`decide/unscoped-closures`). Under `:converse` is every ground binary
-   tuple with a stored converse, found by a trie read of `(Q' b a)` under the tuple's own
-   functor and under every predicate below an `anti_symmetric` mark on it or above it
-   (`tuple/converse-functors`). A tuple is read only while an `anti_symmetric` or
-   `asymmetric` mark stands on its functor or above it, and the mark's arrival or a
-   predicate `genl` edge bringing tuples under one offers the stored tuples to the index
+   tuple with a stored converse. `tuple/opposing-converses` finds them: for each predicate
+   `P` carrying an `anti_symmetric` or `asymmetric` mark that the tuple's functor reaches
+   through `genl` and swap edges, `tuple/stored-converse-claims` reads a trie path of
+   `(Q' b a)` under each predicate below `P` over the signed closure. A tuple is read only
+   while such a mark stands on its functor or above it. The mark's arrival, or a predicate
+   `genl` or swap edge bringing tuples under one, offers the stored tuples to the index
    again. A ground binary self tuple keeps no row: the index keeps the self tuples in a
    count trie over `[pred ctx]` ([indexing.md](indexing.md#2-the-secondary-roots)), and
    the placement reads those of the predicates under an `irreflexive` mark there, by
@@ -1858,8 +1868,8 @@ one. The mechanism has three parts, and a family adds one row to each:
    them ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)).
 
 **The arity family.** The family places no nogood for a tuple. A binding is a forced-monotonic
-sentence read as storage: `(arity P n)`, an exact-arity class membership, a
-variable-arity class membership or `(arityMin P m)`, read off the index family
+sentence read as storage: `(arity P n)`, an exact-arity class membership, an
+unbounded-arity class membership or `(arityMin P m)`, read off the index family
 `:arity-binding` ([indexing.md](indexing.md#the-arity-bindings)) by predicate, in every
 context. A stored tuple whose length breaks its functor's length
 (`arity/relation-length`, read the same at every context,
@@ -1922,23 +1932,28 @@ ground, it hides the membership nogood placed through that ground too
 tuples its own arguments name (`tuple/found-for`): for each mark the tuples of the
 predicates below the mark that agree with it on the determinant, every position but the
 marked one, one trie read of `(P a ?v)` or one intersection of argument roots; and for
-`anti_transitive` the steps sharing an argument with it. A determinant holding two
-fillers is kept with its members and their contexts, and a determinant already kept
-takes a new tuple with no read, so an empty or a wide determinant is read once. A
-determinant member is a candidate when a member with another filler sits in a context
-some context sees together with its own, so fillers no context sees together place
-nothing; `lein perf`'s `functional-in-arg-empty-determinant-sweep` holds that case flat.
-An `asymmetric` converse is a stored converse pair (`:converse`) read under the
-`asymmetric` marks. A tuple under a side of a `negates` declaration reads, with one trie
-read of its argument list under each predicate below the other side, the tuples it pairs
-with, and is one nogood alone when its functor is below both sides (`::neg`,
-`tuple/found-for`). A mark arriving, or a predicate `genl` edge bringing tuples under
-one, offers the stored tuples beneath the marked predicate to the index again
-(`special/offer-marked-existing`, `special/offer-marked-under-edge`). Which contexts see
-two members together is read off the unscoped `genlCx` closure, and a `genlCx` edge
-moving reads it again over the index (`tuple/sync-tuples`). `lein perf`'s
-`tuple-mark-determinant-write` holds a tuple's arrival flat in the tuples of other
-determinants. Each tuple nogood is placed
+`anti_transitive` the steps sharing an argument with it. `tuple/determinant-fillers` is
+the one answer to the determinant fillers, shared by `tuple/found-for` and
+`checks/functional-clashes`. A determinant holding two fillers is kept with its members
+and their contexts, and a determinant already kept takes a new tuple with no read, so an
+empty or a wide determinant is read once. A determinant member is a candidate when a
+member with another filler sits in a context some context sees together with its own, so
+fillers no context sees together place nothing; `lein perf`'s
+`functional-in-arg-empty-determinant-sweep` holds that case flat. An `asymmetric` or
+`anti_symmetric` converse is a stored converse pair (`:conv`). `tuple/opposing-converses`
+is the one reader of the claims whose converse opposes a tuple, and the index,
+`inherit/converse-claim` and `checks/asymmetry-problems` call it. A preserved claim
+opposes only when its strongest reading is known-true. `checks/collision-merges?` is the
+one merge decision for a functional or converse collision. A tuple under a side of a
+`negates` declaration reads, with one trie read of its argument list under each predicate
+below the other side, the tuples it pairs with, and is one nogood alone when its functor
+is below both sides (`::neg`, `tuple/found-for`). A mark arriving, or a predicate `genl`
+or swap edge bringing tuples under one, offers the stored tuples beneath the marked
+predicate to the index again (`special/offer-marked-existing`,
+`special/offer-marked-under-edge`). Which contexts see two members together is read off
+the unscoped `genlCx` closure, and a `genlCx` edge moving reads it again over the index
+(`tuple/sync-tuples`). `lein perf`'s `tuple-mark-determinant-write` holds a tuple's
+arrival flat in the tuples of other determinants. Each tuple nogood is placed
 ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)).
 
 **The membership families.** A `disjoint` nogood is two memberships of one term whose types
@@ -1948,7 +1963,11 @@ a cover nogood is a membership under a cover's whole with a denier of each part;
 three are keyed by the term. A denier of a part is a denial of the part or of a supertype
 of it, or a membership of another type a declaration separates from the part: the
 separation's denial `provers/DisjointnessNegationProver` answers, so `contradictions`
-lists the cover `argue` reads as refuted. The denying membership is a member, and the
+lists the cover `argue` reads as refuted. `membership/cover-deniers` is the one denier
+rule.  `membership/term-nogoods` reads it unscoped; `checks/cover-problem` reads it at the
+asserting context with the sentence under assertion as an entry.  A membership of the held
+type denies no part.  A member set a `:disjoint` or `:supertype` nogood already holds is
+that nogood, not a cover. The denying membership is a member, and the
 separation and the `genl` edges it climbs are grounds. The candidate is read over the
 unscoped taxonomy (`tax/pair-separated?`, held in the closure cache under the `genl`
 generation and the separation inputs), and the placement holds the separation to the
@@ -1959,7 +1978,7 @@ member set a `supertype` or a `disjoint` nogood holds is that one nogood, with t
 cover's routes beside the edge's or the separation's. A cover route is left out when one
 part's denier separates or denies a type at or above the cover's whole, every edge from
 the held type up to that type holds at `:monotonic`, and every edge from the whole up to
-it has a believed supporter in CxUniverse (`chain/membership-routes`). The `disjoint` or
+it has a believed supporter in CxUniverse (`membership/membership-routes`). The `disjoint` or
 `supertype` nogood of the held type and that denier is then placed at or above each
 context the cover route would be, through the same separated pair, so a
 `siblingDisjointException` exempts both at the same readers, and its own route climbs what
@@ -1975,7 +1994,7 @@ the cover places no route. `lein perf`'s `cover-subsumed-by-a-separation` holds 
 membership's write flat in the parts of such a cover. The index keeps
 each term holding two memberships, or a membership and a denial, read off the term's unary
 predicate set once when the second arrives and kept in step after (`membership/note-membership!`),
-with each kept term's memberships and denials by type. The kept terms under a type are
+under `::mem`, with each kept term's memberships and denials read off it by type. The kept terms under a type are
 read off the index, which lists each term of two unary predicates under each of them and
 each term a stored denial names under its type
 ([indexing.md](indexing.md#the-unary-predicate-set-and-why-position-1-was-not-narrow-enough)). A term
@@ -1987,8 +2006,9 @@ against the term's other types a separation reaches, which the term keeps as a s
 tests none when no separation reaches it (`tax/separation-test`). A term holding one other
 type tests that type itself: the index lists a term under its types only once it holds two,
 so a declaration's sync does not read the set of a term holding one. The assert-time
-disjointness check (`checks/disjoint-problems`) reads the same set, and reads the term's
-types only when one of the set answers. `lein perf`'s `membership-beside-held-types` and
+disjointness check (`checks/disjoint-problems`) reads the same set, holds each separation
+route's climbs to `:monotonic` as the placement does, and reads the term's types only when
+one of the set answers. `lein perf`'s `membership-beside-held-types` and
 `separated-membership-beside-held-types` hold the arrival of a type no separation reaches,
 and of one a separation reaches, flat in the term's types. A declaration moving tests again the pairs
 holding a type at or below a type whose separations it moves (`tax/separation-moves`), and
@@ -2032,7 +2052,9 @@ other members undercut the edge's reading of the term, and no nogood is placed
 **The reports.** `conflicts` and `contradictions` read the placed `contradicts` at the
 read ([The clash reports](#the-clash-reports)): each placed nogood reports its verdict at
 each context it is placed in, and a report names the most general contexts that read it
-so. A nogood whose placements defeat different members is reported once, with
+so. A membership report's `:grounds` are the declarations of the keys its placement's
+routes (`membership/membership-routes`) read at its vantages, so a route the placement
+left out names no ground. A nogood whose placements defeat different members is reported once, with
 `:vantages`. A negation pair reports as a rebuttal: no `:kind`, and the rebuttal
 priority.
 
@@ -2056,10 +2078,12 @@ It places through `chain/place-nogood!` with no verdict: the `contradicts` alone
 
 ### Declarations over related types
 
-A `disjoint` over two types one of which reaches the other through `genl` is a nogood of
-the declaration and the `genl` edges of one route between them, one nogood per route. A
-cover naming a part that a `disjoint` separates from its whole is a two-member nogood of
-the cover and the `disjoint` ([reference.md](reference.md#decisions), decision 8). Every
+A `disjoint` over two types one of which reaches the other through `genl` is one nogood
+per declaration and reader context. Its members are the declaration and every active
+`genl` edge and cover supporter on any route between its arguments at that context. When
+a cover is the only supporter between the arguments, the nogood is the
+two-member cover pair of the cover and the `disjoint`. Otherwise the cover is one member
+beside the other supporters ([reference.md](reference.md#decisions), decision 8). Every
 member is weighed: a `:default` declaration loses to a `:monotonic` edge, a `:default`
 edge loses to a `:monotonic` declaration, two `:default` members are a dilemma, and
 an all-`:monotonic` nogood is a hard clash that `conflicts` lists.
@@ -2070,19 +2094,25 @@ an all-`:monotonic` nogood is a hard clash that `conflicts` lists.
 ```
 
 A cover states the edge from each part to its whole, so the `disjoint` of the second line
-is over related types too, and the route through the cover's part edge is the cover pair
-itself. Both are
+is over related types too. When the cover's part edge is the only supporter between the
+arguments, the nogood is the cover pair itself; otherwise the one interval nogood holds
+the cover beside the other supporters. Both are
 found from the declarations' own arguments, which the argument trie reads: the
 `disjoint`s naming a type at argument 1 or 2, and the `covering`, `separating` and
 `partition` facts naming a whole at argument 1. The candidate index keeps the `disjoint`s
 whose arguments are related over the unscoped closure (`:related-dj`), read again for the
 declarations naming a type at or below the lower end of an edge that moved
 (`tax/moves-since`). A cover pair, a cover beside a `disjoint` separating its whole from a
-part, is read from the store when a placement asks for it, and the store and removal
-choke points queue its members when either side arrives or leaves. Each is placed as a nogood
-([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)) with no grounds:
-the routes of a `disjoint` are enumerated over the stored `genl` edges
-(`related/edge-routes`), and each route's edges are members beside the declaration.
+part, is the interval's member set whose one supporter is a cover; the store and removal
+choke points queue its members when either side arrives or leaves (`pairs-of`; `family
+:holds?` reads `pairs-holding`). Each is placed as a nogood
+([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)) with no grounds.
+The interval of a reader context is read over the scoped closure there
+(`related/interval-supporters`): the supporters of every active `genl` edge on a route
+between the declaration's arguments. `related/interval-nogoods` places one nogood per
+distinct member set at the maximal reader contexts that yield it. `try-assert` refuses
+the second-arriving sentence of the shape (`:violation :disjoint-related`,
+`checks/related-disjoint-conflict`); `assert` stores it.
 
 An `(orthogonal a b)` states that the two types are not disjoint and that neither is a
 `genl` of the other. It exempts nothing ([taxonomy.md](taxonomy.md#disjointness)). The
@@ -2336,6 +2366,12 @@ content order), and `:loser` and `:winners`, each `{:handle :sentence :context
 | the change feed's `:defeats` | the decided nogoods whose `(contradicts …)` or `defeat` the settle placed ([feed.md](feed.md#a-defeat-arrives-as-a-report)) |
 | `argue`'s `:defeated-by` | the decided nogoods that defeat a stored asent at the argued context, with the verdict `:false` (`clashes/defeats-against`) |
 
+`argue` reads a defeat for either side.  A defeat of a stored `asent` gives the verdict
+`:false` and `:defeated-by`.  When neither side is provable and the placed defeats of
+`(negate asent)` are in force at the argued context, the verdict is `:true`.  `:for-why`
+is then a why graph rooted at `asent`, not a premise, whose support entries name each
+defeat's winners and grounds (`argue-defeat-why`).
+
 A nogood whose placements defeat different members stays a dilemma carrying `:vantages`
 ([Vantages that disagree](#vantages-that-disagree)), and a defeat report is read only for
 a nogood whose placements defeat one member. The loser stays believed in every context
@@ -2379,7 +2415,8 @@ them. A `defeat` is read off the trie by its target (`reads/as-stored-naming`).
 
 The placed justifications are a function of the current state. A call drops each
 justification the nogood placed earlier whose context, sentence or edges the state no
-longer gives, and the sweep collects a placed sentex it leaves unsupported. Each family
+longer gives, or whose grounds outside the members are no longer IN, and the sweep
+collects a placed sentex it leaves unsupported. Each family
 places its nogoods again when a `genlCx` edge moves where it reaches (below), so the edge
 arriving first and last store the same placed sentexes (`placed_nogood_test`).
 

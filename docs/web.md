@@ -196,13 +196,13 @@ request log either, which [operations.md](operations.md) states as the trade it 
 
 | Route | Shows |
 |-------|-------|
-| `/` | the **upper ontology**: the reader's browsing history (the terms, literals and rules whose pages they opened, each list in visit order and capped at 50, held in the browser's localStorage by vaelii.js, a literal or a rule drawn by `/history/sentexes` as a one-line sentex row with its belief now, and an entry the active KB does not hold forgotten through `/history/known`), what the KB is in four numbers, then the genlCx context lattice, the genl type tree (from `thing`), the documented terms (the `comment` sentexes), and its disjointness. Every one of them is **bounded**, and where the whole is too long to read the page shows the top of a ranking rather than the first fifty of an order nobody chose — this is the first page opened against a KB whose size the reader did not choose (below) |
+| `/` | the **upper ontology**: the reader's browsing history (the terms, literals and rules whose pages they opened, each list newest first and capped at 50, the terms laid at 20ch tab stops with a longer term spanning the columns it needs, held in the browser's localStorage by vaelii.js, a literal or a rule drawn by `/history/sentexes` as a one-line sentex row with its belief now, and an entry the active KB does not hold forgotten through `/history/known`), what the KB is in four numbers, then the genlCx context lattice, the genl type tree (from `thing`), the documented terms (the `comment` sentexes), and its disjointness. Every one of them is **bounded**, and where the whole is too long to read the page shows the top of a ranking rather than the first fifty of an order nobody chose — this is the first page opened against a KB whose size the reader did not choose (below) |
 | `/stats` (`?nogoods=1`, `?clashes=1`) | **statistics**: headline counts (contexts, types, stored sentexes, the placed `contradicts` count and the filed violation tally), a contexts-by-size table ranked largest-first, and the filed ledger of dropped derivations when non-empty (`filed-violations`), each entry naming the run that dropped it. Every count is a stored count and the ledger a deref, so a page load reads no belief and fetches no record. The page holds the [whole-KB lists](#whole-kb-lists), one row each. The held facts and rules and the convicted firings, the `:inert-argument`, `:inert-rule` and `:forced-conclusion` entries `violations` reads off the stored state, are the `held` list, behind **Scan for held facts and rules**. `?nogoods=1` reads what the placed nogoods come to, the dilemmas and conflicts, each placement read at its own context: a belief read per placement, which is minutes on a corpus holding tens of thousands. The contexts table and the ledgers are one screen each and continue on scroll. `?clashes=1` additionally asks the **standing disjointness question** (below), which is computed on demand rather than filed; its clash list stops at 50 with a `showing 50 of N` line and does not continue. The newest finished tally of the [definitional blocks](#a-term-page-lists-its-definitional-block) over the KB, how many types hold each part, is shown under a button that runs another (`/stats/blocks`) |
 | `/stats/blocks` (POST) | run the definitional block tally, one `describe` per type, as a read job, and answer with `/stats` when it finishes inside 5 s, else with `/jobs`. Origin-checked: it starts work |
 | `/lists` | answers with the `/stats` page, whose **lists** section holds every believed **defeat** (the sentex it takes out of belief and its context), every **contradiction** the last settle left standing (the dilemmas, then the conflicts), every **unary predicate without a genl** but `thing`, and every **held fact and rule** with every convicted firing. A list runs as a read job (below) |
 | `/lists/run` (POST) | run one list (`list=defeats`, `contradictions`, `orphan-types` or `held`) as a job, and answer with its rows when it finishes inside 5 s, with `/stats` and a note when it finishes empty, else with `/jobs`. Origin-checked: it starts work |
 | `/lists/result?job=`, `/lists/rows?job=&offset=` | a finished list's rows, 200 at a time, continuing on scroll; a job the registry has dropped (after an hour) says so |
-| `/quality` | the **health report**: the newest finished `kb-quality` reading over the active KB, one framed region per reading in `quality-report`'s order, with the time it finished and the catalog entry it read, and the button that runs another (below) |
+| `/quality` | the **health report**: the newest finished `kb-quality` reading over the active KB, one region per reading in `quality-report`'s order, with the time it finished and the catalog entry it read, and the button that runs another (below) |
 | `/quality/run` (POST) | run `kb-quality` as a read job and answer with the page when it finishes inside 5 s, else with `/jobs`; with a reading already running over the KB, answer with the page and start nothing. Origin-checked: it starts work |
 | `/quality/progress` | a running reading's progress bar, polled by the page each second; once the job settles it answers `HX-Refresh`, which reloads the page |
 | `/closure?dir=genls\|specs&q=<term>` | **every supertype or every subtype** of a type, drawn as a layered picture of the reduced order, the term on the bottom row for genls and the top row for specs (below). The term page links both under its graph |
@@ -446,12 +446,20 @@ the client is two JavaScript files and a graph library would be the largest thin
 Node colour is `term-class`'s class resolving to the same `--t-type` … `--t-context` custom
 properties the links beside it use, so the picture is theme-aware for free and cannot drift
 from the text. Every node is an `<a href="/term?q=…">` — the graph is navigation, not
-decoration — and there is no pan and no physics. The picture is drawn at one user unit per
-CSS pixel, and a picture larger than its box scrolls inside the box. `vaelii.js` puts a
+decoration — and there is no physics. The picture is drawn at one user unit per
+CSS pixel. A term graph wider than the term page's picture column wraps its layers at
+`graph-width`, and the script scales it to the column's width. Such a graph loads without
+scrollbars. A picture larger than its box scrolls inside the box, whose scrollbars are
+hidden. The box is at most the viewport height below the sticky header
+(`calc(100vh - 7rem)`), so a picture that fits the screen opens whole. `vaelii.js` puts a
 zoom control and a resize grip over the box. The − and + buttons and Ctrl/Cmd + wheel
 scale the `<svg>`'s width and height between 25% and 400%, about the box's centre or the
 pointer. The percent button restores 100%. The corner grip drags the box's width and
-height, and the size holds while the page stays open.
+height, and the size holds while the page stays open. A press-drag in the box away from a
+node moves the whole drawing: it scrolls the box where the picture overflows and
+translates the `<svg>` where it fits; a touch pointer keeps the box's native scroll. The
+box shows the `grab` cursor over the picture and the `pointer` cursor over a node, since
+a click opens the node's term. A pan or a node drag shows `grabbing`.
 
 A node group and each edge carry a `<metadata>` naming the node's position in the drawing,
 not the term, so no handle or minted name reaches the page. The script uses those
@@ -472,8 +480,12 @@ its neighbours sit. It puts a zero-width item in every row an edge passes throug
 edge spanning rows bends around the boxes between. Every segment between two rows runs in the
 gap between their bands, and the edges meeting one box meet it at points 10 px apart. A
 node label wraps at 32 characters a line (`svg/label-cap`) over at most three lines, and the
-box is sized from its longest line. A flank edge's label sits over a lane as wide as that
-side's widest label, and the centre's row is as tall as the taller flank column. Any other
+box is sized from its longest line. A word longer than a line breaks after each `_` where
+the piece would overflow, and inside a run with no `_` only at the cap. A flank edge's
+label sits over a lane as wide as that
+side's widest label. The centre's row is tall enough for the taller flank column unless
+the flank clears the adjacent rows; then the centre's row is its own height and the
+usual layer gap separates it. Any other
 edge label sits beside the middle of its line, at the first of 6, 12, 24 and 48 px right,
 left, above or below that no segment of the edge crosses. `svg/faults`
 lists every overlap and crossing in a finished picture, and `web_test` runs it over the
@@ -486,6 +498,33 @@ carries `role="img"` and an `aria-label` saying what it shows and that the same 
 listed below as text. And the whole thing is wrapped: this is the
 one part of the page that does arithmetic on KB-derived numbers, so a throw costs the
 figure and nothing else — the page is still 200 and still complete.
+
+### Turning the layered drawings on their side
+
+The layered drawings run **top-down** by default. A **left-right** control inside each
+drawing redraws it with its layers running left to right. The control appears on the term
+graph, the closure picture, the proof drawing, the vantage drawing and the sign network.
+The control sits over the picture's top-left corner. The zoom control takes the top-right
+and the resize grip the bottom-right. The control is an ordinary link carrying
+`?orient=lr` or `?orient=td`. It draws a small picture of the orientation the drawing is
+in: two boxes side by side with an arrow pointing left for left-right, or two stacked
+boxes with an arrow pointing up for top-down. The arrow points the way the drawing's
+subsumption arrows do, at the more general box. Its `title` and `aria-label` name the
+orientation the link switches to. The server remembers the choice in the `vaelii-orient`
+cookie, which is persistent (one year), `HttpOnly` and `SameSite=Lax`, like the
+hide-derived cookie.
+
+In a left-right drawing the layer axis runs left to right. A layer that is higher in the
+top-down drawing sits further left in the left-right drawing. A type's supertypes are
+left of it and its subtypes are right. A `genls` closure has the term on the right and
+`thing` on the left. The relation flank of the term graph sits above and below the centre
+instead of beside it. A cover frame still holds the same subtypes, and an edge still
+carries the same label.
+
+The radial graph on a term page with relations and no subsumption has no layers and is
+not affected. Both orientations use the same `svg/layered` placement, so the pictures
+have the same nodes, edges and labels and no overlap or crossing (`web_test`,
+`no-left-right-drawing-on-the-named-pages-has-an-overlap-or-a-crossing`).
 
 ### Somewhere safe to be wrong
 
@@ -977,7 +1016,7 @@ run over the active KB. `/lists` answers with the `/stats` page.
 ## The health report
 
 `/quality` renders `kb-quality` ([quality.md](quality.md)): the seven readings about the
-knowledge, in the order `quality-report` prints them and under its headings, one framed
+knowledge, in the order `quality-report` prints them and under its headings, one
 region each. Every figure on the page is a field of the reading. Every listed rule,
 declaration and rule pair is a sentex row linking `/sentex/:id`, both rules of a covered
 pair and of a clash pair included, and a list the reading capped ends with a `showing n
@@ -1018,7 +1057,9 @@ so an arrow spanning rows bends around the boxes between. In a well-built taxono
 closure narrows to `thing` alone on its top row, a diamond, and a spec closure only widens
 downward, a triangle; a different shape points at the edges to read. The walk is
 breadth-first and stops at 250 types, the nearest by steps, and the page then says "more
-than". Below the picture the same types are listed row by row.
+than". Below the picture the same types are listed row by row. The orientation control
+inside the picture draws it left to right ([Turning the layered drawings on their
+side](#turning-the-layered-drawings-on-their-side)).
 
 ## A sentence across contexts
 
@@ -1563,8 +1604,9 @@ renders first.
   `/assert` seeded with the sentence, its context and its strength; Edit opens the editor
   panel on it; Remove opens the retraction's confirmation, which writes nothing until its
   own button is pressed.
-- **The term bar** sits under a term's heading: **Rename**, **Copy** and **Remove**.
-  Each opens its confirmation in the editor panel (`GET /term-op`): what it
+- **The term bar** sits under a term's heading: **Rename**, **Copy**, **Remove** and
+  **Assert**. Assert is an ordinary link to the assert form seeded with the term; the
+  other three each open their confirmation in the editor panel (`GET /term-op`): what it
   does, how many **asserted** sentexes mention the term (`find-sentexes`, walked to
   `term-op-scan`, past which it says "more than"), and a run time estimated from the last
   term operation timed on that KB (50 ms a sentex until one has been). Each runs one of
@@ -1686,7 +1728,7 @@ none by itself.
 | Key | What the browser does with it |
 |---|---|
 | `:routes` | serves each `[path methods]`; every path sits under `/ext/<name>/`, so two extensions, or an extension and a page of the browser's own, never claim one path |
-| `:menu` | `[[label href] …]`, links in the menubar after the browser's own items, in name order; each `href` sits under `/ext/<name>/` like a route |
+| `:menu` | `[[label href] …]`, links in the menubar on a line of their own under the browser's own items, in name order; each `href` sits under `/ext/<name>/` like a route |
 | `:term-actions` | `(fn [env term] hiccup)`, drawn beside the heading of every term page, in name order: links, or forms posting to the extension's `:write` routes |
 | `:term-panel` | `(fn [env term] hiccup)`, drawn last on every term page, in name order |
 | `:on-start` | `(fn [])`, run when `-main` or `dev-repl` starts the server; a hook that throws is logged and the others still run. Work that must not delay the bind starts its own thread |
@@ -1742,7 +1784,9 @@ length. A branch ends at
 a **premise** (with the strength it was asserted at) or at a node that is not believed,
 which links back to the sentex page where `why-not` answers instead.
 
-**Above the tree the page draws the same graph**, top-down. The conclusion is on the top
+**Above the tree the page draws the same graph**, top-down by default and left to right
+with the orientation control ([Turning the layered drawings on their
+side](#turning-the-layered-drawings-on-their-side)). The conclusion is on the top
 row. Under each derived sentence are the justifications that conclude it, each labelled
 with the rule it fires or its informant, and under each justification are its antecedents.
 A sentence is one node however many justifications rest on it. Each node sits on the row
@@ -2166,9 +2210,11 @@ predicate declared `eternal_predicate` and `time_invariant_relation` lists
 `eternal_predicate`. Then a kind that knowing the arity implies is left out, since the
 arity line says the same, and the block has no arity class line. Such a kind is an
 `arity_type` such as `at_least_binary`, a class `predicateTypeByArity` or
-`functionTypeByArity` maps to a length such as `binary_predicate`, or the `intersection` of
+`functionTypeByArity` maps to a length such as `binary_predicate`, or the intersection of
 an `arity_type` with `predicate`, `function` or `relation` such as
-`unbounded_arity_predicate`. A kind below one of them by `genl` alone stays:
+`unbounded_arity_predicate`. An `intersection` fact states such an intersection, and so does
+a believed rule of any direction that concludes the kind from exactly the `arity_type` and
+the kind of relation. A kind below one of them by `genl` alone stays:
 `invertebrate_class` is below `unary_predicate`, and `arachnid` lists it.
 
 A line of several values lists them on one line, comma-separated: the examples lines
@@ -2230,6 +2276,10 @@ reader sees as derived is a row the filter leaves out. It is deliberately not
 `vaelii.core/premise?`, which asks the network whether anything concludes the sentex — a
 sentex can be asserted **and** derivable, and the two answers then disagree with each
 other and with what the page drew.
+
+A group whose rows the reading left out counts them under its heading: **38 derived
+sentexes not shown**. The count is what the page's scan dropped, so a group whose scan
+stopped at `derived-scan` reads **at least** that number.
 
 **The concept graph does not read the switch.** The picture draws the same nodes, arrows
 and edge labels with the derived rows hidden or shown
@@ -2385,31 +2435,28 @@ symbol's namespace.
 
 ## Chrome & typography
 
-The page is a **terminal**: a dark ground, square frames, one monospace face, and no
+The page is a **terminal**: a dark ground, square corners, one monospace face, and no
 rounded corner on any HTML element (`* { border-radius: 0 }`, one reset rather than a zero
 per rule). Two shapes are round on purpose: the drawn handle badge is a circle, and a
 graph node is an SVG rect with a 3px corner. Light mode swaps the ground and ink colours, the
 accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1` …
 `--rb9`).
 
-- **A region is a framed box, titled in its own top border.** `panel` renders one — a
-  `<section class="panel">` whose `<h2 class="panel-title">` is absolutely positioned
-  onto the frame's top edge with the page ground showing through behind the letters, and
-  which opens with the index the page counts it by (`.panel-n`, set as a superscript in
-  the accent). The front page's five regions and each index group on a term page carry
-  one; `.idxgrp` draws the same frame on the container that already existed, so the page
-  is one shape repeated rather than two. A heading standing on its own — a page title, a
-  subsection — is a name followed by a rule running to the right edge (`h2::after`), the
-  divider a terminal monitor draws between two readouts in one box.
-- **A region folds by its number.** The digit in a frame's top border is a `<button>`,
-  and the digit key `1`–`9` pressed anywhere off a text field does the same thing: it sets
-  `data-folded` on the nearest `[data-panel]`, which the sheet reads to hide everything in
-  the frame but its title. The frame stays, holding its title and nothing else, so the
-  same digit unfolds it and the page stays folded where a reader folded it. Which
-  regions are folded is held in `localStorage` **per path**, and re-applied after every
-  htmx swap — a region fetched into the page arrives unfolded, whatever the reader last
-  said about a region with that number on another page. Both the front page's five
-  regions and a term page's index groups carry one, since both draw the same frame.
+- **A region is a title row over a rule.** `panel` renders one — a
+  `<section class="panel">` whose `<h2 class="panel-title">` carries a disclosure caret,
+  the title and anything the caller puts beside them, over a rule running to the region's
+  width. The front page's five regions and each index group on a term page carry one;
+  `.idxgrp` draws the same row on the container that already existed, so the page is one
+  shape repeated rather than two. A heading standing on its own — a page title, a
+  subsection — is a name followed by a rule running to the right edge (`h2::after`).
+- **A region folds by its caret.** The caret beside a region's title is a `<button>`: it
+  sets `data-folded` on the nearest `[data-panel]`, which the sheet reads to hide
+  everything in the region but its title row. The title row stays, so the same caret
+  unfolds it and the page stays folded where a reader folded it. Which regions are folded
+  is held in `localStorage` **per path** under each region's index, and re-applied after
+  every htmx swap — a region fetched into the page arrives unfolded, whatever the reader
+  last said about a region with that index on another page. Both the front page's five
+  regions and a term page's index groups carry one, since both draw the same row.
 - **The spectrum.** `--rb1` … `--rb9` are vaelii.com's nine-step scale in its order —
   red, orange, amber, green, teal, cyan, blue, violet, pink — declared once per mode
   beside the surfaces. Anything that counts (a paren's nesting depth, a badge's kind)
@@ -2428,7 +2475,9 @@ accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1`
   reader's sandbox, Removed `/removed`, Provers `/provers`, Stats `/stats`, Jobs `/jobs` carrying the
   running-job count; vaelii.js marks the one matching the current path active, the KB
   link included). The menubar starts beside the logo and runs left to right. From 63rem it
-  runs along the top row, over the KB link and the dots. Between 57rem and 63rem it spans both rows between the corners, in a column
+  runs along the top row, over the KB link and the dots. Links an extension adds sit on a
+  line of their own under the browser's own links, so the built-in row keeps its order
+  and ends with Jobs. Between 57rem and 63rem it spans both rows between the corners, in a column
   reserving 23rem, which holds the eight shipped links on two lines. Either way the header
   is two lines tall while the menu fits, and it stays on screen as the page scrolls
   (`position: sticky`). Below 57rem the menubar takes a row of its own between the brand
@@ -2522,8 +2571,8 @@ accent pair, the term-role colours (`--t-*`) and the nine-step spectrum (`--rb1`
   the page, with every later target resolving against whichever came first.
 - **One hand-written script**, `resources/public/vaelii.js` (vanilla, no build step, no
   dependency), for what htmx cannot express: the palette and theme dots below, marking
-  the menubar link for the current path active, **folding a framed region** by its
-  number, the `/kbs` sliders, and **the graph box's zoom, resize and node drag**. An
+  the menubar link for the current path active, **folding a region** by its
+  caret, the `/kbs` sliders, and **the graph box's zoom, resize, pan and node drag**. An
   extension's own script is its own
   ([Extensions](#extensions)). The header sits
   outside the swapped region, so the active menubar link is re-marked after every htmx

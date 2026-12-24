@@ -30,10 +30,11 @@ the context granting it. See [abduction.md](abduction.md).
 **Abduction** ![inference](../.github/badges/cat-inference.svg): `abduce` —
 what would have to be true for a goal to be provable. Runs the DFS backward
 chainer, observes the subgoals it could neither match nor expand
-(`res/*dead-end*`), and mints the ones the abducibility check admits as `:default` premises in a
-scratch context hung below the asking context, so an ignored call leaves the
-KB as it found it and every answer names its assumptions. See
-[abduction.md](abduction.md).
+(`res/*dead-end*`), and mints the ones the abducibility check admits as `:default`
+premises in a scratch context hung below the asking context.  A dead end on an
+ungranted predicate also offers its granted `genl` specs over the same arguments.
+An ignored call leaves the KB as it found it and every answer names its
+assumptions. See [abduction.md](abduction.md).
 
 **Agenda** ![inference](../.github/badges/cat-inference.svg): The work a search or a
 chaining run has queued and not yet done. The node engine's agenda is a frontier, a node
@@ -92,17 +93,18 @@ leaves it dormant, an unreachable target convicts. `(interArgEqual pred n v m U)
 on argument *n* being the value `v`, a number, string, keyword, boolean or character.
 See [argtypes.md](argtypes.md).
 
-**Arity vocabulary** ![kb](../.github/badges/cat-kb.svg): `fixed_arity` and
-`variable_arity` partition `relation` into two argument policies. Unsuffixed `unary`,
+**Arity vocabulary** ![kb](../.github/badges/cat-kb.svg): `bounded_arity` and
+`unbounded_arity` partition `relation` into two argument policies, and `fixed_arity` is
+below `bounded_arity`. Unsuffixed `unary`,
 `binary` and `ternary` are the exact relation classes, each with predicate and function
 specializations. `arity` states one exact relation arity and derives its exact
-relation-wide class; `arityMin` states a variable relation's lower bound. These bindings
+relation-wide class; `arityMin` states an unbounded relation's lower bound. These bindings
 are forced monotonic, and a tuple breaking one is a placed nogood
 ([taxonomy.md](taxonomy.md#arity)).
 `at_least_binary` / `at_least_ternary` are the derived classes of relations of arity 2 or
-greater and 3 or greater, fixed or variable.
+greater and 3 or greater, fixed or unbounded.
 `admitsArgnum` names whether one positive position exists; `AdmitsArgnumProver` answers
-`(admitsArgnum P n)` as a computed query, from a relation's `arity` and `variable_arity`
+`(admitsArgnum P n)` as a computed query, from a relation's `arity` and `unbounded_arity`
 mark rather than a stored fact. See [taxonomy.md](taxonomy.md#relations-and-arity-policy).
 
 **Arm** ![kb](../.github/badges/cat-kb.svg): The function a table stores under a functor
@@ -146,6 +148,23 @@ three strata away and never on the same page. See [storage.md](storage.md), [api
 a reified constant. What a **NAT** is *non*-atomic with respect to. See [nat.md](nat.md).
 
 ## B
+
+**Backed predicate** ![inference](../.github/badges/cat-inference.svg): A predicate a
+registered `BackingProver` answers from a source the KB does not store. Its answer is a
+query-time answer: it is not stored, has no handle, and no forward rule fires on it. A
+closed-extent grant and `unknown` over a backed predicate are refused as
+`:backed-closed-world`. See [inference.md](inference.md#backed-predicates).
+
+**`BackingContexts`** ![inference](../.github/badges/cat-inference.svg): The protocol a
+`BackingProver` implements when it names the contexts it answers in, so a joint read
+(`ask` at a variable context or `CxInference`) asks them. Its `backed-contexts` returns
+the context symbols. See [inference.md](inference.md#backed-predicates).
+
+**`BackingProver`** ![inference](../.github/badges/cat-inference.svg): The protocol a
+federated prover implements beside `Prover`. Its `backs?` method answers whether it backs
+a predicate at a context, from its own configuration and with no network call, and
+`shadowing-channels` reads it for the `:backed` channel. See
+[inference.md](inference.md#backed-predicates).
 
 **Backward chaining** ![inference](../.github/badges/cat-inference.svg): Proving
 a goal by expanding rules whose consequent unifies with it. Two chainers: `prove` (a
@@ -262,8 +281,8 @@ its own representation, read back by `core-context/comment-of`. See
 [inference.md](inference.md).
 
 **`communication_channel`** ![kb](../.github/badges/cat-kb.svg): An established
-logical route or shared venue for transmitting messages. The kind is aspatial,
-temporal and acausal, and therefore intangible. A channel can be one-way or
+logical route or shared venue for transmitting messages. The kind is aspatial and
+causal, and therefore intangible and temporal. A channel can be one-way or
 reciprocal and can remain available
 without messages. A physical carrier, bare frequency, address or message content
 is not itself a channel. See [contexts.md](contexts.md#the-context-topology).
@@ -273,8 +292,8 @@ positions one literal may permute, reduced from the commutativity marks a relati
 carries — `commutative`, `commutativeInArgs` and `commutativeInArgAndRest`. A ground
 fact stores sorted within each component and a pattern is fanned over its arrangements
 at match time, which is symmetric-argument sorting at any arity. Overlapping marks merge
-into one component, and a tail is closed by the literal's own arity, so two arities of a
-variable-arity relation stay two claims. See
+into one component, and a tail is closed by the literal's own arity, so two arities of an
+unbounded-arity relation stay two claims. See
 [canonicalization.md](canonicalization.md).
 
 **Composition table** ![qr](../.github/badges/cat-qr.svg): `r1 ∘ r2` → the base
@@ -472,7 +491,7 @@ a claim stated at the very tuple a goal asks about licenses nothing. See
 
 **`different`** ![kb](../.github/badges/cat-kb.svg): Provable exactly when no two
 arguments share an equivalence class — negation as failure over the equality
-closure, keeping the unique-name assumption. Variable-arity, ground-only, and
+closure, keeping the unique-name assumption. Unbounded-arity, ground-only, and
 not assertible. See [equality.md](equality.md).
 
 **Dilemma** ![tms](../.github/badges/cat-tms.svg): A placed nogood whose weakest
@@ -736,6 +755,20 @@ instances of. See [web.md](web.md#working-on-it-lein-browser).
 derives from the events a narrative gives, and it is backward-only, since a fluent
 holds at every moment between its start and its end. See [time.md](time.md).
 
+**`holdsSince` / `holdsFor`** ![kb](../.github/badges/cat-kb.svg): `(holdsSince F T)` —
+has fluent `F` held without a break from `T` up to an observation watermark of `F`?
+`(holdsFor F D)` bounds the same stretch's length from below. Never stated: CxChange derives
+both through `holdsSinceThrough`, which names the watermark the stretch reaches. See
+[time.md](time.md).
+
+**`hosted_object` / `hostedBy`** ![kb](../.github/badges/cat-kb.svg): A
+`hosted_object` is an object that running software creates and holds, which people
+act on through it. The kind is aspatial and causal, and therefore intangible and
+disjoint from `hollow` and `person`. It stays one object while its content changes,
+and that content is information it carries. `(hostedBy ?object ?system)` relates a
+hosted object to the `running_software` that hosts it. See
+[contexts.md](contexts.md#the-context-topology).
+
 ## I
 
 **`ill_formed` (ontology type)** ![kb](../.github/badges/cat-kb.svg): The `reflection.txt` collection of formulas
@@ -865,7 +898,7 @@ family joined to one in one spelling and not another is refused at namespace loa
 `:family-lane`. See [predicates.md](predicates.md#refused-at-namespace-load).
 
 **`lessThan` / `greaterThan`** ![inference](../.github/badges/cat-inference.svg):
-Evaluable arithmetic comparators, variable-arity — a ground chain
+Evaluable arithmetic comparators, unbounded-arity — a ground chain
 `(lessThan 1 2 3)` is checked end to end. `greaterThan` is stored as reversed
 `lessThan`. See [inference.md](inference.md).
 
@@ -903,6 +936,12 @@ together because more than one lane acts on them — `functional` and `functiona
 or the four argument constraints. Named once on each spelling so a third reaches every
 lane at once; a family is not a storage kind, its spellings caching differently. See
 [predicates.md](predicates.md).
+
+**Membership fluent** ![kb](../.github/badges/cat-kb.svg): The fluent `(f subject type)`
+of a binary fluent function `f` — the state in which `subject` is an instance of `type`,
+initiated and terminated by events and read with `holdsAt`.
+`vaelii.core/membership-fluent-violations` reports a moment where one subject holds two
+types a declaration separates. See [time.md](time.md#membership-fluents).
 
 **Meta-sentex** ![kb](../.github/badges/cat-kb.svg): A sentex whose sentence names
 another stored sentex by `(sentexHandle H)`, as `except`, `exceptWhen` and `defeat` do.
@@ -981,6 +1020,11 @@ literal's sign (`sentex/negative?`); the trie keys it under `:false`. See
 **`nowhere_never`** ![kb](../.github/badges/cat-kb.svg): An entity in no space and at no time — below both `aspatial` and `atemporal`, and so neither physically nor mathematically located. An expression or a language is one; the line y=x is not, being located in the Cartesian plane. See [taxonomy.md](taxonomy.md#the-three-partitions-of-thing).
 
 ## O
+
+**`observedThrough`** ![kb](../.github/badges/cat-kb.svg): `(observedThrough F M)` —
+every event that initiates or terminates fluent `F` is stated up to the latest clock reading
+on moment `M`, the fluent's observation watermark. `holdsSince` and `holdsFor` measure a
+stretch to that watermark and never past it. See [time.md](time.md).
 
 **Open predication** ![kb](../.github/badges/cat-kb.svg): A **Predication** in which a variable occurs free,
 such as `(dog ?x)`: true or false only once the variable has a value, so never stored as a
@@ -1532,7 +1576,7 @@ rather than a walk over every record. A name enters with the first sentex to men
 it and leaves with the last. See [indexing.md](indexing.md).
 
 **`termsRelated`** ![kb](../.github/badges/cat-kb.svg): A curation grouping —
-`(termsRelated t1 t2 …)`, variable-arity, saying the named terms form one cluster so a
+`(termsRelated t1 t2 …)`, unbounded-arity, saying the named terms form one cluster so a
 reader meeting one is pointed at the rest. Documentation vocabulary beside `comment` and
 `seeAlso`, read by `describe`'s definitional block and by no inference path. See
 [predicates.md](predicates.md).

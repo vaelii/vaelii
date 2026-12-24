@@ -78,6 +78,35 @@
     (recheck-existence! kb (sx/sentence-of sentex))
     result))
 
+(defn sentex-cache-removed!
+  "The cache, index-family and re-check half of `sentex-removed!` for a sentex the base
+  already removed from the fork's index and records; it does not unindex or delete the
+  record."
+  [kb sentex]
+  (let [except-target (kb/except-target (sx/sentence-of sentex))]
+    (when (and (not *rechecking-existence*)
+               (reads/stores-any? (:index kb) sx/defeat-functor))
+      (when-let [r (special/drop-existence-defeat! kb (:id sentex) (:context sentex))]
+        (apply-removals! kb r)))
+    (discovery/note-removed! kb sentex)
+    (special/disintegrate-sentex! kb sentex)
+    (observe/notify-remove kb sentex)
+    (observe/note-change (:clock kb))
+    (exc/note-stored! kb sentex false)
+    (observe/forget-handle! (sx/sentence-of sentex) (:context sentex))
+    (special/recheck-defeat-target kb sentex)
+    (decide/note-candidate! kb sentex false)
+    (kb/note-mint-rule-moved! kb sentex)
+    (kb/note-engine-rule-moved! kb sentex)
+    (special/retire-mint! kb sentex)
+    (special/note-departure! kb sentex)
+    (special/note-unit-row-left! kb sentex)
+    (special/reconcile-removed-supersession! kb sentex)
+    (when except-target
+      (special/reconcile-belief-change kb #{except-target}))
+    (special/recheck-on-sentence kb (sx/sentence-of sentex))
+    (recheck-existence! kb (sx/sentence-of sentex))))
+
 (defn sentex-removed!
   "Everything that must happen because a sentex is leaving the store: reverse its
   cache effects through the table, drop it from every index, delete the record, and
@@ -88,48 +117,28 @@
   Records the sentex into `*removed-sink*` when one is bound, which is how a caller
   learns the region a teardown removed without every removal path having to report it."
   [kb sentex]
-  ;; Capture the except target *before* any mutation — the sentex record is about to be
-  ;; deleted, so extracting it afterward would depend on the local binding outliving
-  ;; storage.  Binding here makes the before/after contract structural.
   (let [except-target (kb/except-target (sx/sentence-of sentex))]
     (when-let [sink *removed-sink*] (vswap! sink conj sentex))
     (when (and (not *rechecking-existence*)
                (reads/stores-any? (:index kb) sx/defeat-functor))
       (when-let [r (special/drop-existence-defeat! kb (:id sentex) (:context sentex))]
         (apply-removals! kb r)))
-    ;; the sentence the inherited-clash discovery reads for a handle with no record
     (discovery/note-removed! kb sentex)
     (special/disintegrate-sentex! kb sentex)
     (p/unindex-sentex! (:index kb) sentex (:id sentex))
     (p/delete-sentex! (:records kb) (:id sentex))
-    ;; the remove-side boundary for an incremental matcher's alpha memories, mirroring the
-    ;; add in `kb/create-sentex` — a no-op unless one is engaged
     (observe/notify-remove kb sentex)
-    ;; and the change clock, mirroring the same line there
     (observe/note-change (:clock kb))
     (exc/note-stored! kb sentex false)
-    ;; the handle cache holds "this sentence is stored at this handle", and this is the
-    ;; one event that falsifies it — so the invalidation belongs beside the removal
-    ;; itself, not in the caller that happens to have a cache bound
     (observe/forget-handle! (sx/sentence-of sentex) (:context sentex))
-    ;; a defeat leaving moves its target's belief, which its watchers re-check
     (special/recheck-defeat-target kb sentex)
-    ;; ...and the candidates of the nogood families the settle places
     (decide/note-candidate! kb sentex false)
     (kb/note-mint-rule-moved! kb sentex)
     (kb/note-engine-rule-moved! kb sentex)
-    ;; ...and the mint family, the remove half of `special/entail-arg-type`'s add, and
-    ;; the departure the settle re-derives withheld mints from
     (special/retire-mint! kb sentex)
     (special/note-departure! kb sentex)
     (special/note-unit-row-left! kb sentex)
-    ;; ...and the supersessions the departure moves: a superseded spelling leaving, or an
-    ;; equality, a rewrite rule or a `genlCx` edge whose leaving gives spellings back.
-    ;; After the record is deleted, which is what drops a departing spelling's entry
     (special/reconcile-removed-supersession! kb sentex)
-    ;; An except's departure changes the effective belief of the declaration it hid.
-    ;; Run after the except leaves the index so the common reconcile reads the new
-    ;; visibility state.
     (when except-target
       (special/reconcile-belief-change kb #{except-target}))
     (special/recheck-on-sentence kb (sx/sentence-of sentex))

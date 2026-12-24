@@ -16,6 +16,7 @@
             [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.defining :as defining]
             [vaelii.impl.except :as exc]
+            [vaelii.impl.fluent :as fluent]
             [vaelii.impl.inherit :as inherit]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.kb :as kb]
@@ -361,6 +362,36 @@
                                                   finding (arity-class-units kb table term context)]
                                               finding) remaining)))
 
+;; ---- unstated-unbounded-kind: an unbounded relation of a kind, without its kind class ----
+
+(def ^:private unbounded-kind-classes
+  "Each kind the pass reads, with the class core.txt's inert rule concludes of an
+  `unbounded_arity` relation of that kind."
+  [['predicate 'unbounded_arity_predicate]
+   ['function 'unbounded_arity_function]])
+
+(defn- unbounded-kind-units
+  "The findings for `term`: for each kind in `unbounded-kind-classes` that the
+  `unbounded_arity` relation `term` is an instance of, the kind class `term` is not an
+  instance of.  Every membership is the one `context` sees, through the `genl` closure."
+  [kb term context]
+  (when (do (budget/spend!) (kb/isa? kb term 'unbounded_arity context))
+    (for [[kind class] unbounded-kind-classes
+          :when (do (budget/spend!) (kb/isa? kb term kind context))
+          :when (not (do (budget/spend!) (kb/isa? kb term class context)))]
+      {:term term :kind kind :class class})))
+
+(defn- unstated-unbounded-kind-findings
+  "Audit each ground symbol candidate, in print order, for an `unbounded_arity` membership
+  and a kind without the kind class that the inert intersection rule would conclude
+  (`bounded-findings`).  The pass flags and never derives."
+  [kb candidate-terms context remaining]
+  (bounded-findings :unstated-unbounded-kind (for [term    (->> candidate-terms
+                                                                (filter #(and (symbol? %) (not (sx/variable? %))))
+                                                                (sort-by nm/print-key))
+                                                   finding (unbounded-kind-units kb term context)]
+                                               finding) remaining))
+
 ;; ---- undeclared-term: a used constant whose every membership its uses entail ----
 
 (defn- stated?
@@ -429,13 +460,14 @@
           (reads/as-stored-with-term (:index kb) term))))
 
 (defn- undeclared-term
-  "The finding for `term`, or nil: `{:term term}`, with the exact `:arity`
-  `arity/relation-length` binds when it binds one, for a term that `context` sees no
-  `stated-membership?` of, whose own arity bindings include no `stated?` one (read the
-  same at every context, as `kb/relation-arity` reads them), and that a sentex `context`
-  sees uses in an argument position (`used-in?`)."
+  "The finding for `term`, or nil: `{:term term}` with the exact `:arity`
+  `arity/relation-length` binds when it binds one.  A term that is no context
+  (`nm/context?`) is a finding when `context` sees no `stated-membership?` of it, its
+  arity bindings include no `stated?` one, and a sentex `context` sees uses it in an
+  argument position (`used-in?`).  A context is declared by its spelling: a `Cx…` name
+  or a `cx/` constant is never a finding."
   [kb tx term context]
-  (when-not (stated-membership? kb tx term context)
+  (when-not (or (nm/context? term) (stated-membership? kb tx term context))
     (let [{n :exact via :via grounds :grounds} (do (budget/spend!)
                                                    (arity/relation-length kb term true))]
       (when-not (and (= term via)
@@ -915,9 +947,11 @@
      :from (some->> es (remove :to) (map :from) seq (apply min))}))
 
 (defn- arity-census
-  "`{pred n-or-:variable}` over every predicate `context` sees declared an arity: an
-  `(arity P n)`, an exact-arity class membership, or `variable_arity_predicate`.  A
-  predicate told two different arities is skipped, as `kb/relation-arity` reads it."
+  "`{pred n-or-:unbounded}` over every predicate `context` sees declared an arity: an
+  `(arity P n)`, an exact-arity class membership, `unbounded_arity_predicate`, or an
+  `unbounded_arity` membership of a predicate, whose kind class the inert intersection
+  rule does not conclude.  A predicate told two different arities is skipped, as
+  `kb/relation-arity` reads it."
   [kb context]
   (let [subjects (fn [pattern]
                    (keep (fn [[_ b]]
@@ -928,7 +962,10 @@
         fixed    (distinct (concat (subjects '(arity ?p ?n))
                                    (mapcat #(subjects (list % '?p))
                                            (keys tax/exact-arity-classes))))]
-    (merge (into {} (map (fn [p] [p :variable])) (subjects '(variable_arity_predicate ?p)))
+    (merge (into {} (map (fn [p] [p :unbounded]))
+                 (concat (subjects '(unbounded_arity_predicate ?p))
+                         (filter #(do (budget/spend!) (kb/isa? kb % 'predicate context))
+                                 (subjects '(unbounded_arity ?p)))))
            (into {} (keep (fn [p]
                             (budget/spend!)
                             (when-let [n (kb/relation-arity kb p)] [p n])))
@@ -943,16 +980,16 @@
       1))
 
 (defn- untyped-positions
-  "Each position 1..n of `pred` (1..`arityMin` for a variable arity, and `:rest` for its
+  "Each position 1..n of `pred` (1..`arityMin` for an unbounded arity, and `:rest` for its
   tail) no declaration `context` sees types, as a vector.  A unary predicate's one
   position is typed by any visible `genl` edge out of it, which says of its members what
   `(arg P 1 T)` would."
   [kb tx pred arity context]
   (let [{:keys [at from]} (typed-positions kb pred context)
         typed?  (fn [n] (or (contains? at n) (and from (>= n from))))
-        n       (if (= :variable arity) (arity-min kb pred context) arity)
+        n       (if (= :unbounded arity) (arity-min kb pred context) arity)
         missing (cond-> (vec (remove typed? (range 1 (inc n))))
-                  (and (= :variable arity) (not (and from (<= from (inc n)))))
+                  (and (= :unbounded arity) (not (and from (<= from (inc n)))))
                   (conj :rest))
         missing (if (and (= 1 arity) (= [1] missing)
                          (seq (disj (set (tax/direct-genls tx pred context)) pred)))
@@ -1022,7 +1059,7 @@
   "The goals any one believed answer of which decides `pred`, in `relation-property-marks`
   order, each positive and then negated."
   [pred]
-  (mapcat (fn [g] [g (list sx/not-functor g)])
+  (mapcat (fn [g] [g (sx/negate g)])
           (map #(list % pred) relation-property-marks)))
 
 (defn- decided-property?
@@ -1209,14 +1246,14 @@
 
 (defn- arity-is?
   "Does `pred`, read from `context`, take exactly `n` arguments: declared with arity `n`,
-  or, with `unknown-ok?`, declared with no arity and no variable arity?"
+  or, with `unknown-ok?`, declared with no arity and no unbounded arity?"
   [kb pred n context unknown-ok?]
   (budget/spend!)
   (let [declared (kb/relation-arity kb pred)]
     (if declared
       (= n declared)
       (and unknown-ok?
-           (do (budget/spend!) (not (kb/isa? kb pred 'variable_arity context)))))))
+           (do (budget/spend!) (not (kb/isa? kb pred 'unbounded_arity context)))))))
 
 (defn- universal?
   "Is a rule stored in `rule-ctx` read wherever a relation mark is: is it visible from
@@ -1445,7 +1482,7 @@
 
 (defn- undeclared-arity?
   "Is `term` known to have no exact length of its own (`arity/own-length`) and released by
-  no `variable_arity` binding (`arity/released?`), each read the same at every context?"
+  no `unbounded_arity` binding (`arity/released?`), each read the same at every context?"
   [kb term]
   (budget/spend!)
   (not (or (arity/released? kb term) (:exact (arity/own-length kb term)))))
@@ -2366,6 +2403,19 @@
                           (fn [_] nil)))
        remaining))))
 
+(defn- membership-fluent-findings
+  "Audit every binary fluent function with a filler believed in `context`, one finding
+  per separated pair held at a moment (`fluent/membership-fluent-audit`), in content
+  order."
+  [kb _ context remaining]
+  (with-open [r (progress/start ::membership-fluent
+                                "integrity: audit the membership fluents" nil)]
+    (bounded-findings :membership-fluent
+                      (for [[_ vs] (progress/each r (fluent/membership-fluent-audit kb context))
+                            v (nm/sort-by-content-key identity vs)]
+                        v)
+                      remaining)))
+
 (def ^:private passes
   "The passes in run order, `[category audit]`: `audit` takes `kb candidate-terms context
   remaining` and answers `{:status :complete|:truncated :findings …}`.  `:max-results`
@@ -2382,6 +2432,7 @@
    [:not-under-thing not-under-thing-findings]
    [:implicit-genl implicit-genl-findings]
    [:implicit-arity-class implicit-arity-class-findings]
+   [:unstated-unbounded-kind unstated-unbounded-kind-findings]
    [:undeclared-term undeclared-term-findings]
    [:orthogonal-over-separation (fn [kb _ context remaining]
                                   (orthogonal-over-separation-findings kb context remaining))]
@@ -2397,6 +2448,8 @@
                             (stranded-declaration-findings kb context remaining))]
    [:rule-clash (fn [kb _ context remaining]
                   (rule-clash-findings kb [context] remaining false))]
+   [:membership-fluent (fn [kb candidate-terms context remaining]
+                         (membership-fluent-findings kb candidate-terms context remaining))]
    [:twin-genls (fn [kb _ context remaining]
                   (twin-genls-findings kb context remaining))]
    [:derivable-stated-edge (fn [kb _ context remaining]

@@ -32,9 +32,9 @@
 ;; ---- the sign network ------------------------------------------------------
 
 (defn- svg-of
-  "The first `<svg>` element of the page's body."
+  "The concept graph's `<svg>` element of the page's body."
   [r]
-  (re-find #"(?s)<svg.*?</svg>" (:body r)))
+  (re-find #"(?s)<svg[^>]*class=\"kb-graph\".*?</svg>" (:body r)))
 
 (defn- signs-drawn
   "The /signs page over `ctx`, and the scenes `svg/scene` drew answering it."
@@ -179,3 +179,19 @@
     (doseq [p ["signOf" "trendOf" "derivativeOf" "qualitativeSum" "qualitativeDifference"
                "qualitativeProduct" "greaterInMagnitudeThan"]]
       (is (str/includes? b p) p))))
+
+(tu/deftest-kb the-sign-drawing-runs-left-to-right-when-asked
+  (tu/with-terms [Tap Drain NetFlow Level CxTubLR]
+    (story kb CxTubLR (bath Tap Drain NetFlow Level))
+    (let [seen  (atom [])
+          orig  svg/scene
+          qs    (str "ctx=" (java.net.URLEncoder/encode (pr-str CxTubLR) "UTF-8") "&orient=lr")
+          r     (with-redefs [svg/scene (fn [s] (swap! seen conj s) (orig s))]
+                  (GET kb "/signs" qs))
+          scene (first @seen)]
+      (is (= 200 (:status r)))
+      (is (some? scene))
+      (is (= [] (svg/faults scene)))
+      (is (re-find #"orient=td" (:body r)))
+      (is (re-find #"<figure class=\"kb-graph-fig\"><a [^>]*class=\"kb-graph-orient\"" (:body r))
+          "the switch draws inside the figure, over the drawing"))))

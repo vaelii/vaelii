@@ -168,39 +168,43 @@ A `(T K)` membership is **placed**, not stored in CxUniverse. Each believed `(re
 places its own membership, wherever it is stored and whichever context wrote the
 application, so the placements are a function of the stored declarations. The mint places
 the membership in `(CxTimeFn monad time)`. The monad is the declaring context's. The time
-is the meet of that context's time (`cxTimeOf`) and the value's existence
-([time.md](time.md#the-time-a-thing-occupies)), both read from the declaring context. The
-existence check reads a fact's bounds from the fact's own context, and the membership's
-slice sees the declaring context, so the two read one set of bounds. A bound stated in a
-context the declaring context does not see moves no membership. A read before the value
-exists therefore answers unknown, and a read after it answers true. A read at the
-declaration's monad answers unknown, because the monad covers `Forever` and the value does
-not exist forever; a read in a slice inside the interval answers true. A copy a lift stores
-places nothing of its own. The eternal lift copies a declaration stated in a slice into
-the context the slice slices
+is that context's time (`cxTimeOf`), read from the declaring context; the value's
+existence is not part of the placement. A declaration whose context states no time places
+the membership in the declaring context's monad itself. A read of the membership checks
+the value's existence at the reader
+([time.md](time.md#reading-a-membership-through-the-values-existence)): a read before the
+value exists answers unknown and a read after it answers true. A bound stated in a
+context the declaring context does not see still bounds a reader that sees that context,
+and does not bound a sibling reader that does not. A read at the declaration's monad
+answers true where the value has a visible non-empty bound, because the monad's time
+overlaps every time. A read in a slice inside the value's existence answers true, and a
+read outside it answers unknown. A copy a lift stores places nothing of its own. The
+eternal lift copies a declaration stated in a slice into the context the slice slices
 ([contexts.md](contexts.md#eternal_predicate-a-fact-stated-in-a-time-slice-holds-in-what-it-slices)),
 and the declaration places its membership in the slice alone. A `(genl K T)` edge stays in
 CxUniverse, because a type edge is not bounded by a value's existence.
 
-The meet is decomposed into its **unbroken pieces** and the mint places one membership in
-each. A `TimeIntersectionFn` gives the pairwise meet of its factors' pieces. An
-`intermittent_time` gives its stated `partOf` pieces, and any other time is one piece. Two
-pieces the calendar or the point order shows disjoint have no meet, so an empty placement
-time places no membership and mints no slice. A read in a piece answers true and a read in
-a gap answers unknown, because no placement names the gap.
+The declaring context's time is decomposed into its **unbroken pieces** and the mint
+places one membership in each. A `TimeIntersectionFn` gives the pairwise meet of its
+factors' pieces. An `intermittent_time` gives its stated `partOf` pieces, and any other
+time is one piece. Two pieces the calendar or the point order shows disjoint have no meet,
+so an empty placement time places no membership and mints no slice. A read in a piece
+answers true where the value's existence overlaps it and unknown where the existence
+misses; a read in a gap answers unknown, because no placement names the gap.
 
 `re-place-result-types!` reconciles the stored memberships with the placements the current
 state gives. It stores the new placements before it drops the justifications of the old
 ones, so a store that throws leaves the old memberships. It runs for the constants a write
 or a retraction moves. A declaration moves its function's constants. A context time, or a
 `genlCx` edge from the declaring context or a context above it, moves the constants that
-context declares. A bound, a `birthDate` included, moves its value. A `partOf`, an
-`intermittent_time` or a fact the point order reads a link from (`startOf`, `endOf`, an
-interval relation) moves the constants whose existence or declaring context's time names a
-time it names. It moves those of a time that time is part of, and of a time it starts or
-ends, as well. A link between two points neither of which bounds such a time re-places
-nothing, even where a chain of links through it orders two pieces. A `genlCx` edge or a
-bound a rule concludes re-places nothing when it arrives.
+context declares. A `partOf`, an `intermittent_time` or a fact the point order reads a
+link from (`startOf`, `endOf`, an interval relation) moves the constants whose declaring
+context's time names a time it names. It moves those of a time that time is part of, and
+of a time it starts or ends, as well. A link between two points neither of which bounds
+such a time re-places nothing, even where a chain of links through it orders two pieces.
+A bound (`startDate`, `endDate`, `birthDate`, `timeOf`) moves no membership: it changes
+the read's answer, not the stored row. A bound a rule concludes re-places nothing when it
+arrives.
 
 The map is asserted with chaining off unless a `resultArg` of `F` is
 declared ([defenses.md](defenses.md#the-mints-natformula-fact-does-not-chain)). `assert`
@@ -368,8 +372,13 @@ the `genl` edges visible from the asking context. `(time_point (InstantFn 2026 1
 0))` holds by `(result InstantFn time_point)`, so a backward rule with a `(time_point ?w)`
 antecedent fires for an `InstantFn` term
 (`nat_test/a-goal-reads-the-result-type-of-an-application-that-is-never-minted`). The
-answer is not complete (50): a function that declares no result is open-world. A forward
-rule's type antecedent reads the declaration too, over the applications the KB mentions
+answer is not complete (50): a function that declares no result is open-world. When the
+result type is existence-bounded at the asking context, the prover also requires the
+context's time to overlap the application's visible existence factors
+(`existence/existence-visible?`, [time.md](time.md#reading-a-membership-through-the-values-existence)).
+No visible bound is no restriction, and a type that is eternal or not existence-bounded
+is unaffected. A forward rule's type antecedent reads the declaration and the same
+existence check, over the applications the KB mentions
 ([inference.md](inference.md#a-type-an-applications-function-declares)).
 
 ```clojure
@@ -875,6 +884,15 @@ a fixed function moves between its written and respelled spellings. `(implies (h
 (?p Rex)) (heardOf ?c ?p))` is held beside no declaration and believed beside `(arg holdsIn
 2 sentence)`, whichever arrives first
 (`nat_test/a-formula-declaration-releases-a-held-variable-functor-rule-in-every-order`).
+An `arg`, `argN` or `quotedArg` declaration on `stored` or `monotonic` re-decides the
+rules reading through a `(stored S)` or `(monotonic S)` antecedent. The rule index files
+that antecedent under `S`'s key (`rules/antecedent-key`), and `nat/formula-position-rules`
+reads the term index for either wrapper to find the rule
+(`nat_test/a-formula-declaration-of-stored-releases-a-rule-reading-through-it-in-every-order`).
+A negated antecedent `(not (p …))` files under `[:not p]` (`rules/antecedent-key`).
+`nat/formula-position-rules` reads that bucket beside `p`'s, so a declaration on `p`
+re-decides a rule with a negated antecedent on it
+(`nat_test/a-formula-declaration-releases-a-negated-antecedent-rule-in-every-order`).
 
 A goal is respelled before it is answered (`res/goal-alternatives`). A function with one
 believed correspondence reads its predicate: `prove (grownIn (FruitFn ?t) ?o)` asks

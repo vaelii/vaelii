@@ -71,11 +71,12 @@ that directory as a KB once, which clears and rebuilds it, then mount the fork o
 The fork's own durable half is held to the same sentinel and, under `:recover? :auto`,
 to the coverage check ([storage.md](storage.md)) — both read **through the merged
 mount**. The own half is the fork's delta, not an index of its own records: its
-counters hold base+net and its removal records say which inherited postings the fork
-took out, so its seal compared against the fork's own record count disagrees on every
-healthy fork that has written anything. Read through the mount, the seal and the root
-count are the merged index's and compare against the merged records, so a remount of a
-healthy fork rebuilds nothing. When either check does trip, the repair is the one
+handle-set count deltas hold `merged-count − base-count`, its counter entries hold a delta
+over the base or the whole value when the fork put it whole, and its removal records say
+which inherited postings the fork took out. Its seal compared against the fork's own
+record count therefore disagrees on every healthy fork that has written anything. Read
+through the mount, the seal and the root count are the merged index's and compare against
+the merged records, so a remount of a healthy fork rebuilds nothing. When either check does trip, the repair is the one
 `reindex` makes on any fork (below): clear the merged index, which hides the base, and
 rebuild it from the merged records into the own half.
 
@@ -116,17 +117,28 @@ truth-maintenance graph over another. One pass over the merged records, which is
 
 | shape | rule |
 |-------|------|
-| set | `members(K) = (base(K) ∪ overlay(K)) − removed(K)`; `base(K)` is empty if `K` is tombstoned |
-| scalar | the overlay's value shadows the base's |
-| counter | **copy-on-write** — the first `kv-increment`/`kv-decrement` seeds the overlay from the base value, so afterwards it holds base+net |
-| whole-key delete | a **sticky** tombstone shadows the base for that key; a later `kv-add-to-set` repopulates it from the overlay *only* — "deleted, then re-added fresh" |
+| set | `members(K) = (base(K) ∪ overlay(K)) − removed(K)`; a whole-key delete records every base member it hides in `removed(K)`, so a base member added later under `K` stays visible |
+| scalar | the overlay's value shadows the base's; a deleted scalar is recorded in `::deleted-keys` |
+| counter | a counter the fork has not put whole holds a delta over the base value (`[::counter K]`), so a base write moves the merged value with no write to the fork; `[::counter-deleted K]` marks a deleted counter absent while its sum is zero. A counter put whole (an explicit overlay scalar, incremented and decremented in place) shadows the base |
+| whole-key delete | `[::removed K]` holds the base members the fork took out of `K`; a later `kv-add-to-set` un-records a member it adds back |
 | whole-store clear | one `::cleared` flag, after which every base key reads absent |
+| cleared overlay put or delete | a set put stores the full count as `[::count-delta K]` with no base maps; a delete removes the key, count delta, counter and deleted-key marks with no base maps |
 
 A base set cannot be edited, so removing an inherited member is *recorded* rather than
-applied: `[::removed K]` holds the base members this fork took out of `K`. All the
-bookkeeping — `::cleared`, `::deleted-keys`, `[::removed K]` — lives in the overlay under
-reserved namespaced keys that no index key can collide with, which means it is exactly as
-durable as the fork is and a remount needs no separate recovery step.
+applied: `[::removed K]` holds the base members this fork took out of `K`. `[::count-delta K]`
+holds `merged-count − base-count` for each touched handle-set key (`kv/handle-key?`),
+maintained at each write; `kv-count` adds the base's own `kv-count` to it, so counting a
+touched key costs no walk of its members. A name set or other non-handle set key carries no
+delta and counts by merging its members. `[::hidden m]` and `[::own-base m]` hold the keys
+whose count delta names a base member, so a base record leaving the store raises the delta
+of each key whose removal record or own member hid it; `[::hidden-counter h]` does the same
+for the counter keys unindexing `h` moved. A put on a cleared overlay shadows the base
+wholesale and stores the full count as its delta, with no base maps. All the bookkeeping —
+`::cleared`, `::deleted-keys`, `[::removed K]`, `[::count-delta K]`,
+`[::hidden m]`, `[::own-base m]`, `[::counter K]`, `[::counter-deleted K]`,
+`[::hidden-counter h]` — lives in the overlay under reserved namespaced keys that no index
+key can collide with, so it is exactly as durable as the fork is and a remount needs no
+separate recovery step.
 
 **`kv-count` answers the merged cardinality**, never the overlay's. The count-aware trie
 is a selectivity structure — `plan/order` costs every conjunct off `count-at`, divides by
@@ -185,9 +197,9 @@ deliberately, because that is what the caller asked for.
   the base: `mark-premise` materializes an override before it writes, since the assumption
   strength lives on the record.
 - **A base that changed between mounts.** The boundary holds over the base the handles
-  were minted against, and so do the fork's removals and copy-on-write counters: a key
-  the fork emptied stays deleted, so it would hide what a grown base has since added under
-  it. A durable fork follows a base that grew or changed (below). For that, the fork
+  were minted against, and so do the fork's removal records and count deltas. A durable
+  fork follows a base that grew or changed (below), and a mounted fork follows a live base
+  write (Following the base, below). For that, the fork
   **names by content** each base handle it refers to. The first time a write tombstones,
   overrides or releases a base record, the bookkeeping records the content there. A fork
   sentence or justification referring to one, and a posting the fork's index half adds or
@@ -262,11 +274,10 @@ deliberately, because that is what the caller asked for.
   prefetch, so it is the base's that matters — a fork `recover`s over the merged contents, and
   a base whose fetch is a round trip is exactly what the hint is for.
 
-**Counts need no delta bookkeeping.** A `RecordStore` exposes handle *sets*, not
-counts, and everything counted — `sentex-count`, `count-in-context`, `count-with-functor` —
-is read off the *index*, where the merge is the trie's copy-on-write counters and the
-merged root sets. So a fork's counts are exact by construction rather than by a second,
-parallel accounting that could drift from the records.
+**Counts come from the index.** A `RecordStore` exposes handle *sets*, not counts, and
+everything counted — `sentex-count`, `count-in-context`, `count-with-functor` — is read
+off the *index*, where the merge is the delta counters, the `[::count-delta K]` entries and
+the merged root sets (`vaelii.impl.overlay.kv`).
 
 ## A base that grew between mounts
 
@@ -400,6 +411,91 @@ advance allocates: it can only skip a handle, never reuse one, and recovery take
 `max(the counters blob, 1 + the highest slot id)`, so a skipped number adds no work and
 loses nothing.
 
+## Following the base
+
+A fork mounted over a live base KB follows it. A base write appends handle deltas to
+each mounted fork's queue: `[:sx+ h]` and `[:sx- h]` for a sentex record, `[:jd+ jid]` and
+`[:jd- jid]` for a justification, `[:prem h]` for a premise mark and `[:clear]` for a
+cleared store. The base holds each follower through a weak reference, so a dropped fork
+leaves the registry with no `close!` owed. A base arrival never waits on a fork; a removal
+or replacement waits on each fork's overlay lock to retain the old record. The
+queue holds handles and operation tags, not content and not belief. Every fork keeps the old
+record of each pending base removal or replacement in its index overlay under the reserved
+key `::old-sentex`, keyed by event token, until that event applies. The base writer takes
+that fork's overlay lock to write the entry, so a base removal or replacement waits on the
+fork's overlay lock while an arrival does not. One batch uses the first event's old record
+for a handle and drops only its tokens. The fork uses it for teardown seeds and to unindex
+a cleared overlay; `close!` and remount clear retained entries under the overlay lock.
+
+The fork applies its queue before its next public read or write. It holds the write side
+of its rebase lock (`ostore/excluding-readers`), so its readers wait for the application.
+For each touched handle the fork reconciles its state with the base's current records. It
+adds a premise or a node, adopts a duplicate sentence, and integrates a new record through
+the special-predicate table: a premise through `special/integrate-sentex` and a derived
+record through `special/derived-sentex-added`. The fork's set writes leave a member the
+visible base already holds out of its own overlay, so base-arrival integration copies no
+base posting. A fork whose index half a `reindex` cleared keeps its full merged index
+in the overlay and indexes or unindexes only the handles the base write touched. It drops a justification the base
+deleted, and retracts a premise or sweeps a derived record the base removed. It then
+reconciles the taxonomy for the moved handles, posts the exception re-check triggers,
+chains from the arrivals and settles. `overlay_test` checks each row of the following
+contract. A base arrival is read raw at the base's handle, joins the fork's matches and
+queries, and adds its `genl` edge to the fork's taxonomy. A base retraction leaves the
+fork's reads and matches. A duplicate sentence reads one base handle, and a context count
+counts it once.
+
+- **Duplicates.** A base arrival whose sentence and context the fork already holds at a
+  fork handle `f` adopts the base's handle `h`. The fork's record moves to `h` as an
+  override, and its index postings at `f` are unindexed. Its justifications and sentences
+  naming `f` are rewritten to `h`. `f` stays as a forwarding entry to `h` in the fork's
+  bookkeeping. A caller's held handle `f` and a stored `(sentexHandle f)` resolve to `h`
+  through that entry (`get-sentex`, `get-provenance`, `premise-strength`, `retract!` and
+  the other handle entry points). One sentence has one handle in the fork's reads and in
+  `merge!`. If the base later retracts `h`, the fork's override at `h` keeps the fork's own
+  record.
+- **Emptied keys.** A whole-key delete or removal of a base member records the base
+  members it hides in `[::removed K]` rather than a sticky tombstone, so a base member
+  added later under `K` is visible. A new base record also drops the removal records for
+  the labels its own postings name, so a functor or context a fork emptied is visible
+  again when a base record uses it.
+- **Counts.** A touched handle-set key carries `[::count-delta K] = merged-count − base-count`;
+  `kv-count` adds the base's own count to it, so counting a touched key is flat in the
+  fork's members at `K`. A counter key carries its delta over the base value
+  (`[::counter K]`), or the whole value when the fork put it whole, so a base write moves
+  the merged counter with no write to the fork.
+  When a base record leaves the store, each handle-set key whose removal record or own
+  member hid it raises its count delta, and each counter key unindexing it moved raises
+  its counter delta. `lein perf --only fork-count-cost` checks that a fork assert is flat
+  in the fork's own records over a 2,000-record base; `lein perf --only
+  fork-base-write-forks` checks a base write's cost against the number of mounted forks.
+- **The queue and two threads.** A base write and a fork write on two threads are two
+  writers under the single-writer contract, which is per KB. A read that arrives with a
+  non-empty queue takes the write side of the fork's rebase lock, drains the queue under
+  it, applies the deltas, and then takes the read side. A read nested inside a read the
+  thread already holds skips the application because the lock cannot upgrade from read to
+  write. That read answers the state the outer read saw, and the next outer read applies
+  what a concurrent base write appended. A public write inside a read the thread holds
+  releases the thread's read holds, applies the queue under the write side, and reacquires
+  the read holds before the write. During that interval a queued rebase can take the write
+  side before the read holds return, and the outer read then continues against the rebased
+  state. A reader on another thread waits for the write side to be released and then reads
+  the applied state.
+
+## Merge
+
+`(merge! fork)` moves a fork's own records into its base in one process (Additive on
+`vaelii.core`). The fork must have been taken with `fork` from a live base KB; a fork
+opened from `:base` opts has no base KB value and is refused (`:frozen-base`). The merge
+stores each fork sentex at the handle it holds, indexes it in the base, moves each fork
+justification, applies the fork's premise-strength overrides and released premise marks,
+and retracts the base records and justifications the fork tombstoned. A fork premise the
+base's content contradicts is stored and settled by belief, as `load-text!` does; the
+merge is not refused whole. The base derives again from the merged records. The fork's
+own half is then emptied while its forwarding entries stay, so the fork keeps following
+its base and holds what it did not merge. Another fork mounted over the base receives the
+merge as a sequence of base writes through its queue. The result is
+`{:sentexes n :justifications n :overrides n :retracted n}`.
+
 ## Replacing the base
 
 `(import! fork dir {:rebase? true})` installs the export dump at `dir` as the fork's base and
@@ -477,8 +573,12 @@ they stand when it is realized, as it is beside any write
 reads the fork partway through it; `vec` the seq before the rebase to fix the answer. A
 read does not realize its seq before it returns, because an extent reader's `(take n …)`
 fetches n records ([api.md](api.md)). The lock covers reads of this fork only: another fork
-mounted over the same base store reads the new base from step 3 on, which is the base
-changing under a mounted fork (below). `overlay_test` starts a reader at the end of step 2,
+mounted over the same base store reads the new base from step 3 on and applies its queued
+base deltas before its next read (Following the base, below). A public write entry point
+called inside a read the thread holds releases the thread's read holds and takes the write
+side to apply queued base deltas. It reacquires the read holds before the write; during
+that interval a concurrent rebase can take the write side before the outer read resumes.
+`overlay_test` starts a reader at the end of step 2,
 at the end of step 3 and before a marker's writes are replayed, and asserts it answers as
 the fork did before the rebase or after it.
 
@@ -580,9 +680,10 @@ The replies differ where the seats believe or derive differently, and five cause
    (`scripts/test-backends.sh`). Each `tu/fresh` there opens its fork on a new space and
    drops the one before, since a cleared fork hides its base, so every read in the run
    merges the fork with its base.
-3. **Tombstones are sticky and durable.** A deleted inherited record or key stays deleted
-   across a remount, rebuilt from the bookkeeping.
-4. **Counts stay exact** under the frozen-base + copy-on-write-counter scheme, after adds,
+3. **Tombstones are sticky and durable.** A deleted inherited record stays deleted across
+   a remount, rebuilt from the bookkeeping. A key the fork emptied hides the base members
+   it held there and shows a base member added later.
+4. **Counts stay exact** under the frozen-base + delta-counter scheme, after adds,
    deletes and overrides alike.
 5. **`reindex` and belief are unchanged** — the overlay is transparent to the index, TMS
    and query layers. That is the point.
@@ -593,8 +694,9 @@ This is the *storage substrate* for hypothetical reasoning, not the belief logic
 tracks several environments inside one network, and nothing here does. It is also not a
 distributed system, and not a way around the single writer: a durable base is locked by
 the process that mounts it, and the forks that share it are the ones in that process's
-heap. There is no coherence protocol either — a base that changes under a mounted fork is
-outside the contract, except under the fork that replaced it (`:rebase?`, above). Multi-level stacks (base → fork → fork) are refused rather than
+heap. A mounted fork follows its base's writes (Following the base, above), and `merge!`
+moves its writes into the base; a fork whose base is replaced keeps its writes through
+`:rebase?` (above). Multi-level stacks (base → fork → fork) are refused rather than
 half-supported, on both roads in: an `:overlay` half declared `:overlay` is an error
 naming itself, and `core/fork`'s own `:base-stores` — which names no backend to catch —
 is asked directly (`mount/forked?`), so `(fork (fork base))` throws `:stacked-fork`.

@@ -169,14 +169,14 @@
       (is (not (re-find #"href=\"/term\?q=bird\"" body)))
       (is (re-find #"tree-kids" body) "the placeholder a fetch will replace"))))
 
-(deftest a-framed-region-folds-by-its-number
-  ;; the digit in a frame's top border is the control that hides the frame's contents,
-  ;; and the digit key does the same — so the number has to reach the region it numbers
+(deftest a-region-folds-by-its-caret
+  ;; the disclosure caret beside a region's title is the control that hides the region's
+  ;; contents, so the caret has to reach the region it folds
   (let [body (:body (GET "/"))]
     (is (re-find #"<section class=\"panel\" data-panel=\"1\"" body)
-        "the region carries the number the reader presses")
-    (is (re-find #"<button aria-expanded=\"true\" class=\"panel-n\"[^>]*>1</button>" body)
-        "and the number in its title is that control")))
+        "the region carries the key its folded state is stored under")
+    (is (re-find #"<button aria-expanded=\"true\" class=\"panel-fold\"[^>]*></button>" body)
+        "and the caret in its title is that control")))
 
 (deftest tree-rows-answers-one-node-and-checks-its-relation
   (testing "a node's children come back as bare rows"
@@ -377,9 +377,9 @@
   (tu/with-terms [relP relQ relR relS relT relU]
     (doseq [s [(list 'ternary_predicate relP)
                (list 'binary_predicate relQ) (list 'genl relR relQ)
-               (list 'variable_arity_predicate relS) (list 'unbounded_arity_predicate relS)
+               (list 'unbounded_arity_predicate relS)
                (list 'arityMin relS 2)
-               (list 'variable_arity_predicate relT) (list 'unbounded_arity_predicate relT)
+               (list 'unbounded_arity_predicate relT)
                (list 'arityMin relT 1)
                (list 'unbounded_arity_predicate relU)]]
       (v/assert kb s 'CxUniverse))
@@ -948,7 +948,7 @@
 (defn- group-labels
   "The index-group headings of a term page, in the order the page renders them."
   [body]
-  (mapv second (re-seq #"type=\"button\">\d+</button>([^<]+?) <code>" body)))
+  (mapv second (re-seq #"<button [^>]*class=\"panel-fold\"[^>]*></button>([^<]+?) <code>" body)))
 
 (deftest a-term-page-reads-from-what-the-term-is-to-what-uses-it
   ;; The order is fixed and it is the claim: a reader arrives at `dog` for the sentences
@@ -1017,11 +1017,10 @@
 ;; a page fails.
 
 (defn- svg-of
-  "The one `<svg>` on a page, or nil.  Everything below reads the markup rather than the
-  scene, because the markup is what a reader gets."
+  "The concept graph's `<svg>` on a page, or nil.  Everything below reads the markup
+  rather than the scene, because the markup is what a reader gets."
   [body]
-  (when-let [i (str/index-of body "<svg")]
-    (subs body i (+ 6 (str/index-of body "</svg>" i)))))
+  (re-find #"(?s)<svg[^>]*class=\"kb-graph\".*?</svg>" body))
 
 (defn- drawn-terms
   "The terms the picture actually drew, from the node titles (which carry the whole term,
@@ -1157,7 +1156,7 @@
     (testing "#298: every disjoint neighbour is on the right, whichever argument its sentence was stored in"
       (is (right? "organism"))
       (is (right? "organization"))
-      (is (right? "computational_system")))
+      (is (right? "running_software")))
     (testing "the left flank holds only the argument edges"
       (is (left? "hasSeat"))
       (is (left? "founderOf")))))
@@ -1508,6 +1507,15 @@
     (is (< (count (re-seq #"data-h=" (re-find #"(?s)Argument position 1 .*?</ul>" (:body hid))))
            (stored (:body hid)))
         "which is more than the hidden group lists")
+    (let [grp  #"(?s)Argument position 1 .*?</ul>"
+          note (some->> (re-find grp (:body hid))
+                        (re-find #"(\d+) derived sentex(?:es)? not shown")
+                        second parse-long)]
+      (is (number? note) "the hidden group counts the rows the reading left out")
+      (is (= note (derived-badges (re-find grp shown)))
+          "and the count is the derived rows the shown page drew in that group")
+      (is (not (re-find #"derived sentex(?:es)? not shown" shown))
+          "and the shown reading leaves nothing out to count"))
     (testing "the choice is remembered, with an expiry, and does not clobber the session cookie"
       (let [cs (set-cookies hid)]
         (is (some #(re-find #"^vaelii-derived=hide;" %) cs))
@@ -1921,6 +1929,65 @@
                       ["/term" "q=parentOf"] ["/term" "q=CxWell"]
                       ["/closure" (str "dir=genls&q=" lay_leaf)] ["/closure" "dir=specs&q=animal"]
                       ["/closure" "dir=genls&q=CxWell"]]]
+      (is (= [] (mapcat svg/faults (scenes-of uri qs))) (str uri "?" qs)))))
+
+(tu/deftest-kb the-layered-drawings-run-left-to-right-when-asked
+  (let [td   (GET "/term" "q=animal")
+        lr   (GET "/term" "q=animal&orient=lr")
+        xs   (node-xs (svg-of (:body lr)))
+        ys   (node-ys (svg-of (:body td)))
+        sub? (fn [t] (and (not= "animal" t) (v/genl? kb (symbol t) 'animal)))
+        subx (first (filter sub? (keys xs)))
+        suby (first (filter sub? (keys ys)))]
+    (is (some? subx))
+    (is (some? suby))
+    (is (< (ys "organism") (ys "animal") (ys suby))
+        "top-down puts the supertype above the term and the subtype below it")
+    (is (< (second (xs "organism")) (first (xs "animal")))
+        "left-right puts the supertype left of the term")
+    (is (< (second (xs "animal")) (first (xs subx)))
+        "and the subtype right of it")
+    (testing "the switch is a query parameter and a cookie"
+      (is (re-find #"orient=lr" (:body td)))
+      (is (re-find #"aria-label=\"draw the layered graphs left to right\"" (:body td)))
+      (is (re-find #"orient=td" (:body lr)))
+      (is (re-find #"aria-label=\"draw the layered graphs top-down\"" (:body lr)))
+      (is (re-find #"<a [^>]*class=\"kb-graph-orient\"[^>]*><svg[^>]*class=\"kb-graph-orient-icon\""
+                   (:body td))
+          "the control is a picture, not a word")
+      (is (re-find #"class=\"kb-graph-orient-icon\"[^>]*>.*?M8 10V6" (:body td))
+          "the icon shows the top-down orientation with the arrow pointing up")
+      (is (re-find #"class=\"kb-graph-orient-icon\"[^>]*>.*?M10 8H6" (:body lr))
+          "and the left-right orientation with the arrow pointing left")
+      (is (some #(re-find #"^vaelii-orient=lr;" %) (set-cookies lr)))
+      (is (some #(re-find #"Max-Age=\d+" %) (set-cookies lr)))
+      (is (some #(re-find #"HttpOnly" %) (set-cookies lr)))
+      (is (not-any? #(re-find #"^vaelii-orient=" %) (set-cookies td))
+          "nothing was chosen, so the preference is not re-set"))
+    (testing "the switch draws inside the figure, over the picture"
+      (is (re-find #"<figure class=\"kb-graph-fig\"><a [^>]*class=\"kb-graph-orient\"" (:body td))
+          "the figure's first child is the switch, and the picture follows it"))
+    (testing "a later request carrying the cookie reads left to right with no parameter"
+      (let [again (GET "/term" "q=animal" {"cookie" "vaelii-orient=lr"})]
+        (is (= (node-xs (svg-of (:body again))) xs))
+        (is (not-any? #(re-find #"^vaelii-orient=" %) (set-cookies again)))))
+    (testing "asking for top-down again clears it"
+      (let [back (GET "/term" "q=animal&orient=td" {"cookie" "vaelii-orient=lr"})]
+        (is (= (node-ys (svg-of (:body back))) ys))
+        (is (some #(re-find #"^vaelii-orient=td;" %) (set-cookies back)))))))
+
+(tu/deftest-kb no-left-right-drawing-on-the-named-pages-has-an-overlap-or-a-crossing
+  (tu/with-terms [lay_top lay_mid lay_left lay_right lay_low lay_leaf]
+    (v/assert-many kb [(list 'genl lay_mid lay_top) (list 'genl lay_left lay_mid)
+                       (list 'genl lay_right lay_top) (list 'genl lay_low lay_left)
+                       (list 'genl lay_low lay_right) (list 'genl lay_leaf lay_low)]
+                   'CxUniverse {:chain? false})
+    (doseq [[uri qs] [["/term" "q=thing&orient=lr"] ["/term" "q=animal&orient=lr"]
+                      ["/term" "q=organism&orient=lr"] ["/term" "q=parentOf&orient=lr"]
+                      ["/term" "q=CxWell&orient=lr"]
+                      ["/closure" (str "dir=genls&q=" lay_leaf "&orient=lr")]
+                      ["/closure" "dir=specs&q=animal&orient=lr"]
+                      ["/closure" "dir=genls&q=CxWell&orient=lr"]]]
       (is (= [] (mapcat svg/faults (scenes-of uri qs))) (str uri "?" qs)))))
 
 (tu/deftest-kb every-edge-between-two-drawn-nodes-is-drawn
@@ -2786,6 +2853,28 @@
     (is rule "the stylesheet still styles the graph's box")
     (is (str/includes? rule "overflow: auto") "a wide graph still scrolls inside its box")
     (is (not (str/includes? rule "overscroll-behavior")))))
+
+(deftest a-tall-graph-box-opens-at-the-viewport-height
+  (let [css  (slurp (io/resource web/stylesheet-resource))
+        rule (re-find #"\.kb-graph-box\s*\{[^}]*\}" css)]
+    (is (str/includes? rule "max-height: calc(100vh - 7rem)")
+        "the box opens at the viewport height below the sticky header")
+    (is (not (str/includes? rule "28rem")))))
+
+(deftest the-term-heading-sits-under-the-header-without-a-second-gap
+  (let [css (slurp (io/resource web/stylesheet-resource))]
+    (is (re-find #"\.term-head h2\s*\{[^}]*margin-top: 0" css))))
+
+(deftest a-graph-node-shows-the-pointer-and-the-box-the-pan-hand
+  (let [css (slurp (io/resource web/stylesheet-resource))
+        box (re-find #"\.kb-graph-box\s*\{[^}]*\}" css)
+        node (re-find #"(?m)^\.g-draggable\s*\{[^}]*\}" css)]
+    (is (str/includes? box "cursor: grab")
+        "the box shows the pan hand over the background")
+    (is (str/includes? node "cursor: pointer")
+        "a node shows the link pointer because a click opens its term")
+    (is (re-find #"\.g-draggable\.g-dragging\s*\{[^}]*cursor: grabbing" css))
+    (is (re-find #"\.kb-graph-box\.g-panning \.g-draggable\s*\{[^}]*cursor: grabbing" css))))
 
 (deftest unknown-ids-render-not-found
   (is (re-find #"No sentex" (:body (GET "/sentex/999999"))))
@@ -3772,6 +3861,23 @@
     (is (re-find #"<title>\(parentOf Tom Bob\) in CxNaturalWorld · premise" svg)
         "the whole sentence, where it holds and what the tree says of it")))
 
+(tu/deftest-kb a-proof-drawing-runs-left-to-right-when-asked
+  (let [h      (v/handle-of kb '(grandparentOf Tom Ann) 'CxNaturalWorld)
+        [scene] (scenes-of (str "/why/" h) "orient=lr")
+        at     (into {} (map (juxt :term identity)) (:nodes scene))
+        steps  (filter #(vector? (:term %)) (:nodes scene))
+        ants   (filter #(and (integer? (:term %)) (not= h (:term %))) (:nodes scene))]
+    (is (some? scene))
+    (is (= [] (svg/faults scene)))
+    (is (< (:x (at h)) (apply min (map :x steps)))
+        "the conclusion is left of the justifications that conclude it")
+    (is (< (apply max (map :x steps)) (apply min (map :x ants)))
+        "and the premises are right of them")
+    (let [lr (:body (GET (str "/why/" h) "orient=lr"))]
+      (is (re-find #"orient=td" lr))
+      (is (re-find #"<figure class=\"kb-graph-fig\"><a [^>]*class=\"kb-graph-orient\"" lr)
+          "the switch draws inside the figure, over the proof"))))
+
 (deftest the-proof-drawing-is-the-same-bytes-whatever-the-assertion-order
   (let [rules '[[[(parentOf ?x ?y) (parentOf ?y ?z)] (grandparentOf ?x ?z)]
                 [[(grandparentOf ?x ?z) (parentOf ?z ?w)] (greatGrandparentOf ?x ?w)]]
@@ -3863,7 +3969,8 @@
   (testing "from the menubar, the home page, and a term page"
     (is (re-find #"href=\"/assert\"" (:body (GET "/"))))
     (is (re-find #"Assert a sentex" (:body (GET "/"))))
-    (is (re-find #"/assert\?q=" (:body (GET "/term" "q=dog")))))
+    (is (re-find #"/assert\?q=" (:body (GET "/term" "q=dog"))))
+    (is (re-find #">Assert</a>" (:body (GET "/term" "q=dog")))))
   (testing "the form itself takes a sentence, a context, and the known-true switch"
     (let [body (:body (GET "/assert"))]
       (is (re-find #"<textarea" body))
@@ -4605,6 +4712,8 @@
       (doseq [op ["rename" "copy" "remove"]]
         (is (str/includes? page (str "/term-op?op=" op "&amp;q=" X))))
       (is (re-find #">Rename</button>" page) "the button names the operation, no ellipsis")
+      (is (re-find #"<a class=\"button\" href=\"/assert\?q=[^\"]+\">Assert</a>" page)
+          "the Assert button sits in the term bar")
       (is (not (re-find #"or merge" page)))
       (let [panel (:body (GET "/term-op" (str "op=remove&q=" X)))]
         (is (re-find #"1 asserted sentex " panel))

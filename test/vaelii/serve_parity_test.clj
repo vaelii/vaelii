@@ -339,6 +339,10 @@
         (is (= #{} (set (ok-result handler :functional-at-instant-violations
                                    [(tu/tmp-pred "at") CxRule]))))
         (is (= {} (ok-result handler :all-functional-at-instant-violations [CxRule]))))
+      (testing "the membership-fluent audit, the same pair over fluent types"
+        (is (= #{} (set (ok-result handler :membership-fluent-violations
+                                   [(tu/tmp-pred "member") CxRule]))))
+        (is (= {} (ok-result handler :all-membership-fluent-violations [CxRule]))))
       (testing "the question the solver was last asked: nil before a tie, a map after"
         (is (nil? (ok-result handler :last-program [])))
         (let [quaker (tu/tmp-pred) pacifist (tu/tmp-pred) republican (tu/tmp-pred)

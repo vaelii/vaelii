@@ -12,6 +12,7 @@
   abduce-discard! "[[conn result]]",
   add-provenance "[[conn handle m]]",
   all-functional-at-instant-violations "[[conn context]]",
+  all-membership-fluent-violations "[[conn context]]",
   all-specified-violations "[[conn context]]",
   answer-sets "[[conn context] [conn context opts]]",
   argue "[[conn asent context] [conn asent context opts]]",
@@ -102,6 +103,7 @@
   max-common-specs "[[conn types] [conn types context]]",
   max-context-children "[[conn c]]",
   max-specs "[[conn t] [conn t context]]",
+  membership-fluent-violations "[[conn f context]]",
   metatype-members "[[conn m]]",
   min-common-genls "[[conn types] [conn types context]]",
   min-context-parents "[[conn c]]",
@@ -188,6 +190,7 @@
   add-reasoner "[[kb & names]]",
   agent-of-context "[[ctx]]",
   all-functional-at-instant-violations "[[kb context]]",
+  all-membership-fluent-violations "[[kb context]]",
   all-specified-violations "[[kb context]]",
   answer-sets "[[kb context] [kb context opts]]",
   arg-types-owed "[[kb]]",
@@ -333,6 +336,8 @@
   max-common-specs "[[kb types] [kb types context]]",
   max-context-children "[[kb c]]",
   max-specs "[[kb t] [kb t context]]",
+  membership-fluent-violations "[[kb f context]]",
+  merge! "[[kb]]",
   merge-term! "[[kb from into] [kb from into opts]]",
   merge-terms! "[[kb merges] [kb merges opts]]",
   metatype-members "[[kb m]]",
@@ -340,6 +345,7 @@
   min-context-parents "[[kb c]]",
   min-genls "[[kb t] [kb t context]]",
   mint-rule-kind "[[s]]",
+  negate "[[sentence]]",
   negative? "[[sentex]]",
   open-kb "[[] [opts]]",
   owed-releases "[[kb]]",
@@ -374,11 +380,14 @@
   record-arg-types! "[[kb] [kb opts]]",
   recover "[[kb]]",
   register-modal-predicate "[[kb pred] [kb pred context]]",
+  registered-provers "[[kb]]",
   reified-term? "[[term]]",
   reindex "[[kb]]",
   relation-arity "[[kb term]]",
   relation? "[[kb term] [kb term context]]",
   release-withheld! "[[kb]]",
+  remaining-ms "[[]]",
+  remove-prover "[[kb prover]]",
   remove-term! "[[kb term] [kb term opts]]",
   remove-terms! "[[kb terms] [kb terms opts]]",
   remove-unsupported! "[[kb opts]]",
@@ -458,6 +467,7 @@
    :abduce-discard
    :add-provenance
    :all-functional-at-instant-violations
+   :all-membership-fluent-violations
    :all-specified-violations
    :answer-sets
    :argue
@@ -536,6 +546,7 @@
    :max-common-specs
    :max-context-children
    :max-specs
+   :membership-fluent-violations
    :metatype-members
    :min-common-genls
    :min-context-parents
@@ -606,6 +617,7 @@
    :abduce-discard
    :add-provenance
    :all-functional-at-instant-violations
+   :all-membership-fluent-violations
    :all-specified-violations
    :answer-sets
    :argue
@@ -684,6 +696,7 @@
    :max-common-specs
    :max-context-children
    :max-specs
+   :membership-fluent-violations
    :metatype-members
    :min-common-genls
    :min-context-parents

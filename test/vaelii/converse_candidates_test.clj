@@ -3,8 +3,8 @@
 (ns vaelii.converse-candidates-test
   "The converse half of the candidate index (`:converse`) as a rebuild finds it.
 
-  A live store reads a tuple's converses off the index, one trie read per converse
-  functor (`tuple/stored-converses`), and `rebuild-candidates!` offers the stored facts
+  A live store reads a tuple's converses off the index (`tuple/stored-converse-claims`),
+  and `rebuild-candidates!` offers the stored facts
   of the predicates under a converse mark the same way.  The rebuilt index equals the one
   live stores built."
   (:require [clojure.test :refer [deftest is]]
@@ -82,8 +82,8 @@
       (v/assert kb (list r b a) 'CxUniverse)
       (let [before (converse-half kb)
             reads  (atom 0)
-            real   (deref #'tuple/converse-handles)]
-        (with-redefs [tuple/converse-handles (fn [& xs] (swap! reads inc) (apply real xs))]
+            real   (deref #'tuple/stored-converse-claims)]
+        (with-redefs [tuple/stored-converse-claims (fn [& xs] (swap! reads inc) (apply real xs))]
           (decide/rebuild-candidates! kb))
         (is (= 4 @reads) "one read for each tuple of the marked predicate and the one below it")
         (is (= before (converse-half kb)) "and the index is the one live stores built")

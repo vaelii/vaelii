@@ -344,7 +344,8 @@
     ;; than on the page that started it — the reader who wants it navigated away
     [:a {:href "/jobs" :title "long work: what is running, and how to stop it"}
      "Jobs" (jobs-badge)]
-    (extension-menu)]
+    (when-some [ext (seq (extension-menu))]
+      [:div.menubar-ext ext])]
    [:input.search {:type "search" :name "q" :placeholder "regex search"
                    :autocomplete "off" :aria-label "find terms by regex"
                    :hx-get "/find" :hx-target "#main" :hx-select "#main"
@@ -505,6 +506,49 @@
                                   "; HttpOnly; SameSite=Lax"))
     resp))
 
+(def ^:private orient-cookie
+  "The cookie carrying the layered drawings' orientation preference: `lr` or `td`."
+  "vaelii-orient")
+
+(def ^:private orient-cookie-re
+  "`orient-cookie`'s value off the raw `Cookie` header."
+  (re-pattern (str "(?:^|;\\s*)" orient-cookie "=([^;]*)")))
+
+(defn- asked-orient
+  "`:lr` or `:td` — what this request said about the layered drawings' orientation, or
+  nil.  Read off `:params`, so it arrives the same way from a link's query string."
+  [req]
+  (when-let [a (#{"lr" "td"} (some-> (get-in req [:params "orient"]) str/trim str/lower-case))]
+    (keyword a)))
+
+(defn- orient-pref
+  "The orientation this request draws the layered drawings in: the request's own answer
+  first, then the cookie, then top-down (`:td`)."
+  [req]
+  (or (asked-orient req)
+      (when-let [a (#{"lr" "td"} (second (re-find orient-cookie-re
+                                                  (str (get-in req [:headers "cookie"])))))]
+        (keyword a))
+      :td))
+
+(defn- remember-orient
+  "`resp` carrying this request's orientation choice forward in a cookie, when it made
+  one.  Persistent, `HttpOnly` and `SameSite=Lax`, as the hide-derived cookie is."
+  [resp req]
+  (if-let [a (asked-orient req)]
+    (sandbox/add-cookie resp (str orient-cookie "=" (name a)
+                                  "; Path=/; Max-Age=" derived-cookie-max-age
+                                  "; HttpOnly; SameSite=Lax"))
+    resp))
+
+(defn- wrap-orient
+  "Ring middleware that sets the orientation cookie on any response to a request that
+  named an orientation.  Every route that draws a layered drawing reads `:orient` from
+  the render env; this remembers the choice across them."
+  [h]
+  (fn [req]
+    (remember-orient (h req) req)))
+
 (defn- fragment-request?
   "Is htmx asking for the `#main` fragment rather than a whole document?  `HX-Request`
   marks every htmx-issued request, so the answer can skip the chrome the client would
@@ -536,6 +580,7 @@
    ;; rides the render env rather than a parameter because a group's continuation
    ;; (`/term/rows`) has to page the same sequence the page it continues did.
    :hide-derived? (hide-derived? req)
+   :orient (orient-pref req)
    ;; which scratch context this session writes to by default.  Naming it adds no work
    ;; — `sandbox/context-of` reads a cookie — and the context itself is not created
    ;; until something is actually written to it.  Whether it *has* been is a KB read, so
@@ -1396,14 +1441,16 @@
 
 (defn- term-actions
   "The term bar: the operations on the term as a whole, beside its heading.  Each opens
-  its confirmation in the editor panel and writes nothing until that panel's button."
+  its confirmation in the editor panel and writes nothing until that panel's button.
+  Assert is an ordinary link to the assert form, seeded with the term."
   [term]
   [:div.sx-actions.term-actions
    (for [[op {:keys [verb]}] term-ops]
      [(if (= "remove" op) :button.danger :button)
       {:type "button" :hx-get (str "/term-op?op=" op "&q=" (url-enc (pr-str term)))
        :hx-target "#editor" :hx-select "unset" :hx-swap "innerHTML"}
-      verb])])
+      verb])
+   [:a.button {:href (str "/assert?q=" (url-enc (pr-str term)))} "Assert"]])
 
 (defn- sentex-line
   "The content of an `.sx-item`: the badge of `s`, then its sentence in its context, dimmed
@@ -1469,23 +1516,21 @@
    [:ul.ed-complete {:role "listbox" :aria-label "term completions" :hidden "hidden"}]])
 
 (defn- fold-button
-  "A region's index, and the control that folds the region away — shown in the top
-  border the way a terminal monitor numbers a box for its hotkey, and answering both the
-  click on the number and the digit `n` pressed anywhere off a text field.  The region it
-  folds is the nearest `[data-panel]` ancestor, so one script serves every framed region
-  without knowing which page drew it."
-  [n]
-  [:button.panel-n {:type "button" :aria-expanded "true"
-                    :title (str "fold this region away — or press " n)} n])
+  "The control that folds a region away: a disclosure caret beside the region's title,
+  pointing down while the region is open and right while the region is folded.  The
+  region it folds is the nearest `[data-panel]` ancestor, so one script serves every
+  region without knowing which page drew it."
+  []
+  [:button.panel-fold {:type "button" :aria-expanded "true"
+                       :title "fold this region away"}])
 
 (defn- panel
-  "One framed region: a square box whose title sits in its top border, carrying the
-  index the page counts it by.  `n` is that index, shown before the title and doubling as
-  the fold control; `title` is the rest of the heading, and everything after it is the
-  region's content."
+  "One region: a title row over a rule, then the region's content.  `n` is the key the
+  reader's folded state is stored under, and the caret that folds the region; `title` is
+  the rest of the heading, and everything after it is the region's content."
   [n title & body]
   [:section.panel (when n {:data-panel n})
-   [:h2.panel-title (when n (fold-button n)) title]
+   [:h2.panel-title (when n (fold-button)) title]
    body])
 
 (defn- visit-mark
@@ -1905,7 +1950,9 @@
   into `ordered` the continuation resumes at (nil when exhausted).  With derived rows
   shown, a page is `group-cap` consecutive records.  With them hidden, the page is the
   premises among at most `derived-scan` consecutive records and `:next-offset` is just
-  past the last record **looked at**, so an offset means the same under either setting."
+  past the last record **looked at**, so an offset means the same under either setting.
+  A hidden page adds `:skipped`, the derived records the scan looked at and dropped.
+  `:truncated?` says the scan stopped before the group's end."
   [ordered offset hide?]
   (if-not hide?
     (let [rows (into [] (take (inc group-cap)) (drop offset ordered))]
@@ -1915,7 +1962,10 @@
            seen 0
            kept []]
       (if (or (nil? ss) (= group-cap (count kept)) (= seen derived-scan))
-        {:rows kept :next-offset (when (some? ss) (+ offset seen))}
+        {:rows        kept
+         :skipped     (- seen (count kept))
+         :truncated?  (some? ss)
+         :next-offset (when (some? ss) (+ offset seen))}
         (recur (next ss) (inc seen)
                (cond-> kept (some? (:strength (first ss))) (conj (first ss))))))))
 
@@ -1964,14 +2014,26 @@
         (into [] (comp (take term-edit-cap) (map :id))
               (group-order (group-sentexes g) n))))))
 
+(defn- derived-hidden-note
+  "The note under a group's heading counting what the hide-derived reading left out.  It
+  is nil when the page shows every row.  The count carries `at least` when the scan
+  stopped at `derived-scan` or `group-cap`, and the group holds more records."
+  [page]
+  (when-let [n (:skipped page)]
+    (when (pos? n)
+      [:p.muted (when (:truncated? page) "at least ") n " derived sentex"
+       (when (> n 1) "es") " not shown"])))
+
 (defn- index-group
-  "Render one index group as a framed region: its number, its name, the index key it
-  reads and its stored count in the top border, then its sentexes a page at a time.
-  `page` is the group's first page, built once by the caller so the page's single belief
-  read covers exactly the rows it is about to render."
+  "Render one index group as a region: its title row, the note counting what the
+  hide-derived reading left out, then its sentexes a page at a time.  The title row holds
+  the group's number, its name, the index key it reads and its stored count.  `page` is
+  the group's first page, built once by the caller so the page's single belief read covers
+  exactly the rows it is about to render."
   [env term [g {:keys [label idx count]} page]]
   [:div.idxgrp {:data-panel (inc g)}
-   [:h4 (fold-button (inc g)) label " " [:code idx] " " [:span.muted "· " count " stored"]]
+   [:h4 (fold-button) label " " [:code idx] " " [:span.muted "· " count " stored"]]
+   (derived-hidden-note page)
    (sx-list label (group-rows env term g page count))])
 
 ;; ---- what a batch would do (`v/preview`) --------------------------------
@@ -2878,6 +2940,8 @@
 ;; layout, in the flat user space `vaelii.browser.svg` crops to what is drawn
 (def ^:private graph-level 76)
 (def ^:private graph-row-gap 20)
+(def ^:private graph-width 520)
+(def ^:private graph-line-gap 14)
 ;; the clear space between two group frames of one row, wider than the gap between two
 ;; boxes so a frame's edge is not read as the next box's
 (def ^:private graph-group-gap 32)
@@ -3348,13 +3412,14 @@
                 layer nodes)))))
 
 (defn- taxonomy-scene
-  "The top-down graph: the term in the middle, its supertypes in rows above and its
-  subtypes in rows below, relations flanking.  Vertical position **is** the subsumption
-  relation: each node sits on the row of its longest path from the term over the edges
-  drawn (`longest-path-layers`), and every vertical arrow points at the more general term.
-  `svg/layered` places the rows, with the centre's row as tall as the flank beside it
-  (`svg/flank`), and frames the direct subtypes each cover names (`spec-groups`)."
-  [{:keys [kb ctx] :as env} term plan neighbours]
+  "The layered taxonomy graph: the term in the middle, its supertypes on one side and its
+  subtypes on the other, relations flanking.  Position along the layer axis **is** the
+  subsumption relation: each node sits on the layer of its longest path from the term
+  over the edges drawn (`longest-path-layers`), and every arrow points at the more
+  general term.  `svg/layered` places the layers top-down or, with `:orient :lr`, left to
+  right; `svg/flank` places the relations beside them, and `spec-groups` frames the direct
+  subtypes each cover names."
+  [{:keys [kb ctx orient] :as env} term plan neighbours]
   (let [;; the cover read is one facade read, spent from the descending side's budget
         grouped? (and (:down? plan) (= 'genl (:rel plan)))
         covers   (when grouped? (visible-covers env term))
@@ -3378,25 +3443,44 @@
         node     (fn [t] (graph-node env t (cond-> {:layer (layer t) :order (print-key t)}
                                              (= t term) (assoc :class (str (term-class env t) " g-centre"))
                                              (group-of t) (assoc :group (group-of t)))))
-        laid     (svg/layered (map node (keys layer))
-                              (for [[a b] (concat (:edges up) (:edges down))]
-                                {:from a :to b :kind (str "g-" (:rel plan)) :tone :sub})
-                              {:level graph-level :gap graph-row-gap :group-gap graph-group-gap
-                               :bands {0 (svg/flank-height items graph-flank-gap)}
-                               :groups (into {} (map-indexed (fn [i g] [i {:rank i :lines (:lines g)}]))
-                                             (:groups groups))})
-        centre   (first (filter #(= term (:term %)) (:nodes laid)))
-        flank    (svg/flank centre items {:gap graph-flank-gap :reach graph-flank-reach
-                                          :lane-pad graph-lane-pad})]
-    {:nodes  (concat (:nodes laid) (map :node flank))
-     :edges  (concat (:edges laid) (map #(flank-edge term %) flank))
-     :frames (:frames laid)
-     :up up :down down
-     :group-notes (concat (:notes groups)
-                          (for [{t :term preds :preds} also]
-                            (str (term-text env t) ", drawn in the rows, is also related by "
-                                 (str/join ", " preds))))
-     :flank {:shown (+ (count flank) (count also))}}))
+        flank-opts {:gap graph-flank-gap :reach graph-flank-reach
+                    :lane-pad graph-lane-pad :orient orient}
+        group-map  (into {} (map-indexed (fn [i g] [i {:rank i :lines (:lines g)}]))
+                         (:groups groups))
+        build      (fn [band0]
+                     (let [laid   (svg/layered (map node (keys layer))
+                                               (for [[a b] (concat (:edges up) (:edges down))]
+                                                 {:from a :to b :kind (str "g-" (:rel plan)) :tone :sub})
+                                               {:level graph-level :gap graph-row-gap
+                                                :group-gap graph-group-gap
+                                                :width graph-width :line-gap graph-line-gap
+                                                :orient orient
+                                                :bands {0 band0}
+                                                :groups group-map})
+                           centre (first (filter #(= term (:term %)) (:nodes laid)))
+                           flank  (svg/flank centre items flank-opts)]
+                       {:nodes  (concat (:nodes laid) (map :node flank))
+                        :edges  (concat (:edges laid) (map #(flank-edge term %) flank))
+                        :frames (:frames laid)
+                        :flank  flank}))
+        full     (if (= :lr orient)
+                   (svg/flank-width
+                    (svg/flank (assoc (graph-node env term) :x 0 :y 0) items flank-opts) 0)
+                   (svg/flank-height items graph-flank-gap))
+        tight    (if (= :lr orient)
+                   full
+                   (max 0 (- full (* 2 (- graph-level svg/node-h)))))
+        scene    (if (= tight full)
+                   (build full)
+                   (let [t (build tight)]
+                     (if (empty? (svg/faults t)) t (build full))))]
+    (assoc scene
+           :up up :down down
+           :group-notes (concat (:notes groups)
+                                (for [{t :term preds :preds} also]
+                                  (str (term-text env t) ", drawn in the rows, is also related by "
+                                       (str/join ", " preds))))
+           :flank {:shown (+ (count (:flank scene)) (count also))})))
 
 (defn- ego-scene
   "The radial graph, for a term with no subsumption structure at all: the term at the
@@ -3504,8 +3588,9 @@
   "The picture, its caption and its legend — or **nil** when there is nothing worth
   drawing.  No empty frame and no \"no graph available\" box: a term nothing mentions gets
   the page it gets today.  The `aria-label` is the scene's, else the concept graph's for
-  `text`."
-  [text scene notes legend]
+  `text`.  `control` is the orientation control, drawn over the picture's own corner; a
+  drawing with no layers passes none."
+  [text scene notes legend & [control]]
   (when-let [svg (svg/scene (update scene :aria-label
                                     #(or % (str "concept graph for " text
                                                 "; the same terms are listed below as text"))))]
@@ -3515,11 +3600,45 @@
       ;; than inside it — a caption that scrolls out of the viewport with the thing it describes
       ;; is a caption a reader does not have
       [:figure.kb-graph-fig
+       control
        [:div.kb-graph-box svg]
        [:figcaption.muted legend (when notes (list " · " (str/join " · " notes)))]])))
 
+(defn- orient-glyph
+  "A picture of the orientation the drawing is in: two boxes side by side with an arrow
+  pointing left for left-right, or stacked with an arrow pointing up for top-down.  The
+  arrow points the way the drawing's subsumption arrows do, at the more general box."
+  [lr?]
+  [:svg.kb-graph-orient-icon {:viewBox "0 0 16 16" :width 16 :height 16
+                              :aria-hidden "true" :focusable "false"}
+   (if lr?
+     (list [:rect {:x 1 :y 4 :width 4 :height 8 :rx 1}]
+           [:path {:d "M10 8H6M7.75 6.25 6 8l1.75 1.75"}]
+           [:rect {:x 11 :y 4 :width 4 :height 8 :rx 1}])
+     (list [:rect {:x 4 :y 1 :width 8 :height 4 :rx 1}]
+           [:path {:d "M8 10V6M6.25 7.75 8 6l1.75 1.75"}]
+           [:rect {:x 4 :y 11 :width 8 :height 4 :rx 1}]))])
+
+(defn- orient-switch
+  "The control that flips the layered drawings between top-down and left-right.  An
+  ordinary link carrying the page's own query and the other orientation, so the choice
+  is one query parameter and a cookie (`remember-orient`), and the page re-renders.  The
+  control draws inside the figure, over the picture's top-left corner, bordered the way
+  the zoom control is; its picture shows the orientation the drawing is in, and its
+  `title` and `aria-label` name the orientation the link switches to."
+  [{:keys [orient]} base]
+  (let [lr? (= :lr orient)
+        to-lr? (not lr?)
+        label (if to-lr?
+                "draw the layered graphs left to right"
+                "draw the layered graphs top-down")
+        sep (if (str/includes? base "?") "&" "?")]
+    [:a.kb-graph-orient {:href (str base sep "orient=" (if lr? "td" "lr"))
+                         :title label :aria-label label}
+     (orient-glyph lr?)]))
+
 (defn- term-graph
-  "The concept graph at the top of a term page: the top-down taxonomy graph when the term
+  "The concept graph at the top of a term page: the layered taxonomy graph when the term
   has subsumption structure, the radial ego graph when it has relations and no subsumption,
   and **nothing at all** when it has neither.
 
@@ -3550,7 +3669,8 @@
                                (when (seq (:frames scene))
                                  (str " · a frame holds the subtypes one partition, covering"
                                       " or separating declaration names"))
-                               (if (:ctx env) " · believed edges only" " · supported edges, a defeated one included")))))
+                               (if (:ctx env) " · believed edges only" " · supported edges, a defeated one included")))
+                        (orient-switch env (str "/term?q=" (url-enc (pr-str term)) (ctx-query env)))))
         (when (seq near)
           (let [scene (ego-scene env term near)
                 note  (elision-note "related terms" (assoc reach :shown (:inner scene)))]
@@ -3620,9 +3740,10 @@
        :next  (into {} (map (fn [[t ns]] [t (into #{} (filter seen) ns)])) nxt)})))
 
 (defn- closure-scene
-  "The layered picture: `term` on row 0, at the bottom for `genls` and the top for
-  `specs`, laid out by `svg/layered` with rows wrapped past `closure-row-cap`, and every
-  arrow pointing at the more general term, of edge class `kind`."
+  "The layered picture: `term` on its first row, at the bottom for `genls` and the top for
+  `specs`.  `svg/layered` places the rows and wraps past `closure-row-cap`.  Every arrow
+  points at the more general term, of edge class `kind`.  `:orient :lr` lays the rows
+  left to right."
   [env term dir kind {:keys [next] :as walk}]
   (let [layer (longest-path-layers term walk)
         env   (with-lengths env (keys layer))
@@ -3637,7 +3758,8 @@
                            :let [[lo hi] (if (= "genls" dir) [a b] [b a])]]
                        {:from lo :to hi :kind kind :tone :sub})
                      {:level graph-level :gap graph-row-gap
-                      :cap closure-row-cap :line-gap closure-line-gap})]
+                      :cap closure-row-cap :line-gap closure-line-gap
+                      :orient (:orient env)})]
     {:nodes nodes :edges edges
      :rows  (vals (into (sorted-map) (group-by layer (keys layer))))}))
 
@@ -3676,7 +3798,9 @@
             (when (pos? shown)
               (graph-figure text (select-keys scene [:nodes :edges]) (read-at-note env)
                             (str "arrows point at the more general " (if cx? "context" "type")
-                                 " · the reduced order: no arrow two others imply")))
+                                 " · the reduced order: no arrow two others imply")
+                            (orient-switch env (str "/closure?dir=" dir "&q=" (url-enc (pr-str term))
+                                                    (ctx-query env)))))
             [:div.sx-actions
              [:a.button {:href (str "/term?q=" (url-enc (pr-str term)) (ctx-query env))} "Back to " text]
              (let [other (if (= "genls" dir) "specs" "genls")]
@@ -3895,8 +4019,6 @@
                [:div.term-body
                 (definitional-block env term about)
                 (when-not graph (closure-actions env term gls sps))
-                [:p [:a.action {:href (str "/assert?q=" (url-enc (pr-str term)))} "Assert a sentex"]
-                 [:span.muted " — the form opens with this term already in it."]]
                 [:h3 "Sentexes by index "
                  [:span.muted "(arguments, rules, nestings, extents)"] " "
                  (derived-switch env term)]
@@ -5207,7 +5329,7 @@
                                    (map (fn [a] {:from a :to k :kind "g-proof"}) (get-in walk [:next k])))]
                        e)
                      {:level graph-level :gap graph-row-gap :width proof-row-width
-                      :line-gap closure-line-gap})]
+                      :line-gap closure-line-gap :orient (:orient env)})]
     (svg/clear-labels
      {:nodes  placed
       :edges  edges
@@ -5220,8 +5342,9 @@
 (defn- proof-figure
   "The proof drawn above the why page's tree (`proof-scene`), its legend naming what the
   drawing holds and its caption saying what it left out.  Wrapped as `term-graph` is: a
-  throw costs the figure and not the page."
-  [env w]
+  throw costs the figure and not the page.  `control` is the orientation control the figure
+  draws over the picture."
+  [env w control]
   (try
     (let [{:keys [nodes edges shown total] :as scene} (proof-scene env w)
           has?  (fn [c] (some #(str/includes? (:class %) c) nodes))]
@@ -5241,7 +5364,8 @@
                           (when (has? "g-stated") "a stated sentence is violet")
                           (when (has? "g-derived") "a derived sentence is green")
                           (when (or (has? "g-out") (has? "g-blocked"))
-                            "a dashed box is not believed, or does not support its conclusion")]))))
+                            "a dashed box is not believed, or does not support its conclusion")]))
+       control))
     (catch Throwable t
       (trove/log! {:level :warn :id ::proof-failed :data {:root (:root w) :error (ex-message t)}})
       nil)))
@@ -5252,7 +5376,8 @@
   [{:keys [kb] :as env} h]
   (if-let [s (v/sentex kb h)]
     (let [w    (with-out-support env (v/why kb h))
-          root (get (:nodes w) (:root w))]
+          root (get (:nodes w) (:root w))
+          fig  (proof-figure env w (orient-switch env (str "/why/" h)))]
       (render env (str "why #" h)
               [:h2 "Why " [:span.muted "#" h]]
               [:p.sx-item (sentex-line env s)]
@@ -5268,7 +5393,7 @@
                       "the rest are shown " [:span.tag.tag-out "blocked"] "."])))
                 [:p.muted "This sentex is not believed, so there is no proof to show — "
                  [:a {:href (str "/sentex/" h)} "the sentex page"] " reports why not."])
-              (proof-figure env w)
+              fig
               (why-tree env w)))
     (render env "not found" [:p "No sentex #" h])))
 
@@ -5306,8 +5431,7 @@
                 [(v/find-sentexes kb q)]
                 [(v/sentexes-matching kb q 'CxEverything)
                  (try (vec (take (inc vantage-scan)
-                                 (v/sentexes-matching kb (if (= 'not (first q)) (second q) (list 'not q))
-                                                      'CxEverything)))
+                                 (v/sentexes-matching kb (v/negate q) 'CxEverything)))
                       (catch clojure.lang.ExceptionInfo _ []))])
         taken (mapv #(into [] (take (inc vantage-scan)) %) reads)]
     {:matches (into [] (comp (mapcat #(take vantage-scan %)) (distinct)) taken)
@@ -5456,14 +5580,15 @@
     (assoc (svg/clear-labels
             (svg/layered (map card cards) edges
                          {:level graph-level :gap graph-row-gap :width vantage-width
-                          :line-gap closure-line-gap}))
+                          :line-gap closure-line-gap :orient (:orient env)}))
            :aria-label (str "vantage of " (sentence-text env q) " at " (term-text env ctx)
                             "; the same sentences are listed below as text"))))
 
 (defn- vantage-figure
   "The vantage drawing (`vantage-scene`), its legend, and a caption saying what it left out.
-  Wrapped as `term-graph` is: a throw costs the figure and not the page."
-  [env ctx q {:keys [up down more? outside] :as model}]
+  Wrapped as `term-graph` is: a throw costs the figure and not the page.  `control` is the
+  orientation control the figure draws over the picture."
+  [env ctx q {:keys [up down more? outside] :as model} control]
   (try
     (let [scene (vantage-scene env ctx q model)
           [shown stored seen] up
@@ -5485,7 +5610,8 @@
             " · a stated sentence is violet and a derived one green where the context believes it,"
             " and a dashed row is one it does not"
             (when (some #(some (fn [r] (= "g-rule" (:class r))) (:rows %)) (:cards model))
-              " · a rule is an ink box on the code background"))))
+              " · a rule is an ink box on the code background"))
+       control))
     (catch Throwable t
       (trove/log! {:level :warn :id ::vantage-failed :data {:ctx ctx :q q :error (ex-message t)}})
       nil)))
@@ -5513,17 +5639,20 @@
     (render env (if model (str "vantage of " (pr-str q) " at " ctx) "vantage")
             head
             (when model
-              (list
-               (vantage-figure env ctx q model)
-               [:div.vantage-rows
-                (for [{:keys [context rows] n :count} (:cards model)]
-                  [:div [:h4 (term-link env context)]
-                   (if (seq rows)
-                     [:ul (for [{:keys [form note]} rows]
-                            [:li (render-form env form) " " [:span.muted note]])
-                      (when (> n (count rows))
-                        [:li.muted (- n (count rows)) " more not listed"])]
-                     [:p.muted "No stored match it sees."])])])))))
+              (let [fig (vantage-figure env ctx q model
+                                        (orient-switch env (str "/vantage?ctx=" (url-enc (pr-str ctx))
+                                                                "&q=" (url-enc (pr-str q)))))]
+                (list
+                 fig
+                 [:div.vantage-rows
+                  (for [{:keys [context rows] n :count} (:cards model)]
+                    [:div [:h4 (term-link env context)]
+                     (if (seq rows)
+                       [:ul (for [{:keys [form note]} rows]
+                              [:li (render-form env form) " " [:span.muted note]])
+                        (when (> n (count rows))
+                          [:li.muted (- n (count rows)) " more not listed"])]
+                       [:p.muted "No stored match it sees."])])]))))))
 
 (def ^:private signs-context-legal
   "What a legal `ctx` on `/signs` looks like, in the words its refusal uses."
@@ -5693,7 +5822,7 @@
                                      (assoc (node t) :layer (layer t) :order (print-key t)))
                                    (filter (comp in? :from) edges)
                                    {:level graph-level :gap graph-row-gap :width network-width
-                                    :line-gap closure-line-gap})
+                                    :line-gap closure-line-gap :orient (:orient env)})
                       (select-keys [:nodes :edges])
                       svg/clear-labels))
         scene   (assoc (svg/pack parts network-width 32)
@@ -5708,8 +5837,9 @@
 (defn- sign-figure
   "The sign network drawn above the table (`sign-scene`), its legend and its caption.  A
   network of more than `network-draw-cap` nodes gets a line saying so.  Wrapped as
-  `term-graph` is: a throw costs the figure and not the page."
-  [env ctx facts reading]
+  `term-graph` is: a throw costs the figure and not the page.  `control` is the
+  orientation control the figure draws over the picture."
+  [env ctx facts reading control]
   (try
     (let [n (+ (count (sign-roles facts)) (count (filter (comp sign-operators :pred) facts)))]
       (if (> n network-draw-cap)
@@ -5731,7 +5861,8 @@
                               (when (has? "g-stated") "a violet box is a quantity whose sign or trend a fact states")
                               (when (has? "g-derived") "a green one is a quantity whose sign or trend the reading narrowed")
                               (when (has? "g-out") "a dashed grey one is a quantity the reading narrowed nothing for")
-                              (when (has? "g-unsat") "a dashed amber box is a quantity whose possible signs the reading emptied")]))))))
+                              (when (has? "g-unsat") "a dashed amber box is a quantity whose possible signs the reading emptied")]))
+           control))))
     (catch Throwable t
       (trove/log! {:level :warn :id ::signs-failed :data {:context ctx :error (ex-message t)}})
       nil)))
@@ -5781,16 +5912,18 @@
                   emptied (by-print-key (for [m [:signs :trends], [q s] (m reading) :when (empty? s)] q))]
               (if (empty? facts)
                 [:p.muted "No fact of the sign vocabulary is visible in " (term-text env ctx) "."]
-                [:div
-                 (if (:consistent? reading)
-                   [:p [:span.tag.tag-in "consistent"] " "
-                    [:span.muted (count (sign-roles facts)) " quantities"]]
-                   [:p [:span.tag.tag-defeated "inconsistent"]
-                    " — the facts empty the possible signs of "
-                    (interpose ", " (for [q (distinct emptied)] (term-link env q)))
-                    ", so no sign goal is answered in this context."])
-                 (sign-figure env ctx facts reading)
-                 (sign-table env facts reading)])))))
+                (let [fig (sign-figure env ctx facts reading
+                                       (orient-switch env (str "/signs?ctx=" (url-enc (pr-str ctx)))))]
+                  [:div
+                   (if (:consistent? reading)
+                     [:p [:span.tag.tag-in "consistent"] " "
+                      [:span.muted (count (sign-roles facts)) " quantities"]]
+                     [:p [:span.tag.tag-defeated "inconsistent"]
+                      " — the facts empty the possible signs of "
+                      (interpose ", " (for [q (distinct emptied)] (term-link env q)))
+                      ", so no sign goal is answered in this context."])
+                   fig
+                   (sign-table env facts reading)]))))))
 
 ;; ---- the non-monotonicity demo ------------------------------------------
 ;; `(able Pingu flying)` is believed; the KB then learns `(penguin Pingu)` and
@@ -9177,7 +9310,7 @@
    [:p (commas total) " argument declarations: " [:b (commas stranded-count)]
     " name a position their predicate does not have."]
    [:p.muted "Such a declaration constrains nothing. Correct the position, declare the "
-    "arity meant, or mark the predicate variable_arity."]
+    "arity meant, or mark the predicate unbounded_arity."]
    (quality-list "Stranded" stranded stranded-count
                  #(vector :li (handle-ref env (:handle %))
                           (when-let [m (:message %)] [:span.muted " — " m])))
@@ -10210,6 +10343,7 @@
         (extension-handler target)
         (cached (ring/create-resource-handler {:path "/" :root "public"}))
         (ring/create-default-handler)))
+      wrap-orient
       wrap-params
       ;; a page load that reads for longer than `inflight/detach-ms` is answered with a
       ;; waiting page and goes on reading, and a second load of it joins the first

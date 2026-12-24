@@ -17,6 +17,7 @@
             [vaelii.core :as v]
             [vaelii.host.starter :as starter]
             [vaelii.impl.caches :as caches]
+            [vaelii.impl.decide.tuple :as tuple]
             [vaelii.impl.profile :as profile]
             [vaelii.impl.reasoning-image :as ri]
             [vaelii.impl.recovery :as recovery]
@@ -235,6 +236,24 @@
     (is (= {} (uncovered @seen))
         "each key shape a scenario write left in a keyed map is a location of a row")
     (is (< 50 (reduce + (map count (vals @seen)))) "the watches saw the scenario's writes")))
+
+(tu/deftest-kb every-key-of-a-keyed-map-belongs-to-a-row-with-a-functional-mark-driven
+  ;; A functional mark and two fillers write `::det`, `::live`, `::slot-moved` and
+  ;; `::member-of`; a membership of a `proxy_term` subkind writes `::determinacy-moved`.
+  (let [seen (atom {})]
+    (tu/with-terms [p x y kind_t]
+      (v/assert kb (list 'functional p) U)
+      (v/assert kb (list 'genl kind_t 'proxy_term) U)
+      (watching-keys kb seen
+                     #(do (v/assert kb (list p x y) U)
+                          (v/assert kb (list p x (tu/tmp-ind "Zed")) U)
+                          (v/assert kb (list kind_t x) U)))
+      (is (= {} (uncovered @seen))
+          "each key shape the functional writes left in the candidate map is a row location")
+      (is (contains? (get @seen :nogood-candidates) ::tuple/slot-moved)
+          "the functional writes queue a slot move")
+      (is (contains? (get @seen :nogood-candidates) ::tuple/determinacy-moved)
+          "and a determinacy move"))))
 
 (tu/deftest-kb an-unregistered-key-in-a-keyed-map-is-reported
   (let [seen (atom {})]

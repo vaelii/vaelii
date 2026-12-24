@@ -42,7 +42,7 @@
 (tu/deftest-kb an-args-declaration-reaches-the-chokepoint-as-its-argAndRest-twin
   (tu/with-terms [herdOf animal_k]
     (v/assert kb (list 'genl animal_k 'thing) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdOf) 'CxUniverse)
     (let [h (v/assert kb (list 'args herdOf animal_k) 'CxUniverse)]
       (is (seq (v/sentexes-matching kb (list 'argAndRest herdOf 1 animal_k) 'CxUniverse))
           "the forward rule stores the argAndRest twin")
@@ -63,14 +63,14 @@
     (is (empty? (named)) "after the core load")
     (tu/with-terms [herdOf animal_k]
       (v/assert kb (list 'genl animal_k 'thing) 'CxUniverse)
-      (v/assert kb (list 'variable_arity_predicate herdOf) 'CxUniverse)
+      (v/assert kb (list 'unbounded_arity_predicate herdOf) 'CxUniverse)
       (v/assert kb (list 'args herdOf animal_k) 'CxUniverse)
       (is (empty? (named)) "after an args declaration"))))
 
 (tu/deftest-kb the-argnum-chokepoint-answers-an-args-declaration-at-every-position
   (tu/with-terms [herdOf animal_k]
     (v/assert kb (list 'genl animal_k 'thing) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdOf) 'CxUniverse)
     (v/assert kb (list 'args herdOf animal_k) 'CxUniverse)
     (doseq [n [1 2 7]]
       (is (= [animal_k] (map :type (res/arg-constraints-at kb herdOf 'CxUniverse n)))
@@ -79,7 +79,7 @@
 (tu/deftest-kb the-argument-type-prover-reads-an-args-declaration-through-its-twin
   (tu/with-terms [herdOf animal_k Herd1 Rex]
     (v/assert kb (list 'genl animal_k 'thing) 'CxUniverse)
-    (v/assert kb (list 'variable_arity_predicate herdOf) 'CxUniverse)
+    (v/assert kb (list 'unbounded_arity_predicate herdOf) 'CxUniverse)
     (v/assert kb (list 'args herdOf animal_k) 'CxUniverse)
     (v/assert kb (list herdOf Herd1 Rex) 'CxUniverse)
     (is (= [{}] (prover-types/solve (provers/->ArgTypeProver) kb (list animal_k Rex)
@@ -110,7 +110,7 @@
   (tu/with-terms [herdOf flockOf animal_k Herd1 Rex]
     (v/assert kb (list 'genl animal_k 'thing) 'CxUniverse)
     (doseq [p [herdOf flockOf]]
-      (v/assert kb (list 'variable_arity_predicate p) 'CxUniverse))
+      (v/assert kb (list 'unbounded_arity_predicate p) 'CxUniverse))
     (v/assert kb (list 'args herdOf animal_k) 'CxUniverse)
     (v/assert kb (list 'argAndRest flockOf 1 animal_k) 'CxUniverse)
     (let [twin                (v/handle-of kb (list 'argAndRest herdOf 1 animal_k) 'CxUniverse)

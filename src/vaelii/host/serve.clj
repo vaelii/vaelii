@@ -438,6 +438,8 @@
     ;; over every believed `time_point`, like the pair above (docs/time.md)
     :functional-at-instant-violations     (op v/functional-at-instant-violations)
     :all-functional-at-instant-violations (op v/all-functional-at-instant-violations)
+    :membership-fluent-violations         (op v/membership-fluent-violations)
+    :all-membership-fluent-violations     (op v/all-membership-fluent-violations)
     :kb-integrity             (op v/kb-integrity)
     ;; how a goal would be answered: the provers bearing on it with their estimates, or
     ;; for a conjunction the join order and the counts behind it

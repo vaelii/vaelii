@@ -30,12 +30,10 @@
     ephemeral fork passes an in-RAM bookkeeping backend and pays nothing for the
     machinery.
 
-  **Counts need no delta bookkeeping here.**  A `RecordStore` exposes handle
-  *sets* rather than counts, and everything counted — `sentex-count`, `count-in-context`,
-  `count-with-functor` — is read off the index, where the merge is the trie's own
-  copy-on-write counters and the merged root sets (`vaelii.impl.overlay.kv`).  So the
-  counts a fork reports are exact by construction rather than by a second, parallel
-  accounting that could drift from the records.
+  **Counts come from the index.**  A `RecordStore` exposes handle *sets* rather than
+  counts, and everything counted — `sentex-count`, `count-in-context`,
+  `count-with-functor` — is read off the index, where the merge is the delta counters,
+  the `[::count-delta K]` entries and the merged root sets (`vaelii.impl.overlay.kv`).
 
   **The fork's belief is rebuilt, not overlaid.**  The JTMS is not storage — it is a
   separate protocol (`vaelii.impl.jtms`) over derived state — and the engine already has the
@@ -47,6 +45,7 @@
             [vaelii.impl.capabilities :as cap]
             [vaelii.impl.io.fingerprint :as fp]
             [vaelii.impl.observe :as observe]
+            [vaelii.impl.overlay.follow :as follow]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.summary :as summary])
@@ -72,6 +71,43 @@
   holding no state, or by `record-all-named!`."
   ::names-complete)
 (def ^:private remap-key "A remap a mount found owed (`remap-owed`)." ::remap)
+(def ^:private aliases-key "The fork-handle to base-handle forwarding table." ::aliases)
+(def ^:private provenance-key "The handles whose provenance the fork wrote." ::provenance-written)
+
+(defn- handle
+  "`id` as a long, or nil when it is not a handle at all.  Both concrete record stores
+  read a nil or non-integer key as a **miss** rather than throwing
+  (`vaelii.impl.memory`, `vaelii.impl.disk.record-store`), and the merge must not be the
+  one layer that turns a documented nil answer into an NPE: `retract!`, `provenance` and
+  `edit {:remove [nil]}` all reach here with whatever the caller passed, and `handle-of`
+  answers nil for a sentence the KB does not hold."
+  [id]
+  (when (integer? id) (long id)))
+
+(defn- follow-alias
+  "`id` followed through the forwarding table `m` to a handle that is no key of it."
+  [m id]
+  (loop [x id seen #{}]
+    (if-let [y (get m x)]
+      (if (contains? seen x) x (recur y (conj seen x)))
+      x)))
+
+(defn resolve-handle
+  "`h` as the fork record store `rs` reads it: a forwarded handle answers its base
+  handle."
+  [rs h]
+  (let [id (handle h)]
+    (if-let [m (:aliases rs)]
+      (follow-alias @m id)
+      id)))
+
+(defn add-alias!
+  "Forward fork handle `from` to base handle `to` in `rs`'s bookkeeping and atom."
+  [rs from to]
+  (let [m (assoc @(:aliases rs) (long from) (long to))]
+    (reset! (:aliases rs) m)
+    (p/kv-put (:meta-kv rs) aliases-key m)
+    m))
 
 (defn- digest-key [h] [::base-digest h])
 
@@ -85,16 +121,6 @@
 ;; Each atom is a mirror of one bookkeeping key; every mutation writes both, and a mount
 ;; reads the atoms back out of the backend.  The atoms are what the read path touches, so
 ;; a durable bookkeeping backend costs the reads nothing.
-
-(defn- handle
-  "`id` as a long, or nil when it is not a handle at all.  Both concrete record stores
-  read a nil or non-integer key as a **miss** rather than throwing
-  (`vaelii.impl.memory`, `vaelii.impl.disk.record-store`), and the merge must not be the
-  one layer that turns a documented nil answer into an NPE: `retract!`, `provenance` and
-  `edit {:remove [nil]}` all reach here with whatever the caller passed, and `handle-of`
-  answers nil for a sentence the KB does not hold."
-  [id]
-  (when (integer? id) (long id)))
 
 (defn- sample
   "A handle the **merged** contents hold, given the two halves' own samples and a predicate
@@ -158,13 +184,40 @@
   sentence or justification referring to it and a posting in the fork's own index half
   (`vaelii.impl.overlay.kv`).  A mount resolves each named handle by that content
   (`moved-named`).  A handle in a range the fork mints in (`minted`) costs two comparisons."
-  [base meta-kv base-top hidden? minted id]
+  [base meta-kv _base-top hidden? minted id]
   (when-let [h (handle id)]
-    (when (and (< h (long @base-top)) (not @hidden?) (= h (cap/skip-reserved @minted h))
+    (when (and (not @hidden?) (= h (cap/skip-reserved @minted h))
                (not (p/kv-member? meta-kv named-key h)))
       (when-let [c (base-content base h)]
         (p/kv-put meta-kv (content-key h) c)
         (p/kv-add-to-set meta-kv named-key h)))))
+
+(defn name-base-handle!
+  "Record the content of the base record at handle `h` for fork record store `rs`."
+  [rs h]
+  (note-base-handle! (:base rs) (:meta-kv rs) (:base-top rs) (:hidden? rs) (:minted rs) h)
+  nil)
+
+(defn remap-aliases!
+  "Rewrite fork record store `rs`'s forwarding table under `m` (old base handle -> new
+  base handle or nil): an alias whose target moved follows it, and one whose target
+  departed is dropped."
+  [rs m]
+  (let [new (reduce-kv (fn [acc f h]
+                         (if (contains? m h)
+                           (if-let [h' (m h)] (assoc acc f h') acc)
+                           (assoc acc f h)))
+                       {} @(:aliases rs))]
+    (reset! (:aliases rs) new)
+    (if (seq new)
+      (p/kv-put (:meta-kv rs) aliases-key new)
+      (p/kv-delete (:meta-kv rs) aliases-key))
+    new))
+
+(defn provenance-written
+  "The handles whose provenance the fork record store `rs` wrote, as a set."
+  [rs]
+  (set (p/kv-members (:meta-kv rs) provenance-key)))
 
 (defn named-in-sentex
   "The handles `sx`'s sentence names: each `(sentexHandle n)` (`sx/names-a-handle?`)."
@@ -212,7 +265,8 @@
 
 (defrecord OverlayRecordStore [overlay base base-index meta-kv counter base-top
                                hidden? sx-tombstoned jd-tombstoned pv-tombstoned released
-                               minted session-lo durable? base-opts rebase-lock follow]
+                               minted session-lo durable? base-opts rebase-lock follow
+                               aliases]
 
   p/RecordStore
   ;; drawn from the base's counter past every handle the fork holds, so no base handle minted
@@ -226,7 +280,8 @@
         id)))
 
   (put-sentex [this sentex]
-    (let [id (long (or (:id sentex) (p/next-id this)))]
+    (let [id (long (or (when-let [sid (:id sentex)] (follow-alias @aliases sid)) (p/next-id this)))
+          sentex (if (:id sentex) (assoc sentex :id id) sentex)]
       (observe/keep-before! this [:sentex id] #(p/get-sentex this id))
       (note-base-handle! base meta-kv base-top hidden? minted id)
       (doseq [n (named-in-sentex sentex)] (note-base-handle! base meta-kv base-top hidden? minted n))
@@ -242,9 +297,10 @@
         r)))
 
   (get-sentex [_ id]
-    (or (p/get-sentex overlay id)
-        (when-not (or @hidden? (contains? @sx-tombstoned (handle id)))
-          (p/get-sentex base id))))
+    (let [id (follow-alias @aliases (handle id))]
+      (or (p/get-sentex overlay id)
+          (when-not (or @hidden? (contains? @sx-tombstoned id))
+            (p/get-sentex base id)))))
 
   ;; **The tombstone is written before the overlay's copy is deleted**, and every other
   ;; write here keeps the same order: a read on another thread between two of the writes
@@ -252,7 +308,7 @@
   ;; the other order a read between them misses the overlay, finds no tombstone, and
   ;; answers the base's record, which the fork had overridden.
   (delete-sentex! [this id]
-    (let [id (handle id)]
+    (let [id (follow-alias @aliases (handle id))]
       (observe/keep-before! this [:sentex id] #(p/get-sentex this id))
       (note-base-handle! base meta-kv base-top hidden? minted id)
       (when-not @hidden?
@@ -300,20 +356,24 @@
     nil)
 
   (put-provenance [_ id prov]
-    (note-base-handle! base meta-kv base-top hidden? minted id)
-    (let [r (p/put-provenance overlay id prov)]
-      (when (contains? @pv-tombstoned (handle id))
-        (unnote! pv-tombstoned meta-kv pv-tombstone-key id))
-      r))
+    (let [id (follow-alias @aliases (handle id))]
+      (note-base-handle! base meta-kv base-top hidden? minted id)
+      (p/kv-add-to-set meta-kv provenance-key id)
+      (let [r (p/put-provenance overlay id prov)]
+        (when (contains? @pv-tombstoned (handle id))
+          (unnote! pv-tombstoned meta-kv pv-tombstone-key id))
+        r)))
 
   (get-provenance [_ id]
-    (or (p/get-provenance overlay id)
-        (when-not (or @hidden? (contains? @pv-tombstoned (handle id)))
-          (p/get-provenance base id))))
+    (let [id (follow-alias @aliases (handle id))]
+      (or (p/get-provenance overlay id)
+          (when-not (or @hidden? (contains? @pv-tombstoned id))
+            (p/get-provenance base id)))))
 
   (delete-provenance! [_ id]
-    (let [id (handle id)]
+    (let [id (follow-alias @aliases (handle id))]
       (note-base-handle! base meta-kv base-top hidden? minted id)
+      (p/kv-remove-from-set meta-kv provenance-key id)
       (when (and (not @hidden?) (p/get-provenance base id))
         (note! pv-tombstoned meta-kv pv-tombstone-key id))
       (p/delete-provenance! overlay id))
@@ -321,7 +381,7 @@
 
   ;; an override lives in both halves, so the union dedups it to the one handle it is
   (sentex-ids [_]
-    (let [own (p/sentex-ids overlay)]
+    (let [own (set/difference (set (p/sentex-ids overlay)) (set (keys @aliases)))]
       (if @hidden?
         own
         (set/difference (into (set (p/sentex-ids base)) own) @sx-tombstoned))))
@@ -336,7 +396,7 @@
   ;; **writing** a base record — which is what an override is for.  Materialize the copy
   ;; first, then mark it in the overlay like any other handle.
   (mark-premise [this id strength]
-    (let [id (long id)]
+    (let [id (long (follow-alias @aliases (long id)))]
       (note-base-handle! base meta-kv base-top hidden? minted id)
       (when-not (p/get-sentex overlay id)
         (when-let [sx (p/get-sentex this id)]
@@ -348,7 +408,7 @@
     nil)
 
   (unmark-premise! [this id]
-    (let [id (long id)]
+    (let [id (long (follow-alias @aliases (long id)))]
       (note-base-handle! base meta-kv base-top hidden? minted id)
       (if (p/get-sentex overlay id)
         (p/unmark-premise! overlay id)
@@ -375,12 +435,13 @@
         (set/difference (into (set (p/premise-ids base)) own) @released @sx-tombstoned))))
 
   (premise-strength [_ id]
-    (cond
-      (p/get-sentex overlay id) (p/premise-strength overlay id)
-      (and (not @hidden?)
-           (not (contains? @sx-tombstoned (handle id)))
-           (p/get-sentex base id)) (p/premise-strength base id)
-      :else :default))
+    (let [id (follow-alias @aliases (handle id))]
+      (cond
+        (p/get-sentex overlay id) (p/premise-strength overlay id)
+        (and (not @hidden?)
+             (not (contains? @sx-tombstoned id))
+             (p/get-sentex base id)) (p/premise-strength base id)
+        :else :default)))
 
   ;; O(1) rather than a tombstone per inherited handle: the flag hides the base
   ;; wholesale, and the bookkeeping is wiped with it (nothing is left to shadow).
@@ -405,6 +466,7 @@
     (reset! jd-tombstoned #{})
     (reset! pv-tombstoned #{})
     (reset! released #{})
+    (reset! aliases {})
     nil)
 
   ;; **The samplers are what this is for; the tallies are the exact merged count.**
@@ -878,24 +940,27 @@
                          [(if (seq stored)
                             [(second (peek stored)) own-next]
                             [(inc (long (or watermark own-next))) own-next])]))
-       (map->OverlayRecordStore
-        {:overlay        overlay
-         :base           base
-         :base-index     base-index
-         :meta-kv        meta-kv
-         :counter        (atom (max base-next own-next))
-         :base-top       (atom base-next)
-         :hidden?        (atom hidden?)
-         :sx-tombstoned  (atom (set (p/kv-members meta-kv sx-tombstone-key)))
-         :jd-tombstoned  (atom (set (p/kv-members meta-kv jd-tombstone-key)))
-         :pv-tombstoned  (atom (set (p/kv-members meta-kv pv-tombstone-key)))
-         :released       (atom (set (p/kv-members meta-kv released-key)))
-         :minted         minted
-         :session-lo     (atom (inc (max base-next own-next)))
-         :durable?       durable?
-         :base-opts      base-opts
-         :rebase-lock    (ReentrantReadWriteLock.)
-         :follow         (atom follow)})))))
+       (follow/attach-follower
+        (map->OverlayRecordStore
+         {:overlay        overlay
+          :base           base
+          :base-index     base-index
+          :meta-kv        meta-kv
+          :counter        (atom (max base-next own-next))
+          :base-top       (atom base-next)
+          :hidden?        (atom hidden?)
+          :sx-tombstoned  (atom (set (p/kv-members meta-kv sx-tombstone-key)))
+          :jd-tombstoned  (atom (set (p/kv-members meta-kv jd-tombstone-key)))
+          :pv-tombstoned  (atom (set (p/kv-members meta-kv pv-tombstone-key)))
+          :released       (atom (set (p/kv-members meta-kv released-key)))
+          :minted         minted
+          :session-lo     (atom (inc (max base-next own-next)))
+          :durable?       durable?
+          :base-opts      base-opts
+          :rebase-lock    (ReentrantReadWriteLock.)
+          :follow         (atom follow)
+          :aliases        (atom (or (p/kv-get meta-kv aliases-key) {}))})
+        (follow/new-follower))))))
 
 (defn rebase!
   "Empty the fork `store`'s own records and bookkeeping, call `refill!`, which replaces the
@@ -905,12 +970,13 @@
   named base content the fork held is dropped, so nothing written against the old base is read
   against the new one.  The base reads as hidden until `refill!` returns."
   [{:keys [overlay base base-index meta-kv counter base-top hidden? minted session-lo durable?
-           sx-tombstoned jd-tombstoned pv-tombstoned released follow]} refill!]
+           sx-tombstoned jd-tombstoned pv-tombstoned released follow aliases]} refill!]
   (reset! hidden? true)
   (p/clear-records! overlay)
   (p/kv-clear! meta-kv)
   (reset! minted nil)
   (reset! follow nil)
+  (when aliases (reset! aliases {}))
   (run! #(reset! % #{}) [sx-tombstoned jd-tombstoned pv-tombstoned released])
   (let [r         (refill!)
         base-next (long (p/next-id base))

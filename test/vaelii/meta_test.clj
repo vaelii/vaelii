@@ -179,12 +179,12 @@
     ;; transitive beside `typeLargerThan`'s type-level claim: two stated comparisons compose
     ;; into the third off the closure, which is the route a KB that weighed nothing has.
     ;; `greaterInMagnitudeThan` is the fourth, over quantities rather than objects.
-    ;; `instantBefore` / `instantAfter` are the point algebra's strict orders, transitive
-    ;; so a forward join reads a narrative's consecutive links as one ordering.
+    ;; `instantBefore` / `instantAfter` are the point algebra's strict orders and `instantAtOrBefore`
+    ;; its at-or-before order, transitive so a forward join reads consecutive links as one order.
     ;; `intangiblePartOf` is `tangiblePartOf`'s twin for things without mass, and
     ;; `subInformationOf` its spec over information; CxTra's `runsOn` chains through hosts.
     (is (= '#{ancestorOf partOf permanentPartOf tangiblePartOf intangiblePartOf subInformationOf runsOn subSituationOf properPartOf properTangiblePartOf
-              properSubSituationOf properPartOfRegion properSubintervalOf locatedIn typeLargerThan instantBefore instantAfter
+              properSubSituationOf properPartOfRegion properSubintervalOf locatedIn typeLargerThan instantBefore instantAfter instantAtOrBefore
               causes beforeEvent genl genlCx
               heavierThan tallerThan olderThan greaterInMagnitudeThan}
            (set (map #(get % '?p) (v/ask kb '(transitive ?p) '?ctx)))))
@@ -1464,8 +1464,7 @@
     (doseq [p '[arity arityMin unary binary ternary quaternary quinary unary_predicate
                 binary_predicate ternary_predicate quaternary_predicate quinary_predicate
                 unary_function binary_function ternary_function quaternary_function
-                quinary_function variable_arity variable_arity_predicate
-                variable_arity_function unbounded_arity unbounded_arity_predicate
+                quinary_function unbounded_arity unbounded_arity_predicate
                 unbounded_arity_function]]
       (let [s (list 'forced_decontextualized_predicate p)
             h (v/handle-of kb s 'CxUniverse)]

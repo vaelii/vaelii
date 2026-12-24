@@ -123,10 +123,11 @@
   log, which a KB rebuilding behind an image never carries.  `request-stop!` sets the
   flag a running pass reads from another thread, and so must not wait as a write does.
   The rest read or set subscriptions, caches, statistics or hazards rather than belief,
-  or open another KB."
+  or open another KB.  `merge!` moves a fork's writes into its base rather than writing the
+  fork."
   #{#'v/close! #'v/with-deferred-settle #'v/watch #'v/unwatch #'v/watchers #'v/caches
     #'v/clear-caches #'v/reset-settle-stats! #'v/write-hazards #'v/rebuild-progress
-    #'v/fork #'v/load-foreign! #'v/seal #'v/request-stop!})
+    #'v/fork #'v/merge! #'v/load-foreign! #'v/seal #'v/request-stop!})
 
 (deftest every-public-fn-taking-a-kb-is-a-write-a-wrapped-read-or-unwrapped
   (let [takes-kb? (fn [v] (let [as (:arglists (meta v))]

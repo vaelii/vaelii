@@ -9,13 +9,13 @@
   points\"."
   (:require [vaelii.impl.datetime :as dt]
             [vaelii.impl.graph :as graph]
-            [vaelii.impl.kb :as kb]
+            [vaelii.impl.interval-signature :as isig]
             [vaelii.impl.naming :as nm]
+            [vaelii.impl.plan :as plan]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.reads :as reads]
             [vaelii.impl.resolution :as res]
             [vaelii.impl.sentex :as sx]
-            [vaelii.impl.stp :as stp]
             [vaelii.impl.timepoint :as tp]
             [vaelii.impl.types.prover :as prover-types]))
 
@@ -49,7 +49,7 @@
 (def link-heads
   "The functors of every fact `sentence-links` reads a link from."
   (into (set (keys instant-heads))
-        (concat (keys bound-heads) inclusion-heads (keys stp/interval-denotation))))
+        (concat (keys bound-heads) inclusion-heads (keys isig/interval-denotation))))
 
 (def ^:private convex-links
   "An endpoint comparison's possible orderings, when convex, as `[from to strict?]` over
@@ -64,10 +64,10 @@
   "The links the interval fact `(P a b)` gives the start and end of `a` and `b`: each of
   the four endpoint comparisons whose union over P's denotation is convex."
   [[p a b]]
-  (let [den  (stp/interval-denotation p)
+  (let [den  (isig/interval-denotation p)
         ends #(vector (tp/point :start %) (tp/point :end %))]
-    (for [[k xy] (stp/endpoint-gaps (ends a) (ends b))
-          [i j s] (convex-links (into #{} (map #(get-in stp/endpoint-signature [% k])) den))]
+    (for [[k xy] (isig/endpoint-gaps (ends a) (ends b))
+          [i j s] (convex-links (into #{} (map #(get-in isig/endpoint-signature [% k])) den))]
       [(nth xy i) (nth xy j) s])))
 
 (defn sentence-links
@@ -80,7 +80,7 @@
         (instant-heads h)        (for [[lo hi s] (instant-heads h)] [(nth sentence lo) (nth sentence hi) s])
         (bound-heads h)          (let [pt (tp/point (bound-heads h) a)] [[pt b false] [b pt false]])
         (inclusion-heads h)      [[(tp/point :start a) b false] [b (tp/point :end a) true]]
-        (stp/interval-denotation h) (interval-fact-links sentence)))))
+        (isig/interval-denotation h) (interval-fact-links sentence)))))
 
 (def ^:dynamic *context*
   "nil, or the context whose visible facts the links read.  nil reads every context's
@@ -95,7 +95,7 @@
     (if-let [c *context*]
       (for [m (res/matches-visible kb pattern c)]
         (or (nth m 2 nil) (p/get-sentex (:records kb) (first m))))
-      (kb/sentexes-matching kb pattern '?ctx))))
+      (res/sentexes-matching kb pattern '?ctx))))
 
 (defn- stated-links
   "Each `[node strict? sentex]` one stated link from `n`: the nodes `n` lies at or before
@@ -111,7 +111,7 @@
                       (when (#{:start :end} which)
                         (concat (for [[h w] bound-heads :when (= w which)] (list h x '?o))
                                 (for [h inclusion-heads] (list h x '?o))
-                                (for [h (keys stp/interval-denotation), pat [(list h x '?o) (list h '?o x)]]
+                                (for [h (keys isig/interval-denotation), pat [(list h x '?o) (list h '?o x)]]
                                   pat))))]
     (distinct
      (for [pat reads
@@ -491,17 +491,34 @@
                                              (cal-holds? false (:cal sm) (:cal sn)))))))]
         (filterv (fn [n] (every? #(or (= % n) (before? % n)) bounds)) bounds)))))
 
+(defn- tightest-start-bound-goal?
+  "Is `goal` a `(tightestStartBoundOf X ?t)` question?  `X` may be open: the prover
+  answers once every variable of `X` is bound."
+  [goal]
+  (and (sequential? goal) (= 3 (count goal)) (= 'tightestStartBoundOf (first goal))))
+
 (defrecord TightestStartBoundProver []
   prover-types/Prover
   ;; complete: `tightestStartBoundOf` is not_assertible, so no stored fact answers it
-  (applicable? [_ _ goal _]
-    (and (sequential? goal) (= 3 (count goal)) (= 'tightestStartBoundOf (first goal))
-         (sx/ground-term? (second goal))))
-  (est-bindings [_ _ _ _] 1)
+  (applicable? [_ _ goal _] (tightest-start-bound-goal? goal))
+  ;; A join reaches the prover with `X` still unbound, and refusing the goal there would
+  ;; drop it from the plan rather than defer it; `solve` answers nothing until `X` is
+  ;; ground.  `plan/unbounded` is `provers/deferred-est`.
+  (est-bindings [_ _ goal _] (if (sx/ground-term? (second goal)) 1 plan/unbounded))
   (cost [_ _ _ _] :compute)
   (completeness [_ _ _ _] 100)
   (solve [_ kb [_ x t] context]
-    (keep #(res/unify t % {}) (tightest-start-bounds kb context x))))
+    (if-not (sx/ground-term? x)
+      []
+      (keep #(res/unify t % {}) (tightest-start-bounds kb context x)))))
+
+(defn tightest-start-bound-input-vars
+  "The variables of a `tightestStartBoundOf` goal that `TightestStartBoundProver` reads
+  to answer it: those of its first argument.  Nil for any other prover."
+  [p goal]
+  (when (and (instance? TightestStartBoundProver p)
+             (tightest-start-bound-goal? goal))
+    (sx/form-variables (nth goal 1))))
 
 (defn tightest-start-bound-prover
   "The prover answering `tightestStartBoundOf` from this order, which `add-reasoner

@@ -11,7 +11,14 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [vaelii.core :as v]
+            [vaelii.impl.except :as exc]
+            [vaelii.impl.graph :as graph]
+            [vaelii.impl.jtms :as jtms]
             [vaelii.impl.provers :as provers]
+            [vaelii.impl.recheck :as recheck]
+            [vaelii.impl.sentex :as sx]
+            [vaelii.impl.settle :as settle]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
 
 (def ^:private ctx 'CxRecheckCost)
@@ -868,4 +875,102 @@
       (is (thrown-with-msg?
            clojure.lang.ExceptionInfo #"not stratified"
            (v/assert kb '(implies (cseen ?x) (cskip ?x)) ctx {:direction :forward}))))))
+
+(deftest a-settle-that-gave-up-runs-no-more-rounds-for-its-recheck-queue
+  (testing "the stub settle* answers non-convergence with a re-check left queued"
+    (tu/with-cleared-kb [kb tu/isolated-fresh]
+      (let [calls (atom 0)]
+        (reset! (reasoning/recheck kb) {0 :all})
+        (try
+          (with-redefs-fn {#'settle/settle*
+                           (fn [_kb]
+                             (swap! calls inc)
+                             {:retired [] :converged? false})}
+            #(settle/settle kb))
+          (is (= 1 @calls) "settle* ran once")
+          (finally (reset! (reasoning/recheck kb) {})))))))
+
+(deftest a-handle-asked-twice-in-one-re-check-walks-its-support-once
+  (tu/with-cleared-kb [kb tu/isolated-fresh]
+    (let [rule   (tu/default-rule [(list 'shared_x 'G) (list 'probe_x '?x)]
+                                  (list 'seen_x '?x))
+          walks  (atom [])
+          eh     (atom 0)
+          ws     (atom [])
+          orig-ra graph/reach-all
+          orig-eh exc/except-hidden-fn
+          orig-ws jtms/watch-support!]
+      (v/with-deferred-settle kb
+        (v/assert kb '(shared_x G) ctx)
+        (v/assert kb '(probe_x PX0) ctx)
+        (v/assert kb '(probe_x PX1) ctx)
+        (v/assert kb rule ctx)
+        (let [tms    (reasoning/tms kb)
+              h-shared (v/handle-of kb '(shared_x G) ctx)
+              rh     (v/handle-of kb rule ctx)
+              cands  (set (jtms/dependents tms rh))
+              e      (v/assert kb (list 'except (sx/sentex-handle h-shared)) ctx)]
+          (with-redefs [graph/reach-all
+                        (fn [starts adj]
+                          (swap! walks conj (vec starts))
+                          (orig-ra starts adj))
+                        exc/except-hidden-fn
+                        (fn [& args] (swap! eh inc) (apply orig-eh args))
+                        jtms/watch-support!
+                        (fn [tms datum]
+                          (swap! ws conj datum)
+                          (orig-ws tms datum))]
+            (is (= cands (recheck/exception-blocked-set kb {} cands)))
+            (is (= 1 (count (filter #(= [h-shared] %) @walks)))
+                "the shared antecedent's support is walked once")
+            (is (= 1 @eh) "one closure predicate is built for the placement")
+            (is (= 1 (count (filter #{e} @ws)))
+                "the reach walk visits the named handle once")))))))
+
+(defn- recheck-seen
+  "The `seen_x` sentences believed in `kb`."
+  [kb]
+  (set (mapv :sentence (v/sentexes-matching kb '(seen_x ?x) '?c))))
+
+(deftest an-except-re-check-agrees-in-every-arrival-order-and-after-a-retraction
+  (let [rule  (tu/default-rule [(list 'shared_x 'G) (list 'probe_x '?x)]
+                               (list 'seen_x '?x))
+        ops   {:probe0 #(v/assert % '(probe_x PX0) ctx)
+               :probe1 #(v/assert % '(probe_x PX1) ctx)
+               :rule   #(v/assert % rule ctx)}
+        build (fn [kb order]
+                (let [gh (v/assert kb '(shared_x G) ctx)]
+                  (reduce (fn [hs k]
+                            (assoc hs k (if (= k :except)
+                                          (v/assert kb (list 'except (sx/sentex-handle gh)) ctx)
+                                          ((ops k) kb))))
+                          {:shared gh}
+                          order)))]
+    (let [outcomes (reduce (fn [m order]
+                             (tu/with-cleared-kb [kb tu/isolated-fresh]
+                               (build kb order)
+                               (update m (recheck-seen kb) (fnil conj []) order)))
+                           {}
+                           (tu/orders [:probe0 :probe1 :rule :except]))]
+      (is (= #{#{}} (set (keys outcomes)))
+          (str "arrival order moved the re-check's belief: " (pr-str (keys outcomes)))))
+    (doseq [rk [:except :probe0 :probe1 :rule :shared]]
+      (let [retracted (tu/with-cleared-kb [kb tu/isolated-fresh]
+                        (let [hs (build kb [:probe0 :probe1 :rule :except])]
+                          (v/retract! kb (hs rk))
+                          (recheck-seen kb)))
+            without   (tu/with-cleared-kb [kb tu/isolated-fresh]
+                        (if (= rk :shared)
+                          (do (v/assert kb '(probe_x PX0) ctx)
+                              (v/assert kb '(probe_x PX1) ctx)
+                              (v/assert kb rule ctx)
+                              (recheck-seen kb))
+                          (let [gh (v/assert kb '(shared_x G) ctx)]
+                            (doseq [k [:probe0 :probe1 :rule :except] :when (not= k rk)]
+                              (if (= k :except)
+                                (v/assert kb (list 'except (sx/sentex-handle gh)) ctx)
+                                ((ops k) kb)))
+                            (recheck-seen kb))))]
+        (is (= without retracted)
+            (str "retracting " rk " differs from a KB built without it"))))))
 

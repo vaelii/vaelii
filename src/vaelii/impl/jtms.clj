@@ -944,13 +944,14 @@
   [tms datum] (-believed? tms datum))
 
 (defn raw-in?
-  "Is `datum`'s label IN: `in?`, or IN and superseded, or IN and a member of the `:held`
-  forced set?  The label a boundary datum of a region read takes, since the
-  fixpoint keeps both kinds IN."
+  "Is `datum` in the network's `:in` set, including superseded and `:held` members?  The
+  fixpoint keeps both kinds IN; the label is the one a boundary datum of a region read
+  takes."
   [tms datum]
   (or (-believed? tms datum)
-      (contains? (-superseded tms) datum)
-      (-forced? tms :held datum)))
+      (and (some? (-defeat-class tms datum))
+           (or (contains? (-superseded tms) datum)
+               (-forced? tms :held datum)))))
 
 (defn network-in?
   "Is `datum` IN in the network, a superseded spelling included?  The families
@@ -1169,16 +1170,16 @@
 ;; (Integer 7 is not Long 7) and the reference scan compares with `=`.
 (defn- unbox ^Object [x] (if (int? x) (long x) x))
 
-;; ---- whether a support reaches a target, held for one run --------------------------
+;; ---- whether a support reaches a target, held for one run or re-check --------------
 
 (def ^:dynamic *reach-memo*
   "`{:tms :key :answers :grown :watched}` (a volatile, a HashMap, two HashSets), or nil
-  (default): then `support-reaches?` walks the support on every ask.  Bound by
-  `chain/chain` for one run over the TMS it names.  `:answers` maps a handle to whether its
-  support reaches a target.  A handle answered false that gains a support or loses its
-  premise mark joins `:grown`, which the next ask walks again.  A `:watched` handle
-  (`watch-support!`) doing either, and `retract!`, `sweep!` and `drop-justification!`,
-  empty the memo.  See docs/contexts.md, \"except\"."
+  (default): then `support-reaches?` walks the support on every ask.  Bound by `chain/chain`
+  for one run and by the settle's exception re-check over the TMS it names.  `:answers`
+  maps a handle to whether its support reaches a target.  A handle answered false that
+  gains a support or loses its premise mark joins `:grown`, which the next ask walks again.
+  A `:watched` handle (`watch-support!`) doing either, and `retract!`, `sweep!` and
+  `drop-justification!`, empty the memo.  See docs/contexts.md, \"except\"."
   nil)
 
 (defn- reach-memo-for

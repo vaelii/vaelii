@@ -183,7 +183,7 @@
 (defn- arity-bound-predicates
   "Declares `per` predicates of each of five bindings in `cx` and returns their names by
   kind: `:own` `(arity P 2)`, `:cls` `(binary_predicate P)`, `:inh` a `genl` spec of an
-  `:own` predicate, `:min` `variable_arity` with `(arityMin P 2)`, and `:none`, unbound."
+  `:own` predicate, `:min` `unbounded_arity` with `(arityMin P 2)`, and `:none`, unbound."
   [kb per]
   (let [ps (fn [k] (mapv #(arity-predicate k %) (range per)))]
     (v/with-deferred-settle kb
@@ -191,14 +191,14 @@
       (doseq [p (ps :cls)] (v/assert kb (list 'binary_predicate p) cx strong))
       (doseq [[p q] (map vector (ps :inh) (ps :own))] (v/assert kb (list 'genl p q) cx strong))
       (doseq [p (ps :min)]
-        (v/assert kb (list 'variable_arity p) cx strong)
+        (v/assert kb (list 'unbounded_arity p) cx strong)
         (v/assert kb (list 'arityMin p 2) cx strong)))
     (zipmap [:own :cls :inh :min :none] (map ps [:own :cls :inh :min :none]))))
 
 (defn- arity-assert
   "12,000 facts of length two to four over 5 groups of 20 predicates (100 predicates, 120
   facts each): bound by `(arity P 2)`, by `(binary_predicate P)`, by inheritance through a
-  `genl` edge, by `arityMin` under `variable_arity` (length two, three and four), and
+  `genl` edge, by `arityMin` under `unbounded_arity` (length two, three and four), and
   unbound.  The declarations are built outside the timed window."
   []
   (let [n 120
@@ -243,15 +243,26 @@
                   1 5)))
 
 (defn- arity-read
-  "`describe` and an `admitsArgnum` ask over each of 100 predicates (20 of each binding of
-  `arity-assert`), 80 passes: the reads that reach `arity/relation-length`."
+  "The probe times an `admitsArgnum` ask over each of 100 predicates (20 of each binding of
+  `arity-assert`), 80 passes: the arity read apart from `describe`, reaching
+  `arity/relation-length`."
   []
   (let [kb (fresh-kb)
         ps (into [] cat (vals (arity-bound-predicates kb 20)))]
     (sample #(dotimes [_ 80]
                (doseq [p ps]
-                 (v/describe kb p cx)
                  (doall (v/ask kb (list 'admitsArgnum p 2) cx))))
+            2 7)))
+
+(defn- arity-describe
+  "The probe times `describe` over each of 100 predicates (20 of each binding of
+  `arity-assert`), 80 passes: the `describe` answer with its `:definitional-block` work."
+  []
+  (let [kb (fresh-kb)
+        ps (into [] cat (vals (arity-bound-predicates kb 20)))]
+    (sample #(dotimes [_ 80]
+               (doseq [p ps]
+                 (v/describe kb p cx)))
             2 7)))
 
 (defn- arity-recover
@@ -279,6 +290,35 @@
         (median (repeatedly 5 rep))
         (finally
           (doseq [f (reverse (file-seq (java.io.File. dir)))] (.delete ^java.io.File f)))))))
+
+(defn- intersection-assert
+  "An `able`/`may`/`can` intersection membership rule whose combined predicate is a `genl`
+  of both conjuncts, with one supertype above the kind: `(able Alice kayaking)` then the
+  assert of `(may Alice kayaking)`.  The firing for the inherited `happening` is blocked
+  by its own conclusion matching the antecedent, which leaves the re-check queue
+  non-empty after the 16-pass fixpoint."
+  []
+  (let [m     {:strength :monotonic}
+        rule  '(set/forwardRule
+                (set/oneJustificationRule
+                 (implies (and (able ?doer ?kind) (may ?doer ?kind)) (can ?doer ?kind))))
+        setup (fn []
+                (let [kb (fresh-kb)]
+                  (v/with-deferred-settle kb
+                    (doseq [d ['(binary_predicate able) '(binary_predicate may)
+                               '(binary_predicate can)
+                               '(set/monotonic (genl can able))
+                               '(set/monotonic (genl can may))
+                               '(transitiveInArg able 2 genl)
+                               '(transitiveInArg may 2 genl)
+                               '(genl kayaking happening)
+                               rule]]
+                      (v/assert kb d cx m))
+                    (v/assert kb '(able Alice kayaking) cx))
+                  kb))]
+    (sample-fresh setup
+                  (fn [kb] (v/assert kb '(may Alice kayaking) cx))
+                  1 3)))
 
 (defn- starter-load
   "`vaelii.starter/load-into` over an empty in-memory KB: every shipped file, the upper
@@ -323,8 +363,8 @@
 (def probes
   [#'genl-read #'transitive-ask #'retract-reask #'assert-load #'forward-join #'naf-prove
    #'arith-prove #'read-after-import #'arity-assert #'arity-edge-move #'arity-read
-   #'arity-recover #'declaration-read #'excepted-declaration-read #'starter-load
-   #'starter-recover])
+   #'arity-describe #'arity-recover #'declaration-read #'excepted-declaration-read
+   #'intersection-assert #'starter-load #'starter-recover])
 
 (defn -main [& args]
   (let [[flag value] args

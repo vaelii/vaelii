@@ -236,11 +236,11 @@
           (arg ?version ?position ?type)))
 
 (set/forwardRule
- (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate))
-          (variable_arity_predicate ?version)))
+ (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate))
+          (unbounded_arity_predicate ?version)))
 (set/forwardRule
- (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate))
-          (variable_arity_predicate ?version)))
+ (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate))
+          (unbounded_arity_predicate ?version)))
 
 ;; These content-exact review records do not except or weaken any inference rule.
 (acknowledgedFinding :rule-clash
@@ -311,411 +311,339 @@
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (and (reflexive ?var4) (symmetric ?var4) (transitive ?var4)) (equivalence_relation ?var4))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (and (unary ?type) (disjoint ?type ?type)) (empty ?type))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (bijective_predicate ?p) (injective_predicate ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (bijective_predicate ?p) (surjective_predicate ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (equivalence_relation ?p) (reflexive ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (equivalence_relation ?p) (symmetric ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (equivalence_relation ?p) (transitive ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (injective_predicate ?p) (functional ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (surjective_predicate ?p) (functional ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (and (reflexive ?var4) (symmetric ?var4) (transitive ?var4)) (equivalence_relation ?var4))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (and (unary ?type) (disjoint ?type ?type)) (empty ?type))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (bijective_predicate ?p) (injective_predicate ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (bijective_predicate ?p) (surjective_predicate ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (equivalence_relation ?p) (reflexive ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (equivalence_relation ?p) (symmetric ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (equivalence_relation ?p) (transitive ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (injective_predicate ?p) (functional ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (surjective_predicate ?p) (functional ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (and (injective_predicate ?p) (surjective_predicate ?p)) (bijective_predicate ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version)))
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
    (Quote (implies (and (injective_predicate ?p) (surjective_predicate ?p)) (bijective_predicate ?p))))
-  "The KB partitions relation into fixed_arity and variable_arity. variable_arity_predicate specializes variable_arity; unary and binary specialize fixed_arity, and the other rule's metadata reaches one of those exact classes. The copy rule preserves the variable policy, so conflicting fixed-arity metadata must be diagnosed rather than excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule keeps its input's unbounded policy, and the other rule's metadata reaches an exact arity class. Both rules stay active so conflicting arity metadata is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (unary ?type) (disjoint ?type ?type)) (empty ?type))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (unary ?type) (disjoint ?type ?type)) (empty ?type))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (predicate ?var3) (unbounded_arity ?var3)) (unbounded_arity_predicate ?var3))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (and (predicate ?var3) (unbounded_arity ?var3)) (unbounded_arity_predicate ?var3))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 5) (quinary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 4) (quaternary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 1) (unary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 3) (ternary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 5) (quinary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 4) (quaternary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 1) (unary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
    (Quote (implies (arity ?var2 3) (ternary ?var2))))
-  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule puts a qualified reading in its input's exact predicate class, and the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from that one, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (arity ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 2 ?arity)) (at_least_ternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 3 ?arity)) (at_least_quaternary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
-
-(acknowledgedFinding :rule-clash
-  (RulePairFn
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (arityMin ?relation ?arity) (lessThan 4 ?arity)) (at_least_quinary ?relation))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (predicate ?var3) (unbounded_arity ?var3)) (unbounded_arity_predicate ?var3))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (predicate ?var3) (unbounded_arity ?var3)) (unbounded_arity_predicate ?var3))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (unary ?type) (disjoint ?type ?type)) (empty ?type))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (unary ?type) (disjoint ?type ?type)) (empty ?type))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 1) (unary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 3) (ternary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 4) (quaternary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 5) (quinary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 1) (unary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 3) (ternary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 4) (quaternary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (arity ?var2 5) (quinary ?var2))))
-  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity, a minimum or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
+  "The copy rule makes a qualified reading of a symmetric input symmetric, and a symmetric relation is a binary_predicate; the arity copy rule gives the reading its input's arity. The other rule concludes a class disjoint from binary_predicate, from an arity or an arity class other than its input's. Both fire for one reading only where its arity metadata already contradicts its input's; both rules stay active so contradictory metadata is diagnosed, not excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
@@ -756,23 +684,23 @@
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version))))
-  "Both copy rules read one correspondence, and they class one reading both binary, as a binary_predicate or a symmetric relation, and a variable_arity_predicate only where two inputs, one fixed-arity and one variable-arity, have that one reading. Each reading is the value of GeneticKinFn or ChosenKinFn at its one input, so it is no other input's reading; both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version))))
+  "The two copy rules class one reading both binary and unbounded only where a fixed-arity input and an unbounded-arity input share that reading. Both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (geneticVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (geneticVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version))))
-  "Both copy rules read one correspondence, and they class one reading both binary, as a binary_predicate or a symmetric relation, and a variable_arity_predicate only where two inputs, one fixed-arity and one variable-arity, have that one reading. Each reading is the value of GeneticKinFn or ChosenKinFn at its one input, so it is no other input's reading; both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version))))
+  "The two copy rules class one reading both binary and unbounded only where a fixed-arity input and an unbounded-arity input share that reading. Both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (binary_predicate ?predicate)) (binary_predicate ?version)))
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version))))
-  "Both copy rules read one correspondence, and they class one reading both binary, as a binary_predicate or a symmetric relation, and a variable_arity_predicate only where two inputs, one fixed-arity and one variable-arity, have that one reading. Each reading is the value of GeneticKinFn or ChosenKinFn at its one input, so it is no other input's reading; both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version))))
+  "The two copy rules class one reading both binary and unbounded only where a fixed-arity input and an unbounded-arity input share that reading. Both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
 
 (acknowledgedFinding :rule-clash
   (RulePairFn
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
-   (Quote (implies (and (chosenVersionOf ?predicate ?version) (variable_arity_predicate ?predicate)) (variable_arity_predicate ?version))))
-  "Both copy rules read one correspondence, and they class one reading both binary, as a binary_predicate or a symmetric relation, and a variable_arity_predicate only where two inputs, one fixed-arity and one variable-arity, have that one reading. Each reading is the value of GeneticKinFn or ChosenKinFn at its one input, so it is no other input's reading; both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version))))
+  "The two copy rules class one reading both binary and unbounded only where a fixed-arity input and an unbounded-arity input share that reading. Both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")

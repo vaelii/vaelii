@@ -12,6 +12,7 @@
             [vaelii.impl.decide :as decide]
             [vaelii.impl.decide.arity :as arity]
             [vaelii.impl.decide.inherited :as inherited]
+            [vaelii.impl.decide.membership :as membership]
             [vaelii.impl.except :as exc]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.kb :as kb]
@@ -102,7 +103,7 @@
                 (filter ks))
           (tax/separation-routes tax a b))))
 
-(defn- strict-diachronic-keys
+(defn strict-diachronic-keys
   "`strict-separating-keys` over `tax/diachronic-separation-routes`, kept to the keys a
   reader at `v` sees a supporter of."
   [tax a b v climb-ok?]
@@ -187,41 +188,73 @@
                      :when (= ps parts)]
                  [:cover [whole parts] kind])))])))
 
-(defn- separated-cover-keys
-  "The flat-cache keys of a cover refuted through a separation's denial over the member
-  sentences `sens`, at vantage `v` (`membership/term-nogoods`' cover arm): for a
-  membership `(s x)` under a cover's whole each of whose parts a denial among `sens` or
-  another membership among them denies, the cover's key and the keys of each route a
-  separation denies a part through under the soundness rule of `res/separation-denials`
-  (`tax/monotonic-route-witness`).  Empty unless `sens` holds two memberships of one
-  term."
-  [kb sens v]
-  (let [tax    (reasoning/taxonomy kb)
-        pos    (filterv #(and (not (sx/negation? %)) (= 1 (nm/arity %))) sens)
-        denied (mapv second (filter sx/negation? sens))
-        x      (first (nm/args (first pos)))]
-    (when (and (< 1 (count pos)) (= (count pos) (count (remove sx/negation? sens)))
-               (every? #(= [x] (vec (nm/args %))) (concat pos denied))
-               (every? #(symbol? (nm/functor %)) pos))
-      (let [cls   (res/holding-class kb)
-            types (mapv nm/functor pos)
-            ds    (map nm/functor denied)]
-        (into #{}
-              cat
-              (for [s             types
-                    [whole parts] (tax/covers-over tax s v)
-                    :let [per (for [p parts]
-                                (if (some #(contains? (tax/genls tax p v) %) ds)
-                                  [#{}]
-                                  (for [d types
-                                        :when (not= d s)
-                                        r (tax/separation-routes-held tax d p)
-                                        :when (tax/monotonic-route-witness tax r v cls)]
-                                    (:keys r))))]
-                    :when (every? seq per)
-                    [ps kind] (tax/covers-of tax whole)
-                    :when (= ps parts)]
-                (into #{[:cover [whole parts] kind]} (comp cat cat) per)))))))
+(defn- mark-key?
+  "Is the flat-cache key `k` a separation mark's?"
+  [k]
+  (contains? #{:metatype :member :sib-disjoint :cover} (first k)))
+
+(defn- route-keys-at
+  "The flat-cache keys of `membership/membership-routes` for `ng` that hold at `v`.  A
+  route holds there when `v` reaches each link, holds each strict link and strict key at
+  `:monotonic`, and no `siblingDisjointException` `v` sees exempts a mark route.  Each
+  key of a held route is kept when `v` sees a supporter of it; a mark key inside a cover
+  route is kept when `tax/separating-keys` at `v` holds it unexempted."
+  [kb w recs ng v cls]
+  (let [tax (reasoning/taxonomy kb)
+        pos-types (into #{}
+                        (keep (fn [h]
+                                (when-let [sx (p/get-sentex recs h)]
+                                  (let [s (:sentence sx)]
+                                    (when (and (seq? s) (not (sx/negation? s))
+                                               (= 1 (nm/arity s)))
+                                      (nm/functor s))))))
+                        (:members ng))]
+    (into #{}
+          (comp (filter (fn [{:keys [mark? pair links strict-links strict-keys] :as r}]
+                          (and (not (and mark? pair (tax/route-exempted? tax r v)))
+                               (every? #(some? (tax/reach-support tax :genl (first %) (second %) v cls))
+                                       links)
+                               (every? (fn [[sub super]]
+                                         (some? (tax/reach-support tax :genl sub super v cls [:monotonic])))
+                                       strict-links)
+                               (every? (fn [k]
+                                         (some #(= :monotonic (cls %))
+                                               (tax/visible-supporters tax k v)))
+                                       strict-keys))))
+                (mapcat
+                 (fn [{:keys [keys]}]
+                   (let [cover-parts (into #{} (mapcat (fn [[_ [_ parts] _]] parts)
+                                                       (filter #(= :cover (first %)) keys)))
+                         types (into pos-types cover-parts)
+                         pairs (for [a types
+                                     b types
+                                     :when (not= a b)]
+                                 [a b])
+                         allowed (into #{}
+                                       (mapcat (fn [[a b]] (tax/separating-keys tax a b v)))
+                                       pairs)]
+                     (filter (fn [k]
+                               (and (seq (tax/visible-supporters tax k v))
+                                    (or (not (mark-key? k))
+                                        (and (= :cover (first k)) (= :covering (nth k 2)))
+                                        (contains? allowed k))))
+                             keys)))))
+          (membership/membership-routes kb w recs ng cls))))
+
+(defn- membership-ground-keys
+  "The flat-cache keys the placement reads for the membership report `r` at vantage `v`:
+  `route-keys-at`'s keys for the report's nogood and for each two-member nogood its member
+  pairs form (`membership/kind-of`).  A report over a member set another nogood over the
+  same sentences holds names that nogood's routes too."
+  [kb w recs r v cls]
+  (let [ms  (:nogood r)
+        ngs (cons {:members ms :kind (:kind r)}
+                  (for [a ms b ms
+                        :when (neg? (compare (str a) (str b)))
+                        :let [k (membership/kind-of w recs #{a b})]
+                        :when k]
+                    {:members #{a b} :kind k}))]
+    (into #{} (mapcat #(route-keys-at kb w recs % v cls)) ngs)))
 
 (defn- minted-from
   "The handles of the sentences the `genl` edges among `hs` were minted from: the source
@@ -255,11 +288,11 @@
 (defn clash-grounds
   "The declarations report `r` convicts through, as `{:handle :sentence :context}` maps in
   content order: the believed supporters of the flat-cache entries its conviction reads
-  (`ground-keys`, and `separated-cover-keys` for a cover refuted through a separation's
-  denial) that one of its vantages sees, or the whole KB for a report weighed at none; for
-  an inert tuple, its binding's grounds (`inert-binding`), and for a `negates`
-  declaration's length clash, the bindings stating the lengths (`arity/negates-clash`).
-  No `genl` edge and no member is named.
+  (`ground-keys` for the tuple and related families; the placement's routes
+  `membership/membership-routes` for a membership nogood) that one of its vantages sees,
+  or the whole KB for a report weighed at none; for an inert tuple, its binding's grounds
+  (`inert-binding`), and for a `negates` declaration's length clash, the bindings stating
+  the lengths (`arity/negates-clash`).  No `genl` edge and no member is named.
   Empty for a rebuttal, an `:inherited` clash and an `:arity-descension` pair, whose
   reasons are members (docs/nmtms.md, \"The clash reports\")."
   [kb r]
@@ -270,10 +303,13 @@
           recs (:records kb)
           sens (mapv :sentence (:sides r))
           cls  (delay (res/holding-class kb))
+          w    (delay (decide/unscoped-closures tax))
+          mem? (contains? #{:disjoint :diachronic :supertype :cover} (:kind r))
           at   (fn [v]
                  (mapcat #(tax/visible-supporters tax % v)
-                         (into (ground-keys tax sens v (monotonic-climb-test tax @cls v))
-                               (separated-cover-keys kb sens v))))]
+                         (if mem?
+                           (membership-ground-keys kb @w recs r v @cls)
+                           (ground-keys tax sens v (monotonic-climb-test tax @cls v)))))]
       (->> (case (:kind r)
              :arity (mapcat #(:grounds (inert-binding kb (p/get-sentex recs %))) (:nogood r))
              (:negates-arity :negates-unary)
@@ -392,7 +428,7 @@
                                           inh (:sentence inh)
                                           (= :negation kind)
                                           (let [b (first (remove sx/negation? sens))]
-                                            (list 'contradicts b (list 'not b)))
+                                            (list 'contradicts b (sx/negate b)))
                                           :else (apply list 'contradicts sens))}
                        inh   (assoc :inherited (:inherited inh))
                        split (assoc ::vantage-verdicts split)))))

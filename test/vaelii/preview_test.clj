@@ -1150,3 +1150,145 @@
           (is (contains? r :believed-added))
           ;; put the KB back — the key-set test's write is not its subject
           (doseq [h (:added r)] (v/retract! kb h)))))))
+
+;; ---- 17. the read inside a preview --------------------------------------
+
+(tu/deftest-kb the-read-sees-the-batch-in-force
+  (tu/with-terms [orphan_kind_fixture CxStory]
+    (let [s      (list 'unary_predicate orphan_kind_fixture)
+          batch  {:add [[s CxStory]]}
+          audit  (fn [kb] (v/kb-integrity kb #{orphan_kind_fixture} CxStory
+                                          {:categories #{:not-under-thing}}))
+          read   (fn [kb contexts]
+                   {:contexts  contexts
+                    :believed? (v/believed? kb (v/handle-of kb s CxStory))
+                    :integrity (audit kb)})
+          before (content kb)
+          count0 (v/sentex-count kb)]
+      (is (= :audited (:status (audit kb))) "the batch is the only thing that moves the finding")
+      (let [r (v/preview kb batch {:read read})]
+        (testing "the read runs with the batch in force"
+          (is (= [CxStory] (:contexts (:read r))))
+          (is (true? (:believed? (:read r))))
+          (is (= :gap (get-in r [:read :integrity :status])))
+          (is (= [{:term orphan_kind_fixture}]
+                 (get-in r [:read :integrity :not-under-thing]))))
+        (testing "the KB is back at its baseline afterwards"
+          (is (= before (content kb)))
+          (is (= count0 (v/sentex-count kb)))
+          (is (nil? (v/handle-of kb s CxStory)))
+          (is (= :audited (:status (audit kb)))))
+        (testing "the other keys are the answer a preview without :read gives"
+          (is (= (dissoc r :read) (v/preview kb batch))))
+        (testing "the read adds no settle"
+          (let [n    (atom 0)
+                real settle/settle]
+            (with-redefs [settle/settle (fn [kb] (swap! n inc) (real kb))]
+              (v/preview kb batch {:read read})
+              (let [with-read @n]
+                (reset! n 0)
+                (v/preview kb batch)
+                (is (= @n with-read))))))))))
+
+(tu/deftest-kb a-read-that-throws-leaves-the-kb-as-it-was
+  (tu/with-terms [orphan_kind_fixture CxStory]
+    (let [s      (list 'unary_predicate orphan_kind_fixture)
+          before (content kb)
+          count0 (v/sentex-count kb)
+          e      (try (v/preview kb {:add [[s CxStory]]}
+                                 {:read (fn [_ _] (throw (ex-info "read fault"
+                                                                  {:type ::read-fault})))})
+                      (catch clojure.lang.ExceptionInfo e e))]
+      (is (= ::read-fault (:type (ex-data e))))
+      (is (= "read fault" (ex-message e)))
+      (is (= before (content kb)))
+      (is (= count0 (v/sentex-count kb)))
+      (is (nil? (v/handle-of kb s CxStory))))))
+
+(tu/deftest-kb a-read-option-that-is-not-a-function-is-refused
+  (tu/with-terms [dog Rex CxStory]
+    (let [before (content kb)
+          batch  {:add [[(list dog Rex) CxStory]]}]
+      (doseq [bad [42 :read "fn"]]
+        (let [e (try (v/preview kb batch {:read bad})
+                     (catch clojure.lang.ExceptionInfo e e))]
+          (is (= :unknown-option (:type (ex-data e))) (pr-str bad))
+          (is (= :bad-value (:mismatch (ex-data e))) (pr-str bad))
+          (is (= :read (:option (ex-data e))) (pr-str bad))))
+      (is (= before (content kb)))
+      (is (not (contains? (v/preview kb batch {:read nil}) :read))
+          "nil is no read"))))
+
+(tu/deftest-kb the-read-reads-the-same-batch-in-either-add-order
+  (tu/with-terms [orphan_kind_fixture CxStory]
+    (let [a    (list 'unary_predicate orphan_kind_fixture)
+          b    (list 'genl orphan_kind_fixture 'thing)
+          read (fn [kb contexts]
+                 {:contexts  contexts
+                  :believed  (into {} (map (fn [[s c]] [s (v/believed? kb (v/handle-of kb s c))]))
+                                   [[a CxStory] [b CxStory]])
+                  :integrity (select-keys (v/kb-integrity kb #{orphan_kind_fixture} CxStory
+                                                          {:categories #{:not-under-thing}})
+                                          [:status :candidate-count :not-under-thing])})
+          r1   (v/preview kb {:add [[a CxStory] [b CxStory]]} {:read read})
+          r2   (v/preview kb {:add [[b CxStory] [a CxStory]]} {:read read})]
+      (is (= (:read r1) (:read r2)))
+      (is (= [CxStory] (:contexts (:read r1))))
+      (is (every? true? (vals (:believed (:read r1)))))
+      (is (= :audited (get-in r1 [:read :integrity :status]))
+          "the batch's genl roots the type it declares"))))
+
+(tu/deftest-kb the-read-s-contexts-are-the-stored-contexts-of-the-batch
+  (tu/with-terms [dog Rex Spot CxAlpha CxZeta]
+    (let [contexts (fn [batch] (:read (v/preview kb batch {:read (fn [_ cs] cs)})))]
+      (testing "an ist add reports the context its sentex lands in, not the entry's"
+        (is (= [CxZeta] (contexts {:add [[(list 'ist CxZeta (list dog Rex)) CxAlpha]]})))
+        (is (nil? (v/handle-of kb (list dog Rex) CxZeta))))
+      (testing "an accepted remove reports the stored sentex's context"
+        (let [h (v/assert kb (list dog Rex) CxZeta)]
+          (is (= [CxZeta] (contexts {:remove [h]})))
+          (v/retract! kb h)))
+      (testing "contexts are in content order whatever order the batch lists them"
+        (let [a (list dog Rex)
+              z (list dog Spot)
+              alpha-first (contexts {:add [[a CxAlpha] [z CxZeta]]})
+              zeta-first  (contexts {:add [[z CxZeta] [a CxAlpha]]})]
+          (is (= [CxAlpha CxZeta] alpha-first))
+          (is (= alpha-first zeta-first)))))))
+
+(tu/deftest-kb the-read-s-contexts-hold-where-a-forced-predicate-lands
+  ;; `genlCx` and `arity` are forced-decontextualized in the upper ontology: an add in
+  ;; CxProbeStory lands in CxUniverse, and the read reports the stored context
+  (let [core (doto (v/open-kb (assoc tu/core-build-space :space [::read-core 23]))
+               (tu/clear-kb!)
+               (tu/load-core!))]
+    (try
+      (tu/with-terms [dog CxProbeStory]
+        (let [contexts (fn [batch] (:read (v/preview core batch {:read (fn [_ cs] cs)})))]
+          (is (= ['CxUniverse]
+                 (contexts {:add [[(list 'genlCx CxProbeStory 'CxUniverse) CxProbeStory]]})))
+          (is (= ['CxUniverse] (contexts {:add [[(list 'arity dog 1) CxProbeStory]]})))))
+      (finally
+        (tu/clear-kb! core)))))
+
+(tu/deftest-kb the-read-s-contexts-cover-every-handle-a-conjunctive-consequent-returns
+  ;; a rule concluding a conjunction is polycanonicalized, and `assert` returns a vector
+  ;; of handles; the read's contexts include the stored context of each rule
+  (tu/with-terms [a b c CxStory]
+    (let [rule (vr/rule-sentence [(list a '?x)] (list 'and (list b '?x) (list c '?x)))
+          r    (v/preview kb {:add [[rule CxStory {:direction :forward}]]}
+                          {:read (fn [_ cs] cs)})]
+      (is (= 2 (count (:believed-added r))) "the rule is stored as one rule per conjunct")
+      (is (= [CxStory] (:read r))))))
+
+(tu/deftest-kb the-read-s-contexts-leave-out-refused-entries
+  (tu/with-terms [dog Rex CxAlpha CxZeta]
+    (let [contexts (fn [batch] (:read (v/preview kb batch {:read (fn [_ cs] cs)})))]
+      (testing "a refused add contributes no context"
+        (is (= [CxAlpha]
+               (contexts {:add [['(lives_in ?x ?y) CxZeta]
+                                [(list dog Rex) CxAlpha]]}))))
+      (testing "a refused remove contributes no context"
+        (is (= [CxAlpha]
+               (contexts {:add [[(list dog Rex) CxAlpha]]
+                          :remove [999999]})))))))

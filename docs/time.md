@@ -23,7 +23,7 @@ The namespaces, most qualitative first:
 | `vaelii.impl.point` | instants | which of two moments came first | this page |
 | `vaelii.impl.timepoint` | both | the six points of a temporal thing, and the order the terms fix | this page |
 | `vaelii.impl.calendar` | both | where a calendar term begins and ends, and how two of them are ordered | this page |
-| `vaelii.impl.fluent` | instants | a moment where two values of one fluent function hold | this page |
+| `vaelii.impl.fluent` | instants | a moment where two values of one fluent function hold, and a moment where one subject holds two separated types | this page |
 | `vaelii.impl.stp` | instants | how *far apart* two moments are, in real units | [stp.md](stp.md) |
 | `vaelii.impl.duration` | intervals | how *long* one lasts, and how long two overlap | [duration.md](duration.md) |
 
@@ -459,7 +459,9 @@ What it does not do:
 known lower bound on it lies at or before. `TightestStartBoundProver` answers it from this
 order (`add-reasoner :tightest-start-bound`), and no other prover reads the order.
 `IncludesInstantProver` and the Allen narrowing read the point network. `time.txt` marks the
-predicate `not_assertible`, and the prover answers a goal whose first argument is ground.
+predicate `not_assertible`. The prover answers a goal whose first argument is ground; while
+that argument is open it is applicable at `provers/deferred-est` and answers nothing, so a
+conjunction binds the argument first.
 
 - **The starts** are the start nodes of X's `readings`: X for an `InstantFn` moment,
   `(StartFn X)` for another compound, and both for a symbol.
@@ -510,21 +512,30 @@ bound X's existence to the interval from the start of the `startDate` to the end
 `endDate`, open at the end when no `endDate` is stated. No rule concludes `timeOf` from
 the two bounds, because `timeOf` is functional and no constructor names the interval
 between two instants.
-The existence check and the result placement
-([nat.md](nat.md#an-application-as-a-sentences-predicate)) read the bounds with one reader,
-`nat/existence-bound-facts`: each believed `startDate` and `endDate` visible from the
-reading context, a spec such as `birthDate` included, and each `timeOf` stated as a
-premise. The rule that a time is its own time concludes a `timeOf` for every time, and that
-conclusion bounds no existence.
+The existence checks read the bounds with one reader, `existence/existence-bound-facts`:
+each believed `startDate` and `endDate` visible from the reading context, a spec such as
+`birthDate` included, and each `timeOf` stated as a premise. The rule that a time is its
+own time concludes a `timeOf` for every time, and that conclusion bounds no existence.
 
 A unary predicate is **existence-bounded** when it is a `time_invariant_relation`, is not
 an `eternal_predicate`, and is disjoint from `sempiternal`. The bound is the member's
 `timeOf`. `organism.txt` separates `person` from `sempiternal`, since a person is spatial
 and neither tangible nor intangible, so the separation the tangible types inherit does not
-reach it. A relation of arity two or more states each position whose argument's existence
-bounds a tuple with `existenceBoundedInArg`; a symmetric relation states both positions.
-The state-bounded case is separate: `alive` and `marriedTo` are `time_varying_relation`,
-and their bound is the state's extent, not an argument's existence.
+reach it. `CxTra.txt` separates `digital_artifact` from `sempiternal` for the same
+reason: a digital artifact is information encoded as bits, which is intangible, so the
+separation the tangible types inherit does not reach it. A digital artifact exists from
+its creation to its deletion. `CxTra.txt` separates `hosted_object` from `sempiternal`
+too: an object running software creates and holds exists from its creation to its
+deletion, and no parent of `hosted_object` carries the separation. `image` and `video`
+inherit the separation through `digital_artifact`; `media_resource`, `forge_repository`,
+`pull_request`, `discord_message` and `discord_channel` inherit it through
+`hosted_object`. All are existence-bounded at position 1. Closing a pull request or
+editing a message changes what holds of it, not whether it exists. `information`, `tool_receipt` and `conceptual_work` are
+not separated and stay unbounded. A relation of arity two or more states each position
+whose argument's existence bounds a tuple with `existenceBoundedInArg`; a symmetric
+relation states both positions. The state-bounded case is separate: `alive` and
+`marriedTo` are `time_varying_relation`, and their bound is the state's extent, not an
+argument's existence.
 
 A fact of an existence-bounded predicate in a context with a time is defeated when a
 stated time is `Forever`, or when some bounded time the context covers provably extends
@@ -737,10 +748,57 @@ and a second when the KB stores a `cxTimeOf`, then skips every read of it
 The times are read once per read. The reader that resolves a query context attaches `R`'s
 time to the read copy (`res/with-reader-times`), because an unwritten slice reifies to a
 `cx/` constant that holds no `natFormula` map to read it from. `matches-visible` reads
-each fact context's time once per literal. On a KB that states a context time, a read that
-hits the literal cache pays the filter nothing. A cache miss after a write pays about
-0.09 ms for a one-fact read against 0.05 ms with the filter off, and a whole `ask?` about
-0.12 ms against 0.09 ms. The read of `R`'s time costs about 0.03 ms per query.
+each fact context's time once per literal. The literal cache key carries the reader-times
+hint, since an unwritten slice of CxUniverse reads as `no-match` and two such slices
+differ only in the hint. On a KB that states a context time, a read that hits the literal
+cache pays the filter nothing. A cache miss after a write pays about 0.09 ms for a
+one-fact read against 0.05 ms with the filter off, and a whole `ask?` about 0.12 ms
+against 0.09 ms. The read of `R`'s time costs about 0.03 ms per query.
+
+### Reading a membership through the value's existence
+
+A stored positive fact whose predicate is existence-bounded at an argument position
+([above](#the-time-a-thing-occupies)) is visible at a reader `R` only where `R`'s time
+overlaps the existence factors of that argument's value visible from `R`. The positions
+come from `existence/existence-bounded-positions` read at `R`. The factors come from
+`existence/existence-factors` read at `R`; no visible bound is no restriction (`Forever`).
+The overlap is a non-empty `existence/meet-pieces` of `R`'s times and the factors, the
+meet the result placement uses ([nat.md](nat.md#an-application-as-a-sentences-predicate)).
+`res/matches-visible` applies the check after the time filter, to a positive stored fact
+only: a rule and a negation are not filtered. The check is a read: it stores nothing,
+relabels nothing and places no defeat. A `:monotonic` membership is filtered at the read,
+while the stated-fact derived defeat removes a `:default` fact only. The derived defeat
+stays for a fact in a context with a stated time; the read check covers a membership in a
+context that states no time and every derived membership.
+
+The read check filters a membership the argument-type entailment stores as it filters any
+other stored positive fact: `checks/arg-entailments` stores the membership its
+declaration entails in the context of the fact ([argtypes.md](argtypes.md)). In CxTra,
+`(pull_request K)` is stored both by the `result` declaration and by the argument-type
+entailment of `(arg pullRequestOf 3 pull_request)`, and both rows read unknown in a
+slice before `K`'s `startDate` that sees the bound.
+
+The default `(slice time)` is `(CxTimeFn CxMonad time)`. It reads the same as
+`(CxTimeFn CxUniverse time)` when the declaration and the bound are in CxUniverse. The
+monad limit stands: there is no implicit `genlMonad` edge to CxUniverse, and a slice sees
+the bound through its own context's ancestor set. A bound stated in a deployment context
+below the declaring context therefore bounds the membership for a reader that sees that
+context and not for a sibling reader that does not.
+
+The check is scoped to the cost of a read. `read-context` reads one count for the mark
+presence check on the shipped KB (`existence/existence-marks-stored?`), and reads `R`'s
+time once (`provers/cx-time-of`, about 0.005 ms). The filter `existence/read-filter` caches the
+classification of a predicate, the reader's time, each value's factors and each value's
+visibility per read; the literal cache caches the classification and factor matches across
+reads. A match whose predicate has no existence-bounded position pays the positive-fact
+test and one cached positions lookup, with no taxonomy lookup and no meet, which answers
+the per-match cost the design note's gotcha 7 names. A bounded value pays one
+`existence/meet-pieces` per distinct value per read: 70 `:predicate-extent` reads through
+the point order on the shipped KB, plus 6 `:trie-counts` for the `disjoint?` test of the
+classification. Measured on a loaded box (load average 8), a whole `ask?` of a one-fact
+membership costs about 0.25 ms with the filter against 0.24 ms without on a warm literal
+cache. On a cache miss the same read costs about 0.90 ms against 0.48 ms, where the first
+read pays the classification, the factor reads and the meet.
 
 ### A diachronically disjoint pair
 
@@ -748,7 +806,7 @@ hits the literal cache pays the filter nothing. A cache miss after a write pays 
 once. The membership family places the pair's nogood at a context `q` that sees both
 memberships and the declaration, and only where the two memberships' contexts cover times
 that meet (`nat/times-meet?`). Some time one covers meets some time the other covers
-under `meet-pieces`. A context that states no time covers `Forever`, which meets
+under `existence/meet-pieces`. A context that states no time covers `Forever`, which meets
 every time. A membership in a slice whose time the other does not meet is no clash, and
 a stated `genlCx` that lets one reader see both slices places none either.
 `checks/disjoint-problems` asks the same of a write: `assert` stores a membership whose
@@ -762,7 +820,8 @@ the last pass is read. The read binds the time filter off, as `context-times` do
 the time a `cxTimeOf` fact's own context covers does not hide it.
 `temporal_capability_test/a-diachronic-clash-reads-the-two-memberships-times` holds the
 witness; `a-diachronic-clash-is-the-same-in-every-arrival-order` walks every arrival
-order of the two memberships and the declaration.
+order of the two memberships and the declaration. A membership carried as a fluent is
+audited on demand ([Membership fluents](#membership-fluents)).
 
 ### The real world's present
 
@@ -851,8 +910,7 @@ not place outside the span:
   (implies (and (happens ?e ?t1) (initiates ?e ?f ?t1) (instantBefore ?t1 ?t2)
                 (unknown (thereExists (?ender ?t)
                            (and (happens ?ender ?t) (terminates ?ender ?f ?t)
-                                (unknown (equals ?t ?t1)) (unknown (instantBefore ?t ?t1))
-                                (unknown (instantNotAfter ?t ?t1))
+                                (unknown (instantAtOrBefore ?t ?t1))
                                 (unknown (equals ?t ?t2)) (unknown (instantBefore ?t2 ?t))
                                 (unknown (instantNotBefore ?t ?t2))))))
            (holdsAt ?f ?t2)))
@@ -864,10 +922,13 @@ because something put it to sleep at three and nothing woke it in between, and i
 asleep at six because something did.
 
 A terminator blocks inertia unless the KB places it at or before the start or at or after
-the asked moment. Three readings place it: `equals` proves its moment the start or the
-asked moment, a stated or transitive `instantBefore` orders it, or `instantNotAfter` /
-`instantNotBefore` does, which the default registry answers where stated and `:point`
-answers from the whole order. A terminator the KB does not order against the span
+the asked moment. `instantAtOrBefore` places the terminator at or before the start. The default
+registry answers `instantAtOrBefore` of the start's own moment, of a stated or transitive
+`instantBefore`, of an `instantNotAfter` and of an `instantEqual`, through the `reflexive`
+and `transitive` declarations and the three `genl` edges of `instantAtOrBefore`. Three readings place it at or after the asked
+moment: `equals` proves its moment the asked moment, a stated or transitive `instantBefore`
+orders it, or `instantNotBefore` does. The default registry answers `instantNotAfter` and
+`instantNotBefore` where stated, and `:point` answers them from the whole order. A terminator the KB does not order against the span
 therefore blocks it, an `indeterminate_term` moment included, and a fluent ended at a
 moment no order places is not known to hold
 ([defenses.md](defenses.md#a-terminator-blocks-inertia-unless-the-kb-places-it-outside-the-span)).
@@ -895,7 +956,8 @@ rather than `ask`: level 6 is the registry and expands no rule, and `holdsAt` is
 ### Stratified, and admitted as written
 
 Simple event calculus is **predicate-stratified**: `holdsAt` depends negatively on
-`happens`, `terminates`, `instantBefore`, `instantNotAfter` and `instantNotBefore`, and none of those depends on `holdsAt`. The assert-time
+`happens`, `terminates`, `equals`, `instantBefore`, `instantAtOrBefore` and `instantNotBefore`, and
+through the `genl` edges of `instantAtOrBefore` on `instantNotAfter` and `instantEqual`. None of those depends on `holdsAt`. The assert-time
 check is predicate-level ([exceptions.md](exceptions.md), "Stratification"), so it admits
 the theory as written, and a cycle through negation would have been refused.
 
@@ -949,6 +1011,90 @@ member, and with the calendar clock registered inertia holds a started fluent at
 moment the clock orders after its start. The audit asks only the moments the context names,
 so two values that hold together only at moments no fact names are not reported. See
 [equality.md](equality.md).
+
+### How long a fluent has held: `holdsSince` and `holdsFor`
+
+`holdsAt` asks about one moment. "How long has the lamp been lit" compares the present with
+the moment the stretch began, so CxChange answers it over reified events
+([oe-principles.md](oe-principles.md#events-for-comparisons-across-time)). A stretch's open
+end is the fluent's **observation watermark**, never the present. `(observedThrough F M)`
+states that every event initiating or terminating `F` is stated up to the latest known
+lower bound on the moment `M`. A clock reading `(instantNotBefore M T)` is such a bound,
+and `tightestStartBoundOf` reads the latest one:
+
+```clojure
+(observedThrough LampLit LampObservedUntil)
+(happens SwitchOn (InstantFn 2026 1 1 0 0 0))
+(initiates SwitchOn LampLit (InstantFn 2026 1 1 0 0 0))
+(instantNotBefore LampObservedUntil (InstantFn 2026 1 11 0 0 0))   ; a reading
+```
+
+`(holdsSince LampLit (InstantFn 2026 1 1 0 0 0))` and `(holdsFor LampLit (QuantityFn 10 Day))`
+follow. Three backward rules derive them:
+
+| Conclusion | From |
+|---|---|
+| `(holdsSinceThrough F S W)` | an initiation of `F` at `S`, a watermark `W` of `F` at or after `S`, and no terminator of `F` the KB fails to place at or before `S` or after `W` |
+| `(holdsSince F S)` | `(holdsSinceThrough F S W)` for some `W` |
+| `(holdsFor F D)` | `(holdsSinceThrough F S W)` and a `temporalDistance` from `S` to `W` of at least `D` |
+
+The terminator test is inertia's, closed at the watermark. A terminator at the watermark
+ends the stretch, and a later initiation starts a new one. Past the watermark a missing
+terminator means "not observed yet", not "observed none", so a stretch is measured to the
+watermark and never past it. A fluent that no `observedThrough` fact names has no stretch.
+
+A fluent observed through two moments has a watermark from each. `holdsFor` reads the
+watermark that `holdsSinceThrough` bound, so a stretch's length is measured to a watermark
+the stretch reaches. A lamp on from 1 January and off on 7 January, with watermarks on 5 and
+11 January, holds for 4 days and not 10
+(`holds_since_test/a-stretch-is-measured-to-the-watermark-that-proves-it`).
+
+The rules depend negatively on `happens`, `terminates`, `instantBefore` and
+`instantAtOrBefore`. Through the `genl` edges of `instantAtOrBefore` they depend negatively
+on `instantNotAfter` and `instantEqual`, and through the `reflexive` declaration of
+`instantAtOrBefore` on `equals`
+([exceptions.md](exceptions.md#the-graph)). A rule concluding `terminates`, or a forward
+rule concluding `equals`, from `holdsSince`, `holdsFor` or `holdsSinceThrough` closes a
+cycle through negation, and `assert` refuses it as `:not-stratified`
+(`holds_since_test/an-equality-derived-from-a-stretch-is-refused`).
+
+### Membership fluents
+
+A type membership can be carried as a fluent instead of a plain membership in a context.
+`(f subject type)` of a binary fluent function `f` is the state in which `subject` is an
+instance of `type`: an event `initiates` it, another `terminates` it, and `holdsAt`
+answers whether it holds at a moment. The audit reads any binary fluent function `f` with
+a filler `(f subject value)` believed in `context` as a candidate. Only the separation
+test decides which pairs of values are reported, so a function whose values no declaration
+separates produces no finding.
+
+`vaelii.core/membership-fluent-violations kb f context` audits one such function and
+returns a set of maps `{:function f :subject s :instant t :types #{a b} :kind k}`. Each
+map is one moment `t` at which one subject `s` holds both `(f s a)` and `(f s b)` and a
+declaration `context` reads separates the two types. The candidate subjects, types and
+fluent terms are the fillers `initiates` and `initially` state in `context`. The
+candidate moments are the `time_point` members, the later moment of each `instantBefore`
+pair and the moment of each `happens` fact, the three reads
+`functional-at-instant-violations` makes. The audit asks only the moments the context
+names, so two values that hold together only at moments no fact names are not reported.
+`:kind` is `:disjoint` when a `disjoint`, `disjoint_metatype`, `sibling_disjoint`,
+`partition` or `separating` declaration separates the two types, and `:diachronic` when
+only a `diachronicallyDisjoint` declaration does. A `disjoint_metatype` whose members are
+time-varying has the same shape: the members of `stuff_type_by_state_of_matter` are
+`solid`, `liquid`, `gas` and `plasma`, and a portion of stuff is solid at one moment and
+liquid at the next. A portion of stuff holds one at each, and both at once only where the
+two membership fluents overlap.
+`vaelii.core/all-membership-fluent-violations kb context` audits every binary fluent
+function with a filler believed in `context`, as `{f #{violation…} …}`.
+
+The audit never refuses a write at `assert`: a membership fluent is a fluent, and
+whether two of them overlap at a moment follows from `initiates`, `terminates` and the
+clipping closure. Each violation is filed in the `violations` ledger under
+`:membership-fluent` unless an equal entry stands there. `kb-integrity`'s
+`:membership-fluent` pass reports the same violations without filing them
+([integrity.md](integrity.md)). A plain membership `(type x)` is placed by the membership
+family and `checks/disjoint-problems` instead: a `diachronicallyDisjoint` pair clashes
+there only where the memberships' contexts cover times that meet.
 
 ### What `clipped` can see
 
