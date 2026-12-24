@@ -326,6 +326,17 @@ class ForkTrust(unittest.TestCase):
         self.assertIn(authors_at(MAIN), seen)
         self.assertNotIn(AUTHORS_AT_BASE, seen)
 
+    def test_base_switched_during_the_check_keeps_the_recorded_base(self):
+        routes = base_routes()
+        # The checker reads the pull request while its base is main; the re-read
+        # sees the recorded base again. --base keeps the authors file at develop.
+        routes[META] = [ok(pull(base=MAIN)), ok(pull())]
+        routes[authors_at(MAIN)] = [(200, AUTHORS_FILE)]
+        vouched, stdout, rc, seen = self.run_trust(routes)
+        self.assertEqual((vouched, rc), (FORK, 0), stdout)
+        self.assertIn(AUTHORS_AT_BASE, seen)
+        self.assertNotIn(authors_at(MAIN), seen)
+
     def test_commits_ending_at_another_head_are_not_vouched(self):
         routes = base_routes()
         routes[COMMITS] = [ok([commit(sha=NEWER)])]
