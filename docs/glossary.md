@@ -1400,7 +1400,7 @@ readable form for display and matching. A `core.txt` collection too, `sentence`.
 *sentence* plus the *context* it holds in. Every sentex is in exactly one
 context; a rule is a sentex too. See [contexts.md](contexts.md).
 
-**`separatedByType`** ![kb](../.github/badges/cat-kb.svg): `(separatedByType ?whole ?classifier)` says that each member of a classifier is a subtype of a whole and that no two members share an instance. It claims no coverage, so an instance of the whole in no member violates nothing. core.txt rules place each member under the whole and conclude `(disjoint_metatype ?classifier)`, which separates every two members. `(genl partitionedByType separatedByType)` makes every partition by a classifier a separation by it. See [taxonomy.md](taxonomy.md).
+**`separatedByType`** ![kb](../.github/badges/cat-kb.svg): `(separatedByType ?whole ?classifier)` says that each member of a classifier is a subtype of a whole and that no instance of one member is ever an instance of another, at any time. It claims no coverage, so an instance of the whole in no member violates nothing. core.txt rules place each member under the whole and conclude `(typeGenl ?classifier ?whole)` and `(disjoint_metatype ?classifier)`, which separates every two members. `(genl partitionedByType separatedByType)` makes every partition by a classifier a separation by it. See [taxonomy.md](taxonomy.md).
 
 **`settle`** ![tms](../.github/badges/cat-tms.svg): The post-chaining fixpoint
 that relabels belief, resolves each nogood on defeat-class, and re-evaluates

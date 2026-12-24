@@ -148,12 +148,11 @@
 (positiveExample folk_species (Quote (folk_species human)))
 (genlArg folk_species 1 organism)
 (metatype folk_species)
-(set/monotonic (typeGenl folk_species organism))
+(set/monotonic (separatedByType organism folk_species))
 ;; Every member is a first-order type, whose instances are individual organisms.
 (set/monotonic (genl folk_species type))
 ;; A mouse is a mouse for as long as it exists, so every folk species is time-invariant.
 (set/monotonic (genl folk_species time_invariant_relation))
-(set/monotonic (disjoint_metatype folk_species))
 (set/monotonic (disjoint folk_biological_class folk_species))
 ;; A species membership is definitional, so each is written :monotonic.
 (set/monotonic (time_invariant_relation folk_species))
@@ -213,9 +212,8 @@
          "(invertebrate_class ?type) means that ?type is one of the classes of animal without a backbone. A disjoint_metatype, so its members are pairwise disjoint and every kind below one is separated from every kind below another.")
 (genlArg invertebrate_class 1 invertebrate)
 (metatype invertebrate_class)
-(set/monotonic (disjoint_metatype invertebrate_class))
 (set/monotonic (time_invariant_relation invertebrate_class))
-(set/monotonic (typeGenl invertebrate_class invertebrate))
+(set/monotonic (separatedByType invertebrate invertebrate_class))
 
 (comment larvalFormOf
          "(larvalFormOf ?stage ?kind) means that ?stage is a kind of ?kind in its larval stage: (larvalFormOf caterpillar lepidopteran) says caterpillars are larval lepidopterans. A claim about kinds, like partType: it says what the stage is a stage of and nothing about any particular organism, and (genl ?stage ?kind) is stated beside it, because the organism goes on existing through metamorphosis. Companion to adultFormOf.")
@@ -293,9 +291,8 @@
 (positiveExample plant_class (Quote (plant_class grass)))
 (genlArg plant_class 1 plant)
 (metatype plant_class)
-(set/monotonic (disjoint_metatype plant_class))
 (set/monotonic (time_invariant_relation plant_class))
-(set/monotonic (typeGenl plant_class plant))
+(set/monotonic (separatedByType plant plant_class))
 
 (unary_predicate rabbit)
 (comment rabbit "A small burrowing mammal with long ears.")
@@ -352,9 +349,8 @@
          "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. A disjoint_metatype, so its members are pairwise disjoint and nothing has to say so pair by pair: five members separate ten pairs, and the separation is inherited by every subtype — which is what makes a penguin and a dog disjoint without a word being written about either.")
 (genlArg vertebrate_class 1 vertebrate)
 (metatype vertebrate_class)
-(set/monotonic (disjoint_metatype vertebrate_class))
 (set/monotonic (time_invariant_relation vertebrate_class))
-(set/monotonic (typeGenl vertebrate_class vertebrate))
+(set/monotonic (separatedByType vertebrate vertebrate_class))
 
 (unary_predicate wolf)
 (comment wolf "A wild canine predator — the danger the boy falsely cries about.")

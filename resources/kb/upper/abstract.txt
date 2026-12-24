@@ -763,7 +763,6 @@
 (set/monotonic (disjoint clothing vehicle))
 (set/monotonic (disjoint liquid stone))
 (set/monotonic (disjoint_metatype stuff_type_by_state_of_matter))
-(set/monotonic (disjoint_metatype stuff_type_by_substance))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
@@ -789,6 +788,6 @@
 (stuff_type_by_substance stone)
 (stuff_type_by_substance wood)
 
-;; typeGenl relates the substance metatypes to `substance` itself, both of them this file's.
+;; typeGenl and separatedByType relate the substance metatypes to `substance` itself, both of them this file's.
 (set/monotonic (typeGenl stuff_type_by_state_of_matter substance))
-(set/monotonic (typeGenl stuff_type_by_substance substance))
+(set/monotonic (separatedByType substance stuff_type_by_substance))

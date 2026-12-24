@@ -103,14 +103,15 @@
 (tu/deftest-kb a-subsumption-is-answered-twice-as-the-closure-and-as-the-edge
   ;; `:genls` / `:specs` are the closures a membership check is against; `:genls-direct` /
   ;; `:specs-direct` are its single `genl` steps: stated, installed by a cover, separating
-  ;; or partition declaration, or minted by an argument declaration with the entailment on.
+  ;; or partition declaration, concluded by a separatedByType's placement rule (dog's
+  ;; `organism`, from folk_species), or minted by an argument declaration with the entailment on.
   ;; The closure restates one fact as many, and it is reflexive where the edge reading is not.
   (let [d (v/describe tu/*kb* 'dog '?ctx)]
     (testing "the edge is what the KB stores"
       (is (= (if (and argument/*assertive-arg-types?*
                       (not checks/*prune-subsumed-mints?*))
                #{'mammal 'organism 'tangible}
-               #{'mammal})
+               #{'mammal 'organism})
              (set (:terms (:genls-direct d)))))
       (is (true? (:exact? (:genls-direct d)))))
     (testing "the closure reaches past it, and holds the term itself"

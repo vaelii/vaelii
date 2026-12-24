@@ -4,8 +4,8 @@
   "The higher-order type relations that state many pairs at once: `typeOrthogonal`
   makes every member of a classifier orthogonal to one type, `orthogonalMetatypes`
   makes every member of each named metatype orthogonal to every member of the others,
-  and `partitionedByType` places every member of a classifier under a whole and
-  separates the members.  Each is a core.txt rule generator, so the pairs it concludes
+  `separatedByType` places every member of a classifier under a whole and separates the
+  members, and `partitionedByType` is a genl of it.  Each is a core.txt rule generator, so the pairs it concludes
   are derived and the KB does not state them.  The upper types `logical` and
   `quantitative` and the documentation predicate `implementationNote` are tested here
   too."
@@ -191,21 +191,23 @@
     (when h
       (is (v/believed? kb h))
       (is (= #{} (:engines (v/sentex kb h))) "and neither engine runs it")))
-  (tu/with-terms [hue_kind red blue]
-    (v/assert kb (list 'genl red 'tangible) 'CxUniverse)
-    (v/assert kb (list 'genl blue 'tangible) 'CxUniverse)
-    (v/assert kb (list 'metatype hue_kind) 'CxUniverse)
-    (v/assert kb (list hue_kind red) 'CxUniverse)
-    (v/assert kb (list hue_kind blue) 'CxUniverse)
-    (v/assert kb (list 'disjoint_metatype hue_kind) 'CxUniverse)
-    (is (true? (v/disjoint? kb red blue 'CxUniverse)) "the clique is consulted")
-    (is (empty? (concat (v/sentexes-matching kb (list 'disjoint red blue) '?ctx)
-                        (v/sentexes-matching kb (list 'disjoint blue red) '?ctx)))
+  (tu/with-terms [glorp_kind glorp snarf]
+    (v/assert kb (list 'genl glorp 'tangible) 'CxUniverse)
+    (v/assert kb (list 'genl snarf 'tangible) 'CxUniverse)
+    (v/assert kb (list 'metatype glorp_kind) 'CxUniverse)
+    (v/assert kb (list glorp_kind glorp) 'CxUniverse)
+    (v/assert kb (list glorp_kind snarf) 'CxUniverse)
+    (v/assert kb (list 'disjoint_metatype glorp_kind) 'CxUniverse)
+    (is (true? (v/disjoint? kb glorp snarf 'CxUniverse)) "the clique is consulted")
+    (is (empty? (concat (v/sentexes-matching kb (list 'disjoint glorp snarf) '?ctx)
+                        (v/sentexes-matching kb (list 'disjoint snarf glorp) '?ctx)))
         "and the inert rule writes no disjoint per pair")))
 
-(tu/deftest-kb the-separated-by-type-definition-is-two-running-rules
-  (doseq [rule ['(implies (and (separatedByType ?whole ?classifier) (different ?whole thing))
+(tu/deftest-kb the-separated-by-type-definition-is-three-running-rules
+  (doseq [rule ['(implies (separatedByType ?whole ?classifier)
                           (set/forwardRule (implies (?classifier ?part) (genl ?part ?whole))))
+                '(set/forwardRule (implies (separatedByType ?whole ?classifier)
+                                           (typeGenl ?classifier ?whole)))
                 '(set/forwardRule (implies (separatedByType ?whole ?classifier)
                                            (disjoint_metatype ?classifier)))]]
     (let [h (v/handle-of kb rule 'CxUniverse)]
@@ -216,7 +218,12 @@
   (is (not (v/handle-of kb '(set/forwardRule (implies (partitionedByType ?whole ?classifier)
                                                       (disjoint_metatype ?classifier)))
                         'CxUniverse))
-      "partitionedByType states no copy of the rule; it reads the separatedByType one"))
+      "partitionedByType states no copy of the rule; it reads the separatedByType one")
+  (is (not (v/handle-of kb '(set/forwardRule (implies (and (typeGenl ?classifier ?whole)
+                                                           (disjoint_metatype ?classifier))
+                                                      (separatedByType ?whole ?classifier)))
+                        'CxUniverse))
+      "no converse: a stated typeGenl places nothing, so it concludes no separation"))
 
 (tu/deftest-kb a-classifier-separating-a-whole-places-and-separates-its-members
   (tu/with-terms [stuff_whole stuff_kind wet dry]
@@ -225,12 +232,48 @@
     (is (true? (v/genl? kb dry stuff_whole 'CxUniverse)))
     (is (true? (v/disjoint? kb wet dry 'CxUniverse)) "the separation reads the derived clique mark")
     (is (true? (v/ask? kb (list 'disjoint_metatype stuff_kind) 'CxUniverse)))
+    (is (true? (v/ask? kb (list 'typeGenl stuff_kind stuff_whole) 'CxUniverse))
+        "the typeGenl half is derived")
     (is (empty? (forced-conclusions-naming kb #{wet dry})))))
+
+(tu/deftest-kb a-separation-stated-in-a-data-context-holds-there-and-not-in-a-sibling
+  (tu/with-terms [stuff_whole stuff_kind wet dry CxStuffA CxStuffB]
+    (doseq [cx [CxStuffA CxStuffB]] (v/assert kb (list 'genlCx cx 'CxWell) 'CxUniverse))
+    (doseq [t [stuff_whole wet dry]] (v/assert kb (list 'genl t 'tangible) 'CxUniverse))
+    (v/assert kb (list 'metatype stuff_kind) 'CxUniverse)
+    (v/assert kb (list stuff_kind wet) CxStuffA)
+    (v/assert kb (list stuff_kind dry) CxStuffA)
+    (v/assert kb (list 'separatedByType stuff_whole stuff_kind) CxStuffA)
+    (testing "the context stating the separation reads its conclusions"
+      (is (true? (v/ask? kb (list 'disjoint_metatype stuff_kind) CxStuffA)))
+      (is (true? (v/ask? kb (list 'typeGenl stuff_kind stuff_whole) CxStuffA)))
+      (is (true? (v/genl? kb wet stuff_whole CxStuffA)))
+      (is (true? (v/genl? kb dry stuff_whole CxStuffA)))
+      (is (true? (v/disjoint? kb wet dry CxStuffA))))
+    (testing "a sibling context that does not see it reads no separation"
+      (is (not (true? (v/ask? kb (list 'disjoint_metatype stuff_kind) CxStuffB))))
+      (is (not (true? (v/genl? kb wet stuff_whole CxStuffB))))
+      (is (not (true? (v/disjoint? kb wet dry CxStuffB)))))))
+
+(tu/deftest-kb the-shipped-plant-classes-are-a-separation-of-plant
+  (is (true? (v/ask? kb '(separatedByType plant plant_class) 'CxUniverse)))
+  (is (true? (v/genl? kb 'tree 'plant 'CxUniverse)) "a plant_class member is under plant")
+  (testing "the typeGenl and the clique mark are concluded from the separation, not stated"
+    (doseq [s ['(typeGenl plant_class plant) '(disjoint_metatype plant_class)]]
+      (is (true? (v/ask? kb s 'CxUniverse)) (pr-str s))
+      (is (not-any? #(v/premise? kb (:id %)) (v/sentexes-matching kb s '?ctx))
+          (str (pr-str s) " is not stated"))))
+  (testing "the generator stores a folk species' edge to organism, which no premise states"
+    (let [sx (v/sentexes-matching kb '(genl oak organism) 'CxUniverse)]
+      (is (seq sx))
+      (is (not-any? #(v/premise? kb (:id %)) sx)))))
 
 (tu/deftest-kb a-partition-by-type-is-a-separation-by-type
   (is (true? (v/genl? kb 'partitionedByType 'separatedByType 'CxUniverse)))
   (is (not (v/genl? kb 'separatedByType 'partitionedByType 'CxUniverse))
-      "a separation with no coverage is no partition")
+      "a separation needn't cover the whole type")
+  (is (true? (v/ask? kb '(not (genl separatedByType partitionedByType)) 'CxUniverse))
+      "and the KB states the declined edge")
   (tu/with-terms [stuff_whole stuff_kind wet dry]
     (separated-by-type-setup! kb 'partitionedByType stuff_whole stuff_kind wet dry)
     (is (true? (v/ask? kb (list 'separatedByType stuff_whole stuff_kind) 'CxUniverse)))
@@ -246,9 +289,9 @@
     (is (= [:disjoint] (mapv :kind (clashes-naming kb #{Puddle}))))))
 
 (tu/deftest-kb a-separation-by-type-concludes-no-coverage
-  ;; The witness for the missing coverage: A and B are disjoint subtypes of C, and one
-  ;; known C is explicitly in neither.  The separation still holds, and only a partition
-  ;; makes that C a clash.
+  ;; The witness for the missing coverage: wet and dry are disjoint subtypes of
+  ;; stuff_whole, and Pebble, a known stuff_whole, is stated in neither.  The separation
+  ;; still holds, and only a partition makes the same witness, Dune, a clash.
   (tu/with-terms [stuff_whole stuff_kind wet dry Pebble Dune]
     (separated-by-type-setup! kb 'separatedByType stuff_whole stuff_kind wet dry)
     (v/assert kb (list stuff_whole Pebble) 'CxUniverse)
@@ -312,7 +355,7 @@
                      (v/sentexes-matching kb (list 'implementationNote t '?note) 'CxUniverse))]
       (is (some #(re-find #"github\.com/vaelii/vaelii/issues/\d+" %) notes)
           (str t " carries an implementation note naming its issue"))))
-  (doseq [t '[typeOrthogonal partitionedByType spatiality_type temporality_type]]
+  (doseq [t '[typeOrthogonal spatiality_type temporality_type]]
     (let [notes (map (comp #(nth % 2) :sentence)
                      (v/sentexes-matching kb (list 'implementationNote t '?note) 'CxUniverse))]
       (is (some #(re-find #"issues/173" %) notes)

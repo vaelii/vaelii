@@ -1926,9 +1926,10 @@
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}
                  :notes (str "enforced by the generic chain, not by name: a core.txt generator"
-                             " generates a membership rule concluding (genl ?part ?whole), and a"
-                             " core.txt rule concludes (disjoint_metatype ?classifier), which"
-                             " separates every two members. No engine code names it.")}
+                             " generates a membership rule concluding (genl ?part ?whole), and"
+                             " core.txt rules conclude (typeGenl ?classifier ?whole) and"
+                             " (disjoint_metatype ?classifier), which separates every two"
+                             " members. No engine code names it.")}
                 (str "generic rule generators (docs/generators.md): a fact places every member"
                      " of the classifier under the whole and separates the members"))]
      ['argN

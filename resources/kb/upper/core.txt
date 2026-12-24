@@ -1648,9 +1648,8 @@
 (set/monotonic (time_agnostic_relation disjoint_metatype))
 (not (eternal_predicate disjoint_metatype))
 ;; The definition the comment states, as an inert rule: two different members of the
-;; metatype are disjoint.  Neither engine runs it.  The disjointness test consults the
-;; member set and stores no (disjoint …) sentex per pair, so a forward copy would write out
-;; the quadratic clique the mark exists to avoid (taxonomy/mark-disjoint-metatype).
+;; metatype are disjoint.  The implementationNote on disjoint says why neither engine runs it.
+(implementationNote disjoint "The rule stating disjoint_metatype's meaning is inert. The disjointness test consults a disjoint_metatype's member set directly (taxonomy/mark-disjoint-metatype), and running the rule would store a disjoint per pair of members, the quadratic clique the mark exists to avoid storing.")
 (set/inertRule (implies (and (disjoint_metatype ?metatype) (?metatype ?type1) (?metatype ?type2) (different ?type1 ?type2))
                         (disjoint ?type1 ?type2)))
 
@@ -3182,7 +3181,6 @@
 (negativeExample relation_kind (Quote (relation_kind genlResult)))
 (negativeExample relation_kind (Quote (relation_kind functionCorrespondingPredicate)))
 (genlArg relation_kind 1 predicate)
-(set/monotonic (disjoint_metatype relation_kind))
 (metatype relation_kind)
 ;; Each relation kind is a first-order type, whose instances are binary predicates.
 (set/monotonic (genl relation_kind type))
@@ -3896,38 +3894,49 @@
 (comment variable_order_type "A type that can hold members of any order.")
 (unary_predicate type_type_by_order)
 (comment type_type_by_order "A disjoint_metatype partitioning fixed_order_type into type, metatype, and meta_metatype.")
-(comment partitionedByType "(partitionedByType ?whole ?classifier) means that the members of ?classifier partition ?whole: each member is a subtype of ?whole, no two members share an instance, and every instance of ?whole is an instance of some member. e.g. (partitionedByType tangible origin_type) says that made and natural partition tangible.")
+(comment partitionedByType "(partitionedByType ?whole ?classifier) means that the members of ?classifier partition ?whole: each member is a subtype of ?whole, no instance of one member is ever an instance of another, at any time, and every instance of ?whole is an instance of some member. e.g. (partitionedByType tangible origin_type) says that made and natural partition tangible.")
 (binary_predicate partitionedByType)
 (set/monotonic (time_agnostic_relation partitionedByType))
 (not (eternal_predicate partitionedByType))
 (arg partitionedByType 1 unary_predicate)
 (arg partitionedByType 2 at_least_metatype)
 (implementationNote partitionedByType "No rule draws the coverage half, so a partition stated beside each fact carries it. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
-(implementationNote partitionedByType "The genl rule skips a thing whole. With (partitionedByType thing temporality_type) deriving (genl atemporal thing) beside the partition, a text export reloaded in content order holds fewer argAndRestGenl justifications of that edge than the KB loaded in authored order: https://github.com/vaelii/vaelii/issues/173")
 (termsRelated partition partitionedByType)
-(comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no two members share an instance. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing. partitionedByType adds the coverage half. separating states the same separation over a named part list rather than over a classifier's members.")
+(comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no instance of one member is ever an instance of another, at any time. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing. It states (typeGenl ?classifier ?whole) and (disjoint_metatype ?classifier) as one fact; unlike typeGenl, a rule reads it, and the converse is not stated, because a stated typeGenl places nothing.")
+(positiveExample separatedByType (Quote (separatedByType plant plant_class)))
 (positiveExampleComment separatedByType "plant_class under plant: an oak is never a rose, and a fern, of no plant class, violates nothing")
-(negativeExampleComment separatedByType "a classifier of social roles under person: one person can be an employee and a parent at once")
+(negativeExampleComment separatedByType "a classifier of social roles under person: one person is an employee and, then or later, a parent, so the roles share an instance at some time")
+(negativeExampleComment separatedByType "male and female under organism: a hermaphrodite organism is both, so sex separates no organism's members; it needs a narrower whole or an exception")
 (binary_predicate separatedByType)
 (set/monotonic (time_agnostic_relation separatedByType))
 (not (eternal_predicate separatedByType))
 (arg separatedByType 1 unary_predicate)
+;; disjoint_metatype is the tightest type every filler meets, but it is not
+;; time-invariant (kinds in arg constraints), so arg 2 names at_least_metatype, the same
+;; choice partitionedByType's arg 2 makes.
 (arg separatedByType 2 at_least_metatype)
 ;; A partition of a whole by a classifier is a separation of it by the same classifier, so
-;; partitionedByType is a sub-relation.  The two rules below read a partitionedByType fact
-;; through the edge, so they are stated once, on the weaker relation.  Nothing runs the
-;; other way: a separation with no coverage is no partition.
+;; partitionedByType is a sub-relation.  The three rules below read a partitionedByType
+;; fact through the edge, so by state it once they are stated on the weaker relation only.
 (set/monotonic (genl partitionedByType separatedByType))
-;; The two rules state the definition.  A generator generates the strict membership rule
-;; placing each member under the whole.  It skips a thing whole: thing is a genl of every
-;; type, so the edge would say nothing, as (typeGenl empty thing) says nothing.  The
-;; separation concludes the clique mark rather than a disjoint per pair: one mark separates
-;; every pair of members, where a pair rule stores one disjoint per pair and needs
-;; (different ?part1 ?part2).  The mark's own definition is the inert rule under
-;; disjoint_metatype.
-(implies (and (separatedByType ?whole ?classifier) (different ?whole thing))
+;; Weighed and declined: a separation needn't cover the whole type.
+(not (genl separatedByType partitionedByType))
+;; The three rules state the definition.  A generator generates the strict membership
+;; rule placing each member under the whole.  The separation concludes the clique mark
+;; rather than a disjoint per pair: one mark separates every pair of members, where a pair
+;; rule stores one disjoint per pair and needs (different ?part1 ?part2).  The mark's own
+;; definition is the inert rule under disjoint_metatype.
+;; The generator is a kept copy of what (typeGenl ?classifier ?whole) means, and no rule
+;; reads typeGenl (the implementationNote on typeGenl).  A stated typeGenl places nothing,
+;; so typeGenl does not run the generator.  A rule over typeGenl would also read
+;; (typeGenl disjoint_metatype at_least_metatype) and place every disjoint_metatype member
+;; but type_type_by_order, folk_species and plant_class among them, under
+;; at_least_metatype, which makes every species a type of types.
+(implies (separatedByType ?whole ?classifier)
          (set/forwardRule (implies (?classifier ?part) (genl ?part ?whole))))
+(set/forwardRule (implies (separatedByType ?whole ?classifier) (typeGenl ?classifier ?whole)))
 (set/forwardRule (implies (separatedByType ?whole ?classifier) (disjoint_metatype ?classifier)))
+(termsRelated typeGenl separatedByType)
 (termsRelated separating separatedByType)
 (termsRelated partitionedByType separatedByType)
 (unary_predicate type)
@@ -3971,7 +3980,7 @@
 (successorTypeOrder metatype meta_metatype)
 ;; type is under at_least_metatype too: every first-order type is a spec of thing.
 (set/monotonic (typeGenl type thing))
-(set/monotonic (typeGenl relation_kind binary_predicate))
+(set/monotonic (separatedByType binary_predicate relation_kind))
 (set/monotonic (typeGenl type_type_by_order fixed_order_type))
 ;; sibling_disjoint holds types of any kind, so its typeGenl names the root.
 (set/monotonic (typeGenl sibling_disjoint thing))
