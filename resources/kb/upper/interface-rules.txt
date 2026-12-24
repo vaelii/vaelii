@@ -1,4 +1,4 @@
-;; interface-rules.txt — the args→argAndRest twin rule.
+;; interface-rules.txt — the args→argAndRest twin rule and its inert converse.
 ;; Forward, so the argAndRest twin is stored beside every args declaration: the readers of
 ;; what a position is declared to hold (res/arg-constraints) look up arg and argAndRest
 ;; alone, and reach an args declaration through its twin. The twin carries the
