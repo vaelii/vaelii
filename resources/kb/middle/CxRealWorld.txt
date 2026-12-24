@@ -1,22 +1,23 @@
-;; CxRealWorld — the real world. Sees CxWell, so it inherits the whole shared
-;; ontology. A context representing an invented setting is a sibling under CxWell
-;; instead of a context under CxRealWorld, so an exception a fiction states never
-;; reaches what holds of the real world.
+;; CxRealWorld — the real world. It inherits the whole shared ontology through CxWell. A
+;; context representing an invented setting is a sibling under CxWell instead of a context
+;; under CxRealWorld, so an exception a fiction states never reaches what holds of the real
+;; world.
 ;;
-;; CxUniverse states (disjoint animal vehicle) at the default strength, so a fiction below
-;; CxWell may deny it monotonic and hold a term that is both an animal and a vehicle, such
-;; as the Catbus in My Neighbor Totoro.  CxUniverse states (disjoint agent plant) the same
-;; way, so a fiction may hold a term that is both a plant and an agent, such as Groot in
-;; Guardians of the Galaxy.  The pairs of agent with vehicle, building, container,
-;; furniture and clothing follow the same pattern.  The denial defeats the default
-;; declaration there.  This context restates each separation monotonic, so the real
-;; world can never hold the overlap.
+;; CxUniverse states seven separations at the default strength, and upper/abstract.txt
+;; names a fiction that holds a term in both types of each.  A fiction below CxWell may
+;; deny such a separation monotonic.  The denial defeats the default declaration there.
+;; This context restates each separation monotonic, so the real world can never hold the
+;; overlap.  (disjoint animal vehicle) and (disjoint agent building) are stated here too,
+;; although each also follows through genl from another pair: only a stated separation
+;; makes a context under this one that denies it report a conflict.
 
 (genlCx CxRealWorld CxWell)
 
-;; CxRealWorld covers all time: its time is Forever, so a fact of an existence-bounded
-;; predicate stated here is defeated. A fact of the real world at a time goes in a slice
-;; of it, such as the present, (CxTimeFn CxRealWorld (IntervalAfterFn W)) (docs/time.md).
+;; CxRealWorld covers all time.  So a :default fact of an existence-bounded predicate
+;; stated here is defeated (docs/time.md).  A :monotonic one is defeated too and stays
+;; believed.  A fact of the real world at a time goes in a slice of this context.  The
+;; slice for the present is (CxTimeFn CxRealWorld (IntervalAfterFn W)), where W is the
+;; present instant.
 (set/monotonic (cxTimeOf CxRealWorld Forever))
 
 (set/monotonic (disjoint animal vehicle))
