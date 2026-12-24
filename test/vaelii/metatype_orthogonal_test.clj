@@ -164,6 +164,18 @@
     (doseq [a members, b members :when (neg? (compare a b))]
       (is (true? (v/disjoint? kb a b ctx)) (str a " and " b " are disjoint")))))
 
+(tu/deftest-kb the-shipped-order-types-are-under-fixed-order-type-at-monotonic
+  ;; The three type_type_by_order memberships are default, so an edge drawn from them alone
+  ;; is :default.  Each order type keeps a :monotonic edge to fixed_order_type.
+  (doseq [o '[type metatype meta_metatype]]
+    (let [s (list 'genl o 'fixed_order_type)
+          sx (v/sentexes-matching kb s 'CxUniverse)]
+      (is (seq sx) (pr-str s))
+      (is (some #(= :monotonic (v/defeat-class kb (:id %))) sx) (str (pr-str s) " is :monotonic")))))
+
+(tu/deftest-kb diachronic-disjointness-is-stated-not-to-imply-disjointness
+  (is (true? (v/ask? kb '(not (genl diachronicallyDisjoint disjoint)) 'CxUniverse))))
+
 ;; ---- separatedByType and the disjoint_metatype definition ------------------
 
 (defn- clashes-naming

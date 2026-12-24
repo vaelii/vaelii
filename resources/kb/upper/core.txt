@@ -3906,7 +3906,7 @@
 (not (eternal_predicate partitionedByType))
 (arg partitionedByType 1 unary_predicate)
 (arg partitionedByType 2 at_least_metatype)
-(implementationNote partitionedByType "No rule draws the coverage half, so a partition stated beside each fact carries it. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
+(implementationNote partitionedByType "No rule draws the coverage half. Where a partition is stated beside the fact, as for vertebrate_class, that partition carries the coverage; (partitionedByType fixed_order_type type_type_by_order) has no such partition, so nothing draws its coverage. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
 (termsRelated partition partitionedByType)
 (comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no instance of one member is ever an instance of another, at any time. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing.")
 (positiveExample separatedByType (Quote (separatedByType plant plant_class)))
@@ -3988,6 +3988,12 @@
 (set/monotonic (time_invariant_relation type))
 (set/monotonic (time_invariant_relation metatype))
 (set/monotonic (time_invariant_relation meta_metatype))
+;; The three type_type_by_order memberships above are default, so the edges the
+;; partitionedByType generator draws from them are default too.  These keep each order
+;; type under fixed_order_type at :monotonic.
+(set/monotonic (genl type fixed_order_type))
+(set/monotonic (genl metatype fixed_order_type))
+(set/monotonic (genl meta_metatype fixed_order_type))
 (set/monotonic (typeGenl disjoint_metatype at_least_metatype))
 ;; The two steps of the ladder.  Through the genlInverse edge they answer
 ;; (typeGenl metatype type) and (typeGenl meta_metatype metatype), which are not stated.

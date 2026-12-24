@@ -5,8 +5,9 @@
 ;;
 ;; The five vertebrate classes are separated by one `vertebrate_class` metatype rather
 ;; than by ten `disjoint` sentences. Nothing is stored for the pairs — the clique is
-;; consulted — so retracting the metatype releases all ten at once, and retracting one
-;; membership releases exactly that class's pairs and leaves the rest separated.
+;; consulted.  The partition of vertebrate stated beside the metatype also keeps the
+;; five apart, so releasing a class's pairs takes retracting its membership and
+;; removing it from that partition.
 ;;
 ;; animal and plant are placed under organism and separated from each other by one
 ;; (separating organism animal plant) declaration. The declaration states both genl edges and the
