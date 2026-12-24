@@ -1,8 +1,6 @@
 ;; CxMereology — part/location/ownership theory: a part is located wherever
-;; its whole is, and owning a whole entails owning its parts. Sees the shared
-;; upper ontology via CxUniverse; CxWell sees it.
+;; its whole is, and owning a whole entails owning its parts. CxWell sees it.
 
-(genlCx CxMereology CxUniverse)
 (genlCx CxWell CxMereology)
 
 (set/forwardRule (implies (and (tangiblePartOf ?part ?whole) (locatedIn ?whole ?place))
