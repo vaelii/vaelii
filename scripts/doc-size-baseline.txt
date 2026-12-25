@@ -391,7 +391,7 @@
 0	26	test/vaelii/nmtms_edge_test.clj
 0	20	test/vaelii/nmtms_test.clj
 18	29	test/vaelii/nogood_admissibility_test.clj
-3	5	test/vaelii/normal_physical_conditions_test.clj
+2	5	test/vaelii/normal_physical_conditions_test.clj
 18	5	test/vaelii/ns_counts.clj
 0	17	test/vaelii/ontology_folk_taxonomy_test.clj
 0	83	test/vaelii/ontology_rules_test.clj

@@ -866,8 +866,8 @@
       (is (v/ask? kb (list chainOf A B C) 'CxUniverse)))))
 
 (tu/deftest-kb a-monotonic-instance-relation-membership-binds-two-arguments
-  ;; CxUniverse's `(genl instance_relation_predicate binary_predicate)` is :monotonic, so the
-  ;; membership binds as `(binary_predicate P)` does; a :default one binds nothing
+  ;; `(separatedByType binary_predicate relation_kind)` derives a :monotonic `(genl instance_relation_predicate
+  ;; binary_predicate)`, so the membership binds as `(binary_predicate P)` does; a :default one binds nothing
   (tu/with-terms [likesRel hatesRel A B C]
     (v/assert kb (list 'instance_relation_predicate likesRel) 'CxUniverse {:strength :monotonic})
     (v/assert kb (list 'instance_relation_predicate hatesRel) 'CxUniverse)
@@ -986,7 +986,7 @@
            (run! #(v/retract! kb %) (rseq hs))))))))
 
 (tu/deftest-kb the-shipped-disjoint-metatypes-bind-one-argument
-  ;; each is a `:monotonic` disjoint_metatype, which reaches unary_predicate through the
+  ;; type_type_by_order, a disjoint_metatype, and the two stuff metatypes reach unary_predicate through
   ;; `:monotonic` edges by at_least_metatype, so the position check refuses a second argument
   (doseq [t '[type_type_by_order stuff_type_by_state_of_matter stuff_type_by_substance]]
     (is (= 1 (v/relation-arity kb t)) (str t)))

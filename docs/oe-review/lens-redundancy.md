@@ -30,7 +30,7 @@ Source: [`docs/oe-principles.md` § factor out commonalities](../oe-principles.m
 >
 > Facts can keep stating `(A P)` plus `(B P)` for the same P, where neither A nor B is a genl of the other. Then mint the intersection of A and B and use the intersection. Stating a combination once beats repeating two facts everywhere.
 >
-> **Check first:** if one type is a genl of the other, stating both is a case of **strongest form**: drop the weaker fact. Example: `core.txt` has `(genl instance_relation_predicate binary_predicate)`, so `(binary_predicate P)` next to `(instance_relation_predicate P)` is redundant, not a reason to mint an intersection.
+> **Check first:** if one type is a genl of the other, stating both is a case of **strongest form**: drop the weaker fact. Example: `core.txt` derives `(genl instance_relation_predicate binary_predicate)` from `(separatedByType binary_predicate relation_kind)`, so `(binary_predicate P)` next to `(instance_relation_predicate P)` is redundant, not a reason to mint an intersection.
 
 ### P09: reify a repeated join
 
@@ -155,7 +155,7 @@ Flag:
 (instance_relation_predicate worksFor)
 ```
 
-`core.txt` states `(genl instance_relation_predicate binary_predicate)`, so the first line is entailed by the second.
+`core.txt` derives `(genl instance_relation_predicate binary_predicate)`, so the first line is entailed by the second.
 
 Pass:
 
@@ -172,7 +172,7 @@ Flag:
 (instance_relation_predicate worksFor)
 ```
 
-The wrapper states strength, not a different membership, so `core.txt`'s `(genl instance_relation_predicate binary_predicate)` still entails the first line.
+The wrapper states strength, not a different membership, so the `(genl instance_relation_predicate binary_predicate)` that `core.txt` derives still entails the first line.
 
 Pass:
 

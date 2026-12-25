@@ -1820,7 +1820,7 @@
       (let [[_ a b] lit]
         (when (and (sx/variable? a) (sx/variable? b)
                    (or (closure-antecedent? kb lit cpred) (separation-antecedent? kb lit cpred)))
-          #{a b}))
+          (hash-set a b)))
 
       (and (contains? binds (second ante)) (open-type-antecedent? kb ante))
       #{(second ante)})))
