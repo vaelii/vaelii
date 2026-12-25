@@ -665,8 +665,8 @@
 (tu/deftest-kb empty-and-nonempty-state-typeGenl-so-the-audit-does-not-report-them
   ;; empty and nonempty are at_least_metatype (above) with no stated typeGenl until
   ;; CxUniverse states (typeGenl empty thing) and (typeGenl nonempty thing) beside their
-  ;; declaration — vacuous, since thing is already a genl of every type, and inert,
-  ;; since the rule stating typeGenl's meaning is inert (vaelii#362).
+  ;; declaration — vacuous, since thing is already a genl of every type, and they conclude
+  ;; no genl edge, since the rule stating typeGenl's meaning is inert (vaelii#362).
   (testing "the two typeGenl facts are present"
     (is (v/ask? kb '(typeGenl empty thing) 'CxUniverse))
     (is (v/ask? kb '(typeGenl nonempty thing) 'CxUniverse)))
@@ -678,7 +678,7 @@
   (testing "the rule stating typeGenl's meaning is inert (vaelii#362), so the two facts conclude no new genl edge"
     (let [spec (pr/entry 'typeGenl)]
       (is (= [:none] (:storage spec))
-          "typeGenl has no storage of its own; transitiveInArgInverse carries a fact down genl in argument 1")
+          "typeGenl has no storage of its own (the typeGenl entry in predicates.clj says what reads a fact)")
       (is (false? (:checked spec))
           "typeGenl has no structural well-formedness arm"))))
 

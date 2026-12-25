@@ -6,12 +6,11 @@
   theory, so the everyday contexts below CxWell assume no temperature, and a user's own
   context opts in by placing itself under CxNormalPhysicalConditions.
 
-  Stone, wood and glass are solid there by default, through `set/defaultRule`s.
-  `metal_stuff` is solid by default through a rule whose `exceptWhen` names mercury, so a
-  metal the KB says nothing more about comes out solid and a portion of mercury comes
-  out liquid and not solid.  None of these states holds in a context that does not see
-  the theory: a stone is solid at room temperature, and the upper ontology says nothing
-  about the temperature."
+  Stone, wood and `metal_stuff` are solid there by default.  Each rule but wood's has an
+  `exceptWhen` naming mercury, so a metal or stone the KB says nothing more about comes
+  out solid and a portion of mercury comes out liquid and not solid.  None of these
+  states holds in a context that does not see the theory: a stone is solid at room
+  temperature, and the upper ontology says nothing about the temperature."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -52,8 +51,8 @@
   (is (tu/holds-ask '(type mercury) 'CxUniverse))
   (is (seq (v/sentexes-matching kb '(comment mercury ?c) 'CxUniverse))))
 
-(tu/deftest-kb stone-wood-and-glass-are-solid-under-normal-conditions
-  (tu/with-terms [CxStuff CxRoom CxElsewhere Pebble Plank Pane]
+(tu/deftest-kb stone-and-wood-are-solid-under-normal-conditions
+  (tu/with-terms [CxStuff CxRoom CxElsewhere Pebble Plank]
     (v/assert kb (list 'genlCx CxStuff 'CxUniverse) 'CxUniverse)
     (v/assert kb (list 'genlCx CxRoom CxStuff) 'CxUniverse)
     (v/assert kb (list 'genlCx CxRoom 'CxWell) 'CxUniverse)
@@ -62,22 +61,45 @@
     (v/assert kb (list 'genlCx CxElsewhere 'CxWell) 'CxUniverse)
     (v/assert kb (list 'stone Pebble) CxStuff)
     (v/assert kb (list 'wood Plank) CxStuff)
-    (v/assert kb (list 'glass_stuff Pane) CxStuff)
     (testing "a user context placed under the theory reads each one solid"
-      (doseq [x [Pebble Plank Pane]]
+      (doseq [x [Pebble Plank]]
         (is (holds-isa x 'solid CxRoom) (str x " is solid in a room"))
         (is (tu/holds-ask (list 'solid x) CxRoom))))
     (testing "a context that does not see the theory concludes no state"
       (doseq [ctx [CxStuff CxElsewhere 'CxWell 'CxUniverse]
-              x   [Pebble Plank Pane]]
+              x   [Pebble Plank]]
         (is (not (holds-isa x 'solid ctx)) (str x " is not concluded solid in " ctx))))
     (testing "a phase is a state, not a kind: each is a default rule, not a genl edge"
-      (doseq [t '[stone wood glass_stuff]]
+      (doseq [t '[stone wood]]
         (is (not (tu/holds-genl t 'solid NPC)))
         (is (not (tu/holds-genl t 'solid 'CxUniverse)))
         (is (tu/holds-ask (list 'declined_rule_macro (list 'Quote (list 'genl t 'solid))) NPC)))
-      (doseq [x [Pebble Plank Pane]]
+      (doseq [x [Pebble Plank]]
         (is (= :default (v/defeat-class kb (v/handle-of kb (list 'solid x) CxRoom))))))))
+
+(tu/deftest-kb glass-is-solid-by-kind-in-every-context
+  (tu/with-terms [CxStuff Pane]
+    (v/assert kb (list 'genlCx CxStuff 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'glass_stuff Pane) CxStuff)
+    (is (tu/holds-genl 'glass_stuff 'solid 'CxUniverse))
+    (is (holds-isa Pane 'solid CxStuff) "solid in a context that does not see the theory")
+    (is (not (tu/holds-ask '(declined_rule_macro (Quote (genl glass_stuff solid))) NPC))
+        "a glass that melts is no glass, so the edge is stated and no rule or decline")))
+
+(tu/deftest-kb native-mercury-is-liquid-and-not-solid-under-normal-conditions
+  (tu/with-terms [CxStuff CxRoom Bead]
+    (v/assert kb (list 'genlCx CxStuff 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxRoom CxStuff) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxRoom NPC) 'CxUniverse)
+    (v/assert kb (list 'stone Bead) CxStuff)
+    (v/assert kb (list 'mercury Bead) CxStuff)
+    (is (holds-isa Bead 'liquid CxRoom))
+    (is (not (tu/holds-ask (list 'solid Bead) CxRoom)))
+    (is (not (holds-isa Bead 'solid CxRoom)))
+    (is (= :excepted (:reason (v/why-not kb (list 'solid Bead) CxRoom)))
+        "a portion of native mercury is stone and mercury: the stone rule applied and its exception held")
+    (is (empty? (filter #(some #{Bead} (flatten (map :sentence (:sides %))))
+                        (concat (v/contradictions kb) (v/conflicts kb)))))))
 
 (tu/deftest-kb metal-stuff-is-solid-by-default-and-mercury-is-the-exception
   (tu/with-terms [CxStuff CxRoom CxElsewhere Nail Droplet]
@@ -114,3 +136,87 @@
       (doseq [ctx [CxStuff CxElsewhere 'CxWell 'CxUniverse]]
         (is (not (tu/holds-ask (list 'solid Nail) ctx)) (str "Nail solid in " ctx))
         (is (not (holds-isa Droplet 'liquid ctx)) (str "Droplet liquid in " ctx))))))
+
+(defn- slice [ctx year] (list 'CxTimeFn ctx (list 'DatetimeFn year)))
+
+(defn- clashes-naming
+  "The sentences of every standing nogood that names one of `terms`."
+  [kb terms]
+  (filter #(some (set terms) (flatten (map :sentence (:sides %))))
+          (concat (v/contradictions kb) (v/conflicts kb))))
+
+(defn- glass-of-water
+  "States a glass of water in a context below CxUniverse, which does not see the theory:
+  the vessel is a made container, its matter is glass, and the water in it is liquid in
+  2000.  In 2001 the vessel is broken and a shard of the same glass is glass.  Returns the
+  two slices.  Glass is solid by kind, so the case needs no temperature."
+  [kb CxKitchen Tumbler TumblerGlass Water Shard]
+  (let [intact (slice CxKitchen "2000")
+        broken (slice CxKitchen "2001")]
+    (v/assert kb (list 'genlCx CxKitchen 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'container Tumbler) CxKitchen)
+    (v/assert kb (list 'madeOf Tumbler TumblerGlass) CxKitchen)
+    (v/assert kb (list 'glass_stuff TumblerGlass) intact)
+    (v/assert kb (list 'liquid Water) intact)
+    (v/assert kb (list 'glass_stuff Shard) broken)
+    [intact broken]))
+
+(tu/deftest-kb a-glass-of-water-its-water-and-a-shard-of-the-same-glass
+  (tu/with-terms [CxKitchen Tumbler TumblerGlass Water Shard]
+    (let [[intact broken] (glass-of-water kb CxKitchen Tumbler TumblerGlass Water Shard)]
+      (testing "the vessel is a made container, never stuff and never glass"
+        (is (holds-isa Tumbler 'made CxKitchen))
+        (is (true? (v/disjoint? kb 'container 'glass_stuff 'CxUniverse)))
+        (is (true? (v/query? kb (list 'not (list 'glass_stuff Tumbler)) CxKitchen {:max-depth 5}))))
+      (testing "the vessel's matter is glass, and so solid"
+        (is (tu/holds-ask (list 'solid TumblerGlass) intact))
+        (is (tu/holds-ask (list 'substance TumblerGlass) intact)))
+      (testing "the water in the vessel is not concluded glass"
+        (is (not (tu/holds-ask (list 'glass_stuff Water) intact))))
+      (testing "the shard is glass and solid after the vessel breaks"
+        (is (tu/holds-ask (list 'glass_stuff Shard) broken))
+        (is (tu/holds-ask (list 'solid Shard) broken)))
+      (testing "nothing clashes"
+        (is (empty? (clashes-naming kb [Tumbler TumblerGlass Water Shard])))))))
+
+(tu/deftest-kb ^:red the-water-in-a-glass-is-derived-no-glass
+  (tu/with-terms [CxKitchen Tumbler TumblerGlass Water Shard]
+    (let [[intact _] (glass-of-water kb CxKitchen Tumbler TumblerGlass Water Shard)]
+      (is (true? (v/query? kb (list 'not (list 'glass_stuff Water)) intact {:max-depth 5}))
+          "red until (vaelii#377) (diachronicallyDisjoint liquid solid) concludes (not (solid ?x)) from (liquid ?x) at one time; the clash check reads the pair, and with (genl glass_stuff solid) the denial of glass would follow"))))
+
+(defn- melted-shard
+  "States one portion term in a context below CxUniverse: a substance throughout, glass
+  in 2000, liquid while molten in 2001 and glass again once cooled in 2002.  Returns the
+  three slices."
+  [kb CxFurnace Shard]
+  (let [before (slice CxFurnace "2000")
+        molten (slice CxFurnace "2001")
+        after  (slice CxFurnace "2002")]
+    (v/assert kb (list 'genlCx CxFurnace 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'substance Shard) CxFurnace)
+    (v/assert kb (list 'glass_stuff Shard) before)
+    (v/assert kb (list 'liquid Shard) molten)
+    (v/assert kb (list 'glass_stuff Shard) after)
+    [before molten after]))
+
+(tu/deftest-kb a-shard-melted-and-cooled-leaves-glass-and-rejoins-it-as-one-portion
+  (tu/with-terms [CxFurnace Shard]
+    (let [[before molten after] (melted-shard kb CxFurnace Shard)]
+      (testing "before melting and after cooling the portion is glass, and so solid"
+        (doseq [ctx [before after]]
+          (is (tu/holds-ask (list 'glass_stuff Shard) ctx) (pr-str ctx))
+          (is (tu/holds-ask (list 'solid Shard) ctx) (pr-str ctx))))
+      (testing "molten, the same portion is liquid, is not concluded glass, and is still a substance"
+        (is (tu/holds-ask (list 'liquid Shard) molten))
+        (is (not (tu/holds-ask (list 'glass_stuff Shard) molten)))
+        (is (not (tu/holds-ask (list 'solid Shard) molten)))
+        (is (tu/holds-ask (list 'substance Shard) molten)))
+      (testing "nothing clashes"
+        (is (empty? (clashes-naming kb [Shard])))))))
+
+(tu/deftest-kb ^:red a-molten-shard-is-derived-no-glass
+  (tu/with-terms [CxFurnace Shard]
+    (let [[_ molten _] (melted-shard kb CxFurnace Shard)]
+      (is (true? (v/query? kb (list 'not (list 'glass_stuff Shard)) molten {:max-depth 5}))
+          "red until (vaelii#377) (diachronicallyDisjoint liquid solid) concludes (not (solid Shard)) from (liquid Shard) in the slice, the failing link from liquid through (genl glass_stuff solid)"))))

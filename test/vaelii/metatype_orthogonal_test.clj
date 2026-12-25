@@ -342,7 +342,7 @@
     (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
     (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
     (is (not (v/disjoint? kb 'liquid 'stone 'CxUniverse))))
-  (testing "obsidian, native copper and metallic glass keep the materials unseparated, and the KB states each overlap"
+  (testing "obsidian, native copper and metallic glass each overlap two of stone, metal and glass, and the KB states each overlap"
     (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
@@ -352,7 +352,12 @@
     (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
   (testing "mercury is no stuff_type_by_substance, and the KB states the decline"
     (is (true? (v/ask? kb '(not (stuff_type_by_substance mercury)) 'CxUniverse))))
-  (testing "wood is apart from each of the other three"
+  (testing "glass is a solid state, nested under solid, and no material"
+    (is (true? (v/ask? kb '(stuff_type_by_state_of_matter glass_stuff) 'CxUniverse)))
+    (is (true? (v/genl? kb 'glass_stuff 'solid 'CxUniverse)))
+    (is (not (true? (v/ask? kb '(stuff_type_by_substance glass_stuff) 'CxUniverse))))
+    (is (true? (v/ask? kb '(genl stuff_type_by_substance time_invariant_relation) 'CxUniverse))))
+  (testing "wood is apart from the other two materials and from glass"
     (doseq [b '[glass_stuff metal_stuff stone]]
       (is (true? (v/disjoint? kb 'wood b 'CxUniverse)) (str "wood and " b))))
   (testing "neither substance classifier separates substance, and the KB states each decline"
@@ -360,6 +365,19 @@
       (is (not (v/ask? kb (list 'disjoint_metatype c) 'CxUniverse)) (pr-str c))
       (is (true? (v/ask? kb (list 'not (list 'separatedByType 'substance c)) 'CxUniverse))
           (pr-str c)))))
+
+(tu/deftest-kb the-narrower-material-rule-concludes-mercurys-negation
+  ;; A narrower material below a member of stuff_type_by_substance is no member.  The rule
+  ;; runs forward, and over the shipped KB its one conclusion is the negation on mercury,
+  ;; which abstract.txt also states as a decline.
+  (testing "the rule concludes the mercury negation, beside the stated decline"
+    (let [h (v/handle-of kb '(not (stuff_type_by_substance mercury)) 'CxUniverse)]
+      (is h)
+      (is (seq (v/supporting-justifications kb h)) "a firing of the rule supports the negation")))
+  (testing "a material below a member, stated later, is concluded no member"
+    (tu/with-terms [ore_stuff]
+      (v/assert kb (list 'genl ore_stuff 'stone) 'CxUniverse {:strength :monotonic})
+      (is (true? (v/ask? kb (list 'not (list 'stuff_type_by_substance ore_stuff)) 'CxUniverse))))))
 
 (tu/deftest-kb the-coverage-declines-are-stated
   (doseq [[w c] '[[plant plant_class] [binary_predicate relation_kind]]]

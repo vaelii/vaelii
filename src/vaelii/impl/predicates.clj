@@ -1843,9 +1843,9 @@
 
      ;; ---- curation vocabulary: documentation, read like comment ------------
      ;;
-     ;; `comment`'s neighbours: prose a curator writes for a reader, stored and retracted
-     ;; like any fact and read for inference by nothing.  Inert is the decision rather than
-     ;; the omission — the grammar documents itself in its own representation, and a
+     ;; `comment`'s neighbours, stored and retracted like any fact.  Bar typeGenl and
+     ;; successorTypeOrder, nothing reads them for inference.  Inert is the decision rather
+     ;; than the omission — the grammar documents itself in its own representation, and a
      ;; cross-reference earns a stored sentex whether or not a check ever keys on it.
      ['typeGenl
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
@@ -1863,7 +1863,7 @@
                           " (genlInverse successorTypeOrder typeGenl) reads each fact as the"
                           " typeGenl fact with its arguments swapped.")}
              (str "ontology, not grammar: no engine check names it. Its one inference path"
-                  " is the genlInverse edge to typeGenl, which is itself inert."))]
+                  " is the genlInverse edge to typeGenl (the typeGenl entry above)."))]
      ['typeOrthogonal
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}

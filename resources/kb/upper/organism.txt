@@ -137,7 +137,7 @@
 
 (unary_predicate folk_species)
 (comment folk_species
-         "(folk_species ?type) means that ?type is a species-level kind of organism as everyday speech names it. A disjoint_metatype, so no organism is of two species, and never a class-level kind: a species is not a folk_biological_class.")
+         "(folk_species ?type) means that ?type is a species-level kind of organism as everyday speech names it.")
 (positiveExample folk_species (Quote (folk_species cat)))
 (positiveExample folk_species (Quote (folk_species dog)))
 (positiveExample folk_species (Quote (folk_species oak)))
@@ -280,7 +280,7 @@
 
 (unary_predicate plant_class)
 (comment plant_class
-         "(plant_class ?type) means that ?type is one of the folk classes of plant. Membership goes by the traits of a plant's kind, not by one plant's state. Not a partition of plant, since a moss, or a fern such as bracken, is none of the three.")
+         "(plant_class ?type) means that ?type is one of the folk classes of plant. Membership goes by the traits of a plant's kind, not by one plant's state.")
 (positiveExample plant_class (Quote (plant_class tree)))
 (positiveExample plant_class (Quote (plant_class flower)))
 (positiveExample plant_class (Quote (plant_class grass)))

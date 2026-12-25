@@ -285,8 +285,8 @@ The taxonomy-law family is time-agnostic and explicitly non-eternal: it relates 
 any rigidity, and a subsumption or separation of two types whose instances can change
 type, such as two roles, can hold within one period only. `disjoint_metatype` and
 `separatedByType` are the exceptions. A classifier either one marks keeps its members
-apart by what each kind is, so both are time-invariant. `disjoint_metatype` is eternal
-too, and `separatedByType` is explicitly non-eternal. Closed-world grants (global and
+apart by what each kind is, so both are time-invariant. Their arguments are predicates,
+which are sempiternal, so both are eternal too. Closed-world grants (global and
 per-argument spellings) and abducibility
 are time-varying inference permissions, explicitly non-eternal. As time-varying predicates they
 fail the bridge's invariant-membership condition. `modal_predicate`, by
