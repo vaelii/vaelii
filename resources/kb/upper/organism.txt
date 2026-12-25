@@ -108,13 +108,13 @@
 (set/monotonic (vertebrate_class fish))
 
 (unary_predicate flower)
-(comment flower "A plant that grows as a herb or a shrub, never as a tree, and bears blooms with petals, in the folk sense.")
+(comment flower "A plant that never grows as a tree and bears blooms with petals, in the folk sense. Membership goes by the growth habit of the plant's kind, not by how one plant is trained, so a plant pruned into a tree shape keeps its kind's class.")
 (positiveExampleComment flower "a rose")
 (positiveExampleComment flower "a daisy")
 (positiveExampleComment flower "a tulip")
 (negativeExampleComment flower "a flowering tree such as an oak or a magnolia, which grows as a tree")
 (negativeExampleComment flower "a grass, whose blooms have no petals")
-(borderlineExampleComment flower "a lilac, which grows as a shrub or as a small tree")
+(borderlineExampleComment flower "a lilac, a kind with both habits: it grows as a shrub or as a small tree")
 (set/monotonic (plant_class flower))
 
 (comment folk_biological_class
@@ -164,7 +164,7 @@
 (set/monotonic (folk_species frog))
 
 (unary_predicate grass)
-(comment grass "A low green plant that covers open ground.")
+(comment grass "A plant with narrow bladed leaves, jointed stems and blooms without petals.")
 (set/monotonic (plant_class grass))
 
 (unary_predicate grasshopper)

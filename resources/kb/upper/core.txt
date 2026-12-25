@@ -1645,9 +1645,12 @@
 (comment disjoint_metatype
          "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. The clique is consulted rather than stored, so it adds no work quadratic and retraction reaches all of it: dropping ?metatype releases every pair at once, and dropping one member releases exactly that member's pairs.")
 (unary_predicate disjoint_metatype)
-;; A classifier's members are kinds whose instances never change kind, so whether two
-;; members share an instance at some time does not change over time either.  The members
-;; are types, which are sempiternal, so the rule concluding eternal_predicate from a
+;; disjoint relates two types of any rigidity, and a separation of two types whose
+;; instances can change type, such as two roles, can hold within one period only, so
+;; disjoint is time-agnostic.  A classifier this marks has kinds for members, whose
+;; instances never change kind, so whether two members share an instance at some time
+;; does not change over time, and disjoint_metatype is time-invariant.  The classifiers
+;; are predicates, which are sempiternal, so the rule concluding eternal_predicate from a
 ;; sempiternal genl and time invariance makes disjoint_metatype eternal.
 (set/monotonic (time_invariant_relation disjoint_metatype))
 ;; The definition the comment states, as an inert rule: two different members of the
@@ -3828,8 +3831,7 @@
 (comment genlInverse "Binary `genl` with arguments 1 and 2 swapped. (genlInverse ?spec ?genl-inv) means (?spec ?x ?y) entails (?genl-inv ?y ?x), so a stored (?spec a b) answers a (?genl-inv b a) goal and satisfies a (?genl-inv ?x ?y) antecedent, and a justification names the edge. Two genlInverse edges in a row compose to genl. Does not license the converse: a (?genl-inv b a) fact concludes nothing about ?spec.")
 
 ;; --- Lacuna proposals (upper ontology overhaul) ---
-(implementationNote typeGenl "No running rule or engine path reads typeGenl, so a stated (typeGenl ?classifier ?genl) concludes no genl edge. A rule added for it must not fire for a thing target: (typeGenl empty thing) and (typeGenl nonempty thing) are vacuous on purpose.")
-(implementationNote typeGenl "The rule stating typeGenl's meaning is inert. A running form is deferred. Generated per fact, with the converse under separatedByType running too, it placed members at :default from :monotonic inputs, lost the binary_predicate memberships of the GeneticKinFn and ChosenKinFn readings, and stalled a clash write over the starter: https://github.com/vaelii/vaelii/issues/362")
+(implementationNote typeGenl "The rule stating typeGenl's meaning is inert, and no running rule concludes a genl edge from a stated (typeGenl ?classifier ?genl). A running form is deferred. Generated per fact, with the converse concluding separatedByType running too, it placed members at :default from :monotonic inputs, lost the binary_predicate memberships of the GeneticKinFn and ChosenKinFn readings, and stalled a clash write over the starter: https://github.com/vaelii/vaelii/issues/362. A thing target needs no guard: (typeGenl empty thing) and (typeGenl nonempty thing) would conclude true edges to thing, and the separatedByType generator concludes such edges for spatiality_type's and temporality_type's members (the implementationNote on spatiality_type).")
 (binary_predicate typeGenl)
 (set/monotonic (time_agnostic_relation typeGenl))
 (not (eternal_predicate typeGenl))
@@ -3929,11 +3931,16 @@
 ;; Weighed and declined: a separation needn't cover the whole type.  plant_class separates
 ;; plant, and a fern is of no plant class.
 (set/monotonic (not (genl separatedByType partitionedByType)))
-;; A separatedByType fact is the typeGenl fact with its arguments swapped.  The edge
-;; brings typeGenl's interArg constraints below to the fact: a metatype classifier takes a
-;; first-order whole, and a meta_metatype classifier a metatype whole.  Each typeGenl fact
-;; the edge answers meets (predAllSpecified typeGenl at_least_metatype) below.
+;; A separatedByType fact is the typeGenl fact with its arguments swapped.  Each typeGenl
+;; fact the edge answers meets (predAllSpecified typeGenl at_least_metatype) below.
 (genlInverse separatedByType typeGenl)
+;; typeGenl's interArg constraints, stated on the two relations: the argument-constraint
+;; reader follows genl and not genlInverse.  A metatype classifier takes a first-order
+;; whole, and a meta_metatype classifier a metatype whole.
+(interArg separatedByType 2 metatype 1 type)
+(interArg separatedByType 2 meta_metatype 1 metatype)
+(interArg partitionedByType 2 metatype 1 type)
+(interArg partitionedByType 2 meta_metatype 1 metatype)
 ;; A generator generates the strict membership rule placing each member under the whole.
 ;; It specializes the inert rule stating typeGenl's meaning to a separatedByType fact
 ;; (the implementationNote on typeGenl).
@@ -3942,7 +3949,9 @@
 ;; The separation concludes the clique mark rather than a disjoint per pair: one mark
 ;; separates every pair of members, where a pair rule stores one disjoint per pair and
 ;; needs (different ?part1 ?part2).  The inert rule stating disjoint_metatype's meaning
-;; gives the mark's own definition.
+;; gives the mark's own definition.  (arg separatedByType 2 disjoint_metatype) concludes
+;; the mark too, but at :default strength; this rule concludes it at the separation's own
+;; strength, so a :monotonic separation keeps a :monotonic mark.
 (set/forwardRule (implies (separatedByType ?whole ?classifier) (disjoint_metatype ?classifier)))
 ;; The converse of the two rules above, as an inert rule.  A disjoint keeps two
 ;; memberships apart whatever their times (the comment on disjoint), so a typeGenl and a
@@ -3951,8 +3960,9 @@
 (set/inertRule (implies (and (typeGenl ?classifier ?whole) (disjoint_metatype ?classifier))
                         (separatedByType ?whole ?classifier)))
 (implementationNote separatedByType "The rule concluding separatedByType from a typeGenl and a disjoint_metatype mark is inert. A running form stored a :default separatedByType copy beside each :monotonic separation it read: https://github.com/vaelii/vaelii/issues/364")
-;; Every disjoint_metatype separates some whole.  A mark stated with no separatedByType
-;; fact, and no typeGenl fact for the converse to read, is reported here.
+;; Every disjoint_metatype separates some whole.  A mark with no separatedByType fact is
+;; reported here, a typeGenl fact beside it included, while the converse is inert (the
+;; implementationNote on separatedByType).
 (predSpecifiedAll separatedByType disjoint_metatype)
 (termsRelated typeGenl separatedByType)
 (termsRelated separating separatedByType)
@@ -3987,7 +3997,11 @@
 (set/monotonic (time_invariant_relation type))
 (set/monotonic (time_invariant_relation metatype))
 (set/monotonic (time_invariant_relation meta_metatype))
-;; Every member of a disjoint_metatype is a type, whatever its order.
+;; Every member of an at_least_metatype is a type, whatever its order.
+(set/monotonic (typeGenl at_least_metatype unary_predicate))
+;; Implementation: (typeGenl at_least_metatype unary_predicate) entails the fact below,
+;; but no rule carries typeGenl down genl in argument 1, and (predAllSpecified typeGenl
+;; at_least_metatype) reads a typeGenl fact on disjoint_metatype itself.
 (set/monotonic (typeGenl disjoint_metatype unary_predicate))
 ;; The two steps of the ladder.  Through the genlInverse edge they answer
 ;; (typeGenl metatype type) and (typeGenl meta_metatype metatype), which are not stated.
@@ -4058,7 +4072,7 @@
 (set/monotonic (genl temporality_type unary_predicate))
 (set/monotonic (time_invariant_relation spatiality_type))
 (set/monotonic (time_invariant_relation temporality_type))
-(implementationNote spatiality_type "Its memberships are at default strength. Written monotonic, with (orthogonalMetatypes spatiality_type temporality_type), they give the derived orthogonals genlArg justifications that differ between authored order and a reloaded text export: https://github.com/vaelii/vaelii/issues/173")
+(implementationNote spatiality_type "Its memberships are at default strength. Written monotonic, with (orthogonalMetatypes spatiality_type temporality_type), they give the derived orthogonals genlArg justifications that differ between authored order and a reloaded text export: https://github.com/vaelii/vaelii/issues/173. The separatedByType generator draws each member's genl edge to thing with no guard for a thing whole. With the edges drawn, late_route_test's core and starter round trips hold the same justifications in authored and content order, in 88.9 s and 137.8 s, against 85.8 s and 130.3 s with a (different ?whole thing) guard.")
 (implementationNote temporality_type "Its memberships are at default strength, for the reason the note on spatiality_type gives: https://github.com/vaelii/vaelii/issues/173")
 (spatiality_type spatial)
 (spatiality_type aspatial)

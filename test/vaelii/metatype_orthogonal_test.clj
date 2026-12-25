@@ -318,12 +318,18 @@
 (tu/deftest-kb the-substance-classes-separate-only-the-pairs-that-hold
   (testing "a phase is kept apart from another at one time, not at any time"
     (doseq [[a b] '[[gas liquid] [gas plasma] [gas solid] [liquid plasma] [liquid solid]
-                    [plasma solid] [liquid stone]]]
+                    [plasma solid]]]
       (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
-  (testing "obsidian and native copper keep stone, glass and metal unseparated"
-    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
+  (testing "lava is liquid stone, so liquid and stone overlap and the KB states the decline"
+    (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
+    (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
+    (is (not (v/disjoint? kb 'liquid 'stone 'CxUniverse))))
+  (testing "obsidian, native copper, native mercury and metallic glass keep the materials unseparated"
+    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff] [mercury stone]]]
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
+  (testing "mercury forms no glass"
+    (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
   (testing "wood is apart from each of the other three"
     (doseq [b '[glass_stuff metal_stuff stone]]
       (is (true? (v/disjoint? kb 'wood b 'CxUniverse)) (str "wood and " b))))

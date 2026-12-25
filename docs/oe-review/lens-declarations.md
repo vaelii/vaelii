@@ -381,7 +381,7 @@ Pass:
 
 ### DC4: a metatype whose genl chain forbids the term's arity
 
-`core.txt` states `(genl instance_relation_predicate binary_predicate)`, so only an arity-2 predicate can be an `instance_relation_predicate`.
+`core.txt` derives `(genl instance_relation_predicate binary_predicate)` from `(separatedByType binary_predicate relation_kind)`, so only an arity-2 predicate can be an `instance_relation_predicate`.
 
 Flag:
 
