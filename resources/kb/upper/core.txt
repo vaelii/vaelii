@@ -1054,7 +1054,6 @@
 ;; unary holds every type, so the members of arity_type are of more than one order, and
 ;; arity_type is at_least_metatype rather than metatype.
 (at_least_metatype arity_type)
-(set/monotonic (genl arity_type unary_predicate))
 (set/monotonic (typeGenl arity_type relation))
 (set/monotonic (time_invariant_relation arity_type))
 ;; A relation cannot change how many arguments it takes, so every arity_type is
@@ -1647,11 +1646,13 @@
 (unary_predicate disjoint_metatype)
 ;; disjoint relates two types of any rigidity, and a separation of two types whose
 ;; instances can change type, such as two roles, can hold within one period only, so
-;; disjoint is time-agnostic.  A classifier this marks has kinds for members, whose
-;; instances never change kind, so whether two members share an instance at some time
-;; does not change over time, and disjoint_metatype is time-invariant.  The classifiers
-;; are predicates, which are sempiternal, so the rule concluding eternal_predicate from a
-;; sempiternal genl and time invariance makes disjoint_metatype eternal.
+;; disjoint is time-agnostic.  A classifier this marks keeps its members apart by what
+;; each kind is, not by which things exist at a time, so a thing that comes to exist later
+;; is no instance of two members either, and disjoint_metatype is time-invariant.  The
+;; typeGenl fact on disjoint_metatype and time_invariant_relation below states that every
+;; member is a kind.  The classifiers are predicates, which are sempiternal, so the rule
+;; concluding eternal_predicate from a sempiternal genl and time invariance makes
+;; disjoint_metatype eternal.
 (set/monotonic (time_invariant_relation disjoint_metatype))
 ;; The definition the comment states, as an inert rule: two different members of the
 ;; metatype are disjoint.  The implementationNote on disjoint_metatype says why the rule
@@ -3837,6 +3838,9 @@
 (not (eternal_predicate typeGenl))
 (arg typeGenl 1 at_least_metatype)
 (arg typeGenl 2 unary_predicate)
+;; Every instance of a spec of ?classifier is an instance of ?classifier, so a typeGenl
+;; fact holds of every spec of its classifier.
+(set/monotonic (transitiveInArgInverse typeGenl 1 genl))
 (comment typeGenl "Higher-order genl: (typeGenl ?classifier ?genl) means every instance of ?classifier is a spec of ?genl.")
 ;; The meaning the comment states, as an inert rule.  The implementationNote on typeGenl
 ;; says why the rule is inert.
@@ -3852,6 +3856,10 @@
 (arg successorTypeOrder 1 type_type_by_order)
 (arg successorTypeOrder 2 type_type_by_order)
 (genlInverse successorTypeOrder typeGenl)
+;; typeGenl's interArg constraints with the arguments swapped, stated on the relation by
+;; no silent side effects.  Both ladder facts below meet them.
+(interArg successorTypeOrder 2 metatype 1 type)
+(interArg successorTypeOrder 2 meta_metatype 1 metatype)
 (set/monotonic (asymmetric successorTypeOrder))
 
 ;; typeOrthogonal is typeGenl's orthogonal twin, with the classifier first as typeGenl
@@ -3934,9 +3942,11 @@
 ;; A separatedByType fact is the typeGenl fact with its arguments swapped.  Each typeGenl
 ;; fact the edge answers meets (predAllSpecified typeGenl at_least_metatype) below.
 (genlInverse separatedByType typeGenl)
-;; typeGenl's interArg constraints, stated on the two relations: the argument-constraint
-;; reader follows genl and not genlInverse.  A metatype classifier takes a first-order
-;; whole, and a meta_metatype classifier a metatype whole.
+;; typeGenl's interArg constraints, stated on each of the two relations by no silent side
+;; effects: every predicate of arity 2 and up states its own constraints.  A metatype
+;; classifier takes a first-order whole, and a meta_metatype classifier a metatype whole.
+;; Implementation: the argument-constraint reader follows genl and not genlInverse, so the
+;; genlInverse edge brings typeGenl's interArgs to no separatedByType fact.
 (interArg separatedByType 2 metatype 1 type)
 (interArg separatedByType 2 meta_metatype 1 metatype)
 (interArg partitionedByType 2 metatype 1 type)
@@ -3949,9 +3959,12 @@
 ;; The separation concludes the clique mark rather than a disjoint per pair: one mark
 ;; separates every pair of members, where a pair rule stores one disjoint per pair and
 ;; needs (different ?part1 ?part2).  The inert rule stating disjoint_metatype's meaning
-;; gives the mark's own definition.  (arg separatedByType 2 disjoint_metatype) concludes
-;; the mark too, but at :default strength; this rule concludes it at the separation's own
-;; strength, so a :monotonic separation keeps a :monotonic mark.
+;; gives the mark's own definition.
+;; Implementation: (arg separatedByType 2 disjoint_metatype) concludes the mark too.  The
+;; arg declaration's mint is capped at the declaration's :default strength, and under the
+;; constraint-only reading the declaration mints nothing.  This rule concludes the mark at
+;; the separation's own strength under either reading, so a :monotonic separation keeps a
+;; :monotonic mark.
 (set/forwardRule (implies (separatedByType ?whole ?classifier) (disjoint_metatype ?classifier)))
 ;; The converse of the two rules above, as an inert rule.  A disjoint keeps two
 ;; memberships apart whatever their times (the comment on disjoint), so a typeGenl and a
@@ -3973,6 +3986,7 @@
 ;; facts below satisfy their declaration under the constraint-only reading as well.
 (set/monotonic (at_least_metatype metatype))
 (set/monotonic (at_least_metatype meta_metatype))
+(set/monotonic (at_least_metatype at_least_metatype))
 (set/monotonic (disjoint type at_least_metatype))
 (comment (disjoint type at_least_metatype) "A first-order type's instances are individuals and an at_least_metatype's are types, so no type is both. type is itself an at_least_metatype, which is membership, not genl.")
 ;; Each order is a fixed_order_type: every member of type, of metatype or of
@@ -3999,10 +4013,12 @@
 (set/monotonic (time_invariant_relation meta_metatype))
 ;; Every member of an at_least_metatype is a type, whatever its order.
 (set/monotonic (typeGenl at_least_metatype unary_predicate))
-;; Implementation: (typeGenl at_least_metatype unary_predicate) entails the fact below,
-;; but no rule carries typeGenl down genl in argument 1, and (predAllSpecified typeGenl
-;; at_least_metatype) reads a typeGenl fact on disjoint_metatype itself.
-(set/monotonic (typeGenl disjoint_metatype unary_predicate))
+;; Implementation: the rule stating typeGenl's meaning is inert (the implementationNote on
+;; typeGenl), so each at_least_metatype member's genl edge to unary_predicate is stated with
+;; the member.
+;; Every member of a classifier disjoint_metatype marks is a kind, whose instances never
+;; change kind: the premise of disjoint_metatype's time invariance.
+(set/monotonic (typeGenl disjoint_metatype time_invariant_relation))
 ;; The two steps of the ladder.  Through the genlInverse edge they answer
 ;; (typeGenl metatype type) and (typeGenl meta_metatype metatype), which are not stated.
 (successorTypeOrder type metatype)
@@ -4072,7 +4088,7 @@
 (set/monotonic (genl temporality_type unary_predicate))
 (set/monotonic (time_invariant_relation spatiality_type))
 (set/monotonic (time_invariant_relation temporality_type))
-(implementationNote spatiality_type "Its memberships are at default strength. Written monotonic, with (orthogonalMetatypes spatiality_type temporality_type), they give the derived orthogonals genlArg justifications that differ between authored order and a reloaded text export: https://github.com/vaelii/vaelii/issues/173. The separatedByType generator draws each member's genl edge to thing with no guard for a thing whole. With the edges drawn, late_route_test's core and starter round trips hold the same justifications in authored and content order, in 88.9 s and 137.8 s, against 85.8 s and 130.3 s with a (different ?whole thing) guard.")
+(implementationNote spatiality_type "Its memberships are at default strength. Written monotonic, with (orthogonalMetatypes spatiality_type temporality_type), they give the derived orthogonals genlArg justifications that differ between authored order and a reloaded text export: https://github.com/vaelii/vaelii/issues/173. With the separatedByType generator's genl edges to thing drawn, late_route_test's core and starter round trips hold the same justifications in authored and content order, and a (different ?whole thing) guard on the generator runs them no faster.")
 (implementationNote temporality_type "Its memberships are at default strength, for the reason the note on spatiality_type gives: https://github.com/vaelii/vaelii/issues/173")
 (spatiality_type spatial)
 (spatiality_type aspatial)

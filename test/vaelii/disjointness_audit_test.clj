@@ -373,12 +373,13 @@
 ;; remove no separation, so the absolute floor rises. Retain that approved baseline and
 ;; unknown band under the policy above. Chimerism overlaps 44 kinds.
 ;; The percentage floors are the values the starter gives; the pair count floor catches a
-;; removal. Agent kinds: 299 types, 44,551 pairs, 36,684 disjoint. Twelve pairs are then given up; glass_stuff × mercury is restated, and the 11 below stay open (36,673).
+;; removal. Agent kinds: 299 types, 44,551 pairs, 36,684 disjoint. Twelve pairs are then given up; mercury × stone is restated, and the 11 below stay open (36,673).
 
 (def ^:private given-up-since-36684
-  "The pairs the phases and the shared materials open: abstract.txt names each witness."
+  "The pairs the phases and the shared materials open, and glass_stuff × mercury, which
+  abstract.txt declines to separate: abstract.txt names each witness and the decline."
   '#{#{gas liquid} #{gas plasma} #{gas solid} #{liquid plasma} #{liquid solid} #{plasma solid}
-     #{glass_stuff stone} #{metal_stuff stone} #{mercury stone} #{glass_stuff metal_stuff}
+     #{glass_stuff stone} #{metal_stuff stone} #{glass_stuff mercury} #{glass_stuff metal_stuff}
      #{liquid stone}})
 
 (def ^:private unknown-committed-% 7.47)

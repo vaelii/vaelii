@@ -133,7 +133,10 @@
 (set/monotonic (genl furniture made))
 
 (unary_predicate glass_stuff)
-(comment glass_stuff "A hard, brittle, transparent substance.")
+(comment glass_stuff "An amorphous substance, without a crystal lattice, so a glass melt is still glass.")
+(positiveExampleComment glass_stuff "the soda-lime glass of a bottle")
+(positiveExampleComment glass_stuff "obsidian, a volcanic glass")
+(positiveExampleComment glass_stuff "a metallic glass, a metal cooled too fast to crystallize")
 (set/monotonic (time_invariant_relation glass_stuff))
 (set/monotonic (genl glass_stuff substance))
 
@@ -259,8 +262,6 @@
 (set/monotonic (time_invariant_relation mercury))
 (set/monotonic (genl mercury metal_stuff))
 ;; A portion of mercury is an individual, so mercury is a first-order `type`.
-;; Mercury is not a stuff_type_by_substance: the four members are the broad materials,
-;; and mercury is below metal_stuff, one of them.
 (type mercury)
 
 (unary_predicate natural)
@@ -390,7 +391,8 @@
 (set/monotonic (genl root body_part))
 
 (unary_predicate stone)
-(comment stone "A hard mineral substance.")
+(comment stone "The mineral matter rock is made of, in any phase of matter.")
+(positiveExampleComment stone "lava, which is molten stone")
 (set/monotonic (time_invariant_relation stone))
 (set/monotonic (genl stone substance))
 
@@ -734,7 +736,7 @@
 (comment stuff_type_by_state_of_matter "A metatype classifying substances by the physical state a portion of stuff is in at a time.")
 (unary_predicate stuff_type_by_substance)
 (comment stuff_type_by_substance "A metatype classifying substances by material, at the level of the broad materials a portion of stuff is made of. A narrower material below one of them is no member.")
-(negativeExampleComment stuff_type_by_substance "mercury, a narrower material below metal_stuff")
+(negativeExample stuff_type_by_substance (Quote (stuff_type_by_substance mercury)))
 ;; Neither an organism nor a part it grew is stuff; stated once of biological, it reaches
 ;; both parts and every kind below them.
 (set/monotonic (disjoint biological substance))
@@ -763,8 +765,8 @@
 (set/monotonic (disjoint clothing vehicle))
 ;; Weighed and declined: a separation of liquid from stone, at any time or at one time.
 ;; Lava is molten stone.  Stone is a kind a portion of stuff keeps through a change of
-;; phase: melting ends no member of stone, while freezing or boiling ends a member of
-;; liquid and the portion goes on existing.  So a portion of lava is liquid and stone at
+;; phase: melting ends no portion's membership in stone, while freezing or boiling ends a
+;; portion's membership in liquid and the portion goes on existing.  So a portion of lava is liquid and stone at
 ;; once.
 (set/monotonic (orthogonal liquid stone))
 (set/monotonic (not (diachronicallyDisjoint liquid stone)))
@@ -792,6 +794,8 @@
 (set/monotonic (stuff_type_by_substance metal_stuff))
 (set/monotonic (stuff_type_by_substance stone))
 (set/monotonic (stuff_type_by_substance wood))
+;; Weighed and declined: mercury, a narrower material below metal_stuff.
+(set/monotonic (not (stuff_type_by_substance mercury)))
 
 ;; typeGenl relates the substance metatypes to `substance` itself, both of them this file's.
 (set/monotonic (typeGenl stuff_type_by_state_of_matter substance))
@@ -810,16 +814,40 @@
 (set/monotonic (diachronicallyDisjoint liquid plasma))
 (set/monotonic (diachronicallyDisjoint liquid solid))
 (set/monotonic (diachronicallyDisjoint plasma solid))
+;; A portion of stuff changes phase and goes on existing: water freezes and boils, the neon
+;; in a lit sign is ionized to plasma, and a metal vaporized and ionized passes from solid
+;; to plasma.  So each pair of phases shares an instance at different times, and none is
+;; disjoint.
+(set/monotonic (orthogonal gas liquid))
+(set/monotonic (orthogonal gas plasma))
+(set/monotonic (orthogonal gas solid))
+(set/monotonic (orthogonal liquid plasma))
+(set/monotonic (orthogonal liquid solid))
+(set/monotonic (orthogonal plasma solid))
 ;; Weighed and declined: obsidian is a stone and a glass at once, native copper is a stone
-;; and a metal, native mercury is a stone and mercury, and a metallic glass is a glass and
-;; a metal, so the materials do not separate as a class.  Wood is kept apart from each of
-;; the other three by its own disjoint.
+;; and a metal, and a metallic glass is a glass and a metal, so the materials do not
+;; separate as a class.  Wood is kept apart from each of the other three by its own
+;; disjoint.
 (set/monotonic (not (separatedByType substance stuff_type_by_substance)))
+;; Obsidian is volcanic rock with no crystal lattice, so a portion of obsidian is stone and
+;; glass at once.  Each of the two kinds is time-invariant, so the portion's membership in
+;; either ends only when the portion does.
+(set/monotonic (orthogonal glass_stuff stone))
+;; Native copper is metallic copper found as a mineral in rock, so a portion of native
+;; copper is metal and stone at once.  Each of the two kinds is time-invariant, so the
+;; portion's membership in either ends only when the portion does.
+(set/monotonic (orthogonal metal_stuff stone))
+;; A metallic glass is a metal cooled too fast to form a crystal lattice, so a portion of
+;; a metallic glass is metal and glass at once.  Each of the two kinds is time-invariant,
+;; so the portion's membership in either ends only when the portion does.
+(set/monotonic (orthogonal glass_stuff metal_stuff))
 (set/monotonic (disjoint wood glass_stuff))
 (set/monotonic (disjoint wood metal_stuff))
 ;; Petrified wood is stone whose minerals replaced the wood's matter, so no portion of
 ;; stuff is wood at one time and stone at any time.
 (set/monotonic (disjoint wood stone))
-;; Mercury forms no glass: liquid mercury freezes to a crystalline solid, and no glassy
-;; mercury is known.  So no portion of stuff is glass and mercury.
-(set/monotonic (disjoint glass_stuff mercury))
+;; Native mercury is liquid at ordinary temperature and is no rock material, so no portion
+;; of stuff is mercury at one time and stone at any time.
+(set/monotonic (disjoint mercury stone))
+;; Weighed and declined: a pure metal can be quenched to a glass, so nothing makes a glassy
+;; portion of mercury impossible.

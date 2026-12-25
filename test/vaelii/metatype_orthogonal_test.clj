@@ -255,6 +255,9 @@
       "no species is placed under at_least_metatype")
   (is (true? (v/ask? kb '(typeGenl disjoint_metatype unary_predicate) 'CxUniverse))
       "a disjoint_metatype's members are types")
+  (is (not-any? #(v/premise? kb (:id %))
+                (v/sentexes-matching kb '(typeGenl disjoint_metatype unary_predicate) '?ctx))
+      "carried down genl from at_least_metatype, not stated")
   (tu/with-terms [stuff_whole stuff_kind wet dry]
     (v/assert kb (list 'genl stuff_whole 'tangible) 'CxUniverse)
     (v/assert kb (list 'metatype stuff_kind) 'CxUniverse)
@@ -315,21 +318,38 @@
       (is (seq sx))
       (is (not-any? #(v/premise? kb (:id %)) sx)))))
 
+;; (typeGenl disjoint_metatype time_invariant_relation) states the premise of
+;; disjoint_metatype's time invariance, and the rule stating typeGenl's meaning is inert, so
+;; this test is the check that reports a member that is no kind.
+(tu/deftest-kb every-member-of-a-marked-classifier-is-time-invariant
+  (is (true? (v/ask? kb '(typeGenl disjoint_metatype time_invariant_relation) 'CxUniverse)))
+  (let [cls (distinct (map #(get % '?c) (v/ask kb '(disjoint_metatype ?c) 'CxUniverse)))]
+    (is (seq cls))
+    (doseq [c cls
+            m (distinct (map #(get % '?m) (v/ask kb (list c '?m) 'CxUniverse)))]
+      (is (true? (v/ask? kb (list 'time_invariant_relation m) 'CxUniverse))
+          (str m ", a member of " c)))))
+
 (tu/deftest-kb the-substance-classes-separate-only-the-pairs-that-hold
-  (testing "a phase is kept apart from another at one time, not at any time"
+  (testing "a phase is kept apart from another at one time, not at any time, and the KB states the overlap"
     (doseq [[a b] '[[gas liquid] [gas plasma] [gas solid] [liquid plasma] [liquid solid]
                     [plasma solid]]]
       (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
+      (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
   (testing "lava is liquid stone, so liquid and stone overlap and the KB states the decline"
     (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
     (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
     (is (not (v/disjoint? kb 'liquid 'stone 'CxUniverse))))
-  (testing "obsidian, native copper, native mercury and metallic glass keep the materials unseparated"
-    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff] [mercury stone]]]
+  (testing "obsidian, native copper and metallic glass keep the materials unseparated, and the KB states each overlap"
+    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
+      (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
-  (testing "mercury forms no glass"
-    (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
+  (testing "native mercury is no stone, and a glassy mercury is left open"
+    (is (true? (v/disjoint? kb 'mercury 'stone 'CxUniverse)))
+    (is (not (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
+  (testing "mercury is no stuff_type_by_substance, and the KB states the decline"
+    (is (true? (v/ask? kb '(not (stuff_type_by_substance mercury)) 'CxUniverse))))
   (testing "wood is apart from each of the other three"
     (doseq [b '[glass_stuff metal_stuff stone]]
       (is (true? (v/disjoint? kb 'wood b 'CxUniverse)) (str "wood and " b))))

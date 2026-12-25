@@ -108,13 +108,13 @@
 (set/monotonic (vertebrate_class fish))
 
 (unary_predicate flower)
-(comment flower "A plant that never grows as a tree and bears blooms with petals, in the folk sense. Membership goes by the growth habit of the plant's kind, not by how one plant is trained, so a plant pruned into a tree shape keeps its kind's class.")
+(comment flower "A plant that never grows as a tree and bears blooms with petals, in the folk sense. Membership goes by the plant's kind, as for every plant_class.")
 (positiveExampleComment flower "a rose")
 (positiveExampleComment flower "a daisy")
 (positiveExampleComment flower "a tulip")
 (negativeExampleComment flower "a flowering tree such as an oak or a magnolia, which grows as a tree")
 (negativeExampleComment flower "a grass, whose blooms have no petals")
-(borderlineExampleComment flower "a lilac, a kind with both habits: it grows as a shrub or as a small tree")
+(negativeExampleComment flower "a lilac, a kind that sometimes grows as a small tree")
 (set/monotonic (plant_class flower))
 
 (comment folk_biological_class
@@ -165,6 +165,7 @@
 
 (unary_predicate grass)
 (comment grass "A plant with narrow bladed leaves, jointed stems and blooms without petals.")
+(positiveExampleComment grass "a bamboo, a woody grass with jointed stems")
 (set/monotonic (plant_class grass))
 
 (unary_predicate grasshopper)
@@ -278,7 +279,7 @@
 
 (unary_predicate plant_class)
 (comment plant_class
-         "(plant_class ?type) means that ?type is one of the folk classes of plant. A disjoint_metatype, so its members are pairwise disjoint: an oak is never a rose, and grass is neither. Not a partition of plant, since a fern or a moss is none of the three.")
+         "(plant_class ?type) means that ?type is one of the folk classes of plant. Membership goes by the traits of the plant's kind, not one plant's state. A disjoint_metatype, so its members are pairwise disjoint: an oak is never a rose, and grass is neither. Not a partition of plant, since a fern or a moss is none of the three.")
 (positiveExample plant_class (Quote (plant_class tree)))
 (positiveExample plant_class (Quote (plant_class flower)))
 (positiveExample plant_class (Quote (plant_class grass)))
@@ -330,7 +331,9 @@
 (set/monotonic (folk_species tortoise))
 
 (unary_predicate tree)
-(comment tree "A tall, woody perennial plant.")
+(comment tree "A tall, woody perennial plant whose stem is not jointed.")
+(positiveExampleComment tree "a palm, whose woody stem is not jointed")
+(negativeExampleComment tree "a bamboo, a woody grass with jointed stems")
 (set/monotonic (plant_class tree))
 
 (unary_predicate vertebrate)
