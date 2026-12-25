@@ -1,18 +1,21 @@
 ;; CxMereology — part/location/ownership theory: a part is located wherever
-;; its whole is, and owning a whole entails owning its parts by default.
+;; its whole is, and owning a whole is, by default, owning its parts.
 
 (genlCx CxWell CxMereology)
 
 (set/forwardRule (implies (and (tangiblePartOf ?part ?whole) (locatedIn ?whole ?place))
                           (locatedIn ?part ?place)))
 
-;; Owning a whole is owning each of its parts by default: a car sold with a leased
-;; traction battery is the buyer's, and the battery is the lessor's.  A separately owned
-;; part is stated as (not (owns ?p ?part)) beside the other party's owns.  The exception
-;; names a whole between ?whole and ?part that ?p does not own, ?part itself included.
-;; So a cell of the leased battery is not the buyer's, even where the cell is stated a
-;; part of the car outright.  A whole above ?whole is no exception: the lessor owns the
-;; battery and not the car, and the battery's cell is the lessor's.
+;; The leased traction battery of owns's negativeExampleComment is the case the default
+;; yields to.  A separately owned part is stated as (not (owns ?p ?part)) beside the other
+;; party's owns.  The exception names a whole between ?whole and ?part that ?p does not
+;; own, ?part itself included, because tangiblePartOf is reflexive.  So the rule does not
+;; conclude that a cell of the leased battery is the buyer's, even where the cell is stated
+;; a part of the car outright.  A whole above ?whole is no exception: the lessor owns the
+;; battery and not the car, and the battery's cell is the lessor's.  State the denial in
+;; the context the whole's owns is stated in, or split the whole's owns where the part's
+;; ownership changes.  The default's cost is that a contrary default ties an owns-of-part
+;; conclusion, and each firing runs the exception's join.
 (exceptWhen (thereExists ?mid (and (tangiblePartOf ?part ?mid) (tangiblePartOf ?mid ?whole)
                                    (not (owns ?p ?mid))))
   (set/defaultRule (set/forwardRule (implies (and (owns ?p ?whole) (tangiblePartOf ?part ?whole))
@@ -20,6 +23,6 @@
 
 ;; kb-integrity suggests a transitiveInArgInverse declaration for each rule.
 (acknowledgedFinding :rule-macro (Quote (transitiveInArgInverse locatedIn 1 tangiblePartOf))
-                     "A locatedIn query open at the part, such as what is located in a place, reads the locatedIn facts the rule stores. The declaration answers no goal open at the part. The rule's cost is one stored locatedIn fact for each tangible part of a located whole.")
+                     "A locatedIn query open at the part, such as what is located in a place, reads the locatedIn facts the rule stores. The declaration answers no goal open at the part. The rule's cost is one stored locatedIn fact for each tangible part of a whole and each place the whole is located in.")
 (acknowledgedFinding :rule-macro (Quote (transitiveInArgInverse owns 2 tangiblePartOf))
-                     "An owns query open at the part, such as everything a party owns, reads the owns facts the rule stores. The declaration answers no goal open at the part. The rule's cost is one stored owns fact for each tangible part of an owned whole.")
+                     "An owns query open at the part, such as everything a party owns, reads the owns facts the rule stores. The declaration answers no goal open at the part. A declaration cannot carry the exception for a whole between ?whole and ?part that ?p does not own. The rule's cost is one stored owns fact for each owner of a whole and each tangible part of that whole.")

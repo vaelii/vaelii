@@ -65,6 +65,18 @@
       (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")
       (is (v/ask? kb (list 'owns Ann Engine1) CxLease) "a second part is still the buyer's"))))
 
+(tu/deftest-kb a-default-denial-of-a-part-is-an-exception-not-a-tie
+  (tu/with-terms [CxLease Ann Car1 Battery1]
+    (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+    (doseq [s [(list 'person Ann) (list 'vehicle Car1) (list 'tangible Battery1)
+               (list 'tangiblePartOf Battery1 Car1) (list 'owns Ann Car1)]]
+      (v/assert kb s CxLease {:strength :monotonic}))
+    (v/assert kb (list 'not (list 'owns Ann Battery1)) CxLease {:strength :default})
+    (testing (str "the denial is a default, so only the exception's ?part-itself arm, through"
+                  " tangiblePartOf's reflexivity, keeps the owns default from tying with it")
+      (is (not (v/ask? kb (list 'owns Ann Battery1) CxLease)) "the leased battery is not the buyer's")
+      (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported"))))
+
 (tu/deftest-kb a-part-inside-a-separately-owned-part-is-not-owned-with-the-outer-whole
   (tu/with-terms [CxLease Ann Lessor1 Car1 Battery1 Cell1]
     (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
