@@ -1853,8 +1853,8 @@
               :notes (str "higher-order genl: (typeGenl ?classifier ?genl) means every instance"
                           " of ?classifier is a spec of ?genl. core.txt states that meaning as a"
                           " set/inertRule beside the declaration.")}
-             (str "inert rule: a running form of the rule stating typeGenl's meaning is"
-                  " deferred (#362). No inference path."))]
+             (str "inert rule: the rule stating typeGenl's meaning is inert (#362)."
+                  " transitiveInArgInverse carries a typeGenl fact down genl in argument 1."))]
      ['successorTypeOrder
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}

@@ -1621,7 +1621,7 @@ See [sign.md](sign.md).
 
 **`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that partitions `fixed_order_type` by order — `type`, `metatype`, and `meta_metatype` its disjoint cells. See [taxonomy.md](taxonomy.md).
 
-**`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. Inert — declared, read by no inference path. See [taxonomy.md](taxonomy.md).
+**`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert, and `transitiveInArgInverse` carries a `typeGenl` fact down `genl` in argument 1. See [taxonomy.md](taxonomy.md).
 
 ## U
 

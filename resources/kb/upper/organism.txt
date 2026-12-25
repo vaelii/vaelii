@@ -108,7 +108,7 @@
 (set/monotonic (vertebrate_class fish))
 
 (unary_predicate flower)
-(comment flower "A plant that never grows as a tree and bears blooms with petals, in the folk sense. Membership goes by the plant's kind, as for every plant_class.")
+(comment flower "A plant that never grows as a tree and bears blooms with petals, in the folk sense.")
 (positiveExampleComment flower "a rose")
 (positiveExampleComment flower "a daisy")
 (positiveExampleComment flower "a tulip")
@@ -123,7 +123,7 @@
 (genlArg folk_biological_class 1 organism)
 (metatype folk_biological_class)
 (set/monotonic (time_invariant_relation folk_biological_class))
-;; typeGenl requires its target to be a first-order type: (interArg typeGenl 1 metatype 2 type).
+;; An organism is an individual, so organism is a first-order `type`.
 (type organism)
 (set/monotonic (typeGenl folk_biological_class organism))
 ;; Every member is a first-order type, whose instances are individual organisms.
@@ -166,6 +166,7 @@
 (unary_predicate grass)
 (comment grass "A plant with narrow bladed leaves, jointed stems and blooms without petals.")
 (positiveExampleComment grass "a bamboo, a woody grass with jointed stems")
+(positiveExampleComment grass "the grass of a mown lawn, kept from blooming")
 (set/monotonic (plant_class grass))
 
 (unary_predicate grasshopper)
@@ -204,7 +205,7 @@
 
 (unary_predicate invertebrate_class)
 (comment invertebrate_class
-         "(invertebrate_class ?type) means that ?type is one of the classes of animal without a backbone. A disjoint_metatype, so its members are pairwise disjoint and every kind below one is separated from every kind below another.")
+         "(invertebrate_class ?type) means that ?type is one of the classes of animal without a backbone.")
 (genlArg invertebrate_class 1 invertebrate)
 (metatype invertebrate_class)
 (set/monotonic (time_invariant_relation invertebrate_class))
@@ -274,12 +275,12 @@
 (unary_predicate plant)
 (comment plant "An organism that photosynthesizes; disjoint from animal.")
 (set/monotonic (time_invariant_relation plant))
-;; typeGenl requires its target to be a first-order type: (interArg typeGenl 1 metatype 2 type).
+;; A plant is an individual, so plant is a first-order `type`.
 (type plant)
 
 (unary_predicate plant_class)
 (comment plant_class
-         "(plant_class ?type) means that ?type is one of the folk classes of plant. Membership goes by the traits of the plant's kind, not one plant's state. A disjoint_metatype, so its members are pairwise disjoint: an oak is never a rose, and grass is neither. Not a partition of plant, since a fern or a moss is none of the three.")
+         "(plant_class ?type) means that ?type is one of the folk classes of plant. Membership goes by the traits of a plant's kind, not by one plant's state. Not a partition of plant, since a moss, or a fern such as bracken, is none of the three.")
 (positiveExample plant_class (Quote (plant_class tree)))
 (positiveExample plant_class (Quote (plant_class flower)))
 (positiveExample plant_class (Quote (plant_class grass)))
@@ -287,8 +288,8 @@
 (metatype plant_class)
 (set/monotonic (time_invariant_relation plant_class))
 (set/monotonic (separatedByType plant plant_class))
-;; Weighed and declined: a fern or a moss is of no plant class, so the classes do not
-;; cover plant.
+;; Weighed and declined: a moss, or a fern such as bracken, is of no plant class, so the
+;; classes do not cover plant.
 (set/monotonic (not (partitionedByType plant plant_class)))
 
 (unary_predicate rabbit)
@@ -334,6 +335,8 @@
 (comment tree "A tall, woody perennial plant whose stem is not jointed.")
 (positiveExampleComment tree "a palm, whose woody stem is not jointed")
 (negativeExampleComment tree "a bamboo, a woody grass with jointed stems")
+(positiveExampleComment tree "a bonsai oak, kept small but of a kind that grows tall")
+(borderlineExampleComment tree "a tree fern, tall with an unjointed trunk but a fern")
 (set/monotonic (plant_class tree))
 
 (unary_predicate vertebrate)

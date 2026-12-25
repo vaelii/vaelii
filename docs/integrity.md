@@ -283,9 +283,10 @@ leaves the meaning open. Absence of a promotion does not itself authorize a nega
 
 The taxonomy-law family is time-agnostic and explicitly non-eternal: it relates types of
 any rigidity, and a subsumption or separation of two types whose instances can change
-type, such as two roles, can hold within one period only. `disjoint_metatype` is the
-exception. A classifier it marks keeps its members apart by what each kind is, so
-`disjoint_metatype` is time-invariant and eternal. Closed-world grants (global and
+type, such as two roles, can hold within one period only. `disjoint_metatype` and
+`separatedByType` are the exceptions. A classifier either one marks keeps its members
+apart by what each kind is, so both are time-invariant. `disjoint_metatype` is eternal
+too, and `separatedByType` is explicitly non-eternal. Closed-world grants (global and
 per-argument spellings) and abducibility
 are time-varying inference permissions, explicitly non-eternal. As time-varying predicates they
 fail the bridge's invariant-membership condition. `modal_predicate`, by

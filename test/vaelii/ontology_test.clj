@@ -666,7 +666,7 @@
   ;; empty and nonempty are at_least_metatype (above) with no stated typeGenl until
   ;; CxUniverse states (typeGenl empty thing) and (typeGenl nonempty thing) beside their
   ;; declaration — vacuous, since thing is already a genl of every type, and inert,
-  ;; since typeGenl has no inference path.
+  ;; since the rule stating typeGenl's meaning is inert (vaelii#362).
   (testing "the two typeGenl facts are present"
     (is (v/ask? kb '(typeGenl empty thing) 'CxUniverse))
     (is (v/ask? kb '(typeGenl nonempty thing) 'CxUniverse)))
@@ -675,12 +675,12 @@
       (is (= :audited (:status r)))
       (is (not (contains? (:violations r) 'empty)))
       (is (not (contains? (:violations r) 'nonempty)))))
-  (testing "typeGenl is read by nothing, so the two facts conclude no new genl edge"
+  (testing "the rule stating typeGenl's meaning is inert (vaelii#362), so the two facts conclude no new genl edge"
     (let [spec (pr/entry 'typeGenl)]
       (is (= [:none] (:storage spec))
-          "typeGenl stores a fact for a reader only, never for inference")
+          "typeGenl has no storage of its own; transitiveInArgInverse carries a fact down genl in argument 1")
       (is (false? (:checked spec))
-          "typeGenl has no structural well-formedness arm — no engine reads it"))))
+          "typeGenl has no structural well-formedness arm"))))
 
 (tu/deftest-kb successor-type-order-reads-as-typegenl-with-the-arguments-swapped
   (testing "the ladder's two steps are stated"

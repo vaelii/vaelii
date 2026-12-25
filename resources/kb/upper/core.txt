@@ -449,8 +449,7 @@
 (set/monotonic (genl spatiotemporal physical))
 (set/monotonic (genl spatiotemporal temporal))
 (set/monotonic (genl tangible spatiotemporal))
-;; tangible's instances are individuals, so it is a first-order `type`.  The interArg on
-;; typeGenl requires this of abstract.txt's (typeGenl origin_type tangible).
+;; tangible's instances are individuals, so it is a first-order `type`.
 (type tangible)
 (set/monotonic (genl biological tangible))
 ;; A separating declaration installs its parts' taxonomy edges and stores no genl sentence, so
@@ -1116,6 +1115,8 @@
 ;; are of more than one order, and rigidity_kind is at_least_metatype, as arity_type is.
 (unary_predicate rigidity_kind)
 (at_least_metatype rigidity_kind)
+;; Every rigidity kind is a type of relation, and a type is a unary predicate.
+(set/monotonic (genl rigidity_kind unary_predicate))
 (set/monotonic (typeGenl rigidity_kind relation))
 (set/monotonic (rigidity_kind time_invariant_relation))
 (set/monotonic (rigidity_kind time_agnostic_relation))
@@ -1642,7 +1643,8 @@
 (genlArg disjoint 2 thing)
 
 (comment disjoint_metatype
-         "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. The clique is consulted rather than stored, so it adds no work quadratic and retraction reaches all of it: dropping ?metatype releases every pair at once, and dropping one member releases exactly that member's pairs.")
+         "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. The clique is consulted rather than stored, so it adds no work quadratic and retraction reaches all of it: dropping ?metatype releases every pair at once, and dropping one member releases exactly that member's pairs. It marks classifiers of kinds only, so an instance of a member stays an instance of that member for as long as the instance exists.")
+(negativeExampleComment disjoint_metatype "a classifier of life stages such as caterpillar and maggot, which never share an instance but whose instances change stage")
 (unary_predicate disjoint_metatype)
 ;; disjoint relates two types of any rigidity, and a separation of two types whose
 ;; instances can change type, such as two roles, can hold within one period only, so
@@ -3194,7 +3196,6 @@
 (set/monotonic (time_invariant_relation relation_kind))
 (set/monotonic (relation_kind instance_relation_predicate))
 (set/monotonic (relation_kind type_relation_predicate))
-;; A metatype's typeGenl target is a first-order type — (interArg typeGenl 1 metatype 2 type).
 ;; binary_predicate's instances are individual predicates, so it is a `type`.
 (set/monotonic (type binary_predicate))
 (set/monotonic (separatedByType binary_predicate relation_kind))
@@ -3856,10 +3857,6 @@
 (arg successorTypeOrder 1 type_type_by_order)
 (arg successorTypeOrder 2 type_type_by_order)
 (genlInverse successorTypeOrder typeGenl)
-;; typeGenl's interArg constraints with the arguments swapped, stated on the relation by
-;; no silent side effects.  Both ladder facts below meet them.
-(interArg successorTypeOrder 2 metatype 1 type)
-(interArg successorTypeOrder 2 meta_metatype 1 metatype)
 (set/monotonic (asymmetric successorTypeOrder))
 
 ;; typeOrthogonal is typeGenl's orthogonal twin, with the classifier first as typeGenl
@@ -3928,7 +3925,10 @@
 (negativeExampleComment separatedByType "a classifier of social roles under person: one person is an employee and, then or later, a parent, so the roles share an instance at some time")
 (negativeExampleComment separatedByType "male and female do not separate organism: a hermaphrodite organism is both. A separation by sex needs a narrower whole.")
 (binary_predicate separatedByType)
-(set/monotonic (time_agnostic_relation separatedByType))
+;; A separation keeps a classifier's members apart by what each kind is, at any time, so a
+;; separatedByType fact never stops holding while its classifier exists, and
+;; separatedByType is time-invariant, as disjoint_metatype is.
+(set/monotonic (time_invariant_relation separatedByType))
 (not (eternal_predicate separatedByType))
 (arg separatedByType 1 unary_predicate)
 (arg separatedByType 2 disjoint_metatype)
@@ -3937,20 +3937,11 @@
 ;; fact through the edge, so by state it once it is stated on the weaker relation only.
 (set/monotonic (genl partitionedByType separatedByType))
 ;; Weighed and declined: a separation needn't cover the whole type.  plant_class separates
-;; plant, and a fern is of no plant class.
+;; plant, and a fern such as bracken is of no plant class.
 (set/monotonic (not (genl separatedByType partitionedByType)))
 ;; A separatedByType fact is the typeGenl fact with its arguments swapped.  Each typeGenl
 ;; fact the edge answers meets (predAllSpecified typeGenl at_least_metatype) below.
 (genlInverse separatedByType typeGenl)
-;; typeGenl's interArg constraints, stated on each of the two relations by no silent side
-;; effects: every predicate of arity 2 and up states its own constraints.  A metatype
-;; classifier takes a first-order whole, and a meta_metatype classifier a metatype whole.
-;; Implementation: the argument-constraint reader follows genl and not genlInverse, so the
-;; genlInverse edge brings typeGenl's interArgs to no separatedByType fact.
-(interArg separatedByType 2 metatype 1 type)
-(interArg separatedByType 2 meta_metatype 1 metatype)
-(interArg partitionedByType 2 metatype 1 type)
-(interArg partitionedByType 2 meta_metatype 1 metatype)
 ;; A generator generates the strict membership rule placing each member under the whole.
 ;; It specializes the inert rule stating typeGenl's meaning to a separatedByType fact
 ;; (the implementationNote on typeGenl).
@@ -4002,8 +3993,6 @@
 ;; A unary predicate holds members of one order or of any order: the partition separates
 ;; fixed_order_type from variable_order_type and installs each genl edge to unary_predicate.
 (set/monotonic (partition unary_predicate fixed_order_type variable_order_type))
-(interArg typeGenl 1 meta_metatype 2 metatype)
-(interArg typeGenl 1 metatype 2 type)
 (set/monotonic (partitionedByType fixed_order_type type_type_by_order))
 (set/monotonic (type_type_by_order type))
 (set/monotonic (type_type_by_order metatype))
@@ -4017,7 +4006,7 @@
 ;; typeGenl), so each at_least_metatype member's genl edge to unary_predicate is stated with
 ;; the member.
 ;; Every member of a classifier disjoint_metatype marks is a kind, whose instances never
-;; change kind: the premise of disjoint_metatype's time invariance.
+;; change kind: a condition disjoint_metatype's time invariance needs.
 (set/monotonic (typeGenl disjoint_metatype time_invariant_relation))
 ;; The two steps of the ladder.  Through the genlInverse edge they answer
 ;; (typeGenl metatype type) and (typeGenl meta_metatype metatype), which are not stated.

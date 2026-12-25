@@ -278,9 +278,11 @@
 (tu/deftest-kb made-things-stuffs-and-media-are-time-invariant-and-dwelling-and-access-time-varying
   (all-of-kind kb 'time_invariant_relation
                '[made natural formation machine vehicle building container furniture
-                 clothing substance metal_stuff stone wood glass_stuff mercury organization]
+                 clothing substance metal_stuff stone wood mercury organization]
                'CxUniverse)
   (all-of-kind kb 'time_agnostic_relation '[food] 'CxUniverse)
+  ;; An annealed metallic glass crystallizes and goes on existing.
+  (all-of-kind kb 'time_varying_relation '[glass_stuff] 'CxUniverse)
   (all-of-kind kb 'time_varying_relation '[dwelling] 'CxSocial)
   (all-of-kind kb 'time_invariant_relation
                '[running_software command_line_tool mcp_tool information

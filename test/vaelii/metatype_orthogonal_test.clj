@@ -318,9 +318,10 @@
       (is (seq sx))
       (is (not-any? #(v/premise? kb (:id %)) sx)))))
 
-;; (typeGenl disjoint_metatype time_invariant_relation) states the premise of
-;; disjoint_metatype's time invariance, and the rule stating typeGenl's meaning is inert, so
-;; this test is the check that reports a member that is no kind.
+;; (typeGenl disjoint_metatype time_invariant_relation) states a condition
+;; disjoint_metatype's time invariance needs, and the rule stating typeGenl's meaning is
+;; inert (vaelii#362).  So this test checks the starter KB in CxUniverse, and reports a
+;; member of a marked classifier that is no kind.
 (tu/deftest-kb every-member-of-a-marked-classifier-is-time-invariant
   (is (true? (v/ask? kb '(typeGenl disjoint_metatype time_invariant_relation) 'CxUniverse)))
   (let [cls (distinct (map #(get % '?c) (v/ask kb '(disjoint_metatype ?c) 'CxUniverse)))]
@@ -345,9 +346,10 @@
     (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
-  (testing "native mercury is no stone, and a glassy mercury is left open"
-    (is (true? (v/disjoint? kb 'mercury 'stone 'CxUniverse)))
-    (is (not (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
+  (testing "native mercury is mercury and stone at once, and no glassy mercury is known"
+    (is (true? (v/ask? kb '(orthogonal mercury stone) 'CxUniverse)))
+    (is (not (v/disjoint? kb 'mercury 'stone 'CxUniverse)))
+    (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
   (testing "mercury is no stuff_type_by_substance, and the KB states the decline"
     (is (true? (v/ask? kb '(not (stuff_type_by_substance mercury)) 'CxUniverse))))
   (testing "wood is apart from each of the other three"
