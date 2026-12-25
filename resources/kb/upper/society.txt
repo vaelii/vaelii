@@ -39,8 +39,9 @@
 (arg memberOf 2 organization)
 
 (comment owns
-         "(owns ?party ?object) means that ?party owns ?object. For a person, owns is personal legal ownership. For an organization, owns is ownership by the body itself, apart from any member's own ownership of the same object. The second argument is a physical object, and CxMereology states that owning a whole is owning each of its parts. Legal ownership rather than possession: nothing here says who is holding the thing.")
-(implementationNote owns "A forward rule in CxMereology stores an owns fact for each tangible part of an owned whole, so a query open at the part, such as everything a party owns, reads the stored conclusions.")
+         "(owns ?party ?object) means that ?party owns ?object. For a person, owns is personal legal ownership. For an organization, owns is ownership by the body itself, apart from any member's own ownership of the same object. The second argument is a physical object, and CxMereology states that, by default, owning a whole is owning each of its parts. Legal ownership rather than possession: nothing here says who is holding the thing.")
+(implementationNote owns "CxMereology concludes owns facts about tangible parts. CxMereology's acknowledgment states how those facts are answered.")
+(negativeExampleComment owns "the buyer of a car sold with a leased traction battery, and that battery: the lessor owns the battery")
 (set/monotonic (instance_relation_predicate owns))
 (set/monotonic (time_varying_relation owns))
 (arg owns 1 party)

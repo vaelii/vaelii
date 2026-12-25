@@ -1,16 +1,25 @@
 ;; CxMereology — part/location/ownership theory: a part is located wherever
-;; its whole is, and owning a whole entails owning its parts. CxWell sees it.
+;; its whole is, and owning a whole entails owning its parts by default.
 
 (genlCx CxWell CxMereology)
 
 (set/forwardRule (implies (and (tangiblePartOf ?part ?whole) (locatedIn ?whole ?place))
                           (locatedIn ?part ?place)))
 
-(set/forwardRule (implies (and (owns ?p ?whole) (tangiblePartOf ?part ?whole))
-                          (owns ?p ?part)))
+;; Owning a whole is owning each of its parts by default: a car sold with a leased
+;; traction battery is the buyer's, and the battery is the lessor's.  A separately owned
+;; part is stated as (not (owns ?p ?part)) beside the other party's owns.  The exception
+;; names a whole between ?whole and ?part that ?p does not own, ?part itself included.
+;; So a cell of the leased battery is not the buyer's, even where the cell is stated a
+;; part of the car outright.  A whole above ?whole is no exception: the lessor owns the
+;; battery and not the car, and the battery's cell is the lessor's.
+(exceptWhen (thereExists ?mid (and (tangiblePartOf ?part ?mid) (tangiblePartOf ?mid ?whole)
+                                   (not (owns ?p ?mid))))
+  (set/defaultRule (set/forwardRule (implies (and (owns ?p ?whole) (tangiblePartOf ?part ?whole))
+                                             (owns ?p ?part)))))
 
 ;; kb-integrity suggests a transitiveInArgInverse declaration for each rule.
 (acknowledgedFinding :rule-macro (Quote (transitiveInArgInverse locatedIn 1 tangiblePartOf))
-                     "An open locatedIn query reads the stored conclusions; the declaration answers no goal open at the part.")
+                     "A locatedIn query open at the part, such as what is located in a place, reads the locatedIn facts the rule stores. The declaration answers no goal open at the part. The rule's cost is one stored locatedIn fact for each tangible part of a located whole.")
 (acknowledgedFinding :rule-macro (Quote (transitiveInArgInverse owns 2 tangiblePartOf))
-                     "An open owns query reads the stored conclusions; the declaration answers no goal open at the part.")
+                     "An owns query open at the part, such as everything a party owns, reads the owns facts the rule stores. The declaration answers no goal open at the part. The rule's cost is one stored owns fact for each tangible part of an owned whole.")

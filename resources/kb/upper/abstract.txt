@@ -198,7 +198,7 @@
 
 (comment locatedIn
          "(locatedIn ?object ?place) means that ?object sits within ?place. CxMereology states that a part is located wherever its whole is. Both arguments are physical objects: a region is the spatial calculi's business, and partOfRegion is the relation to reach for there.")
-(implementationNote locatedIn "Declared transitive, so the transitive prover walks a chain of containments at query time and stores no conclusion of it. A forward rule in CxMereology stores a tangible part's location from its whole's, so a query open at the part, such as what is located in a place, reads the stored conclusions.")
+(implementationNote locatedIn "Declared transitive, so the transitive prover walks a chain of containments at query time and stores no conclusion of it. CxMereology concludes locatedIn facts about tangible parts. CxMereology's acknowledgment states how those facts are answered.")
 (set/monotonic (instance_relation_predicate locatedIn))
 (set/monotonic (time_varying_relation locatedIn))
 (arg locatedIn 1 tangible)
