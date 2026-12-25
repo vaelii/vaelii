@@ -51,7 +51,7 @@
         - CxMereology.txt — a part is located where its whole is; owning a whole
                                  entails owning its parts.
         - CxNormalPhysicalConditions.txt — the states of matter at room temperature
-                                 and pressure: stone, wood and glass are solid,
+                                 and pressure: stone and wood are solid,
                                  mercury is liquid, metal_stuff is solid by default. Opt-in.
         - CxRealWorld.txt — the real world, a monad of time Forever: restates
                                  monotonic the separations a fiction may deny.
