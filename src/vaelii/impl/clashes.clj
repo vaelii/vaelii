@@ -414,14 +414,14 @@
   [kb found-by [kind members :as km] vantages split]
   (let [recs      (:records kb)
         tms       (reasoning/tms kb)
-        rebuttal? (contains? #{:negation :inherited} kind)
+        rebuttal? (contains? #{:negation :derived-separation :inherited} kind)
         sens      (sort nm/compare-form (map #(:sentence (p/get-sentex recs %)) members))
         rank      (reduce max (map #(strength/rank-of (jtms/defeat-class tms %)) members))
         inh       (get found-by km)]
-    ;; a negation pair reports as a rebuttal with no `:kind` and the body first; an
-    ;; inherited clash in the rebuttal range, as its discovery stated it
+    ;; a negation pair reports as a rebuttal with no `:kind` and the body first; a derived
+    ;; separation so with its member sentences sorted; an inherited clash as discovered
     (clash-report kb (cond-> {:nogood   members
-                              :kind     (when-not (= :negation kind) kind)
+                              :kind     (when-not (contains? #{:negation :derived-separation} kind) kind)
                               :vantages vantages
                               :priority (if rebuttal? rank (+ 2 rank))
                               :sentence (cond

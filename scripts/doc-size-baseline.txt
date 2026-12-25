@@ -75,7 +75,7 @@
 3	8	src/vaelii/impl/budget.clj
 32	64	src/vaelii/impl/caches.clj
 23	2	src/vaelii/impl/capabilities.clj
-35	401	src/vaelii/impl/chain.clj
+34	401	src/vaelii/impl/chain.clj
 252	308	src/vaelii/impl/checks.clj
 7	22	src/vaelii/impl/clashes.clj
 57	53	src/vaelii/impl/columnar.clj
@@ -86,7 +86,6 @@
 5	53	src/vaelii/impl/decide/arity.clj
 0	11	src/vaelii/impl/decide/inherited.clj
 16	29	src/vaelii/impl/decide/membership.clj
-0	9	src/vaelii/impl/decide/negation.clj
 3	33	src/vaelii/impl/decide/related.clj
 5	34	src/vaelii/impl/decide/tuple.clj
 19	150	src/vaelii/impl/dense_jtms.clj

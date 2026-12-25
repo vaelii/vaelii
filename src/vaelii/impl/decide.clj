@@ -432,17 +432,19 @@
 
 (defn placed-kind
   "The kind a nogood over the member handles `ms` placed as a conclusion reports under,
-  read off the members' sentences: `:negation` for a `B` beside `(not B)`, the membership
-  family's kind (`membership/kind-of`), the related-types family's (`related/kind-of`),
-  the tuple families' (`tuple/kind-of`), the arity family's (`arity/kind-of`),
-  `:inherited` for a set the inherited detector found (`inherited/inherited-clashes`), or
-  nil for any other set."
+  read off the members' sentences: `:negation` for a `B` beside `(not B)`,
+  `:derived-separation` for a stored denial beside its separation's supports, the
+  membership family's kind (`membership/kind-of`), the related-types family's
+  (`related/kind-of`), the tuple families' (`tuple/kind-of`), the arity family's
+  (`arity/kind-of`), `:inherited` for a set the inherited detector found
+  (`inherited/inherited-clashes`), or nil for any other set."
   [kb ms]
   (let [recs (:records kb)]
     (or (when (contains? (inherited/inherited-clashes kb) ms) :inherited)
         (when (= 2 (count ms))
           (let [[a b] (map #(:sentence (p/get-sentex recs %)) ms)]
             (when (= a (sx/negate b)) :negation)))
+        (when (negation/derived-separation-members? kb ms) :derived-separation)
         (let [w (unscoped-closures (reasoning/taxonomy kb))]
           (or (membership/kind-of w recs ms) (related/kind-of w recs ms)))
         (tuple/kind-of kb (synced kb) ms) (arity/kind-of kb ms))))

@@ -12,6 +12,20 @@ call; 0.8.0 through 0.13.0 keep a subset. The full entry prose for a
 released version is in this file's git history, at the tag of the release that shipped
 it — `git show v0.16.0:CHANGELOG.md`.
 
+## Unreleased
+
+### Fix: inference
+
+- **A monotonic denial of a separation conflicts with a separation derived through
+  `:monotonic` `genl` edges.** `(not (disjoint A B))` beside `(disjoint C B)` and
+  `(genl A C)` at `:monotonic` now places a `(contradicts …)` over the denial and the
+  supports, as it does beside a stated `(disjoint A B)`. The conflict arrives in either
+  order and names the support handles. Retracting one support keeps the conflict while
+  another route stands, and a `:default` `genl` edge or `disjoint` declaration forms no
+  derived clash. [nmtms.md](docs/nmtms.md#the-nogood-families)
+  ([#371](https://github.com/vaelii/vaelii/issues/371))
+  *Migration:* none.
+
 ## 0.38.0 — 2026-12-23 — "`agent` and `party` in the upper ontology, hosted objects and media causal, `unbounded_arity` and the retirement of `arityMax`, one rule for asymmetric converses and membership nogoods, a fork following its base and `preview`'s `:read` function"
 
 | Area | Change |

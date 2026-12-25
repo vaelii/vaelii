@@ -2825,16 +2825,14 @@
                       (map #(into #{} (keep sx/handle-id) (rest %))))
             hs))))
 
-(defn- place-negations!
+(defn- place-opposed-negations!
   "Place each negation pair (`place-nogood!`, no grounds) whose placement can have moved,
-  and return the handles created: the pairs of the bodies `bodies` whose placement left
-  (`negation/take-moved!`), of the bodies with a member among the handles `fresh` the pass
-  relabelled or `placed` (`placed-members`), and of the bodies with a member stated in a
-  context of `reach`'s `:below` (`special/drain-context-moves!`, `reads/as-stored-opposed-in`),
-  which compares only its placements in `:under`.  Every body stored in both polarities when
-  `first?` (`decide/take-edge-cursor!`) or the relation was rebuilt.  A pair is placed when both
-  members are IN (`jtms/network-in?`).  Reads one count while no body is stored in both
-  polarities."
+  and return the handles created.  The pairs are those of the bodies `bodies` whose
+  placement left (`negation/take-moved!`), those with a member among `fresh` or `placed`,
+  and those with a member stated in a context of `reach`'s `:below`
+  (`reads/as-stored-opposed-in`).  Every body stored in both polarities is placed when
+  `first?` or the relation was rebuilt.  A pair is placed when both members are IN
+  (`jtms/network-in?`)."
   [kb bodies reach first? fresh placed]
   (when (reads/stores-opposed? (:index kb))
     (let [tms   (reasoning/tms kb)
@@ -3113,6 +3111,118 @@
    (binding [tax/*network-belief* true]
      (cond-> (placements-over* kb links supporters ingredients within strict reading)
        (and within (seq links)) (some-> (update 0 #(filterv within %)))))))
+
+(defn- route-member-sets
+  "The member handle sets the derived-separation nogoods route `r` gives for the denial
+  `n`.  Each is one choice of monotonic supporter for its keys, placed where a reader sees
+  the denial, the supporters and a monotonic path for every link (`placements-over`).  The
+  members are the denial, the key supporters and one monotonic path's `genl` edges.  The
+  `genlCx` edges the placement sees over are not members."
+  [kb n r]
+  (let [recs    (:records kb)
+        cls     (res/holding-class kb)
+        links   (:links r)
+        strict  (set links)
+        nctx    (:context (p/get-sentex recs n))
+        choices (filter (fn [cs] (every? #(= :monotonic (cls (first %))) cs))
+                        (route-supporters kb (:keys r)))]
+    (for [sups choices
+          :let [supporters (into [n] (map first sups))
+                ingredients (into [nctx] (map second sups))
+                [ps m] (placements-over kb links supporters ingredients nil strict)]
+          pctx ps
+          :let [edges (into []
+                            (remove (fn [h]
+                                      (= 'genlCx (some-> (p/get-sentex recs h)
+                                                         :sentence first))))
+                            (get m pctx))]]
+      (conj (into (set (map first sups)) edges) n))))
+
+(defn- separation-support-sets
+  "The member handle sets of the derived-separation nogoods for the denial `n` over the
+  pair `[a b]`: every stated `disjoint` route whose links climb `:monotonic` `genl` edges,
+  with the denial, one monotonic supporter per key and one supporter per edge."
+  [kb n a b]
+  (let [tax (reasoning/taxonomy kb)
+        cls (res/holding-class kb)]
+    (when (= :monotonic (cls n))
+      (into #{}
+            (mapcat #(route-member-sets kb n %))
+            (filter #(and (not (:mark? %))
+                          (every? (fn [k] (= :disjoint (first k))) (:keys %)))
+                    (tax/separation-routes tax a b))))))
+
+(defn- pairs-in-contexts
+  "The separation-denial pairs a `genlCx` move's `:below` contexts `contexts` can move:
+  those with a denial, `disjoint` or `genl`-installing fact stated in one of them.  A
+  context is in `:below` when a reader at or below the moved edge's lower end sees it and
+  the upper end does not."
+  [kb w c contexts]
+  (if (empty? contexts)
+    #{}
+    (let [idx (:index kb)
+          hs  (into #{} (mapcat #(reads/as-stored-with-functor-in idx % contexts))
+                    '[disjoint genl covering separating partition])]
+      (if (seq hs)
+        (negation/pairs-reached kb w c hs)
+        #{}))))
+
+(defn- place-derived-separations!
+  "Place the nogoods pairing each stored denial `(not (disjoint a b))` with each stated
+  `disjoint` route whose declaration and `genl` edges read `:monotonic`, and drop the
+  derived placements a route no longer gives."
+  [kb c moved reach first? fresh placed]
+  (let [tms     (reasoning/tms kb)
+        below   (:below reach)
+        all?    (or first? (:all? reach))
+        w       (when (and (negation/held? c)
+                           (or (seq fresh) (seq placed) (seq below)))
+                  (decide/unscoped-closures (reasoning/taxonomy kb)))
+        full    (cond-> (set (:pairs moved))
+                  w (into (negation/pairs-reached kb w c (concat fresh placed)))
+                  all? (into (negation/denial-pairs c)))
+        reached (when (and w (not all?) (seq below))
+                  (into #{} (remove full) (pairs-in-contexts kb w c below)))
+        queued  (into full reached)
+        under   (:under reach)
+        dropped (set (:dropped moved))]
+    (when (or (seq queued) (seq dropped))
+      (let [made (volatile! [])
+            place-handle (fn [n [a b] within]
+                           (let [current (if (jtms/network-in? tms n)
+                                           (separation-support-sets kb n a b)
+                                           #{})]
+                             (doseq [ms (nm/sort-by-content-key
+                                         (fn [m] (nm/sort-by-content-key
+                                                  (fn [h] (let [sx (p/get-sentex (:records kb) h)]
+                                                            [(:sentence sx) (:context sx)]))
+                                                  nm/compare-form m))
+                                         nm/compare-form current)
+                                     :when (every? #(jtms/network-in? tms %) ms)]
+                               (vswap! made into (place-nogood! kb ms #{} within)))
+                             (doseq [ms (placed-member-sets kb n)
+                                     :when (and (not (contains? current ms))
+                                                (negation/derived-separation-members? kb ms))]
+                               (unplace-nogood! kb ms))))]
+        (doseq [pair (nm/sort-by-content-key nm/print-key compare queued)
+                n (sort (negation/denial-handles c pair))]
+          (place-handle n pair (when (contains? reached pair) under)))
+        (doseq [h dropped
+                :when (not (negation/denial-handle? c h))]
+          (doseq [ms (placed-member-sets kb h)
+                  :when (negation/derived-separation-members? kb ms)]
+            (unplace-nogood! kb ms)))
+        @made))))
+
+(defn- place-negations!
+  "Place each negation pair and each derived-separation denial whose placement can have
+  moved, and return the handles created.  The opposed pairs come from the bodies
+  `place-opposed-negations!` reads, and the derived-separation nogoods from the pairs
+  `negation/take-moved!` queued and those a taxonomy or `genlCx` move reaches."
+  [kb c moved reach first? fresh placed]
+  (into []
+        (concat (place-opposed-negations! kb (:bodies moved) reach first? fresh placed)
+                (place-derived-separations! kb c moved reach first? fresh placed))))
 
 ;; ---- a guard that holds below the placement places a defeat ---------------
 
@@ -5287,28 +5397,30 @@
   "Has the negation, membership, related-types, tuple or arity index queued a nogood the
   settle places again (`negation/take-moved!`, `membership/take-moved!`,
   `related/take-moved!`, `tuple/take-moved!`), or does the arity or the argument family
-  owe a refresh (`arity/moved?`, `argument/moved?`)?  A rebuilt index
-  queues every standing one (`recover`).  The negation family keeps no candidate rows:
-  after a rebuild every pair is owed while a body is stored in both polarities
-  (`decide/placements-owed?`, `reads/stores-opposed?`)."
+  owe a refresh (`arity/moved?`, `argument/moved?`)?  A rebuilt index queues every
+  standing one (`recover`).  After a rebuild every negation pair is owed while a body is
+  stored in both polarities or a separation denial is held (`decide/placements-owed?`,
+  `reads/stores-opposed?`, `negation/held?`)."
   [kb]
   (let [c   (decide/synced kb)
         tax (reasoning/taxonomy kb)]
     (or (negation/moved? c)
-        (and (decide/placements-owed? c) (reads/stores-opposed? (:index kb)))
+        (and (decide/placements-owed? c)
+             (or (reads/stores-opposed? (:index kb)) (negation/held? c)))
         (membership/moved? c) (related/moved? c) (tuple/moved? c)
         (arity/moved? tax c) (arity/classes-queued? tax c)
         (and (not (argument/idle? tax c))
              (argument/moved? tax c (special/conviction-generations kb))))))
 
 (defn nogoods-held?
-  "Can a family other than arity hold a nogood, whatever it queued: a body stored in both
-  polarities, a membership nogood in the candidate index `c` (`decide/synced`), an
-  `orthogonal` stored, or a tuple or related-types nogood held (`tuple/held?`,
-  `related/held?`)?"
+  "Can a family other than arity hold a nogood, whatever it queued?  It can for a body
+  stored in both polarities, a separation denial in the candidate index `c`, a membership
+  nogood, a stored `orthogonal`, or a held tuple or related-types nogood (`decide/synced`,
+  `tuple/held?`, `related/held?`)."
   ([kb] (nogoods-held? kb (decide/synced kb) (reasoning/taxonomy kb)))
   ([kb c tax]
-   (boolean (or (reads/stores-opposed? (:index kb)) (seq (membership/nogoods-terms c))
+   (boolean (or (reads/stores-opposed? (:index kb)) (negation/held? c)
+                (seq (membership/nogoods-terms c))
                 (related/orthogonals? kb (decide/unscoped-closures tax))
                 (tuple/held? tax c) (related/held? kb c)))))
 
@@ -5424,7 +5536,7 @@
   nogood or queued one and no `orthogonal` is stored."
   [kb region read {:keys [reach first?]}]
   (let [c (decide/synced kb)
-        bodies (negation/take-moved! kb)
+        neg-moved (negation/take-moved! kb)
         mmoved (membership/take-moved! kb)
         medges (membership/take-edge-moved! kb)
         rmoved (related/take-moved! kb)
@@ -5488,7 +5600,7 @@
                                    (into (sync-arity-pairs! kb pairs)
                                          (sync-negates-lengths! kb (arity/take-negates! kb) moved))))
                            (cond-> others?
-                             (-> (into (place-negations! kb bodies reach first? fresh placed))
+                             (-> (into (place-negations! kb c neg-moved reach first? fresh placed))
                                  (into (place-memberships! kb c mmoved medges reach grounds fresh placed minted))
                                  (into (place-related! kb c rmoved reach grounds fresh psets))
                                  (into (place-tuples! kb c tmoved reach grounds fresh placed)))))))]

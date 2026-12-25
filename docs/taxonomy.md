@@ -1104,6 +1104,13 @@ entries, `orthogonal` and `siblingDisjointException`, separate nothing:
   **The exemption is the exception's alone.** A stated `orthogonal` exempts nothing, and
   the predicate `genl` edge carries no exemption from the exception up to it.
 
+**A monotonic denial of a separation conflicts with a derived one.** A stored
+`(not (disjoint A B))` at `:monotonic` conflicts with a `(disjoint A B)` derived from a
+stated `disjoint` over `:monotonic` `genl` edges, as it conflicts with a stated
+`(disjoint A B)`. The conflict names the denial, the `disjoint` declaration and the
+`genl` edges, and retracting one support keeps the conflict while another route stands
+([nmtms.md](nmtms.md#the-nogood-families)).
+
 **A separation answers a denial.** With `(S x)` believed at the reader,
 and `S` separated from `T` there, `query` answers `(not (T x))` and `argue` of `(T x)`
 answers `:false` (`provers/DisjointnessNegationProver`, [inference.md](inference.md)).
