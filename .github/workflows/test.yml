@@ -45,11 +45,13 @@ name: test
 # and time and uploads the lines; on a push to main or develop the `history` job
 # records them as greenshift test history at refs/greenshift/history, and
 # `history-publish` publishes it. A pull request's run is recorded by history-pr.yml
-# once this workflow completes. The suite runs once per leg either way.
+# once this workflow completes. The suite runs once per leg either way. On a DRAFT
+# pull request the `draft` job also runs each leg's rich set, the tests the history
+# says fail first, and records nothing.
 #
 # The suite is hermetic: no external service and no network call. The two history
-# jobs download the pinned greenshift release, and `history-publish` pushes to this
-# repository's refs.
+# jobs and `draft` download the pinned greenshift release, `draft` fetches
+# refs/greenshift/history, and `history-publish` pushes to this repository's refs.
 #
 # Every `uses:` below is a commit SHA with the version in a trailing comment;
 # lint.yml's header says why a tag is not good enough here.
@@ -72,8 +74,9 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The greenshift release the `history` and `history-publish` jobs install, pinned by
-# checksum, and the repository the history is published to.
+# The greenshift release the `history`, `history-publish` and `draft` jobs install,
+# pinned by checksum, and the repository the history is published to and `draft`
+# reads it from.
 env:
   GREENSHIFT_RELEASE: 'v0.13.0'
   GREENSHIFT_SHA256: 'c1c633dcba278f940f9b849c1e08e38bde542e563446481c4f1c06faabf60b32'
@@ -729,8 +732,8 @@ jobs:
   # removes them.
   #
   # Upgrade the pin (GREENSHIFT_RELEASE and GREENSHIFT_SHA256, at the top) in one
-  # change: both jobs install the same release, and a newer store schema needs a
-  # publisher that reads it. Never strip report memberships or replace the publisher
+  # change: these jobs and `draft` install the same release, and a newer store schema
+  # needs a publisher that reads it. Never strip report memberships or replace the publisher
   # with a binary built by the history job.
   history:
     name: history
@@ -871,6 +874,140 @@ jobs:
       - name: Report missing history artifact
         if: ${{ !cancelled() && steps.artifact.outcome == 'failure' }}
         run: echo '::warning::No history artifact available; keeping the canonical ref unchanged'
+
+  # A DRAFT PULL REQUEST'S FAST CHECK. On a draft, each leg also runs its rich set
+  # first: the tests `greenshift select` picks from the published history, which
+  # together have failed in every failing full run on record. That answers in
+  # minutes where the shards took 8.6 to 19.5 (run 44140584215), and the full suite
+  # above still runs on the draft, so this job adds a check and takes none away.
+  #
+  # It only reads the history. `greenshift history restore` copies
+  # refs/greenshift/history into a store in the runner's temp directory and nothing
+  # writes it back: the job holds the workflow's read-only token, sets no
+  # VAELII_TEST_VERDICTS, uploads nothing and saves no cache entry, so the `history`
+  # job, which takes only the `verdicts-*` artifacts, finds nothing of it. The history
+  # is public, so the restore takes no token.
+  #
+  # Each leg selects from its own source, `lein-<leg>` as the `history` job records
+  # it, with the default `--min-runs`, which sorts the poor tests and leaves the rich
+  # ones alone. `lein test :greenshift` runs exactly the tests the file in
+  # `-Dgreenshift.names` names (the selector `greenshift init lein` added to
+  # project.clj). A rich test fails the job. An empty rich set, a leg with no full run
+  # recorded, or a history that could not be restored passes with a notice: there
+  # is nothing yet to run first. A `select` that errors fails the job.
+  #
+  # Not a required check: a ready pull request never runs it. Marking the pull request
+  # ready triggers no run of this workflow; the next push runs the full suite alone.
+  # The owner test is the `history` job's, as only there is a history to select from.
+  draft:
+    name: draft-${{ matrix.leg }}
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && (github.repository_owner == 'vaelii' || vars.GREENSHIFT_CI == 'true') }}
+    runs-on: ubuntu-latest
+    # the shards' timeout: a rich set is a part of a leg
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [memory, disk]
+        include:
+          - leg: memory
+            backend: memory
+          - leg: disk
+            backend: disk-log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78  # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Leiningen
+        uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74  # 13.7.0
+        with:
+          lein: 2.12.0  # 2.13.0's launcher self-installs an unpublished snapshot jar
+
+      - name: Restore Maven deps (read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.m2
+          key: m2-${{ runner.os }}-jdk25-${{ hashFiles('project.clj') }}
+          restore-keys: |
+            m2-${{ runner.os }}-jdk25-
+
+      - name: Install pinned greenshift release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GREENSHIFT_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::GREENSHIFT_RELEASE is not a release tag (vX.Y.Z)"; exit 1; }
+          [[ "$GREENSHIFT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "::error::GREENSHIFT_SHA256 is not a SHA-256 checksum"; exit 1; }
+          bin="$RUNNER_TEMP/greenshift"
+          # Whatever fails, no download is left behind (curl --remove-on-error
+          # would need curl 7.83, newer than many runner images have).
+          trap 'rm -f "$bin.download"' EXIT
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            "https://github.com/paceheart/greenshift/releases/download/$GREENSHIFT_RELEASE/greenshift-$GREENSHIFT_RELEASE-x86_64-unknown-linux-musl" \
+            --output "$bin.download"
+          # Fail closed: only a binary matching the pinned checksum is installed.
+          if ! printf '%s  %s\n' "$GREENSHIFT_SHA256" "$bin.download" | sha256sum --check --strict; then
+            echo "::error::greenshift $GREENSHIFT_RELEASE does not match the pinned SHA-256; not installed"
+            exit 1
+          fi
+          chmod +x "$bin.download"
+          mv "$bin.download" "$bin"
+
+      # A restore that cannot reach the history warns and exits 0, leaving no store,
+      # and `select` then exits 2. `select` prints `class coverage confidence suite
+      # name`, tab-separated; a rich line's suite and name are the test's namespace
+      # and var, which the selector reads back as `ns/var`.
+      - name: Select the ${{ matrix.leg }} leg's rich set
+        id: select
+        shell: bash
+        env:
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -euo pipefail
+          db="$RUNNER_TEMP/greenshift-history.sqlite"
+          names="$RUNNER_TEMP/greenshift-rich-$LEG.txt"
+          "$RUNNER_TEMP/greenshift" history restore --remote "$HISTORY_REMOTE" --db "$db"
+          rc=0
+          "$RUNNER_TEMP/greenshift" select --db "$db" --source "lein-$LEG" > "$RUNNER_TEMP/select-$LEG.tsv" || rc=$?
+          case "$rc" in
+            0) ;;
+            2) echo "::notice::no full $LEG run in the history, so no rich set to run first"
+               echo "count=0" >> "$GITHUB_OUTPUT"
+               exit 0 ;;
+            *) echo "::error::greenshift select exited $rc"; exit 1 ;;
+          esac
+          awk -F '\t' '$1 == "rich" { print $4 "/" $5 }' "$RUNNER_TEMP/select-$LEG.tsv" > "$names"
+          count=$(wc -l < "$names")
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          if [ "$count" -eq 0 ]; then
+            echo "::notice::the $LEG leg's rich set is empty: no failing full run on record"
+          else
+            echo "the $LEG leg's rich set, $count tests:"
+            cat "$names"
+          fi
+
+      # As the shards' suite step, less the timings, the verdict lines and the rerun.
+      - name: Run the ${{ matrix.leg }} leg's rich set
+        if: ${{ steps.select.outputs.count != '0' }}
+        env:
+          VAELII_TEST_BACKEND: ${{ matrix.backend }}
+          NAMES: ${{ steps.select.outputs.names }}
+        run: |
+          JVM_OPTS="-Dgreenshift.names=$NAMES"
+          if [ "$VAELII_TEST_BACKEND" = disk-log ]; then
+            JVM_OPTS="$JVM_OPTS -Dvaelii.disk.dir=$RUNNER_TEMP/vaelii-disk"
+          fi
+          export JVM_OPTS
+          lein test :greenshift
 
   # The suite again, with an ANSWER SET SOLVER on the box. Without one, eight
   # test namespaces skip their bodies and still report as passing — every solver
