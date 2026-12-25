@@ -104,8 +104,11 @@
         (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
         (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
 
-;; A guard that holds only below the placement places no defeat today (vaelii#380), so
-;; both cases below tie in the slice.
+;; A guard that holds only below the placement places no defeat today (vaelii#380), so in
+;; the slice the battery's default denial ties with the inherited owns default, and the
+;; cell is concluded the buyer's.  The battery's only blocker also rests on the reflexive
+;; pair (tangiblePartOf Battery1 Battery1), which a forward join does not read (vaelii#226),
+;; so the first test also waits on that.
 (tu/deftest-kb ^:red a-default-denial-in-a-narrower-slice-holds-the-default-back-there
   (tu/with-terms [CxLease Ann Car1 Battery1]
     (let [slice (narrower-slice-denial! kb :default CxLease Ann Car1 Battery1)
@@ -113,7 +116,9 @@
       (testing (str "the denial is a default, so only the exception, holding in the slice below"
                     " the placement, keeps the inherited owns default from tying with it there")
         (is (v/ask? kb o CxLease) "the battery is the buyer's in CxLease")
+        (is (v/ask? kb o (list 'CxTimeFn CxLease '(YearFn 2021))) "and in a slice outside the denial's")
         (is (not (v/ask? kb o slice)) "not in the slice")
+        (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
         (is (v/ask? kb (list 'not o) slice) "the denial is believed in the slice")
         (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
 
@@ -126,7 +131,9 @@
       (testing (str "every tangiblePartOf the exception joins is stored, and the battery's denial"
                     " holds in the slice, so the cell is not the buyer's there")
         (is (v/ask? kb (list 'owns Ann Cell1) CxLease) "the cell is the buyer's in CxLease")
-        (is (not (v/ask? kb (list 'owns Ann Cell1) slice)) "not in the slice")))))
+        (is (not (v/ask? kb (list 'owns Ann Cell1) slice)) "not in the slice")
+        (is (not (v/ask? kb (list 'owns Ann Cell1) (list 'CxTimeFn CxLease '(MonthFn 2020 3))))
+            "nor in a slice inside it")))))
 
 (tu/deftest-kb a-part-inside-a-separately-owned-part-is-not-owned-with-the-outer-whole
   (tu/with-terms [CxLease Ann Lessor1 Car1 Battery1 Cell1]

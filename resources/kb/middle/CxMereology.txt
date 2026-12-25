@@ -19,8 +19,8 @@
 ;; A cell that is also a part of a whole the buyer owns, such as the engine, is
 ;; concluded the buyer's from that whole as well.  owns is not exclusive, so the two
 ;; conclusions do not clash.  A denial stated only in a context below the conclusion's
-;; placement, such as a slice of it, holds the default back in that context and every
-;; context that sees it, and the placement still concludes the part is ?p's.  The
+;; placement holds the default back there, as any denial does.  The placement still
+;; concludes the part is ?p's.  The
 ;; default's cost is that each firing
 ;; runs the exception's join.
 (exceptWhen (thereExists ?mid (and (tangiblePartOf ?part ?mid) (tangiblePartOf ?mid ?whole)
