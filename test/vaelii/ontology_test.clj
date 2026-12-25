@@ -491,7 +491,14 @@
         mono     (keep #(when (and (seq? %) (= 'set/monotonic (first %)) (seq? (second %)))
                           (second %))
                        sents)
-        edges    (filter #(and (= 'genl (first %)) (= 3 (count %))) mono)
+        wholes   (into {} (keep (fn [s] (when (and (#{'separatedByType 'partitionedByType} (first s))
+                                                   (= 3 (count s)))
+                                          [(nth s 2) (second s)])))
+                       mono)
+        edges    (concat (filter #(and (= 'genl (first %)) (= 3 (count %))) mono)
+                         (keep (fn [s] (when-let [w (and (= 2 (count s)) (get wholes (first s)))]
+                                         (list 'genl (second s) w)))
+                               mono))
         metas    (loop [m classes]
                    (let [m' (into m (keep (fn [[_ a b]] (when-let [n (get m b)]
                                                           (when-not (contains? m a) [a n]))))
@@ -1476,12 +1483,6 @@
     [disjoint keyword predicate CxUniverse "keyword genl unrepresented_term, predicate genl relation; unrepresented_term genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
     [disjoint boolean predicate CxUniverse "boolean genl unrepresented_term, predicate genl relation; unrepresented_term genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
     [disjoint character predicate CxUniverse "character genl unrepresented_term, predicate genl relation; unrepresented_term genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
-    [disjoint glass_stuff stone CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint metal_stuff glass_stuff CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint metal_stuff stone CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint metal_stuff wood CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint wood glass_stuff CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint wood stone CxUniverse "disjoint_metatype stuff_type_by_substance"]
     [genl reifiable_function function CxUniverse "partition function reifiable_function unreifiable_function"]
     [genl unreifiable_function function CxUniverse "partition function reifiable_function unreifiable_function"]
     [genl fixed_order_type unary_predicate CxUniverse "partition unary_predicate fixed_order_type variable_order_type"]

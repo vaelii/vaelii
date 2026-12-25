@@ -1079,11 +1079,10 @@ pair and the moment of each `happens` fact, the three reads
 names, so two values that hold together only at moments no fact names are not reported.
 `:kind` is `:disjoint` when a `disjoint`, `disjoint_metatype`, `sibling_disjoint`,
 `partition` or `separating` declaration separates the two types, and `:diachronic` when
-only a `diachronicallyDisjoint` declaration does. A `disjoint_metatype` whose members are
-time-varying has the same shape: the members of `stuff_type_by_state_of_matter` are
-`solid`, `liquid`, `gas` and `plasma`, and a portion of stuff is solid at one moment and
-liquid at the next. A portion of stuff holds one at each, and both at once only where the
-two membership fluents overlap.
+only a `diachronicallyDisjoint` declaration does. abstract.txt separates `solid`, `liquid`,
+`gas` and `plasma` pairwise by `diachronicallyDisjoint`. A portion of stuff is solid at one
+moment and liquid at the next. It holds one at each, and both at once only where the two
+membership fluents overlap.
 `vaelii.core/all-membership-fluent-violations kb context` audits every binary fluent
 function with a filler believed in `context`, as `{f #{violation…} …}`.
 

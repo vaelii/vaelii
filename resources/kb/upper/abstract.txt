@@ -30,11 +30,10 @@
 (comment origin_type "A type of tangible by where its form came from: made or natural.")
 (metatype origin_type)
 (set/monotonic (genl origin_type type))
-(set/monotonic (typeGenl origin_type tangible))
 (set/monotonic (time_invariant_relation origin_type))
 (origin_type made)
 (origin_type natural)
-(partitionedByType tangible origin_type)
+(set/monotonic (partitionedByType tangible origin_type))
 (typeOrthogonal origin_type organism)
 (typeOrthogonal origin_type animal)
 (typeOrthogonal origin_type body_part)
@@ -732,9 +731,9 @@
 (unary_predicate solid)
 (comment solid "A substance in the solid state of matter.")
 (unary_predicate stuff_type_by_state_of_matter)
-(comment stuff_type_by_state_of_matter "A disjoint_metatype classifying substances by physical state — solid, liquid, gas, plasma.")
+(comment stuff_type_by_state_of_matter "A metatype classifying substances by the physical state a portion of stuff is in at a time.")
 (unary_predicate stuff_type_by_substance)
-(comment stuff_type_by_substance "A disjoint_metatype classifying substances by material — wood, metal_stuff, glass_stuff, stone.")
+(comment stuff_type_by_substance "A metatype classifying substances by material.")
 ;; Neither an organism nor a part it grew is stuff; stated once of biological, it reaches
 ;; both parts and every kind below them.
 (set/monotonic (disjoint biological substance))
@@ -761,8 +760,9 @@
 (set/monotonic (disjoint clothing building))
 (set/monotonic (disjoint clothing furniture))
 (set/monotonic (disjoint clothing vehicle))
-(set/monotonic (disjoint liquid stone))
-(set/monotonic (disjoint_metatype stuff_type_by_state_of_matter))
+;; Lava is liquid rock that cools to basalt, so one portion of stuff is liquid and later
+;; stone, and no portion is both at once.
+(set/monotonic (diachronicallyDisjoint liquid stone))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
@@ -783,17 +783,30 @@
 (stuff_type_by_state_of_matter liquid)
 (stuff_type_by_state_of_matter plasma)
 (stuff_type_by_state_of_matter solid)
-(stuff_type_by_substance glass_stuff)
-(stuff_type_by_substance metal_stuff)
-(stuff_type_by_substance stone)
-(stuff_type_by_substance wood)
+(set/monotonic (stuff_type_by_substance glass_stuff))
+(set/monotonic (stuff_type_by_substance metal_stuff))
+(set/monotonic (stuff_type_by_substance stone))
+(set/monotonic (stuff_type_by_substance wood))
 
-;; typeGenl and separatedByType relate the substance metatypes to `substance` itself, both of them this file's.
-;; stuff_type_by_state_of_matter states no separatedByType.  A portion of stuff changes
-;; phase and goes on existing, so one portion is an instance of two members at different
-;; times, and the any-time separation is false of the members.  The
-;; (disjoint_metatype stuff_type_by_state_of_matter) above is false for the same reason,
-;; and with this typeGenl it entails that false separation through the inert converse
-;; under separatedByType: https://github.com/vaelii/vaelii/issues/364
+;; typeGenl relates the substance metatypes to `substance` itself, both of them this file's.
 (set/monotonic (typeGenl stuff_type_by_state_of_matter substance))
-(set/monotonic (separatedByType substance stuff_type_by_substance))
+(set/monotonic (typeGenl stuff_type_by_substance substance))
+;; Weighed and declined: a portion of stuff changes phase and goes on existing, so one
+;; portion is an instance of two members at different times.  The phases are kept apart at
+;; any one time by the diachronicallyDisjoint pairs below.
+(set/monotonic (not (separatedByType substance stuff_type_by_state_of_matter)))
+(set/monotonic (diachronicallyDisjoint gas liquid))
+(set/monotonic (diachronicallyDisjoint gas plasma))
+(set/monotonic (diachronicallyDisjoint gas solid))
+(set/monotonic (diachronicallyDisjoint liquid plasma))
+(set/monotonic (diachronicallyDisjoint liquid solid))
+(set/monotonic (diachronicallyDisjoint plasma solid))
+;; Weighed and declined: obsidian is a stone and a glass at once, and native copper is a
+;; stone and a metal, so the materials do not separate as a class.  Wood is kept apart
+;; from each of the other three by its own disjoint.
+(set/monotonic (not (separatedByType substance stuff_type_by_substance)))
+(set/monotonic (disjoint wood glass_stuff))
+(set/monotonic (disjoint wood metal_stuff))
+;; Petrified wood is stone whose minerals replaced the wood's matter, so no portion of
+;; stuff is wood and stone.
+(set/monotonic (disjoint wood stone))

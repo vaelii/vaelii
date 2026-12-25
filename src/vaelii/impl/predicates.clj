@@ -1853,9 +1853,8 @@
               :notes (str "higher-order genl: (typeGenl ?classifier ?genl) means every instance"
                           " of ?classifier is a spec of ?genl. core.txt states that meaning as a"
                           " set/inertRule beside the declaration.")}
-             (str "inert rule: the rule stating typeGenl's meaning stays inert until the false"
-                  " (typeGenl disjoint_metatype at_least_metatype) is corrected (#362)."
-                  " No inference path."))]
+             (str "inert rule: a running form of the rule stating typeGenl's meaning is"
+                  " deferred (#362). No inference path."))]
      ['successorTypeOrder
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}
@@ -1918,7 +1917,7 @@
                              " (genl partitionedByType separatedByType) lets the separatedByType"
                              " rules read the fact, so it places and separates as a"
                              " separatedByType fact does. The coverage half has no rule, and"
-                             " a partition stated beside the fact carries it.")}
+                             " a covering stated beside the fact carries it.")}
                 (str "generic rule generators (docs/generators.md), through the separatedByType"
                      " rules: a fact places every member of the classifier under the whole and"
                      " separates the members; coverage pends the engine reading it from the"
@@ -1928,9 +1927,10 @@
                  :family nil :facets #{}
                  :notes (str "enforced by the generic chain, not by name: a core.txt generator"
                              " generates a membership rule concluding (genl ?part ?whole), and"
-                             " core.txt rules conclude (typeGenl ?classifier ?whole) and"
-                             " (disjoint_metatype ?classifier), which separates every two"
-                             " members. No engine code names it.")}
+                             " a core.txt rule concludes (disjoint_metatype ?classifier), which"
+                             " separates every two members. (genlInverse separatedByType"
+                             " typeGenl) answers each fact as a typeGenl fact. No engine code"
+                             " names it.")}
                 (str "generic rule generators (docs/generators.md): a fact places every member"
                      " of the classifier under the whole and separates the members"))]
      ['argN

@@ -165,12 +165,13 @@
       (is (true? (v/disjoint? kb a b ctx)) (str a " and " b " are disjoint")))))
 
 (tu/deftest-kb the-shipped-order-types-are-under-fixed-order-type-at-monotonic
-  ;; The three type_type_by_order memberships are default, so an edge drawn from them alone
-  ;; is :default.  Each order type keeps a :monotonic edge to fixed_order_type.
+  ;; The three type_type_by_order memberships are :monotonic, so the edge the generator
+  ;; draws from each is :monotonic, and no premise states it.
   (doseq [o '[type metatype meta_metatype]]
     (let [s (list 'genl o 'fixed_order_type)
           sx (v/sentexes-matching kb s 'CxUniverse)]
       (is (seq sx) (pr-str s))
+      (is (not-any? #(v/premise? kb (:id %)) sx) (str (pr-str s) " is not stated"))
       (is (some #(= :monotonic (v/defeat-class kb (:id %))) sx) (str (pr-str s) " is :monotonic")))))
 
 (tu/deftest-kb diachronic-disjointness-is-stated-not-to-imply-disjointness
@@ -217,10 +218,10 @@
         "and the inert rule writes no disjoint per pair")))
 
 (tu/deftest-kb the-separated-by-type-definition-is-three-running-rules
+  (is (true? (v/ask? kb '(genlInverse separatedByType typeGenl) 'CxUniverse))
+      "the typeGenl half is the genlInverse edge, not a rule")
   (doseq [rule ['(implies (separatedByType ?whole ?classifier)
                           (set/forwardRule (implies (?classifier ?part) (genl ?part ?whole))))
-                '(set/forwardRule (implies (separatedByType ?whole ?classifier)
-                                           (typeGenl ?classifier ?whole)))
                 '(set/forwardRule (implies (separatedByType ?whole ?classifier)
                                            (disjoint_metatype ?classifier)))]]
     (let [h (v/handle-of kb rule 'CxUniverse)]
@@ -251,7 +252,9 @@
         (is (v/believed? kb h))
         (is (= #{} (:engines (v/sentex kb h))) "and neither engine runs it"))))
   (is (not (v/genl? kb 'folk_species 'at_least_metatype 'CxUniverse))
-      "the false (typeGenl disjoint_metatype at_least_metatype) places no species")
+      "no species is placed under at_least_metatype")
+  (is (true? (v/ask? kb '(typeGenl disjoint_metatype unary_predicate) 'CxUniverse))
+      "a disjoint_metatype's members are types")
   (tu/with-terms [stuff_whole stuff_kind wet dry]
     (v/assert kb (list 'genl stuff_whole 'tangible) 'CxUniverse)
     (v/assert kb (list 'metatype stuff_kind) 'CxUniverse)
@@ -300,16 +303,40 @@
       (is (true? (v/ask? kb s 'CxUniverse)) (pr-str s))
       (is (not-any? #(v/premise? kb (:id %)) (v/sentexes-matching kb s '?ctx))
           (str (pr-str s) " is not stated"))))
-  (testing "a restated classifier's typeGenl is derived at :monotonic, so predAllSpecified reads it"
+  (testing "a restated classifier's typeGenl is answered through the genlInverse edge, so predAllSpecified reads it"
     (doseq [s ['(typeGenl folk_species organism) '(typeGenl relation_kind binary_predicate)]]
-      (let [sx (v/sentexes-matching kb s 'CxUniverse)]
-        (is (seq sx) (pr-str s))
-        (is (not-any? #(v/premise? kb (:id %)) sx) (str (pr-str s) " is not stated"))
-        (is (some #(= :monotonic (v/defeat-class kb (:id %))) sx) (str (pr-str s) " is :monotonic")))))
+      (is (true? (v/ask? kb s 'CxUniverse)) (pr-str s))
+      (is (not-any? #(v/premise? kb (:id %)) (v/sentexes-matching kb s 'CxUniverse))
+          (str (pr-str s) " is not stated")))
+    (is (= {:status :audited :violations #{}}
+           (v/specified-violations kb 'typeGenl 'at_least_metatype 'CxUniverse))))
   (testing "the generator stores a folk species' edge to organism, which no premise states"
     (let [sx (v/sentexes-matching kb '(genl oak organism) 'CxUniverse)]
       (is (seq sx))
       (is (not-any? #(v/premise? kb (:id %)) sx)))))
+
+(tu/deftest-kb the-substance-classes-separate-only-the-pairs-that-hold
+  (testing "a phase is kept apart from another at one time, not at any time"
+    (doseq [[a b] '[[gas liquid] [gas plasma] [gas solid] [liquid plasma] [liquid solid]
+                    [plasma solid] [liquid stone]]]
+      (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
+      (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
+  (testing "obsidian and native copper keep stone, glass and metal unseparated"
+    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
+      (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
+  (testing "wood is apart from each of the other three"
+    (doseq [b '[glass_stuff metal_stuff stone]]
+      (is (true? (v/disjoint? kb 'wood b 'CxUniverse)) (str "wood and " b))))
+  (testing "neither substance classifier separates substance, and the KB states each decline"
+    (doseq [c '[stuff_type_by_state_of_matter stuff_type_by_substance]]
+      (is (not (v/ask? kb (list 'disjoint_metatype c) 'CxUniverse)) (pr-str c))
+      (is (true? (v/ask? kb (list 'not (list 'separatedByType 'substance c)) 'CxUniverse))
+          (pr-str c)))))
+
+(tu/deftest-kb the-coverage-declines-are-stated
+  (doseq [[w c] '[[plant plant_class] [binary_predicate relation_kind]]]
+    (is (true? (v/ask? kb (list 'not (list 'partitionedByType w c)) 'CxUniverse)) (pr-str c)))
+  (is (true? (v/ask? kb '(covering vertebrate amphibian bird fish mammal reptile) 'CxUniverse))))
 
 (tu/deftest-kb a-partition-by-type-is-a-separation-by-type
   (is (true? (v/genl? kb 'partitionedByType 'separatedByType 'CxUniverse)))

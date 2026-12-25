@@ -5,9 +5,8 @@
 ;;
 ;; The five vertebrate classes are separated by one `vertebrate_class` metatype rather
 ;; than by ten `disjoint` sentences. Nothing is stored for the pairs — the clique is
-;; consulted.  The partition of vertebrate stated beside the metatype also keeps the
-;; five apart, so releasing a class's pairs takes retracting its membership and
-;; removing it from that partition.
+;; consulted — so retracting one membership releases exactly that class's pairs and leaves
+;; the rest separated.
 ;;
 ;; animal and plant are placed under organism and separated from each other by one
 ;; (separating organism animal plant) declaration. The declaration states both genl edges and the
@@ -50,7 +49,6 @@
 (positiveExampleComment arachnid "a scorpion")
 (positiveExampleComment arachnid "a mite")
 (negativeExampleComment arachnid "an insect, which has six legs")
-(set/monotonic (genl arachnid invertebrate))
 (set/monotonic (invertebrate_class arachnid))
 
 (unary_predicate bee)
@@ -110,13 +108,13 @@
 (set/monotonic (vertebrate_class fish))
 
 (unary_predicate flower)
-(comment flower "A plant grown or picked for its blooms, in the folk sense. Tree and grass are separate folk classes.")
+(comment flower "A plant that grows as a herb or a shrub, never as a tree, and bears blooms with petals, in the folk sense.")
 (positiveExampleComment flower "a rose")
 (positiveExampleComment flower "a daisy")
 (positiveExampleComment flower "a tulip")
-(negativeExampleComment flower "a flowering tree such as an oak")
-(negativeExampleComment flower "a grass")
-(set/monotonic (genl flower plant))
+(negativeExampleComment flower "a flowering tree such as an oak or a magnolia, which grows as a tree")
+(negativeExampleComment flower "a grass, whose blooms have no petals")
+(borderlineExampleComment flower "a lilac, which grows as a shrub or as a small tree")
 (set/monotonic (plant_class flower))
 
 (comment folk_biological_class
@@ -167,7 +165,6 @@
 
 (unary_predicate grass)
 (comment grass "A low green plant that covers open ground.")
-(set/monotonic (genl grass plant))
 (set/monotonic (plant_class grass))
 
 (unary_predicate grasshopper)
@@ -193,7 +190,6 @@
 
 (unary_predicate insect)
 (comment insect "A small six-legged animal.")
-(set/monotonic (genl insect invertebrate))
 (set/monotonic (invertebrate_class insect))
 
 (unary_predicate invertebrate)
@@ -290,6 +286,9 @@
 (metatype plant_class)
 (set/monotonic (time_invariant_relation plant_class))
 (set/monotonic (separatedByType plant plant_class))
+;; Weighed and declined: a fern or a moss is of no plant class, so the classes do not
+;; cover plant.
+(set/monotonic (not (partitionedByType plant plant_class)))
 
 (unary_predicate rabbit)
 (comment rabbit "A small burrowing mammal with long ears.")
@@ -332,7 +331,6 @@
 
 (unary_predicate tree)
 (comment tree "A tall, woody perennial plant.")
-(set/monotonic (genl tree plant))
 (set/monotonic (plant_class tree))
 
 (unary_predicate vertebrate)
@@ -342,14 +340,14 @@
 
 (unary_predicate vertebrate_class)
 (comment vertebrate_class
-         "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. A partition of vertebrate, so its members are pairwise disjoint, every vertebrate is of one class, and nothing has to say so pair by pair: five members separate ten pairs, and the separation is inherited by every subtype — which is what makes a penguin and a dog disjoint without a word being written about either.")
+         "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. Five members separate ten pairs with no pair stated. A subtype of one class is disjoint from a subtype of another, so a penguin and a dog are disjoint with no sentence about either.")
 (genlArg vertebrate_class 1 vertebrate)
 (metatype vertebrate_class)
 (set/monotonic (time_invariant_relation vertebrate_class))
 (set/monotonic (partitionedByType vertebrate vertebrate_class))
-;; No rule draws partitionedByType's coverage half, so the partition states the coverage (the
+;; No rule draws partitionedByType's coverage half, so the covering states the coverage (the
 ;; implementationNote on partitionedByType).
-(set/monotonic (partition vertebrate amphibian bird fish mammal reptile))
+(set/monotonic (covering vertebrate amphibian bird fish mammal reptile))
 
 (unary_predicate wolf)
 (comment wolf "A wild canine predator — the danger the boy falsely cries about.")
