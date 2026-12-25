@@ -78,20 +78,38 @@
       (is (v/ask? kb (list 'not (list 'owns Ann Battery1)) CxLease) "the denial is believed")
       (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported"))))
 
-(tu/deftest-kb a-denial-in-a-narrower-slice-holds-the-default-back-only-in-that-slice
+(defn- narrower-slice-denial!
+  "States the whole's owns in CxLease and Ann's denial of the battery in its 2020 slice at
+  `strength`, and returns the 2020 slice."
+  [kb strength CxLease Ann Car1 Battery1]
+  (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+  (doseq [s [(list 'person Ann) (list 'vehicle Car1) (list 'tangible Battery1)
+             (list 'tangiblePartOf Battery1 Car1) (list 'owns Ann Car1)]]
+    (v/assert kb s CxLease {:strength :monotonic}))
+  (let [slice (list 'CxTimeFn CxLease '(YearFn 2020))]
+    (v/assert kb (list 'not (list 'owns Ann Battery1)) slice {:strength strength})
+    slice))
+
+(tu/deftest-kb a-monotonic-denial-in-a-narrower-slice-wins-there-by-strength
   (tu/with-terms [CxLease Ann Car1 Battery1]
-    (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
-    (doseq [s [(list 'person Ann) (list 'vehicle Car1) (list 'tangible Battery1)
-               (list 'tangiblePartOf Battery1 Car1) (list 'owns Ann Car1)]]
-      (v/assert kb s CxLease {:strength :monotonic}))
-    (let [slice (list 'CxTimeFn CxLease '(YearFn 2020))]
-      (v/assert kb (list 'not (list 'owns Ann Battery1)) slice {:strength :monotonic})
-      (testing (str "the denial is stated in a slice of the context the whole's owns is stated"
-                    " in, so the default yields in that slice and still concludes the part"
-                    " is the buyer's in the whole's context")
-        (is (v/ask? kb (list 'owns Ann Battery1) CxLease) "the battery is the buyer's in CxLease")
-        (is (not (v/ask? kb (list 'owns Ann Battery1) slice)) "and not in the slice")
+    (let [slice (narrower-slice-denial! kb :monotonic CxLease Ann Car1 Battery1)
+          o (list 'owns Ann Battery1)]
+      (testing (str "the denial is stated only in a slice of the context the whole's owns is"
+                    " stated in, so it wins over the inherited default by strength in that slice"
+                    " and every context that sees it, and the whole's context still concludes"
+                    " the part is the buyer's")
+        (is (v/ask? kb o CxLease) "the battery is the buyer's in CxLease")
+        (is (v/ask? kb o (list 'CxTimeFn CxLease '(YearFn 2021))) "and in a slice outside the denial's")
+        (is (not (v/ask? kb o slice)) "not in the slice the denial is stated in")
+        (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
         (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
+
+(tu/deftest-kb a-default-denial-in-a-narrower-slice-ties-with-the-inherited-default
+  (tu/with-terms [CxLease Ann Car1 Battery1]
+    (narrower-slice-denial! kb :default CxLease Ann Car1 Battery1)
+    (testing (str "the exception is asked at the conclusion's placement, CxLease, where no"
+                  " denial is seen, so in the slice the default denial ties with the default owns")
+      (is (clash-names? kb [Ann Battery1]) "a clash is reported"))))
 
 (tu/deftest-kb a-part-inside-a-separately-owned-part-is-not-owned-with-the-outer-whole
   (tu/with-terms [CxLease Ann Lessor1 Car1 Battery1 Cell1]
