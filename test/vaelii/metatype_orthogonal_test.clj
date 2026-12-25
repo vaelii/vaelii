@@ -350,7 +350,7 @@
     (is (true? (v/ask? kb '(orthogonal mercury stone) 'CxUniverse)))
     (is (not (v/disjoint? kb 'mercury 'stone 'CxUniverse)))
     (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
-  (testing "mercury is no stuff_type_by_substance, and the KB states the decline"
+  (testing "mercury is no stuff_type_by_substance, and the KB concludes the decline"
     (is (true? (v/ask? kb '(not (stuff_type_by_substance mercury)) 'CxUniverse))))
   (testing "glass is a solid state, nested under solid, and no material"
     (is (true? (v/ask? kb '(stuff_type_by_state_of_matter glass_stuff) 'CxUniverse)))
@@ -369,8 +369,11 @@
 (tu/deftest-kb the-narrower-material-rule-concludes-mercurys-negation
   ;; A narrower material below a member of stuff_type_by_substance is no member.  The rule
   ;; runs forward, and over the shipped KB its one conclusion is the negation on mercury,
-  ;; which abstract.txt also states as a decline.
-  (testing "the rule concludes the mercury negation, beside the stated decline"
+  ;; which abstract.txt records as a negativeExample of stuff_type_by_substance.
+  (testing "the rule concludes the mercury negation, and the negativeExample records it"
+    (is (true? (v/ask? kb '(negativeExample stuff_type_by_substance
+                                               (Quote (stuff_type_by_substance mercury)))
+                       'CxUniverse)))
     (let [h (v/handle-of kb '(not (stuff_type_by_substance mercury)) 'CxUniverse)]
       (is h)
       (is (seq (v/supporting-justifications kb h)) "a firing of the rule supports the negation")))

@@ -151,7 +151,6 @@
 (set/monotonic (genl folk_species time_invariant_relation))
 (set/monotonic (disjoint folk_biological_class folk_species))
 ;; A species membership is definitional, so each is written :monotonic.
-(set/monotonic (time_invariant_relation folk_species))
 
 (unary_predicate fox)
 (comment fox "A wild canine mammal — the flatterer of the Fox and the Crow.")
@@ -208,7 +207,6 @@
          "(invertebrate_class ?type) means that ?type is one of the classes of animal without a backbone.")
 (genlArg invertebrate_class 1 invertebrate)
 (metatype invertebrate_class)
-(set/monotonic (time_invariant_relation invertebrate_class))
 (set/monotonic (separatedByType invertebrate invertebrate_class))
 
 (comment larvalFormOf
@@ -286,7 +284,6 @@
 (positiveExample plant_class (Quote (plant_class grass)))
 (genlArg plant_class 1 plant)
 (metatype plant_class)
-(set/monotonic (time_invariant_relation plant_class))
 (set/monotonic (separatedByType plant plant_class))
 ;; Weighed and declined: a moss, or a fern such as bracken, is of no plant class, so the
 ;; classes do not cover plant.
@@ -349,7 +346,6 @@
          "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. Five members separate ten pairs with no pair stated. A subtype of one class is disjoint from a subtype of another, so a penguin and a dog are disjoint with no sentence about either.")
 (genlArg vertebrate_class 1 vertebrate)
 (metatype vertebrate_class)
-(set/monotonic (time_invariant_relation vertebrate_class))
 (set/monotonic (partitionedByType vertebrate vertebrate_class))
 ;; No rule draws partitionedByType's coverage half, so the covering states the coverage (the
 ;; implementationNote on partitionedByType).

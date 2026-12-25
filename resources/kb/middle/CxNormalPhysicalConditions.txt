@@ -23,12 +23,15 @@
 ;; a genl edge, and the rule-macro suggestion to make it an edge is declined.
 
 ;; ---- the solids ---------------------------------------------------------
-;; Stone and wood are solid at room temperature.
-;; Native mercury is mercury and stone at once, and mercury is liquid at room temperature,
-;; so the stone rule states mercury as its exception, as the metal_stuff rule below does.
-;; Without the exception, a portion of native mercury would be concluded solid and liquid
-;; at once, and liquid and solid are diachronically disjoint.
-(exceptWhen (mercury ?x)
+;; Undissolved stone and wood are solid at room temperature.
+;; A liquid portion is the exception to the stone rule, as to the metal_stuff rule below,
+;; so the mercury rule alone decides that a portion of mercury is not solid.  Native
+;; mercury is mercury and stone at once: without the exception, a portion of native
+;; mercury would be concluded solid and liquid at once, and liquid and solid are
+;; diachronically disjoint.
+;; Known exception not yet stated: stone dissolved in a liquid, such as halite dissolved in
+;; brine, is no solid, and the KB has no predicate for dissolved (vaelii#378).
+(exceptWhen (liquid ?x)
   (set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x)))))
 (set/defaultRule (set/forwardRule (implies (and (wood ?x)) (solid ?x))))
 (declined_rule_macro (Quote (genl stone solid)))
@@ -42,8 +45,9 @@
 ;; ---- metal_stuff is solid, by default -----------------------------------
 ;; A default rule with its exception rather than a genl edge per known metal: a metal
 ;; newly found, hypothesized or made up comes out solid unless the KB says otherwise.
-;; Mercury is the stated exception. The rule concludes no solid membership for a portion
-;; of mercury, so the portion's liquid membership meets no solid one and nothing clashes.
+;; A liquid portion is the stated exception, so the mercury rule above decides mercury's
+;; case. The rule concludes no solid membership for a portion of mercury, so the
+;; portion's liquid membership meets no solid one and nothing clashes.
 ;; See docs/exceptions.md.
-(exceptWhen (mercury ?x)
+(exceptWhen (liquid ?x)
   (set/defaultRule (set/forwardRule (implies (and (metal_stuff ?x)) (solid ?x)))))
