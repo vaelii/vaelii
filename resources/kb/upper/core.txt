@@ -230,6 +230,7 @@
 (set/monotonic (eternal_predicate args))
 (arg args 1 relation)
 (genlArg args 2 thing)
+(implementationNote args "The rule in interface-rules.txt deriving argAndRest from args is a forward rule, so the engine reads only argAndRest at position 1. The rule there deriving args from argAndRest at position 1 is inert, so an argAndRest grant mints no args twin and the two rules never feed each other.")
 
 (comment argsGenl
          "(argsGenl ?relation ?type) means that every accepted argument position of ?relation names a subtype of ?type. The covering form of genlArg, for an unbounded-arity relation whose positions name kinds: argsGenl is to genlArg what args is to arg. Conjunctive with a position-specific (genlArg P n T). Open-world as genlArg is.")
