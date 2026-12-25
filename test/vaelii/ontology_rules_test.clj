@@ -123,7 +123,7 @@
   ;; disjoint rigidity kinds of one relation, which fire together only where the facts
   ;; already give it two kinds, and core.txt acknowledges them.  CxNormalPhysicalConditions'
   ;; metal-is-solid and mercury-is-liquid defaults make no pair: solid and liquid are
-  ;; diachronicallyDisjoint, not disjoint, and the metal rule excepts a liquid portion.
+  ;; diachronicallyDisjoint, not disjoint, and the metal rule excepts the other phases.
   (let [live        (rule-clashes-everywhere kb #{:rule-clash})
         pairs       (rule-clashes-everywhere kb #{:rule-clash-review})
         kinds       (frequencies (map :kind (concat live pairs)))

@@ -173,7 +173,8 @@ Data hangs below CxWell.
 - **CxNormalPhysicalConditions** — an **opt-in** theory in `kb/middle/` that sees
   CxUniverse and that CxWell does **not** see: the states of matter of stuff at ordinary
   room temperature and pressure. Stone, wood and any `metal_stuff` are solid by default,
-  with a liquid portion the stated exception for stone and metal, and mercury is liquid.
+  with a portion in a phase other than solid the stated exception for stone and metal, and
+  mercury is liquid.
   CxWell stays free of any temperature, so a context below CxWell serves a story set on
   Mars as well as one set in a kitchen. A context opts in by placing itself under
   CxNormalPhysicalConditions, and a context under both CxWell and

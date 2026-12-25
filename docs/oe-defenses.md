@@ -93,13 +93,13 @@ An entry names the alternative, says what the KB states instead, and gives the r
 **Why:** "every bird is warm-blooded" is a genl edge from `bird` to `warm_blooded`, and nothing in it makes `warm_blooded` a kind that birds are a sort of. OntoClean allows a non-sortal above a sortal. It forbids an anti-rigid type above a rigid one: a property a thing can stop having cannot subsume a kind a thing never stops being.
 
 
-### Metal is solid by default, and mercury is the stated exception
+### Metal is solid by default, and a portion in another phase is the stated exception
 
 **Alternative:** state that every metal is solid, or leave `metal_stuff`'s state of matter unstated.
 
-**Instead:** in CxNormalPhysicalConditions, the states of matter at room temperature, `metal_stuff` is a `solid` by default, and mercury is the stated exception.
+**Instead:** in CxNormalPhysicalConditions, the states of matter at room temperature, `metal_stuff` is a `solid` by default, and a portion in a phase other than solid (liquid, gas or plasma) is the stated exception. A portion of mercury is liquid by its own default, so the exception keeps it from being concluded solid.
 
-**Why:** a monotonic "every metal is solid" is false, because mercury is liquid at room temperature. Leaving the state unstated gives up a conclusion that is right for almost every metal anyone will mention. A default states the common case, and the exception keeps the one known counterexample from contradicting it. The choice between a default and a list of the known solid metals turns on new cases: a newly discovered metal, a hypothesized one, or one in a fictional or counterfactual context should come out solid unless something says otherwise. A list would conclude nothing about any of them, so the default is the right form (**default or enumerate** in the principles).
+**Why:** a monotonic "every metal is solid" is false, because mercury is liquid at room temperature. Leaving the state unstated gives up a conclusion that is right for almost every metal anyone will mention. A default states the common case, and the exception keeps every portion in another phase, mercury among them, from contradicting it. The choice between a default and a list of the known solid metals turns on new cases: a newly discovered metal, a hypothesized one, or one in a fictional or counterfactual context should come out solid unless something says otherwise. A list would conclude nothing about any of them, so the default is the right form (**default or enumerate** in the principles).
 
 
 ## Logic

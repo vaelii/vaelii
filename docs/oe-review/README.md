@@ -215,7 +215,7 @@ A chapter section outside every row describes engine behaviour and states no rul
 | D07 | defence: Food and body part overlap | [`docs/oe-defenses.md` § Food and body part overlap](../oe-defenses.md#food-and-body-part-overlap) | [separations](lens-separations.md) |
 | D08 | defence: Biology properties have genls | [`docs/oe-defenses.md` § Biology properties have genls](../oe-defenses.md#biology-properties-have-genls) | [kinds](lens-kinds.md) |
 | D09 | defence: A kind may sit below a property | [`docs/oe-defenses.md` § A kind may sit below a property](../oe-defenses.md#a-kind-may-sit-below-a-property) | [kinds](lens-kinds.md) |
-| D10 | defence: Metal is solid by default, and mercury is the stated exception | [`docs/oe-defenses.md` § Metal is solid by default, and mercury is the stated exception](../oe-defenses.md#metal-is-solid-by-default-and-mercury-is-the-stated-exception) | [strength](lens-strength.md) |
+| D10 | defence: Metal is solid by default, and a portion in another phase is the stated exception | [`docs/oe-defenses.md` § Metal is solid by default, and a portion in another phase is the stated exception](../oe-defenses.md#metal-is-solid-by-default-and-a-portion-in-another-phase-is-the-stated-exception) | [strength](lens-strength.md) |
 | D11 | defence: `empty` and `nonempty` partition `unary_predicate` | [`docs/oe-defenses.md` § `empty` and `nonempty` partition `unary_predicate`](../oe-defenses.md#empty-and-nonempty-partition-unary_predicate) | [separations](lens-separations.md) |
 | D12 | defence: No `rigid` term for users to learn | this document | [kinds](lens-kinds.md) |
 | D13 | defence: No `possibly_time_varying_relation` | this document | [kinds](lens-kinds.md) |

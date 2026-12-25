@@ -7,9 +7,9 @@
   context opts in by placing itself under CxNormalPhysicalConditions.
 
   Stone, wood and `metal_stuff` are solid there by default.  Each rule but wood's excepts
-  a liquid portion, so a metal or stone the KB says nothing more about comes out solid and
-  a portion of mercury, liquid by its own rule, comes out not solid.  None of these
-  states holds in a context that does not see the theory: a stone is solid at room
+  a portion in another phase.  A metal or stone the KB says nothing more about comes out
+  solid, and a portion of mercury, liquid by its own rule, is not concluded solid.  None of
+  these states holds in a context that does not see the theory: a stone is solid at room
   temperature, and the upper ontology says nothing about the temperature."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
@@ -147,6 +147,31 @@
   [kb terms]
   (filter #(some (set terms) (flatten (map :sentence (:sides %))))
           (concat (v/contradictions kb) (v/conflicts kb))))
+
+(tu/deftest-kb a-phase-stated-only-in-a-time-slice-is-excepted-in-that-slice
+  (tu/with-terms [CxStuff CxRoom Lump Ingot]
+    (v/assert kb (list 'genlCx CxStuff 'CxUniverse) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxRoom CxStuff) 'CxUniverse)
+    (v/assert kb (list 'genlCx CxRoom NPC) 'CxUniverse)
+    (v/assert kb (list 'stone Lump) CxRoom)
+    (v/assert kb (list 'metal_stuff Ingot) CxRoom)
+    (let [hot    (slice CxRoom "2000")
+          cooled (slice CxRoom "2001")]
+      (v/assert kb (list 'liquid Lump) hot)
+      (v/assert kb (list 'gas Ingot) hot)
+      (testing "each portion is solid in the room, and in the 2001 slice"
+        (doseq [x [Lump Ingot]]
+          (is (tu/holds-ask (list 'solid x) CxRoom) (str x " solid in the room"))
+          (is (tu/holds-ask (list 'solid x) cooled) (str x " solid in 2001"))))
+      (testing "in the 2000 slice each portion is in its stated phase and is not concluded solid"
+        (is (tu/holds-ask (list 'liquid Lump) hot))
+        (is (tu/holds-ask (list 'gas Ingot) hot))
+        (doseq [x [Lump Ingot]]
+          (is (not (tu/holds-ask (list 'solid x) hot)) (str x " not solid in 2000"))
+          (is (= :excepted (:reason (v/why-not kb (list 'solid x) hot)))
+              (str "the rule applied to " x " and its exception held in the slice"))))
+      (testing "nothing clashes"
+        (is (empty? (clashes-naming kb [Lump Ingot])))))))
 
 (defn- tumbler-of-water
   "States, below CxUniverse and so without the theory, a container made of a portion that
