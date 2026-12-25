@@ -282,7 +282,7 @@ separates it from the time-agnostic unqualified inputs.
 The `result` facts and the separations are read when the generator arrives, as the
 stored generators are. A variable functor names no predicate, so a generator concluding
 one feeds nothing and a generator reading one is fed by nothing. A feed with no path back
-is a finite chain: core.txt's `partitionedByType` generator concludes `genl`, and a
+is a finite chain: core.txt's `separatedByType` generator concludes `genl`, and a
 generator reading `genl` to conclude a predicate no generator reads passes. A cycle is
 refused outright rather than depth-capped
 ([why](defenses.md#a-generator-cycle-is-refused-not-depth-capped)) — the call

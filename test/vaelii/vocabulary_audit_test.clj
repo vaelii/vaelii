@@ -84,7 +84,7 @@
   (derived-definitional kb '[genl disjoint separating partition orthogonal covering intersection
                              typeGenl typeOrthogonal diachronicallyDisjoint disjoint_metatype
                              sibling_disjoint siblingDisjointException inverse genlInverse
-                             genlCx orthogonalMetatypes partitionedByType negates]
+                             genlCx orthogonalMetatypes partitionedByType separatedByType negates]
                         "through ontology_predicate"))
 
 (tu/deftest-kb the-argument-declarations-are-definitional-through-wff_constraint

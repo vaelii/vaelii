@@ -81,7 +81,7 @@ Choose the closest existing parent, not a broad one that happens to be true. If 
 **genlPrinciple:** DRY · **specPrinciple:** reify a repeated join
 Facts can keep stating `(A P)` plus `(B P)` for the same P, where neither A nor B is a genl of the other. Then mint the intersection of A and B and use the intersection. Stating a combination once beats repeating two facts everywhere.
 
-**Check first:** if one type is a genl of the other, stating both is a case of **strongest form**: drop the weaker fact. Example: `core.txt` has `(genl instance_relation_predicate binary_predicate)`, so `(binary_predicate P)` next to `(instance_relation_predicate P)` is redundant, not a reason to mint an intersection.
+**Check first:** if one type is a genl of the other, stating both is a case of **strongest form**: drop the weaker fact. Example: `core.txt` derives `(genl instance_relation_predicate binary_predicate)` from `(separatedByType binary_predicate relation_kind)`, so `(binary_predicate P)` next to `(instance_relation_predicate P)` is redundant, not a reason to mint an intersection.
 
 ## reify a repeated join
 *Reify a query of several literals that gets asked often*

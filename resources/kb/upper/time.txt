@@ -212,13 +212,18 @@
 (arg calendarDay 4 time_interval)
 
 (comment diachronicallyDisjoint
-         "(diachronicallyDisjoint ?type1 ?type2) means that nothing is an instance of both types at the same time, though one thing can be an instance of each at different times: caterpillar and butterfly, a child and an adult. disjoint is a genl of it, because never sharing an instance means never sharing one at once. The engine places a clash when one term holds both types in contexts whose times meet, and places none when the two memberships hold in slices that share no time. A disjoint pair clashes wherever both memberships hold, whatever their times. See docs/time.md.")
+         "(diachronicallyDisjoint ?type1 ?type2) means that nothing is an instance of both types at the same time, though one thing can be an instance of each at different times: caterpillar and butterfly, a child and an adult. diachronicallyDisjoint is a genl of disjoint, because never sharing an instance means never sharing one at once. The engine places a clash when one term holds both types in contexts whose times meet, and places none when the two memberships hold in slices that share no time. A disjoint pair clashes wherever both memberships hold, whatever their times. See docs/time.md.")
 (set/monotonic (symmetric diachronicallyDisjoint))
 (set/monotonic (type_relation_predicate diachronicallyDisjoint))
 (set/monotonic (time_agnostic_relation diachronicallyDisjoint))
 (genlArg diachronicallyDisjoint 1 thing)
 (genlArg diachronicallyDisjoint 2 thing)
 (genl disjoint diachronicallyDisjoint)
+;; Weighed and declined: a diachronicallyDisjoint pair can share an instance at
+;; different times.  caterpillar and butterfly are diachronicallyDisjoint, and one insect
+;; is each in turn.
+(set/monotonic (not (genl diachronicallyDisjoint disjoint)))
+(termsRelated disjoint diachronicallyDisjoint)
 
 (comment during
          "(during ?interval1 ?interval2) means that ?interval1 falls wholly inside ?interval2, beginning strictly after it and ending strictly before it.")

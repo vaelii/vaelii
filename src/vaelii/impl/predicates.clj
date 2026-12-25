@@ -1455,8 +1455,8 @@
            [wff_constraint "ontology, not grammar: one part of the partition of wff_predicate, whose sentences constrain which terms may fill a relation's argument positions. vocabulary/audit reads its members through wff_predicate's genl edge to definitional_predicate; no engine check names it."]
            [wff_satisfaction_predicate "ontology, not grammar: the other part of the partition of wff_predicate, whose sentences state what a term satisfies, such as the value of a function's application. vocabulary/audit reads its members through wff_predicate's genl edge to definitional_predicate; no engine check names it."]
            [algebraic_predicate_property "ontology, not grammar: a definitional_predicate naming an algebraic property of a relation, over all its positions or named ones, such as transitivity or functionalInArg. vocabulary/audit reads its members through the genl edge to definitional_predicate; no engine check names it."]
-           [spatiality_type "ontology, not grammar: the at_least_metatype holding spatial and aspatial. The orthogonalMetatypes and partitionedByType rules read its memberships as any membership is; no engine check names it."]
-           [temporality_type "ontology, not grammar: the at_least_metatype holding temporal and atemporal. The orthogonalMetatypes and partitionedByType rules read its memberships as any membership is; no engine check names it."]
+           [spatiality_type "ontology, not grammar: the at_least_metatype holding spatial and aspatial. The orthogonalMetatypes and separatedByType rules read its memberships as any membership is; no engine check names it."]
+           [temporality_type "ontology, not grammar: the at_least_metatype holding temporal and atemporal. The orthogonalMetatypes and separatedByType rules read its memberships as any membership is; no engine check names it."]
            [arity_type "ontology, not grammar: the at_least_metatype of the relation-level arity types, e.g. binary and unbounded_arity. The typeOrthogonal rule reads its memberships as any membership is; no engine check names it."]
            [time_invariant_relation "ontology, not grammar: a relation no instance of which could lose it and still exist (OntoClean +R), one part of the rigidity partition of relation. checks/existence-bounded-positions reads a unary predicate's membership in it, which bounds each fact of the predicate by its argument's existence (docs/time.md)."]
            [time_agnostic_relation "ontology, not grammar: a relation some instances of which could lose it and still exist and some not (OntoClean -R), one part of the rigidity partition of relation. No engine check names it."]
@@ -1843,18 +1843,18 @@
 
      ;; ---- curation vocabulary: documentation, read like comment ------------
      ;;
-     ;; `comment`'s neighbours: prose a curator writes for a reader, stored and retracted
-     ;; like any fact and read for inference by nothing.  Inert is the decision rather than
-     ;; the omission — the grammar documents itself in its own representation, and a
+     ;; `comment`'s neighbours, stored and retracted like any fact.  Bar typeGenl and
+     ;; successorTypeOrder, nothing reads them for inference.  Inert is the decision rather
+     ;; than the omission — the grammar documents itself in its own representation, and a
      ;; cross-reference earns a stored sentex whether or not a check ever keys on it.
      ['typeGenl
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}
               :notes (str "higher-order genl: (typeGenl ?classifier ?genl) means every instance"
-                          " of ?classifier genls to ?genl. Not yet engine-enforced; intended to"
-                          " derive (genl ?x ?genl) from (?classifier ?x) once rule support lands.")}
-             (str "aspirational: a higher-order genl constraint whose rule-based derivation"
-                  " depends on engine support for higher-order patterns. No inference path."))]
+                          " of ?classifier is a spec of ?genl. core.txt states that meaning as a"
+                          " set/inertRule beside the declaration.")}
+             (str "inert rule: the rule stating typeGenl's meaning is inert (#362)."
+                  " transitiveInArgInverse carries a typeGenl fact down genl in argument 1."))]
      ['successorTypeOrder
       (inert {:shape {:args [:term :term]} :storage [:none] :checked false
               :family nil :facets #{}
@@ -1863,7 +1863,7 @@
                           " (genlInverse successorTypeOrder typeGenl) reads each fact as the"
                           " typeGenl fact with its arguments swapped.")}
              (str "ontology, not grammar: no engine check names it. Its one inference path"
-                  " is the genlInverse edge to typeGenl, which is itself inert."))]
+                  " is the genlInverse edge to typeGenl (the typeGenl entry above)."))]
      ['typeOrthogonal
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}
@@ -1913,14 +1913,26 @@
      ['partitionedByType
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}
+                 :notes (str "enforced by the generic chain, not by name: core.txt's"
+                             " (genl partitionedByType separatedByType) lets the separatedByType"
+                             " rules read the fact, so it places and separates as a"
+                             " separatedByType fact does. The coverage half has no rule, and"
+                             " a covering stated beside the fact carries it.")}
+                (str "generic rule generators (docs/generators.md), through the separatedByType"
+                     " rules: a fact places every member of the classifier under the whole and"
+                     " separates the members; coverage pends the engine reading it from the"
+                     " classifier's members"))]
+     ['separatedByType
+      (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
+                 :family nil :facets #{}
                  :notes (str "enforced by the generic chain, not by name: a core.txt generator"
-                             " generates a membership rule concluding (genl ?part ?whole), and a"
-                             " core.txt rule concludes (disjoint_metatype ?classifier), which"
-                             " separates every two members. The coverage half has no rule, and"
-                             " a partition stated beside the fact carries it.")}
+                             " generates a membership rule concluding (genl ?part ?whole), and"
+                             " a core.txt rule concludes (disjoint_metatype ?classifier), which"
+                             " separates every two members. (genlInverse separatedByType"
+                             " typeGenl) answers each fact as a typeGenl fact. No engine code"
+                             " names it.")}
                 (str "generic rule generators (docs/generators.md): a fact places every member"
-                     " of the classifier under the whole and separates the members; coverage"
-                     " pends the engine reading it from the classifier's members"))]
+                     " of the classifier under the whole and separates the members"))]
      ['argN
       (enforced {:shape {:args [:term :integer :sentence]} :storage [:none] :checked false
                  :family nil :facets #{:answers}

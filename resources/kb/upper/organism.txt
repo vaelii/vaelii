@@ -5,8 +5,8 @@
 ;;
 ;; The five vertebrate classes are separated by one `vertebrate_class` metatype rather
 ;; than by ten `disjoint` sentences. Nothing is stored for the pairs — the clique is
-;; consulted — so retracting the metatype releases all ten at once, and retracting one
-;; membership releases exactly that class's pairs and leaves the rest separated.
+;; consulted — so retracting one membership releases exactly that class's pairs and leaves
+;; the rest separated.
 ;;
 ;; animal and plant are placed under organism and separated from each other by one
 ;; (separating organism animal plant) declaration. The declaration states both genl edges and the
@@ -29,7 +29,6 @@
 
 (unary_predicate amphibian)
 (comment amphibian "A cold-blooded animal that begins life in water and breathes through its skin.")
-(set/monotonic (genl amphibian vertebrate))
 (set/monotonic (vertebrate_class amphibian))
 
 (comment animal "An organism that moves and senses; disjoint from plant.")
@@ -50,7 +49,6 @@
 (positiveExampleComment arachnid "a scorpion")
 (positiveExampleComment arachnid "a mite")
 (negativeExampleComment arachnid "an insect, which has six legs")
-(set/monotonic (genl arachnid invertebrate))
 (set/monotonic (invertebrate_class arachnid))
 
 (unary_predicate bee)
@@ -60,7 +58,6 @@
 
 (unary_predicate bird)
 (comment bird "An animal with feathers. Flight is an ability of the kind, held by default and denied of penguins, rather than a property of each bird.")
-(set/monotonic (genl bird vertebrate))
 (set/monotonic (vertebrate_class bird))
 
 (comment butterfly "A winged insect: the adult stage of a lepidopteran, which was a caterpillar first.")
@@ -108,17 +105,16 @@
 
 (unary_predicate fish)
 (comment fish "An animal that lives and breathes in water.")
-(set/monotonic (genl fish vertebrate))
 (set/monotonic (vertebrate_class fish))
 
 (unary_predicate flower)
-(comment flower "A plant grown or picked for its blooms, in the folk sense. Tree and grass are separate folk classes.")
+(comment flower "A plant that never grows as a tree and bears blooms with petals, in the folk sense.")
 (positiveExampleComment flower "a rose")
 (positiveExampleComment flower "a daisy")
 (positiveExampleComment flower "a tulip")
-(negativeExampleComment flower "a flowering tree such as an oak")
-(negativeExampleComment flower "a grass")
-(set/monotonic (genl flower plant))
+(negativeExampleComment flower "a flowering tree such as an oak or a magnolia, which grows as a tree")
+(negativeExampleComment flower "a grass, whose blooms have no petals")
+(negativeExampleComment flower "a lilac, a kind that sometimes grows as a small tree")
 (set/monotonic (plant_class flower))
 
 (comment folk_biological_class
@@ -127,7 +123,7 @@
 (genlArg folk_biological_class 1 organism)
 (metatype folk_biological_class)
 (set/monotonic (time_invariant_relation folk_biological_class))
-;; typeGenl requires its target to be a first-order type: (interArg typeGenl 1 metatype 2 type).
+;; An organism is an individual, so organism is a first-order `type`.
 (type organism)
 (set/monotonic (typeGenl folk_biological_class organism))
 ;; Every member is a first-order type, whose instances are individual organisms.
@@ -141,19 +137,18 @@
 
 (unary_predicate folk_species)
 (comment folk_species
-         "(folk_species ?type) means that ?type is a species-level kind of organism as everyday speech names it. A disjoint_metatype, so no organism is of two species, and never a class-level kind: a species is not a folk_biological_class.")
+         "(folk_species ?type) means that ?type is a species-level kind of organism as everyday speech names it.")
 (positiveExample folk_species (Quote (folk_species cat)))
 (positiveExample folk_species (Quote (folk_species dog)))
 (positiveExample folk_species (Quote (folk_species oak)))
 (positiveExample folk_species (Quote (folk_species human)))
 (genlArg folk_species 1 organism)
 (metatype folk_species)
-(set/monotonic (typeGenl folk_species organism))
+(set/monotonic (separatedByType organism folk_species))
 ;; Every member is a first-order type, whose instances are individual organisms.
 (set/monotonic (genl folk_species type))
 ;; A mouse is a mouse for as long as it exists, so every folk species is time-invariant.
 (set/monotonic (genl folk_species time_invariant_relation))
-(set/monotonic (disjoint_metatype folk_species))
 (set/monotonic (disjoint folk_biological_class folk_species))
 ;; A species membership is definitional, so each is written :monotonic.
 (set/monotonic (time_invariant_relation folk_species))
@@ -169,8 +164,9 @@
 (set/monotonic (folk_species frog))
 
 (unary_predicate grass)
-(comment grass "A low green plant that covers open ground.")
-(set/monotonic (genl grass plant))
+(comment grass "A plant with narrow bladed leaves, jointed stems and blooms without petals.")
+(positiveExampleComment grass "a bamboo, a woody grass with jointed stems")
+(positiveExampleComment grass "the grass of a mown lawn, kept from blooming")
 (set/monotonic (plant_class grass))
 
 (unary_predicate grasshopper)
@@ -196,7 +192,6 @@
 
 (unary_predicate insect)
 (comment insect "A small six-legged animal.")
-(set/monotonic (genl insect invertebrate))
 (set/monotonic (invertebrate_class insect))
 
 (unary_predicate invertebrate)
@@ -210,12 +205,11 @@
 
 (unary_predicate invertebrate_class)
 (comment invertebrate_class
-         "(invertebrate_class ?type) means that ?type is one of the classes of animal without a backbone. A disjoint_metatype, so its members are pairwise disjoint and every kind below one is separated from every kind below another.")
+         "(invertebrate_class ?type) means that ?type is one of the classes of animal without a backbone.")
 (genlArg invertebrate_class 1 invertebrate)
 (metatype invertebrate_class)
-(set/monotonic (disjoint_metatype invertebrate_class))
 (set/monotonic (time_invariant_relation invertebrate_class))
-(set/monotonic (typeGenl invertebrate_class invertebrate))
+(set/monotonic (separatedByType invertebrate invertebrate_class))
 
 (comment larvalFormOf
          "(larvalFormOf ?stage ?kind) means that ?stage is a kind of ?kind in its larval stage: (larvalFormOf caterpillar lepidopteran) says caterpillars are larval lepidopterans. A claim about kinds, like partType: it says what the stage is a stage of and nothing about any particular organism, and (genl ?stage ?kind) is stated beside it, because the organism goes on existing through metamorphosis. Companion to adultFormOf.")
@@ -249,7 +243,6 @@
 
 (unary_predicate mammal)
 (comment mammal "An animal that nurses its young.")
-(set/monotonic (genl mammal vertebrate))
 (set/monotonic (vertebrate_class mammal))
 
 (unary_predicate mouse)
@@ -282,20 +275,22 @@
 (unary_predicate plant)
 (comment plant "An organism that photosynthesizes; disjoint from animal.")
 (set/monotonic (time_invariant_relation plant))
-;; typeGenl requires its target to be a first-order type: (interArg typeGenl 1 metatype 2 type).
+;; A plant is an individual, so plant is a first-order `type`.
 (type plant)
 
 (unary_predicate plant_class)
 (comment plant_class
-         "(plant_class ?type) means that ?type is one of the folk classes of plant. A disjoint_metatype, so its members are pairwise disjoint: an oak is never a rose, and grass is neither. Not a partition of plant, since a fern or a moss is none of the three.")
+         "(plant_class ?type) means that ?type is one of the folk classes of plant. Membership goes by the traits of a plant's kind, not by one plant's state.")
 (positiveExample plant_class (Quote (plant_class tree)))
 (positiveExample plant_class (Quote (plant_class flower)))
 (positiveExample plant_class (Quote (plant_class grass)))
 (genlArg plant_class 1 plant)
 (metatype plant_class)
-(set/monotonic (disjoint_metatype plant_class))
 (set/monotonic (time_invariant_relation plant_class))
-(set/monotonic (typeGenl plant_class plant))
+(set/monotonic (separatedByType plant plant_class))
+;; Weighed and declined: a moss, or a fern such as bracken, is of no plant class, so the
+;; classes do not cover plant.
+(set/monotonic (not (partitionedByType plant plant_class)))
 
 (unary_predicate rabbit)
 (comment rabbit "A small burrowing mammal with long ears.")
@@ -304,7 +299,6 @@
 
 (unary_predicate reptile)
 (comment reptile "A cold-blooded, scaled animal.")
-(set/monotonic (genl reptile vertebrate))
 (set/monotonic (vertebrate_class reptile))
 
 (unary_predicate rose)
@@ -338,8 +332,11 @@
 (set/monotonic (folk_species tortoise))
 
 (unary_predicate tree)
-(comment tree "A tall, woody perennial plant.")
-(set/monotonic (genl tree plant))
+(comment tree "A tall, woody perennial plant whose stem is not jointed.")
+(positiveExampleComment tree "a palm, whose woody stem is not jointed")
+(negativeExampleComment tree "a bamboo, a woody grass with jointed stems")
+(positiveExampleComment tree "a bonsai oak, kept small but of a kind that grows tall")
+(borderlineExampleComment tree "a tree fern, tall with an unjointed trunk but a fern")
 (set/monotonic (plant_class tree))
 
 (unary_predicate vertebrate)
@@ -349,12 +346,14 @@
 
 (unary_predicate vertebrate_class)
 (comment vertebrate_class
-         "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. A disjoint_metatype, so its members are pairwise disjoint and nothing has to say so pair by pair: five members separate ten pairs, and the separation is inherited by every subtype — which is what makes a penguin and a dog disjoint without a word being written about either.")
+         "(vertebrate_class ?type) means that ?type is one of the classes of animal with a backbone. Five members separate ten pairs with no pair stated. A subtype of one class is disjoint from a subtype of another, so a penguin and a dog are disjoint with no sentence about either.")
 (genlArg vertebrate_class 1 vertebrate)
 (metatype vertebrate_class)
-(set/monotonic (disjoint_metatype vertebrate_class))
 (set/monotonic (time_invariant_relation vertebrate_class))
-(set/monotonic (typeGenl vertebrate_class vertebrate))
+(set/monotonic (partitionedByType vertebrate vertebrate_class))
+;; No rule draws partitionedByType's coverage half, so the covering states the coverage (the
+;; implementationNote on partitionedByType).
+(set/monotonic (covering vertebrate amphibian bird fish mammal reptile))
 
 (unary_predicate wolf)
 (comment wolf "A wild canine predator — the danger the boy falsely cries about.")

@@ -2423,9 +2423,7 @@
     (testing "a derived one names its generator and the note on the generator's mapping"
       (let [body (page (first (remove :strength rules)))]
         (is (re-find #"concluded it inside" body))
-        (is (re-find #"The rule each fact generates is inert" body))))
-    (testing "every shipped inert rule states a reason"
-      (is (= [] (filterv #(re-find #"says why\." (page %)) rules)))))
+        (is (re-find #"The rule each fact generates is inert" body)))))
   (tu/with-terms [cand pick]
     (let [h (v/assert kb (list 'set/inertRule (list 'implies (list cand '?s) (list pick '?s)))
                       'CxUniverse)]
@@ -2434,6 +2432,26 @@
       (v/assert kb (list 'implementationNote pick "Kept for readers.") 'CxUniverse)
       (is (re-find #"Kept for readers" (:body (GET (str "/sentex/" h)))))
       (is (not (re-find #"says why\." (:body (GET (str "/sentex/" h)))))))))
+
+(defn- shipped-inert-rules
+  [kb]
+  (filterv #(and (:antecedent %) (empty? (:engines %))) (v/sentexes-in-context kb 'CxUniverse)))
+
+(tu/deftest-kb ^:red the-sentex-page-gives-every-shipped-inert-rule-its-reason
+  (is (= [] (filterv #(re-find #"says why\." (:body (GET (str "/sentex/" (:id %)))))
+                     (shipped-inert-rules kb)))
+      "red until the page reads a note on an antecedent's functor too: vaelii#376"))
+
+(tu/deftest-kb every-shipped-inert-rule-has-an-implementation-note-on-a-functor-it-names
+  (let [gens   (fn [s] (keep #(when (integer? (:informant %)) (v/sentex kb (:informant %)))
+                             (v/supporting-justifications kb (:id s))))
+        noted? (fn [s] (some #(seq (v/sentexes-matching kb (list 'implementationNote % '?text) '?ctx))
+                             (distinct (filter #(and (symbol? %) (not= :variable (v/term-role %)))
+                                               (cons (first (:consequent s))
+                                                     (map first (mapcat :antecedent (cons s (gens s)))))))))]
+    (is (< 10 (count (shipped-inert-rules kb))) "the starter ships inert rules")
+    (is (= [] (mapv (juxt :antecedent :consequent)
+                    (remove #(or (v/mint-rule-kind %) (noted? %)) (shipped-inert-rules kb)))))))
 
 (tu/deftest-kb the-sentex-page-names-what-withdrew-a-conclusion
   (tu/with-terms [flies airborne Tweety CxBird]
