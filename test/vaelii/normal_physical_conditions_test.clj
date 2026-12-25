@@ -149,13 +149,12 @@
           (concat (v/contradictions kb) (v/conflicts kb))))
 
 (tu/deftest-kb a-phase-stated-only-in-a-time-slice-is-excepted-in-that-slice
-  (tu/with-terms [CxStuff CxRoom Lump Ingot]
-    (v/assert kb (list 'genlCx CxStuff 'CxUniverse) 'CxUniverse)
-    (v/assert kb (list 'genlCx CxRoom CxStuff) 'CxUniverse)
+  (tu/with-terms [CxRoom Lump Ingot]
     (v/assert kb (list 'genlCx CxRoom NPC) 'CxUniverse)
     (v/assert kb (list 'stone Lump) CxRoom)
     (v/assert kb (list 'metal_stuff Ingot) CxRoom)
     (let [hot    (slice CxRoom "2000")
+          june   (slice CxRoom "2000-06")
           cooled (slice CxRoom "2001")]
       (v/assert kb (list 'liquid Lump) hot)
       (v/assert kb (list 'gas Ingot) hot)
@@ -170,6 +169,11 @@
           (is (not (tu/holds-ask (list 'solid x) hot)) (str x " not solid in 2000"))
           (is (= :excepted (:reason (v/why-not kb (list 'solid x) hot)))
               (str "the rule applied to " x " and its exception held in the slice"))))
+      (testing "a slice of a time within 2000, June 2000, sees the 2000 phase and is excepted too"
+        (is (tu/holds-ask (list 'liquid Lump) june))
+        (is (tu/holds-ask (list 'gas Ingot) june))
+        (doseq [x [Lump Ingot]]
+          (is (not (tu/holds-ask (list 'solid x) june)) (str x " not solid in June 2000"))))
       (testing "nothing clashes"
         (is (empty? (clashes-naming kb [Lump Ingot])))))))
 

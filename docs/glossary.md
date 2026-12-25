@@ -1510,7 +1510,7 @@ its justification under `:subsumptions`; absent for a firing that matched every 
 its own key. Two firings that pair the same facts with different literals differ in them,
 so they are two justifications. See [nmtms.md](nmtms.md).
 
-**`successorTypeOrder`** ![kb](../.github/badges/cat-kb.svg): `(successorTypeOrder ?lower ?higher)` says that `?higher` is the next order up the metatype-order ladder from `?lower`, e.g. `(successorTypeOrder type metatype)`. `core.txt` states `(genlInverse successorTypeOrder typeGenl)`, so each fact answers the `typeGenl` goal with its arguments swapped. That edge is its one inference path. See [taxonomy.md](taxonomy.md).
+**`successorTypeOrder`** ![kb](../.github/badges/cat-kb.svg): `(successorTypeOrder ?lower ?higher)` says that `?higher` is the next order up the metatype-order ladder from `?lower`, e.g. `(successorTypeOrder type metatype)`. `core.txt` states `(genlInverse successorTypeOrder typeGenl)`, so each fact answers the `typeGenl` goal with its arguments swapped. That edge is one inference path. Its functional and irreflexive marks are a second, enforced by the generic functional chain and irreflexive check, not by name. See [taxonomy.md](taxonomy.md).
 
 **Superseded** ![tms](../.github/badges/cat-tms.svg): The TMS state an equality
 merge puts a stale spelling in — stored but not believed and not matching,
@@ -1621,7 +1621,7 @@ See [sign.md](sign.md).
 
 **`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that partitions `fixed_order_type` by order — `type`, `metatype`, and `meta_metatype` its disjoint cells. See [taxonomy.md](taxonomy.md).
 
-**`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert (the implementationNote on `typeGenl` in `core.txt`). Three paths read a `typeGenl` fact, all stated in `core.txt`: `transitiveInArgInverse` carries the fact down `genl` in argument 1, the `genlInverse` edges from `separatedByType` and `successorTypeOrder` answer it, and `(predAllSpecified typeGenl at_least_metatype)` audits it. See [taxonomy.md](taxonomy.md).
+**`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert (the implementationNote on `typeGenl` in `core.txt`). Two paths read a `typeGenl` fact, both stated in `core.txt`: `transitiveInArgInverse` carries it down `genl` in argument 1, and `(predAllSpecified typeGenl at_least_metatype)` audits it. The `genlInverse` edges from `separatedByType` and `successorTypeOrder` answer a `typeGenl` goal from their own facts. See [taxonomy.md](taxonomy.md).
 
 ## U
 

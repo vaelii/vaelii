@@ -132,10 +132,11 @@
 (set/monotonic (genl furniture made))
 
 (unary_predicate glass_stuff)
-(comment glass_stuff "A solid with no long-range crystalline order. Its disorder is frozen in: it is below its glass transition, so stiff rather than rubbery.")
+(comment glass_stuff "A solid with no long-range crystalline order. Its disorder is frozen in: the solid is below its glass transition, so stiff rather than rubbery.")
 (positiveExampleComment glass_stuff "the soda-lime glass of a bottle")
 (positiveExampleComment glass_stuff "obsidian, a volcanic glass")
 (positiveExampleComment glass_stuff "a metallic glass, a metal cooled too fast to crystallize")
+(positiveExampleComment glass_stuff "ball-milled wood, whose cellulose the milling has made amorphous")
 (positiveExampleComment glass_stuff "sugar glass, and a glassy polymer such as polystyrene")
 (positiveExampleComment glass_stuff "silica deposited from a vapour or a sol-gel, never melted")
 (negativeExampleComment glass_stuff "rubber at room temperature, amorphous but above its glass transition")
@@ -726,7 +727,7 @@
 (comment (disjoint wing fur) "A bat's wing has fur on it: the fur is part of the wing, and nothing is both a wing and fur.")
 
 (unary_predicate wood)
-(comment wood "The fibrous substance a tree is made of.")
+(comment wood "The cellulose-lignin material a tree's wood tissue is made of, in any shape: a log, sawdust or a milled powder.")
 (set/monotonic (genl wood substance))
 
 ;; --- Lacuna proposals (upper ontology overhaul) ---
@@ -778,6 +779,20 @@
 ;; once.
 (set/monotonic (orthogonal liquid stone))
 (set/monotonic (not (diachronicallyDisjoint liquid stone)))
+;; Gas and plasma meet stone, and liquid, gas and plasma meet metal_stuff, as liquid meets
+;; stone.  A change of phase ends no portion's membership in stone or metal_stuff.
+;; Freezing, condensing or recombining ends a portion's membership in its phase, and the
+;; portion goes on existing.
+;; Rock vapour from a large impact is stone and gas at once.
+(set/monotonic (orthogonal gas stone))
+;; Ionised rock in a hypervelocity impact is stone and plasma at once.
+(set/monotonic (orthogonal plasma stone))
+;; Molten iron is metal and liquid at once.
+(set/monotonic (orthogonal liquid metal_stuff))
+;; Mercury vapour is metal and gas at once.
+(set/monotonic (orthogonal gas metal_stuff))
+;; The metal plasma of an arc is metal and plasma at once.
+(set/monotonic (orthogonal plasma metal_stuff))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
@@ -864,9 +879,11 @@
 ;; A metallic glass is a metal cooled too fast to form a crystal lattice, so a portion of
 ;; a metallic glass is metal and glass at once.
 (set/monotonic (orthogonal glass_stuff metal_stuff))
-;; Ball-milling makes wood's cellulose amorphous, a change of shape that ends no portion,
-;; and dry amorphous cellulose is far below its glass transition, so a portion of
-;; ball-milled wood is wood and glass at once.
+;; Ball-milling makes wood's cellulose amorphous.  That is a change of solid phase, which
+;; ends no portion of wood, and the matter the milling does not change chemically goes on
+;; as wood.  Dry amorphous cellulose is far below its glass transition, so a portion of
+;; ball-milled wood is wood and glass at once.  The portion stops being glass if it
+;; crystallises or is warmed past its glass transition, and goes on as wood.
 (set/monotonic (orthogonal wood glass_stuff))
 ;; No glassy mercury is known: liquid mercury freezes to a crystalline solid. A pure metal
 ;; quenched to a glass shows one could be made; revise the separation if one is.

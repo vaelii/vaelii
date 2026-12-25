@@ -351,25 +351,28 @@
           (is (not (v/premise? kb h)) "derived, not stated"))))))
 
 (tu/deftest-kb a-separation-of-a-time-agnostic-whole-claims-no-time-invariance
-  ;; food is time-agnostic: a thing can be food at one time and not at another.  A
-  ;; separation claims no coverage, so its whole need only be possibly time-invariant.
-  (tu/with-terms [snack_kind crisp sweet]
+  ;; food is time-agnostic: some food could stop being food and go on existing, and some
+  ;; could not.  A separation claims no coverage, so its whole need only be possibly
+  ;; time-invariant.
+  ;; The possibly-time-invariant mark holds without the separation; the
+  ;; no-time-invariant-mark and no-clash checks are what the separation must pass.
+  (tu/with-terms [snack_kind food_kind_a food_kind_b]
     (v/assert kb (list 'metatype snack_kind) 'CxUniverse)
-    (v/assert kb (list snack_kind crisp) 'CxUniverse)
-    (v/assert kb (list snack_kind sweet) 'CxUniverse)
+    (v/assert kb (list snack_kind food_kind_a) 'CxUniverse)
+    (v/assert kb (list snack_kind food_kind_b) 'CxUniverse)
     (v/assert kb (list 'separatedByType 'food snack_kind) 'CxUniverse)
     (testing "the separation places and separates the members"
-      (is (true? (v/genl? kb crisp 'food 'CxUniverse)))
-      (is (true? (v/genl? kb sweet 'food 'CxUniverse)))
-      (is (true? (v/disjoint? kb crisp sweet 'CxUniverse)))
+      (is (true? (v/genl? kb food_kind_a 'food 'CxUniverse)))
+      (is (true? (v/genl? kb food_kind_b 'food 'CxUniverse)))
+      (is (true? (v/disjoint? kb food_kind_a food_kind_b 'CxUniverse)))
       (is (true? (v/ask? kb (list 'eternal_predicate snack_kind) 'CxUniverse))))
     (testing "the whole is possibly time-invariant and not concluded time-invariant"
       (is (true? (v/ask? kb '(possibly_time_invariant_relation food) 'CxUniverse)))
       (is (true? (v/ask? kb '(time_agnostic_relation food) 'CxUniverse)))
       (is (not (true? (v/ask? kb '(time_invariant_relation food) 'CxUniverse)))))
     (testing "nothing clashes"
-      (is (empty? (clashes-naming kb #{snack_kind crisp sweet 'food})))
-      (is (empty? (forced-conclusions-naming kb #{snack_kind crisp sweet}))))))
+      (is (empty? (clashes-naming kb #{snack_kind food_kind_a food_kind_b 'food})))
+      (is (empty? (forced-conclusions-naming kb #{snack_kind food_kind_a food_kind_b}))))))
 
 (tu/deftest-kb the-substance-classes-separate-only-the-pairs-that-hold
   (testing "a phase is kept apart from another at one time, not at any time, and the KB states the overlap"

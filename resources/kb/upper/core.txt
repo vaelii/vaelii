@@ -1646,9 +1646,9 @@
 (genlArg disjoint 2 thing)
 
 (comment disjoint_metatype
-         "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. It marks classifiers of kinds only. A type is a member by what the type is, so no member could leave the classifier and go on existing.")
+         "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. It marks classifiers of kinds only. A type is a member of ?metatype by what the type is, so no member could leave ?metatype and go on existing.")
 (negativeExampleComment disjoint_metatype "a classifier of larval forms such as caterpillar and maggot, which never share an instance, though each instance stops being a larva and goes on existing")
-(negativeExampleComment disjoint_metatype "a classifier of extant species, or of species by conservation status, whose members are disjoint kinds, though a species leaves the classifier and goes on existing")
+(negativeExampleComment disjoint_metatype "a classifier of extant species, whose members are disjoint kinds, though a species leaves the classifier when it goes extinct and goes on existing")
 (unary_predicate disjoint_metatype)
 ;; disjoint relates two types of any rigidity, and a separation of two types whose
 ;; instances can change type, such as two roles, can hold within one period only, so
@@ -3864,12 +3864,20 @@
 (arg successorTypeOrder 2 type_type_by_order)
 (genlInverse successorTypeOrder typeGenl)
 (set/monotonic (asymmetric successorTypeOrder))
-;; Each order has at most one order directly above it, however long the ladder is, so
-;; successorTypeOrder is functional: a second, different successor stated for one order,
-;; such as (successorTypeOrder type meta_metatype), collides with the first.  An
-;; order-matching interArg would name each order in turn, and the functional mark needs
-;; no such list, so no interArg is stated.
+;; Each order has at most one order directly above it and at most one directly below it,
+;; however long the ladder is, so successorTypeOrder is functional in both arguments: a
+;; second, different successor stated for one order, such as (successorTypeOrder type
+;; meta_metatype), collides with the first, and so does a second order stated below one.
+;; No order is directly above itself, so successorTypeOrder is irreflexive.  An
+;; order-matching interArg would name each order in turn, and the functional marks need
+;; no such list, so no interArg is stated.  A successor below the order it follows, such
+;; as (successorTypeOrder meta_metatype type), is not ruled out.
 (set/monotonic (functional successorTypeOrder))
+(set/monotonic (functionalInArg successorTypeOrder 1))
+;; Implementation: the irreflexive mark follows from the asymmetric one through
+;; (genl asymmetric irreflexive), and is stated because the engine convicts a self tuple,
+;; such as (successorTypeOrder metatype metatype), only under a stated mark.
+(set/monotonic (irreflexive successorTypeOrder))
 
 ;; typeOrthogonal is typeGenl's orthogonal twin, with the classifier first as typeGenl
 ;; has it.  A generator generates one strict membership rule per fact.
@@ -3927,11 +3935,12 @@
 (binary_predicate partitionedByType)
 ;; A partition's coverage half can lapse: an instance of ?whole that is an instance of
 ;; no member can come to exist, and the partition stops holding while the separation
-;; holds.  Other partitions cannot lapse: (partitionedByType fixed_order_type
-;; type_type_by_order) and (partitionedByType thing spatiality_type) cover their wholes by
-;; what each instance is.  Every fixed-order type is of one of the three orders
-;; fixed_order_type's comment names, and every thing is spatial or aspatial.  So
+;; holds.  A partition that covers its whole by what each instance is cannot lapse, as
+;; (partitionedByType thing spatiality_type) cannot: every thing is spatial or aspatial.  So
 ;; partitionedByType is time-agnostic, not time-invariant as separatedByType is.
+;; at_least_metatype admits orders above meta_metatype, so a fixed order above the three
+;; that type_type_by_order holds would be a fixed_order_type in no member, and would lapse
+;; (partitionedByType fixed_order_type type_type_by_order).
 (set/monotonic (time_agnostic_relation partitionedByType))
 (not (eternal_predicate partitionedByType))
 (arg partitionedByType 1 unary_predicate)
@@ -3948,7 +3957,7 @@
 (interArg partitionedByType 2 meta_metatype 1 metatype)
 (implementationNote partitionedByType "No rule draws the coverage half. Where a covering is stated beside the fact, as for vertebrate_class, that covering carries the coverage; (partitionedByType fixed_order_type type_type_by_order) has no such covering, so nothing draws its coverage. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
 (termsRelated partition partitionedByType)
-(comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no instance of one member is ever an instance of another, at any time. A type is a member of ?classifier by what the type is, so no member could leave ?classifier and go on existing. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing.")
+(comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no instance of one member is ever an instance of another, at any time. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing.")
 (positiveExample separatedByType (Quote (separatedByType invertebrate invertebrate_class)))
 (positiveExampleComment separatedByType "invertebrate_class under invertebrate: an insect is never an arachnid, and a snail, of no invertebrate class here, violates nothing")
 (negativeExampleComment separatedByType "a classifier of social roles under person: one person is an employee and, then or later, a parent, so the roles share an instance at some time")
