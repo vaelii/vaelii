@@ -132,7 +132,7 @@
 (set/monotonic (genl furniture made))
 
 (unary_predicate glass_stuff)
-(comment glass_stuff "A solid with no long-range crystalline order whose disorder is frozen in: below its glass transition, so rigid rather than rubbery.")
+(comment glass_stuff "A solid with no long-range crystalline order. Its disorder is frozen in: it is below its glass transition, so stiff rather than rubbery.")
 (positiveExampleComment glass_stuff "the soda-lime glass of a bottle")
 (positiveExampleComment glass_stuff "obsidian, a volcanic glass")
 (positiveExampleComment glass_stuff "a metallic glass, a metal cooled too fast to crystallize")
@@ -395,14 +395,15 @@
 (set/monotonic (genl root body_part))
 
 (unary_predicate stone)
-(comment stone "The mineral matter rock is made of, other than water, in any phase of matter and dissolved or not. A portion of stone is stone for as long as the portion exists, by the identity criterion stuff_type_by_substance's comment states. Water is excluded so that the phase clause does not make liquid water stone, since ice is a mineral.")
+(comment stone "The mineral matter rock is made of, other than water, in any phase of matter and dissolved or not. Water is excluded so that the phase clause does not make liquid water stone, since ice is a mineral.")
 (positiveExampleComment stone "lava, which is molten stone")
 (positiveExampleComment stone "native copper drawn into a wire, still the matter it was in the rock")
 (positiveExampleComment stone "halite dissolved in brine")
+(positiveExampleComment stone "fused quartz, sand melted and cooled with no other change")
 (negativeExampleComment stone "ice and liquid water, though ice is a mineral")
 (negativeExampleComment stone "the carbon dioxide a lime kiln drives out of limestone")
-(negativeExampleComment stone "the soda-lime glass of a bottle, which sand, soda ash and lime form by a chemical change")
-(borderlineExampleComment stone "fused quartz, sand melted and cooled with no other change")
+(negativeExampleComment stone "the soda-lime glass of a bottle: a chemical change of sand, soda ash and lime makes a new portion, whose material is no mineral matter of rock")
+(seeAlso stone stuff_type_by_substance)
 (set/monotonic (genl stone substance))
 
 (unary_predicate substance)
@@ -742,7 +743,7 @@
 (unary_predicate stuff_type_by_state_of_matter)
 (comment stuff_type_by_state_of_matter "A metatype classifying substances by the physical state a portion of stuff is in at a time.")
 (unary_predicate stuff_type_by_substance)
-(comment stuff_type_by_substance "A metatype classifying substances by material, at the level of the broad materials a portion of stuff is made of. A narrower material below one of them is no member. A portion is of its material for as long as it exists. A chemical change ends the portion, and the matter that results is a new portion; a change of phase or shape, or dissolving, does not.")
+(comment stuff_type_by_substance "A metatype classifying substances by material, at the level of the broad materials a portion of stuff is made of. A narrower material below one of them is no member. A portion is of its material for as long as it exists. A chemical change ends the portion of the matter it changes; the matter that results is a new portion, and the unchanged rest goes on as the same portion. A change of phase or shape, or dissolving, ends no portion.")
 (negativeExample stuff_type_by_substance (Quote (stuff_type_by_substance mercury)))
 ;; Neither an organism nor a part it grew is stuff; stated once of biological, it reaches
 ;; both parts and every kind below them.
@@ -863,10 +864,10 @@
 ;; A metallic glass is a metal cooled too fast to form a crystal lattice, so a portion of
 ;; a metallic glass is metal and glass at once.
 (set/monotonic (orthogonal glass_stuff metal_stuff))
-;; A portion of wood is the cellulose-lignin composite, and cellulose is partly crystalline,
-;; so no portion of wood is a glass.  Lignin is glassy at room temperature, and lignin
-;; extracted from wood is no wood.
-(set/monotonic (disjoint wood glass_stuff))
+;; Ball-milling makes wood's cellulose amorphous, a change of shape that ends no portion,
+;; and dry amorphous cellulose is far below its glass transition, so a portion of
+;; ball-milled wood is wood and glass at once.
+(set/monotonic (orthogonal wood glass_stuff))
 ;; No glassy mercury is known: liquid mercury freezes to a crystalline solid. A pure metal
 ;; quenched to a glass shows one could be made; revise the separation if one is.
 (set/monotonic (disjoint glass_stuff mercury))

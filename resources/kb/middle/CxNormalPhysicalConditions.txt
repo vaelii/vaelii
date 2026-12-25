@@ -24,15 +24,28 @@
 
 ;; ---- the solids ---------------------------------------------------------
 ;; Undissolved stone and wood are solid at room temperature.
-;; A liquid portion is the exception to the stone rule, as to the metal_stuff rule below,
-;; so the mercury rule alone decides that a portion of mercury is not solid.  Native
-;; mercury is mercury and stone at once: without the exception, a portion of native
+;; A portion in a phase other than solid is the exception to the stone rule, as to the
+;; metal_stuff rule below: a liquid, gas or plasma portion is no solid, so no exception
+;; blocks a true solid membership.  The mercury rule alone then decides that a portion of
+;; mercury is not concluded solid.
+;; Native mercury is mercury and stone at once: without the exception, a portion of native
 ;; mercury would be concluded solid and liquid at once, and liquid and solid are
 ;; diachronically disjoint.
-;; Known exception not yet stated: stone dissolved in a liquid, such as halite dissolved in
-;; brine, is no solid, and the KB has no predicate for dissolved (vaelii#378).
+;; A phase stated only in a time slice excepts the portion in that slice: a stone stated
+;; liquid in a slice is not concluded solid there, and stays solid in the context the slice
+;; slices and in every other slice (normal_physical_conditions_test).
+;; Known exception not yet concluded: stone dissolved in a liquid, such as halite dissolved
+;; in brine, is no solid.  A dissolved portion stated liquid is excepted, and the KB has no
+;; predicate from which to conclude that a dissolved portion is not solid (vaelii#378).
 (exceptWhen (liquid ?x)
   (set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x)))))
+(exceptWhen (gas ?x)
+  (set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x)))))
+(exceptWhen (plasma ?x)
+  (set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x)))))
+;; The wood rule states no phase exception: wood that melts or burns has changed
+;; chemically, and a chemical change ends the portion, so no portion of wood is in a phase
+;; other than solid.
 (set/defaultRule (set/forwardRule (implies (and (wood ?x)) (solid ?x))))
 (declined_rule_macro (Quote (genl stone solid)))
 (declined_rule_macro (Quote (genl wood solid)))
@@ -45,9 +58,15 @@
 ;; ---- metal_stuff is solid, by default -----------------------------------
 ;; A default rule with its exception rather than a genl edge per known metal: a metal
 ;; newly found, hypothesized or made up comes out solid unless the KB says otherwise.
-;; A liquid portion is the stated exception, so the mercury rule above decides mercury's
-;; case. The rule concludes no solid membership for a portion of mercury, so the
-;; portion's liquid membership meets no solid one and nothing clashes.
+;; A portion in a phase other than solid is the stated exception, as for stone, so the
+;; mercury rule above decides mercury's case. The rule concludes no solid membership for
+;; a portion of mercury, so the portion's liquid membership meets no solid one and
+;; nothing clashes.  A phase stated only in a time slice excepts the portion in that
+;; slice, as for stone.
 ;; See docs/exceptions.md.
 (exceptWhen (liquid ?x)
+  (set/defaultRule (set/forwardRule (implies (and (metal_stuff ?x)) (solid ?x)))))
+(exceptWhen (gas ?x)
+  (set/defaultRule (set/forwardRule (implies (and (metal_stuff ?x)) (solid ?x)))))
+(exceptWhen (plasma ?x)
   (set/defaultRule (set/forwardRule (implies (and (metal_stuff ?x)) (solid ?x)))))

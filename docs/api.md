@@ -1594,7 +1594,7 @@ CxUniverse, which every context sees.
 The middle theories are the defeasible defaults that state their own exception with
 `exceptWhen` (birds fly except penguins; animals breathe air except fish; organisms
 are alive until they are dead and awake until they are asleep; a `metal_stuff` is solid
-at room temperature except while liquid, as mercury is — five rules of one shape, differing in whether the exception
+at room temperature except in another phase, as liquid mercury is — five rules of one shape, differing in whether the exception
 names a species, a whole class, or a state that changes) and the rules with **connected conjunctive antecedents** (antecedents sharing
 a variable so they join — grandparentOf, part-location, owns-parts).
 

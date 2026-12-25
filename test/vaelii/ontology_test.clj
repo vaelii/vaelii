@@ -678,7 +678,10 @@
   (testing "the rule stating typeGenl's meaning is inert (vaelii#362), so the two facts conclude no new genl edge"
     (let [spec (pr/entry 'typeGenl)]
       (is (= [:none] (:storage spec))
-          "typeGenl has no storage of its own (the typeGenl entry in predicates.clj says what reads a fact)")
+          (str "typeGenl has no storage of its own. core.txt states the three paths that read a"
+               " fact: transitiveInArgInverse down genl in argument 1, the genlInverse edges from"
+               " separatedByType and successorTypeOrder, and (predAllSpecified typeGenl"
+               " at_least_metatype)"))
       (is (false? (:checked spec))
           "typeGenl has no structural well-formedness arm"))))
 

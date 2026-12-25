@@ -1621,7 +1621,7 @@ See [sign.md](sign.md).
 
 **`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that partitions `fixed_order_type` by order — `type`, `metatype`, and `meta_metatype` its disjoint cells. See [taxonomy.md](taxonomy.md).
 
-**`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert, and the `typeGenl` entry in `src/vaelii/impl/predicates.clj` says what reads a `typeGenl` fact. See [taxonomy.md](taxonomy.md).
+**`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert (the implementationNote on `typeGenl` in `core.txt`). Three paths read a `typeGenl` fact, all stated in `core.txt`: `transitiveInArgInverse` carries the fact down `genl` in argument 1, the `genlInverse` edges from `separatedByType` and `successorTypeOrder` answer it, and `(predAllSpecified typeGenl at_least_metatype)` audits it. See [taxonomy.md](taxonomy.md).
 
 ## U
 
