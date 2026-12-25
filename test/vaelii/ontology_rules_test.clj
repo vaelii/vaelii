@@ -104,11 +104,12 @@
         (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
         (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
 
-;; A guard that holds only below the placement places no defeat today (vaelii#380), so in
-;; the slice the battery's default denial ties with the inherited owns default, and the
-;; cell is concluded the buyer's.  The battery's only blocker also rests on the reflexive
-;; pair (tangiblePartOf Battery1 Battery1), which a forward join does not read (vaelii#226),
-;; so the first test also waits on that.
+;; A guard below the placement whose blocker rests on a reflexive pair places no defeat
+;; (vaelii#380).  The battery's only blocker is the exception's ?part-itself arm,
+;; (tangiblePartOf Battery1 Battery1), so in the slice its default denial ties with the
+;; inherited owns default.  The cell is also concluded the buyer's from the battery as a
+;; whole, and that firing's blocker is again a reflexive arm.  Both tests pass with the
+;; reflexive pairs stored.
 (tu/deftest-kb ^:red a-default-denial-in-a-narrower-slice-holds-the-default-back-there
   (tu/with-terms [CxLease Ann Car1 Battery1]
     (let [slice (narrower-slice-denial! kb :default CxLease Ann Car1 Battery1)
@@ -128,8 +129,8 @@
       (doseq [s [(list 'tangible Cell1) (list 'tangiblePartOf Cell1 Battery1)
                  (list 'tangiblePartOf Cell1 Car1)]]
         (v/assert kb s CxLease {:strength :monotonic}))
-      (testing (str "every tangiblePartOf the exception joins is stored, and the battery's denial"
-                    " holds in the slice, so the cell is not the buyer's there")
+      (testing (str "the battery's denial holds in the slice, so the cell, a part of the battery,"
+                    " is not the buyer's there")
         (is (v/ask? kb (list 'owns Ann Cell1) CxLease) "the cell is the buyer's in CxLease")
         (is (not (v/ask? kb (list 'owns Ann Cell1) slice)) "not in the slice")
         (is (not (v/ask? kb (list 'owns Ann Cell1) (list 'CxTimeFn CxLease '(MonthFn 2020 3))))
