@@ -104,12 +104,13 @@
         (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
         (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
 
-;; A guard below the placement whose blocker rests on a reflexive pair places no defeat
-;; (vaelii#380).  The battery's only blocker is the exception's ?part-itself arm,
-;; (tangiblePartOf Battery1 Battery1), so in the slice its default denial ties with the
-;; inherited owns default.  The cell is also concluded the buyer's from the battery as a
-;; whole, and that firing's blocker is again a reflexive arm.  Both tests pass with the
-;; reflexive pairs stored.
+;; A guard below the placement places no defeat where its blocker's reflexive pair is
+;; answered by the prover and not stored, since a prover answer that names no stored fact
+;; places no defeat (vaelii#380, docs/naf.md).  The battery's only blocker is the
+;; exception's ?part-itself arm, (tangiblePartOf Battery1 Battery1), so in the slice its
+;; default denial ties with the inherited owns default.  The cell is also concluded the
+;; buyer's from the battery as a whole.  That firing's blocker is again a reflexive pair
+;; the prover answers.  Both tests pass with the reflexive pairs stored.
 (tu/deftest-kb ^:red a-default-denial-in-a-narrower-slice-holds-the-default-back-there
   (tu/with-terms [CxLease Ann Car1 Battery1]
     (let [slice (narrower-slice-denial! kb :default CxLease Ann Car1 Battery1)
