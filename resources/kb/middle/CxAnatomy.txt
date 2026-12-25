@@ -1,23 +1,23 @@
-;; CxAnatomy — what kinds of thing have what kinds of part. Every sentence here
-;; is a `partType` claim, which is the *type-level* reading of `tangiblePartOf`: (partType bird
-;; wing) says birds have wings, where (tangiblePartOf LeftWing Pingu) would say one particular
-;; thing is part of another. Sees the shared upper ontology via CxUniverse;
-;; CxWell sees it.
+;; CxAnatomy — what kinds of thing have what kinds of part, as partType facts. CxWell sees
+;; CxAnatomy.
 ;;
-;; Nothing here concludes anything about an individual, and that is the point. Going
-;; from "birds have wings" to "Pingu has a wing" needs a quantifier reading — every
-;; bird has SOME wing, a wing nobody has named — and inventing one is how a claim about
-;; kinds silently becomes a false claim about things. `typeToInstancePred` records that
-;; partType and tangiblePartOf are two readings of one relation without moving a claim between
-;; them; a KB that wants the individual parts states them.
+;; CxAnatomy concludes nothing about an individual.  The reason is in partType's comment:
+;; going from a kind to its members needs a quantifier reading, and nothing here fixes one.
+;;
+;; A partType fact here is a default about the kind, and it reaches every subkind through
+;; genl.  A fact true of every member, life stages included, is stated monotonic.  A
+;; subkind whose typical member lacks the part gets a stated exception.  The pairs are
+;; listed one by one: no shared kind of arachnid, bird, insect and mammal has legs in every
+;; member (invertebrate includes worms, animal includes fish), and the same holds for wing.
+;; No …Specified statement is made for partType, because which kinds have which parts is
+;; open-ended.
 
-(genlCx CxAnatomy CxUniverse)
 (genlCx CxWell CxAnatomy)
 
-(partType arachnid leg)
+(set/monotonic (partType arachnid leg))
 
 (partType bird feather)
-(partType bird leg)
+(set/monotonic (partType bird leg))
 (partType bird wing)
 
 (partType fish fin)
@@ -26,9 +26,15 @@
 
 (partType insect leg)
 (partType insect wing)
+;; A caterpillar is the larval stage of a lepidopteran, and it has no wings.
+(not (partType caterpillar wing))
+;; Most ants are workers, which have no wings; queens and males do.
+(not (partType ant wing))
 
 (partType mammal fur)
 (partType mammal leg)
+;; Humans have hair but no coat of fur.
+(not (partType human fur))
 
 (partType plant leaf)
 (partType plant root)
