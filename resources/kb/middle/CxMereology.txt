@@ -8,19 +8,18 @@
 
 ;; The leased traction battery of owns's negativeExampleComment is the case the default
 ;; yields to.  A separately owned part is stated as (not (owns ?p ?part)) in the context
-;; the whole's owns is stated in.  The exception names a whole between ?whole and ?part
-;; that ?p does not own, ?part itself included, because tangiblePartOf is reflexive.  So
-;; the rule does not conclude from the car that a cell of the leased battery is the
-;; buyer's, even where the cell is stated a part of the car outright.  A cell that is also
-;; a part of a whole the buyer owns, such as the engine, is concluded the buyer's from
-;; that whole, and the lessor's from the battery: two conclusions from two wholes, not a
-;; claim of joint ownership.  A whole above ?whole is no exception: the lessor owns the
-;; battery and not the car, and the battery's cell is the lessor's.  A denial stated in a
-;; narrower slice than the whole's owns is not seen from the whole's slice, which still
-;; concludes the part is ?p's throughout.  So state the denial in the slice the whole's
-;; owns is stated in, or in one that slice sees.  Where the part's ownership changes
-;; within the whole's slice, first split the whole's owns at the change.  The default's
-;; cost is that each firing runs the exception's join.
+;; the whole's owns is stated in, or in one that context sees.  The exception names a
+;; whole between ?whole and ?part that ?p does not own, ?part itself included, because
+;; tangiblePartOf is reflexive.  So the rule does not conclude from the car that a cell of
+;; the leased battery is the buyer's, even where the cell is stated a part of the car
+;; outright.  A whole above ?whole is no exception: the lessor owns the battery and not
+;; the car, and the battery's cell is the lessor's.  A cell that is also a part of a whole
+;; the buyer owns, such as the engine, is concluded the buyer's from that whole as well.
+;; owns is not exclusive, so the two conclusions do not clash.  A denial stated in a
+;; narrower slice than the whole's owns is not seen from the whole's slice, so the rule
+;; still concludes there that the part is ?p's throughout.  Where the part's ownership
+;; changes within the whole's slice, first split the whole's owns at the change.  The
+;; default's cost is that each firing runs the exception's join.
 (exceptWhen (thereExists ?mid (and (tangiblePartOf ?part ?mid) (tangiblePartOf ?mid ?whole)
                                    (not (owns ?p ?mid))))
   (set/defaultRule (set/forwardRule (implies (and (owns ?p ?whole) (tangiblePartOf ?part ?whole))
