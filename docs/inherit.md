@@ -375,6 +375,7 @@ not this one.
 ;; every sentence {:strength :monotonic}
 (genl merge_after_review merge_to_main)
 (transitiveInArg may 2 genl)
+(binary_predicate prohibitsAction)             ; an example term, not in the shipped KB
 (negates prohibitsAction may)
 (may Agent merge_after_review)                 ; reaches (may Agent merge_to_main)
 (prohibitsAction Agent merge_to_main)          ; stored, and cannot hold beside it
