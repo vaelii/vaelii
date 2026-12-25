@@ -1546,13 +1546,14 @@
           (let [recs   (:records kb)
                 cls    (res/holding-class kb)
                 ok?    (clashes/monotonic-climb-test tax cls context)
-                reach? (fn [p q] (or (= p q) (boolean (ok? [p q]))))
+                reach? (memoize (fn [p q] (or (= p q) (boolean (ok? [p q])))))
                 apart? (memoize
                         (fn [s' p]
                           (and (not= s' p)
                                (tax/pair-separated? tax s' p)
                                (some #(tax/monotonic-route-witness tax % context cls)
                                      (tax/separation-routes-held tax s' p)))))
+                t-separable? (tax/separable? tax t)
                 entry-key (fn [[_ _ s c]] (nm/print-key [s c]))
                 stored (believed-membership-entries kb x context)
                 new-e  [::new t sentence context]
@@ -1569,21 +1570,30 @@
                 content-sort (fn [hs]
                                (vec (sort-by content-key nm/compare-form (distinct hs))))
                 covers (->> (concat
-                             (mapcat (fn [[_ s]] (tax/covers-over tax s context)) pos)
+                             (when pos? (tax/covers-over tax t context))
+                             (for [s (distinct (map second pos))
+                                   :when (not (and pos? (or (= s t) (tax/genl? tax t s context))))
+                                   [whole parts] (tax/covers-over tax s context)
+                                   :when (if pos?
+                                           (and t-separable?
+                                                (some #(tax/pair-separated? tax t %) parts))
+                                           (some #(reach? % t) parts))]
+                               [whole parts])
                              (when-not pos?
                                (map (fn [[whole parts _]] [whole parts])
                                     (tax/covers-naming-visible tax t context))))
                             distinct
                             (sort-by (fn [[whole parts]] (nm/print-key [whole parts]))
                                      nm/compare-form))
-                naf?   (fn [p]
-                         (and (not (and pos? (or (= p t) (tax/genl? tax t p context))))
-                              (literal-derivable? kb (list 'not (list p x)) context)
-                              (or (not (res/separation-denied? kb p x context))
-                                  (and (provers/closed-extent-for? kb (list p x) context)
-                                       (not (seq (provers/solve-goal-with
-                                                  kb (provers/registry kb)
-                                                  (sx/canon (list p x)) context)))))))
+                naf?   (memoize
+                        (fn [p]
+                          (and (not (and pos? (or (= p t) (tax/genl? tax t p context))))
+                               (literal-derivable? kb (list 'not (list p x)) context)
+                               (or (not (res/separation-denied? kb p x context))
+                                   (and (provers/closed-extent-for? kb (list p x) context)
+                                        (not (seq (provers/solve-goal-with
+                                                   kb (provers/registry kb)
+                                                   (sx/canon (list p x)) context))))))))
                 type-of (fn [h]
                           (if (= h ::new)
                             [t pos?]
@@ -1602,11 +1612,15 @@
                                             (= 1 (count (filter second es)))
                                             (let [[[s _] [q _]] (if (second (first es)) es (reverse es))]
                                               (and (not= s q) (reach? s q)))))))
+                stored-only? (fn [p]
+                               (and pos? (or (= p t) (tax/genl? tax t p context))))
                 refute (fn [[whole parts]]
-                         (let [parts (distinct parts)]
+                         (let [parts (vec (distinct parts))
+                               eval-parts (concat (filter stored-only? parts)
+                                                  (remove stored-only? parts))]
                            (some (fn [[h s]]
                                    (when (reach? s whole)
-                                     (let [per (for [p parts]
+                                     (let [per (for [p eval-parts]
                                                  (let [ds (content-sort
                                                            (membership/cover-deniers
                                                             neg-pairs pos-pairs s p reach? apart?))]
