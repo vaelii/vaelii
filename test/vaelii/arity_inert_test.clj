@@ -125,10 +125,11 @@
         "with the membership denied")))
 
 (deftest ^:slow a-length-a-void-firing-withholds-stays-withheld-after-recover
-  (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
-    (is (= [[false false] [true true]]
-           [(matched-release-reading kb [:edge :member :tuple] [:recover])
-            (matched-release-reading kb [:edge :decl :member :tuple] [:recover])]))))
+  (tu/with-entailing
+    (tu/with-neutral-kb [kb #(doto (tu/empty-kb) (tu/load-core!))]
+      (is (= [[false false] [true true]]
+             [(matched-release-reading kb [:edge :member :tuple] [:recover])
+              (matched-release-reading kb [:edge :decl :member :tuple] [:recover])])))))
 
 (deftest a-forced-declaration-of-the-matched-type-releases-the-length-in-either-order
   (tu/with-entailing
