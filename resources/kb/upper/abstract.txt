@@ -259,7 +259,12 @@
 (arg madeOf 2 substance)
 
 (unary_predicate metal_stuff)
-(comment metal_stuff "A hard, dense, conducting substance — iron, copper, gold.")
+(comment metal_stuff "A metallic element or alloy, in any phase of matter.")
+(positiveExampleComment metal_stuff "iron")
+(positiveExampleComment metal_stuff "copper")
+(positiveExampleComment metal_stuff "gold")
+(positiveExampleComment metal_stuff "molten iron")
+(positiveExampleComment metal_stuff "mercury vapour")
 (set/monotonic (genl metal_stuff substance))
 
 (unary_predicate mercury)
@@ -727,7 +732,10 @@
 (comment (disjoint wing fur) "A bat's wing has fur on it: the fur is part of the wing, and nothing is both a wing and fur.")
 
 (unary_predicate wood)
-(comment wood "The cellulose-lignin material a tree's wood tissue is made of, in any shape: a log, sawdust or a milled powder.")
+(comment wood "The cellulose-lignin material a tree's wood tissue is made of, in any shape.")
+(positiveExampleComment wood "a log")
+(positiveExampleComment wood "sawdust")
+(positiveExampleComment wood "a milled powder")
 (set/monotonic (genl wood substance))
 
 ;; --- Lacuna proposals (upper ontology overhaul) ---
@@ -779,20 +787,23 @@
 ;; once.
 (set/monotonic (orthogonal liquid stone))
 (set/monotonic (not (diachronicallyDisjoint liquid stone)))
-;; Gas and plasma meet stone, and liquid, gas and plasma meet metal_stuff, as liquid meets
-;; stone.  A change of phase ends no portion's membership in stone or metal_stuff.
-;; Freezing, condensing or recombining ends a portion's membership in its phase, and the
-;; portion goes on existing.
-;; Rock vapour from a large impact is stone and gas at once.
-(set/monotonic (orthogonal gas stone))
-;; Ionised rock in a hypervelocity impact is stone and plasma at once.
-(set/monotonic (orthogonal plasma stone))
+;; Weighed and left unknown: whether gas or plasma meets stone.  Vaporising rock breaks
+;; its minerals down into SiO, O, Mg and Fe, and ionising rock leaves ionised atoms.  Each
+;; is a chemical change, and stone's negative example, the carbon dioxide a lime kiln
+;; drives out of limestone, treats a chemical change as ending a portion of stone.
+;; A change of phase ends no portion's membership in metal_stuff.  Freezing, condensing or
+;; recombining ends a portion's membership in its phase, and the portion goes on existing.
+;; Kept listed: (typeOrthogonal stuff_type_by_state_of_matter metal_stuff) would derive
+;; the three pairs below, and a phase added later need not have a metal member.
 ;; Molten iron is metal and liquid at once.
 (set/monotonic (orthogonal liquid metal_stuff))
+(set/monotonic (not (diachronicallyDisjoint liquid metal_stuff)))
 ;; Mercury vapour is metal and gas at once.
 (set/monotonic (orthogonal gas metal_stuff))
+(set/monotonic (not (diachronicallyDisjoint gas metal_stuff)))
 ;; The metal plasma of an arc is metal and plasma at once.
 (set/monotonic (orthogonal plasma metal_stuff))
+(set/monotonic (not (diachronicallyDisjoint plasma metal_stuff)))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is

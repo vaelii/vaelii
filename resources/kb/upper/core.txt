@@ -3871,12 +3871,13 @@
 ;; No order is directly above itself, so successorTypeOrder is irreflexive.  An
 ;; order-matching interArg would name each order in turn, and the functional marks need
 ;; no such list, so no interArg is stated.  A successor below the order it follows, such
-;; as (successorTypeOrder meta_metatype type), is not ruled out.
+;; as (successorTypeOrder meta_metatype type), is not ruled out.  Ruling it out needs a
+;; strict order over the orders, which the KB does not state.
 (set/monotonic (functional successorTypeOrder))
 (set/monotonic (functionalInArg successorTypeOrder 1))
 ;; Implementation: the irreflexive mark follows from the asymmetric one through
 ;; (genl asymmetric irreflexive), and is stated because the engine convicts a self tuple,
-;; such as (successorTypeOrder metatype metatype), only under a stated mark.
+;; such as (successorTypeOrder metatype metatype), only under a stated mark (vaelii#382).
 (set/monotonic (irreflexive successorTypeOrder))
 
 ;; typeOrthogonal is typeGenl's orthogonal twin, with the classifier first as typeGenl
@@ -3915,9 +3916,9 @@
 
 ;; The metatype-order ladder: a type is first-order (its instances are individuals), a
 ;; metatype second-order (its instances are types), a meta_metatype third-order.
-;; fixed_order_type is those three; variable_order_type holds members of any order;
-;; at_least_metatype is metatype and up.  type_type_by_order partitions fixed_order_type
-;; into the three orders.
+;; fixed_order_type holds the types of any one order, three of which type_type_by_order
+;; states; variable_order_type holds members of any order; at_least_metatype is metatype
+;; and up.
 (comment type "A first-order type — its instances are individuals, not types. Contrasts with metatype (second order) and meta_metatype (third order).")
 (unary_predicate metatype)
 (comment metatype "A second-order type — its instances are types.")
@@ -3926,11 +3927,11 @@
 (unary_predicate at_least_metatype)
 (comment at_least_metatype "A type whose instances are themselves types (at least second-order): metatypes, meta_metatypes, and any higher order.")
 (unary_predicate fixed_order_type)
-(comment fixed_order_type "A type all of whose members are of one order — a type, a metatype, or a meta_metatype. Contrast variable_order_type.")
+(comment fixed_order_type "A type all of whose members are of one order. Contrast variable_order_type.")
 (unary_predicate variable_order_type)
 (comment variable_order_type "A type that can hold members of any order.")
 (unary_predicate type_type_by_order)
-(comment type_type_by_order "A disjoint_metatype partitioning fixed_order_type into type, metatype, and meta_metatype.")
+(comment type_type_by_order "A disjoint_metatype whose members are orders of type, three of which type_type_by_order states. Each member holds the fixed-order types of one order.")
 (comment partitionedByType "(partitionedByType ?whole ?classifier) means that the members of ?classifier partition ?whole: each member is a subtype of ?whole, no instance of one member is ever an instance of another, at any time, and every instance of ?whole is an instance of some member. e.g. (partitionedByType tangible origin_type) says that made and natural partition tangible.")
 (binary_predicate partitionedByType)
 ;; A partition's coverage half can lapse: an instance of ?whole that is an instance of
@@ -3938,9 +3939,6 @@
 ;; holds.  A partition that covers its whole by what each instance is cannot lapse, as
 ;; (partitionedByType thing spatiality_type) cannot: every thing is spatial or aspatial.  So
 ;; partitionedByType is time-agnostic, not time-invariant as separatedByType is.
-;; at_least_metatype admits orders above meta_metatype, so a fixed order above the three
-;; that type_type_by_order holds would be a fixed_order_type in no member, and would lapse
-;; (partitionedByType fixed_order_type type_type_by_order).
 (set/monotonic (time_agnostic_relation partitionedByType))
 (not (eternal_predicate partitionedByType))
 (arg partitionedByType 1 unary_predicate)
@@ -3955,7 +3953,7 @@
 ;; metatypes is a metatype.
 (interArg partitionedByType 2 metatype 1 type)
 (interArg partitionedByType 2 meta_metatype 1 metatype)
-(implementationNote partitionedByType "No rule draws the coverage half. Where a covering is stated beside the fact, as for vertebrate_class, that covering carries the coverage; (partitionedByType fixed_order_type type_type_by_order) has no such covering, so nothing draws its coverage. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
+(implementationNote partitionedByType "No rule draws the coverage half. Where a covering is stated beside the fact, as for vertebrate_class, that covering carries the coverage. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
 (termsRelated partition partitionedByType)
 (comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no instance of one member is ever an instance of another, at any time. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing.")
 (positiveExample separatedByType (Quote (separatedByType invertebrate invertebrate_class)))
@@ -4040,7 +4038,11 @@
 ;; A unary predicate holds members of one order or of any order: the partition separates
 ;; fixed_order_type from variable_order_type and installs each genl edge to unary_predicate.
 (set/monotonic (partition unary_predicate fixed_order_type variable_order_type))
-(set/monotonic (partitionedByType fixed_order_type type_type_by_order))
+(set/monotonic (separatedByType fixed_order_type type_type_by_order))
+;; Weighed and declined: at_least_metatype admits orders above meta_metatype.  A
+;; fixed-order type of such an order is of none of the three orders type_type_by_order
+;; states, so the three orders do not cover fixed_order_type.
+(set/monotonic (not (partitionedByType fixed_order_type type_type_by_order)))
 (set/monotonic (type_type_by_order type))
 (set/monotonic (type_type_by_order metatype))
 (set/monotonic (type_type_by_order meta_metatype))
