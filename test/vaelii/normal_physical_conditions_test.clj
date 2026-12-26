@@ -178,9 +178,9 @@
         (is (empty? (clashes-naming kb [Lump Ingot])))))))
 
 (tu/deftest-kb each-phase-apart-from-solid-is-an-exception-to-the-stone-and-metal-rules
-  (let [phases (->> (v/sentexes-matching kb '(stuff_type_by_state_of_matter ?p) 'CxUniverse)
-                    (map (comp second v/sentence-of))
-                    (filter #(true? (v/ask? kb (list 'diachronicallyDisjoint % 'solid) 'CxUniverse)))
+  (let [phases (->> (v/ask kb '(stuff_type_by_state_of_matter ?p) NPC)
+                    (map '?p)
+                    (filter #(true? (v/ask? kb (list 'diachronicallyDisjoint % 'solid) NPC)))
                     distinct
                     sort)]
     (is (<= 3 (count phases)) (str "the walk finds the phases apart from solid: " (pr-str phases)))
