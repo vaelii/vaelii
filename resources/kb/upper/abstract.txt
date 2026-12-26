@@ -259,7 +259,7 @@
 (arg madeOf 2 substance)
 
 (unary_predicate metal_stuff)
-(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out.")
+(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out. A metalloid, such as boron, silicon or arsenic, counts as a nonmetal here.")
 (positiveExampleComment metal_stuff "iron")
 (positiveExampleComment metal_stuff "copper")
 (positiveExampleComment metal_stuff "gold")
@@ -268,6 +268,7 @@
 (positiveExampleComment metal_stuff "steel, iron with a minor admixture of carbon, part of it as cementite")
 (negativeExampleComment metal_stuff "rust, a compound of iron with oxygen")
 (negativeExampleComment metal_stuff "cuprite, Cu2O, a compound of copper with oxygen though most of its atoms are copper")
+(negativeExampleComment metal_stuff "gallium arsenide, a compound of a metal with a metalloid")
 (set/monotonic (genl metal_stuff substance))
 
 (unary_predicate mercury)
@@ -807,24 +808,24 @@
 (set/monotonic (not (diachronicallyDisjoint plasma metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint glass_stuff metal_stuff)))
 
-;; A change of phase ends no portion of stone.  A granite boulder is stone and solid at
-;; once.  Lava is stone and liquid at once.  The S8 vapour of native sulfur is stone and
-;; gas at once.  Native copper ionised in an arc is stone and plasma at once.  Obsidian is
-;; stone and glass at once.  Lava is stone and not solid, so stone is no spec of solid.
-;; Each phase the KB states has a stone member.  A phase added later is checked against
-;; stone first: a liquid-crystal phase has no stone member.
+;; Each phase the KB states has a stone member, witnessed at its line below.  A change of
+;; phase ends a portion's membership in its phase, and the portion goes on as stone
+;; (stuff_type_by_substance's comment: a change of phase ends no portion).  Lava is stone
+;; and not solid, so stone is no spec of solid.
+;; A phase added later is checked against stone first: a liquid-crystal phase has no stone
+;; member, because in a nematic clay sol the order belongs to the suspension, and each
+;; mineral platelet stays a crystalline solid.
 (set/monotonic (typeOrthogonal stuff_type_by_state_of_matter stone))
-;; orthogonal says that a pair is not disjoint, and does not say that the two share an
-;; instance at once.  So each phase's (not (diachronicallyDisjoint P stone)) is stated.
+;; As for metal_stuff above: orthogonal does not give at once, so each line is stated.
+;; Kept listed: a classifier-level form of the at-once line would be new vocabulary for ten
+;; facts.
 ;; Implementation: (not (diachronicallyDisjoint glass_stuff stone)) and
 ;; (genl glass_stuff solid) entail this line, and the engine does not carry a negated
 ;; diachronicallyDisjoint up genl (vaelii#384).
+;; A granite boulder is stone and solid at once.
 (set/monotonic (not (diachronicallyDisjoint solid stone)))
 ;; Weighed and declined: a separation of liquid from stone, at any time or at one time.
-;; Lava is molten stone.  Stone is a kind a portion of stuff keeps through a change of
-;; phase: melting ends no portion of stone.  Freezing or boiling ends a portion's
-;; membership in liquid, and the portion goes on existing.  So a portion of lava is liquid
-;; and stone at once.
+;; Lava is molten stone.  So a portion of lava is liquid and stone at once.
 (set/monotonic (not (diachronicallyDisjoint liquid stone)))
 ;; Native sulfur sublimed just below its melting point is a vapour of S8, the molecule the
 ;; mineral is made of.  That sublimation changes no molecule.  So a portion of the vapour
@@ -832,9 +833,9 @@
 ;; That breakdown is a chemical change: it ends the S8 portion, and the S2 vapour is a new
 ;; portion, which is no stone.
 (set/monotonic (not (diachronicallyDisjoint gas stone)))
-;; Native copper is metallic copper found as a mineral in rock.  Ionising is a change of
-;; phase, and a change of phase ends no portion.  So native copper ionised in an arc is one
-;; portion, and that portion is stone and plasma at once.
+;; Native copper ionised in an arc: plasma is a member of stuff_type_by_state_of_matter, so
+;; entering it is a change of phase, though Cu to Cu+ is an oxidation.  So the ionised
+;; copper is one portion, and that portion is stone and plasma at once.
 (set/monotonic (not (diachronicallyDisjoint plasma stone)))
 ;; Obsidian is volcanic rock with no crystal lattice, so a portion of obsidian is stone and
 ;; glass at once.
@@ -910,6 +911,7 @@
 ;; Native copper is metallic copper found as a mineral in rock, so a portion of native
 ;; copper is metal and stone at once.
 (set/monotonic (orthogonal metal_stuff stone))
+(set/monotonic (not (diachronicallyDisjoint metal_stuff stone)))
 (set/monotonic (disjoint wood metal_stuff))
 ;; Petrified wood is stone whose minerals replaced the wood's matter, so no portion of
 ;; stuff is wood at one time and stone at any time.
@@ -917,6 +919,7 @@
 ;; Native mercury is metallic mercury found as a mineral in rock, so a portion of native
 ;; mercury is mercury and stone at once.
 (set/monotonic (orthogonal mercury stone))
+(set/monotonic (not (diachronicallyDisjoint mercury stone)))
 
 ;; glass_stuff, a solid state, against the materials.
 ;; Ball-milling makes wood's cellulose amorphous.  That is a change of solid phase, which
