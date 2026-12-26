@@ -646,7 +646,7 @@ call; a **standing query** is a filter over the moved region and never a re-run 
 its goal. Silent under `preview`, `recover` and `reindex`, and refuses a goal the
 region cannot answer. See [feed.md](feed.md).
 
-**`fixed_order_type`** ![kb](../.github/badges/cat-kb.svg): A type all of whose members sit at one metatype order. `type_type_by_order` separates it into `type`, `metatype`, and `meta_metatype`, three of its orders, and does not cover it. See [taxonomy.md](taxonomy.md).
+**`fixed_order_type`** ![kb](../.github/badges/cat-kb.svg): A type all of whose members sit at one metatype order. `type_type_by_order` partitions it, one member per order. The KB states three of the members: `type`, `metatype` and `meta_metatype`. See [taxonomy.md](taxonomy.md).
 
 **Fluent** ![kb](../.github/badges/cat-kb.svg): A state of affairs that holds
 over some stretches of time and not others — a cat asleep, a tortoise ahead. A fluent
@@ -1510,7 +1510,7 @@ its justification under `:subsumptions`; absent for a firing that matched every 
 its own key. Two firings that pair the same facts with different literals differ in them,
 so they are two justifications. See [nmtms.md](nmtms.md).
 
-**`successorTypeOrder`** ![kb](../.github/badges/cat-kb.svg): `(successorTypeOrder ?lower ?higher)` says that `?higher` is the next order up the metatype-order ladder from `?lower`, e.g. `(successorTypeOrder type metatype)`. `core.txt` states `(genlInverse successorTypeOrder typeGenl)`, so each fact answers the `typeGenl` goal with its arguments swapped. That edge is one inference path. Its functional marks are a second path, enforced by the generic functional chain, not by name. The irreflexive mark is a check that convicts a self tuple. See [taxonomy.md](taxonomy.md).
+**`successorTypeOrder`** ![kb](../.github/badges/cat-kb.svg): `(successorTypeOrder ?lower ?higher)` says that `?higher` is the next order up the metatype-order ladder from `?lower`, e.g. `(successorTypeOrder type metatype)`. `core.txt` states `(genlInverse successorTypeOrder typeGenl)`, so each fact answers the `typeGenl` goal with its arguments swapped. That edge is one inference path. Its functional marks are a second path, enforced by the generic functional chain, not by name. The irreflexive mark is read by the irreflexive check, which convicts a self tuple. See [taxonomy.md](taxonomy.md).
 
 **Superseded** ![tms](../.github/badges/cat-tms.svg): The TMS state an equality
 merge puts a stale spelling in — stored but not believed and not matching,
@@ -1619,7 +1619,7 @@ See [sign.md](sign.md).
 
 **`type`** ![kb](../.github/badges/cat-kb.svg): A first-order type — its instances are individuals, `(dog Muffet)`. The base of the metatype-order ladder, below `metatype`. See [taxonomy.md](taxonomy.md).
 
-**`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that separates `fixed_order_type` by order — `type`, `metatype`, and `meta_metatype` the three orders it states. See [taxonomy.md](taxonomy.md).
+**`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that partitions `fixed_order_type`, one member per order of type. The KB states three of the members: `type`, `metatype` and `meta_metatype`. See [taxonomy.md](taxonomy.md).
 
 **`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert (the implementationNote on `typeGenl` in `core.txt`). Two paths read a `typeGenl` fact, both stated in `core.txt`: `transitiveInArgInverse` carries it down `genl` in argument 1, and `(predAllSpecified typeGenl at_least_metatype)` audits it. The `genlInverse` edges from `separatedByType` and `successorTypeOrder` answer a `typeGenl` goal from their own facts. See [taxonomy.md](taxonomy.md).
 

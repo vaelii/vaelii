@@ -3916,9 +3916,9 @@
 
 ;; The metatype-order ladder: a type is first-order (its instances are individuals), a
 ;; metatype second-order (its instances are types), a meta_metatype third-order.
-;; fixed_order_type holds the types of any one order, three of which type_type_by_order
-;; states; variable_order_type holds members of any order; at_least_metatype is metatype
-;; and up.
+;; fixed_order_type holds the types of any one order.  type_type_by_order partitions
+;; fixed_order_type, one member per order, and the KB states three of the members.
+;; variable_order_type holds members of any order.  at_least_metatype is metatype and up.
 (comment type "A first-order type — its instances are individuals, not types. Contrasts with metatype (second order) and meta_metatype (third order).")
 (unary_predicate metatype)
 (comment metatype "A second-order type — its instances are types.")
@@ -3927,11 +3927,14 @@
 (unary_predicate at_least_metatype)
 (comment at_least_metatype "A type whose instances are themselves types (at least second-order): metatypes, meta_metatypes, and any higher order.")
 (unary_predicate fixed_order_type)
-(comment fixed_order_type "A type all of whose members are of one order. Contrast variable_order_type.")
+(comment fixed_order_type "A type all of whose members are of one order.")
+(positiveExample fixed_order_type (Quote (fixed_order_type dog)))
+(negativeExample fixed_order_type (Quote (fixed_order_type thing)))
+(borderlineExampleComment fixed_order_type "meta_metatype, taken as a collection, is a fourth-order fixed_order_type, covered by an order the KB does not name")
 (unary_predicate variable_order_type)
 (comment variable_order_type "A type that can hold members of any order.")
 (unary_predicate type_type_by_order)
-(comment type_type_by_order "A disjoint_metatype whose members are orders of type, three of which type_type_by_order states. Each member holds the fixed-order types of one order.")
+(comment type_type_by_order "A classifier with one member per order of type. Each member holds the fixed-order types of that order.")
 (comment partitionedByType "(partitionedByType ?whole ?classifier) means that the members of ?classifier partition ?whole: each member is a subtype of ?whole, no instance of one member is ever an instance of another, at any time, and every instance of ?whole is an instance of some member. e.g. (partitionedByType tangible origin_type) says that made and natural partition tangible.")
 (binary_predicate partitionedByType)
 ;; A partition's coverage half can lapse: an instance of ?whole that is an instance of
@@ -4038,11 +4041,9 @@
 ;; A unary predicate holds members of one order or of any order: the partition separates
 ;; fixed_order_type from variable_order_type and installs each genl edge to unary_predicate.
 (set/monotonic (partition unary_predicate fixed_order_type variable_order_type))
-(set/monotonic (separatedByType fixed_order_type type_type_by_order))
-;; Weighed and declined: at_least_metatype admits orders above meta_metatype.  A
-;; fixed-order type of such an order is of none of the three orders type_type_by_order
-;; states, so the three orders do not cover fixed_order_type.
-(set/monotonic (not (partitionedByType fixed_order_type type_type_by_order)))
+;; type_type_by_order has one member per order of type.  So every fixed-order type is of
+;; some member's order, and the members cover fixed_order_type.
+(set/monotonic (partitionedByType fixed_order_type type_type_by_order))
 (set/monotonic (type_type_by_order type))
 (set/monotonic (type_type_by_order metatype))
 (set/monotonic (type_type_by_order meta_metatype))

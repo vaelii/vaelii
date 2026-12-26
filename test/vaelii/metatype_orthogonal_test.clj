@@ -156,6 +156,7 @@
   (doseq [[w c members ctx] '[[tangible origin_type [made natural] CxUniverse]
                               [thing spatiality_type [spatial aspatial] CxUniverse]
                               [thing temporality_type [temporal atemporal] CxUniverse]
+                              [fixed_order_type type_type_by_order [type metatype meta_metatype] CxUniverse]
                               [vertebrate vertebrate_class [amphibian bird fish mammal reptile] CxUniverse]]]
     (is (true? (v/ask? kb (list 'partitionedByType w c) ctx)))
     (doseq [m members]
@@ -163,11 +164,8 @@
     (doseq [a members, b members :when (neg? (compare a b))]
       (is (true? (v/disjoint? kb a b ctx)) (str a " and " b " are disjoint")))))
 
-(tu/deftest-kb the-three-orders-separate-fixed-order-type-and-do-not-cover-it
-  ;; at_least_metatype admits orders above meta_metatype, and a fixed-order type of such an
-  ;; order is of none of the three orders, so the KB states the separation and the decline.
+(tu/deftest-kb the-three-orders-separate-fixed-order-type
   (is (true? (v/ask? kb '(separatedByType fixed_order_type type_type_by_order) 'CxUniverse)))
-  (is (true? (v/ask? kb '(not (partitionedByType fixed_order_type type_type_by_order)) 'CxUniverse)))
   (let [members '[type metatype meta_metatype]]
     (doseq [m members]
       (is (true? (v/genl? kb m 'fixed_order_type 'CxUniverse)) (str m " is under fixed_order_type")))
@@ -391,12 +389,18 @@
       (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
-  (testing "lava is liquid stone, so liquid and stone overlap and the KB states the decline"
-    (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
-    (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
-    (is (not (v/disjoint? kb 'liquid 'stone 'CxUniverse))))
-  (testing "molten iron, mercury vapour and an arc's plasma are metal in a phase, so each phase overlaps metal_stuff and the KB states each decline"
-    (doseq [p '[liquid gas plasma]]
+  (testing "a granite boulder, lava and sublimed native sulfur are stone in a phase, so solid, liquid and gas each overlap stone and the KB states each decline"
+    (doseq [p '[solid liquid gas]]
+      (is (true? (v/ask? kb (list 'orthogonal p 'stone) 'CxUniverse)) (str p " stone orthogonal"))
+      (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint p 'stone)) 'CxUniverse))
+          (str p " stone not diachronically disjoint"))
+      (is (not (v/disjoint? kb p 'stone 'CxUniverse)) (str p " and stone are not disjoint"))))
+  (testing "plasma and stone are left unknown"
+    (is (not (v/disjoint? kb 'plasma 'stone 'CxUniverse)))
+    (is (not (true? (v/ask? kb '(orthogonal plasma stone) 'CxUniverse)))))
+  (testing "every phase has a metal member, so the phase classifier is orthogonal to metal_stuff and the KB states each decline"
+    (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter metal_stuff) 'CxUniverse)))
+    (doseq [p '[solid liquid gas plasma glass_stuff]]
       (is (true? (v/ask? kb (list 'orthogonal p 'metal_stuff) 'CxUniverse)) (str p " metal_stuff orthogonal"))
       (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint p 'metal_stuff)) 'CxUniverse))
           (str p " metal_stuff not diachronically disjoint"))
