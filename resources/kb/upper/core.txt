@@ -1112,12 +1112,13 @@
 (set/monotonic (partition possibly_time_invariant_relation time_invariant_relation time_agnostic_relation))
 (set/monotonic (transitiveInArg possibly_time_invariant_relation 1 genl))
 (set/monotonic (transitiveInArgInverse time_varying_relation 1 genl))
-;; Each rigidity kind holds types and predicates alike, so the members of rigidity_kind
-;; are of more than one order, and rigidity_kind is at_least_metatype, as arity_type is.
+;; A relation's rigidity does not depend on its order (time_invariant_relation holds
+;; stone, a type, and folk_species, a metatype), so every rigidity kind can hold members
+;; of any order.  Every rigidity kind is then a variable_order_type, and through it a
+;; unary predicate.  The members of rigidity_kind are of more than one order, and
+;; rigidity_kind is at_least_metatype, as arity_type is.
 (unary_predicate rigidity_kind)
 (at_least_metatype rigidity_kind)
-;; Every rigidity kind holds members of more than one order, so every rigidity kind is a
-;; variable_order_type, and through it a unary predicate.
 (set/monotonic (genl rigidity_kind variable_order_type))
 (set/monotonic (typeGenl rigidity_kind relation))
 (set/monotonic (rigidity_kind time_invariant_relation))
@@ -1645,8 +1646,9 @@
 (genlArg disjoint 2 thing)
 
 (comment disjoint_metatype
-         "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. It marks classifiers of kinds only.")
+         "(disjoint_metatype ?metatype) means that every pair of ?metatype's member types is disjoint. It marks classifiers of kinds only. A type is a member of ?metatype by what the type is, so no member could leave ?metatype and go on existing.")
 (negativeExampleComment disjoint_metatype "a classifier of larval forms such as caterpillar and maggot, which never share an instance, though each instance stops being a larva and goes on existing")
+(negativeExampleComment disjoint_metatype "a classifier of extant species, whose members are disjoint kinds, though a species leaves the classifier when it goes extinct and goes on existing")
 (unary_predicate disjoint_metatype)
 ;; disjoint relates two types of any rigidity, and a separation of two types whose
 ;; instances can change type, such as two roles, can hold within one period only, so
@@ -3195,7 +3197,6 @@
 (metatype relation_kind)
 ;; Each relation kind is a first-order type, whose instances are binary predicates.
 (set/monotonic (genl relation_kind type))
-(set/monotonic (time_invariant_relation relation_kind))
 (set/monotonic (relation_kind instance_relation_predicate))
 (set/monotonic (relation_kind type_relation_predicate))
 ;; binary_predicate's instances are individual predicates, so it is a `type`.
@@ -3861,9 +3862,23 @@
 (set/monotonic (eternal_predicate successorTypeOrder))
 (arg successorTypeOrder 1 type_type_by_order)
 (arg successorTypeOrder 2 type_type_by_order)
-;; No order-matching interArg: the decline beside (arg typeGenl 2 unary_predicate).
 (genlInverse successorTypeOrder typeGenl)
 (set/monotonic (asymmetric successorTypeOrder))
+;; Each order has at most one order directly above it and at most one directly below it,
+;; however long the ladder is, so successorTypeOrder is functional in both arguments: a
+;; second, different successor stated for one order, such as (successorTypeOrder type
+;; meta_metatype), collides with the first, and so does a second order stated below one.
+;; No order is directly above itself, so successorTypeOrder is irreflexive.  An
+;; order-matching interArg would name each order in turn, and the functional marks need
+;; no such list, so no interArg is stated.  A successor below the order it follows, such
+;; as (successorTypeOrder meta_metatype type), is not ruled out.  Ruling it out needs a
+;; strict order over the orders, which the KB does not state.
+(set/monotonic (functional successorTypeOrder))
+(set/monotonic (functionalInArg successorTypeOrder 1))
+;; Implementation: the irreflexive mark follows from the asymmetric one through
+;; (genl asymmetric irreflexive), and is stated because the engine convicts a self tuple,
+;; such as (successorTypeOrder metatype metatype), only under a stated mark (vaelii#382).
+(set/monotonic (irreflexive successorTypeOrder))
 
 ;; typeOrthogonal is typeGenl's orthogonal twin, with the classifier first as typeGenl
 ;; has it.  A generator generates one strict membership rule per fact.
@@ -3901,9 +3916,9 @@
 
 ;; The metatype-order ladder: a type is first-order (its instances are individuals), a
 ;; metatype second-order (its instances are types), a meta_metatype third-order.
-;; fixed_order_type is those three; variable_order_type holds members of any order;
-;; at_least_metatype is metatype and up.  type_type_by_order partitions fixed_order_type
-;; into the three orders.
+;; fixed_order_type holds the types of any one order.  type_type_by_order partitions
+;; fixed_order_type, one member per order.
+;; variable_order_type holds members of any order.  at_least_metatype is metatype and up.
 (comment type "A first-order type — its instances are individuals, not types. Contrasts with metatype (second order) and meta_metatype (third order).")
 (unary_predicate metatype)
 (comment metatype "A second-order type — its instances are types.")
@@ -3912,28 +3927,41 @@
 (unary_predicate at_least_metatype)
 (comment at_least_metatype "A type whose instances are themselves types (at least second-order): metatypes, meta_metatypes, and any higher order.")
 (unary_predicate fixed_order_type)
-(comment fixed_order_type "A type all of whose members are of one order — a type, a metatype, or a meta_metatype. Contrast variable_order_type.")
+(comment fixed_order_type "A type all of whose members are of one order.")
+(positiveExample fixed_order_type (Quote (fixed_order_type dog)))
+(negativeExample fixed_order_type (Quote (fixed_order_type thing)))
+(positiveExample fixed_order_type (Quote (fixed_order_type meta_metatype)))
 (unary_predicate variable_order_type)
 (comment variable_order_type "A type that can hold members of any order.")
 (unary_predicate type_type_by_order)
-(comment type_type_by_order "A disjoint_metatype partitioning fixed_order_type into type, metatype, and meta_metatype.")
+(comment type_type_by_order "A classifier with one member per order of type. Each member holds the fixed-order types of that order.")
+;; Wanted and blocked by the engine: a rule that every order has an order directly above
+;; it, (successorTypeOrder ?order ?higher).
+;; Without it the KB does not derive that the ladder of orders has no top.
+(implementationNote type_type_by_order "No rule states that every order has an order directly above it, (successorTypeOrder ?order ?higher): a thereExists head is refused as not range-restricted, and an exists head declares a SkolemFn even under set/inertRule, and the integrity audit then flags that SkolemFn for having no comment and no rigidity_kind (vaelii#383).")
+(seeAlso type_type_by_order successorTypeOrder)
 (comment partitionedByType "(partitionedByType ?whole ?classifier) means that the members of ?classifier partition ?whole: each member is a subtype of ?whole, no instance of one member is ever an instance of another, at any time, and every instance of ?whole is an instance of some member. e.g. (partitionedByType tangible origin_type) says that made and natural partition tangible.")
 (binary_predicate partitionedByType)
 ;; A partition's coverage half can lapse: an instance of ?whole that is an instance of
 ;; no member can come to exist, and the partition stops holding while the separation
-;; holds.  So partitionedByType is time-agnostic, not time-invariant as separatedByType is.
+;; holds.  A partition that covers its whole by what each instance is cannot lapse, as
+;; (partitionedByType thing spatiality_type) cannot: every thing is spatial or aspatial.  So
+;; partitionedByType is time-agnostic, not time-invariant as separatedByType is.
 (set/monotonic (time_agnostic_relation partitionedByType))
 (not (eternal_predicate partitionedByType))
 (arg partitionedByType 1 unary_predicate)
 (arg partitionedByType 2 disjoint_metatype)
-;; Every partition is a separation, so its whole is time-invariant (the reason beside
-;; (arg separatedByType 1 time_invariant_relation)), stated here by no silent side effects.
-(arg partitionedByType 1 time_invariant_relation)
+;; Every partition is a separation, so its whole is not time-varying (the reason beside
+;; (arg separatedByType 1 possibly_time_invariant_relation)), stated here by no silent side
+;; effects.  After a lapse, an instance of ?whole in no member can exist, and nothing keeps
+;; it in ?whole; while the partition holds, every instance is in a member and never leaves
+;; ?whole.  So the whole need not be time-invariant.
+(arg partitionedByType 1 possibly_time_invariant_relation)
 ;; A whole covered by first-order kinds is itself first-order, and a whole covered by
 ;; metatypes is a metatype.
 (interArg partitionedByType 2 metatype 1 type)
 (interArg partitionedByType 2 meta_metatype 1 metatype)
-(implementationNote partitionedByType "No rule draws the coverage half. Where a covering is stated beside the fact, as for vertebrate_class, that covering carries the coverage; (partitionedByType fixed_order_type type_type_by_order) has no such covering, so nothing draws its coverage. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
+(implementationNote partitionedByType "No rule draws the coverage half. Where a covering is stated beside the fact, as for vertebrate_class, that covering carries the coverage. Coverage read from the classifier's members needs engine support: https://github.com/vaelii/vaelii/issues/171")
 (termsRelated partition partitionedByType)
 (comment separatedByType "(separatedByType ?whole ?classifier) means that each member of ?classifier is a subtype of ?whole and that no instance of one member is ever an instance of another, at any time. It claims no coverage: an instance of ?whole that is an instance of no member violates nothing.")
 (positiveExample separatedByType (Quote (separatedByType invertebrate invertebrate_class)))
@@ -3942,17 +3970,19 @@
 (negativeExampleComment separatedByType "male and female do not separate organism: a hermaphrodite organism is both. A separation by sex needs a narrower whole.")
 (binary_predicate separatedByType)
 ;; A separation keeps a classifier's members apart by what each kind is, at any time, so a
-;; separatedByType fact never stops holding, and separatedByType is time-invariant, as
-;; disjoint_metatype is.  Both arguments are predicates, which are sempiternal, so a
-;; separatedByType fact holds at every time, and separatedByType is eternal.
-(set/monotonic (time_invariant_relation separatedByType))
+;; separatedByType fact never stops holding.  Both arguments are predicates, which are
+;; sempiternal, and the classifier is eternal (the genl edge from disjoint_metatype to
+;; eternal_predicate), so a separatedByType fact holds at every time, and separatedByType
+;; is eternal.  separatedByType is time-invariant, as disjoint_metatype is, through
+;; (genl eternal_predicate time_invariant_relation).
 (set/monotonic (eternal_predicate separatedByType))
 (arg separatedByType 1 unary_predicate)
 (arg separatedByType 2 disjoint_metatype)
-;; Each member is a kind and a subtype of ?whole at every time, so ?whole is
-;; time-invariant: an instance that left a time-varying ?whole would stay an instance
-;; of its member, and the subtype half would stop holding.
-(arg separatedByType 1 time_invariant_relation)
+;; Each member is a kind and a subtype of ?whole at every time, so an instance of a member
+;; never leaves ?whole, and ?whole is not time-varying.  A separation claims no coverage,
+;; so an instance of ?whole in no member can leave ?whole, and the whole need not be
+;; time-invariant.
+(arg separatedByType 1 possibly_time_invariant_relation)
 ;; No order-matching interArg, since a separation claims no coverage: the decline beside
 ;; (arg typeGenl 2 unary_predicate), and the interArgs on partitionedByType.
 ;; A partition of a whole by a classifier is a separation of it by the same classifier, so
@@ -4016,6 +4046,9 @@
 ;; A unary predicate holds members of one order or of any order: the partition separates
 ;; fixed_order_type from variable_order_type and installs each genl edge to unary_predicate.
 (set/monotonic (partition unary_predicate fixed_order_type variable_order_type))
+;; type_type_by_order has one member per order of type.  So every fixed-order type is of
+;; some member's order, and the members cover fixed_order_type.  meta_metatype is itself a
+;; fourth-order fixed-order type, so the member that covers it is one the KB does not name.
 (set/monotonic (partitionedByType fixed_order_type type_type_by_order))
 (set/monotonic (type_type_by_order type))
 (set/monotonic (type_type_by_order metatype))
@@ -4031,6 +4064,12 @@
 ;; Every member of a classifier disjoint_metatype marks is a kind, whose instances never
 ;; change kind: a condition disjoint_metatype's time invariance needs.
 (set/monotonic (typeGenl disjoint_metatype time_invariant_relation))
+;; A kind's membership in a classifier disjoint_metatype marks goes by what the kind is, so
+;; no member could leave the classifier, and the members are types, which are sempiternal:
+;; every disjoint_metatype is eternal.  Each marked classifier's eternal_predicate mark
+;; follows, and its time_invariant_relation mark through (genl eternal_predicate
+;; time_invariant_relation).  separatedByType's eternality needs its argument 2 eternal.
+(set/monotonic (genl disjoint_metatype eternal_predicate))
 ;; The two steps of the ladder.  Through the genlInverse edge they answer
 ;; (typeGenl metatype type) and (typeGenl meta_metatype metatype), which are not stated.
 (successorTypeOrder type metatype)
@@ -4054,7 +4093,6 @@
 (orthogonal animal food)
 ;; A type of any order may have no instance or may have one.  The two typeOrthogonal facts
 ;; conclude the pairs over type, metatype and meta_metatype.
-(set/monotonic (time_invariant_relation type_type_by_order))
 (typeOrthogonal type_type_by_order empty)
 (typeOrthogonal type_type_by_order nonempty)
 (orthogonal empty fixed_order_type)
@@ -4098,8 +4136,6 @@
 (at_least_metatype temporality_type)
 (set/monotonic (genl spatiality_type unary_predicate))
 (set/monotonic (genl temporality_type unary_predicate))
-(set/monotonic (time_invariant_relation spatiality_type))
-(set/monotonic (time_invariant_relation temporality_type))
 (implementationNote spatiality_type "Its memberships are at default strength. Written monotonic, with (orthogonalMetatypes spatiality_type temporality_type), they give the derived orthogonals genlArg justifications that differ between authored order and a reloaded text export: https://github.com/vaelii/vaelii/issues/173. With the separatedByType generator's genl edges to thing drawn, late_route_test's core and starter round trips hold the same justifications in authored and content order, and a (different ?whole thing) guard on the generator runs them no faster.")
 (implementationNote temporality_type "Its memberships are at default strength, for the reason the note on spatiality_type gives: https://github.com/vaelii/vaelii/issues/173")
 (spatiality_type spatial)

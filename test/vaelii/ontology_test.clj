@@ -678,7 +678,11 @@
   (testing "the rule stating typeGenl's meaning is inert (vaelii#362), so the two facts conclude no new genl edge"
     (let [spec (pr/entry 'typeGenl)]
       (is (= [:none] (:storage spec))
-          "typeGenl has no storage of its own (the typeGenl entry in predicates.clj says what reads a fact)")
+          (str "typeGenl has no storage of its own. Two paths read a typeGenl fact, both"
+               " stated in core.txt: transitiveInArgInverse carries it down genl in argument 1,"
+               " and (predAllSpecified typeGenl at_least_metatype) audits it. The genlInverse"
+               " edges from separatedByType and successorTypeOrder answer a typeGenl goal from"
+               " their own facts."))
       (is (false? (:checked spec))
           "typeGenl has no structural well-formedness arm"))))
 
@@ -694,6 +698,11 @@
   (testing "both positions take an order of type"
     (is (v/ask? kb '(arg successorTypeOrder 1 type_type_by_order) 'CxUniverse))
     (is (v/ask? kb '(arg successorTypeOrder 2 type_type_by_order) 'CxUniverse)))
+  (testing "functional in both arguments and irreflexive, so no order is directly above itself"
+    (is (v/ask? kb '(functional successorTypeOrder) 'CxUniverse))
+    (is (v/ask? kb '(functionalInArg successorTypeOrder 1) 'CxUniverse))
+    (is (= :irreflexive (tu/try-violation kb '(successorTypeOrder metatype metatype) 'CxUniverse))
+        "the stated irreflexive mark convicts a self tuple"))
   (testing "a step stated in a context answers the swapped typeGenl goal there and nowhere else"
     (tu/with-terms [CxLadder Order4]
       (v/assert kb (list 'genlCx CxLadder 'CxUniverse) 'CxUniverse)

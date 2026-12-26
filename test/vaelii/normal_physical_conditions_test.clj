@@ -6,10 +6,10 @@
   theory, so the everyday contexts below CxWell assume no temperature, and a user's own
   context opts in by placing itself under CxNormalPhysicalConditions.
 
-  Stone, wood and `metal_stuff` are solid there by default.  Each rule but wood's has an
-  `exceptWhen` naming mercury, so a metal or stone the KB says nothing more about comes
-  out solid and a portion of mercury comes out liquid and not solid.  None of these
-  states holds in a context that does not see the theory: a stone is solid at room
+  Stone, wood and `metal_stuff` are solid there by default.  Each rule but wood's excepts
+  a portion in another phase.  A metal or stone the KB says nothing more about comes out
+  solid, and a portion of mercury, liquid by its own rule, is not concluded solid.  None of
+  these states holds in a context that does not see the theory: a stone is solid at room
   temperature, and the upper ontology says nothing about the temperature."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
@@ -96,8 +96,11 @@
     (is (holds-isa Bead 'liquid CxRoom))
     (is (not (tu/holds-ask (list 'solid Bead) CxRoom)))
     (is (not (holds-isa Bead 'solid CxRoom)))
-    (is (= :excepted (:reason (v/why-not kb (list 'solid Bead) CxRoom)))
-        "a portion of native mercury is stone and mercury: the stone rule applied and its exception held")
+    (let [why (v/why-not kb (list 'solid Bead) CxRoom)]
+      (is (= :excepted (:reason why))
+          "a portion of native mercury is stone and mercury: the stone rule applied and its exception held")
+      (is (= (list 'liquid Bead) (:exception why))
+          "the exception reads the liquid state the mercury rule concludes, not mercury itself"))
     (is (empty? (filter #(some #{Bead} (flatten (map :sentence (:sides %))))
                         (concat (v/contradictions kb) (v/conflicts kb)))))))
 
@@ -145,11 +148,58 @@
   (filter #(some (set terms) (flatten (map :sentence (:sides %))))
           (concat (v/contradictions kb) (v/conflicts kb))))
 
-(defn- glass-of-water
-  "States a glass of water in a context below CxUniverse, which does not see the theory:
-  the vessel is a made container, its matter is glass, and the water in it is liquid in
-  2000.  In 2001 the vessel is broken and a shard of the same glass is glass.  Returns the
-  two slices.  Glass is solid by kind, so the case needs no temperature."
+(tu/deftest-kb a-phase-stated-only-in-a-time-slice-is-excepted-in-that-slice
+  (tu/with-terms [CxRoom Lump Ingot]
+    (v/assert kb (list 'genlCx CxRoom NPC) 'CxUniverse)
+    (v/assert kb (list 'stone Lump) CxRoom)
+    (v/assert kb (list 'metal_stuff Ingot) CxRoom)
+    (let [hot    (slice CxRoom "2000")
+          june   (slice CxRoom "2000-06")
+          cooled (slice CxRoom "2001")]
+      (v/assert kb (list 'liquid Lump) hot)
+      (v/assert kb (list 'gas Ingot) hot)
+      (testing "each portion is solid in the room, and in the 2001 slice"
+        (doseq [x [Lump Ingot]]
+          (is (tu/holds-ask (list 'solid x) CxRoom) (str x " solid in the room"))
+          (is (tu/holds-ask (list 'solid x) cooled) (str x " solid in 2001"))))
+      (testing "in the 2000 slice each portion is in its stated phase and is not concluded solid"
+        (is (tu/holds-ask (list 'liquid Lump) hot))
+        (is (tu/holds-ask (list 'gas Ingot) hot))
+        (doseq [x [Lump Ingot]]
+          (is (not (tu/holds-ask (list 'solid x) hot)) (str x " not solid in 2000"))
+          (is (= :excepted (:reason (v/why-not kb (list 'solid x) hot)))
+              (str "the rule applied to " x " and its exception held in the slice"))))
+      (testing "a slice of a time within 2000, June 2000, sees the 2000 phase and is excepted too"
+        (is (tu/holds-ask (list 'liquid Lump) june))
+        (is (tu/holds-ask (list 'gas Ingot) june))
+        (doseq [x [Lump Ingot]]
+          (is (not (tu/holds-ask (list 'solid x) june)) (str x " not solid in June 2000"))))
+      (testing "nothing clashes"
+        (is (empty? (clashes-naming kb [Lump Ingot])))))))
+
+(tu/deftest-kb each-phase-apart-from-solid-is-an-exception-to-the-stone-and-metal-rules
+  (let [phases (->> (v/ask kb '(stuff_type_by_state_of_matter ?p) NPC)
+                    (map '?p)
+                    (filter #(true? (v/ask? kb (list 'diachronicallyDisjoint % 'solid) NPC)))
+                    distinct
+                    sort)]
+    (is (<= 3 (count phases)) (str "the walk finds the phases apart from solid: " (pr-str phases)))
+    (tu/with-terms [CxRoom]
+      (v/assert kb (list 'genlCx CxRoom NPC) 'CxUniverse)
+      (testing "the exceptions are kept listed, one per phase in each rule, so a phase apart from solid with no exception in the stone or metal_stuff rule fails here"
+        (doseq [p phases, kind '[stone metal_stuff]]
+          (tu/with-terms [Portion]
+            (v/assert kb (list kind Portion) CxRoom)
+            (v/assert kb (list p Portion) CxRoom)
+            (is (not (tu/holds-ask (list 'solid Portion) CxRoom)) (str "a " p " " kind " is not concluded solid"))
+            (is (= :excepted (:reason (v/why-not kb (list 'solid Portion) CxRoom)))
+                (str "the " kind " rule applied and its " p " exception held"))))))))
+
+(defn- tumbler-of-water
+  "States, below CxUniverse and so without the theory, a container made of a portion that
+  is glass in 2000, when a portion of water is liquid.  In 2001 a shard is glass and a
+  tangible part of that portion.  Returns the two slices.  Glass is solid by kind, so the
+  case needs no temperature."
   [kb CxKitchen Tumbler TumblerGlass Water Shard]
   (let [intact (slice CxKitchen "2000")
         broken (slice CxKitchen "2001")]
@@ -159,11 +209,12 @@
     (v/assert kb (list 'glass_stuff TumblerGlass) intact)
     (v/assert kb (list 'liquid Water) intact)
     (v/assert kb (list 'glass_stuff Shard) broken)
+    (v/assert kb (list 'tangiblePartOf Shard TumblerGlass) broken)
     [intact broken]))
 
-(tu/deftest-kb a-glass-of-water-its-water-and-a-shard-of-the-same-glass
+(tu/deftest-kb a-tumbler-of-water-its-water-and-a-shard-of-its-glass
   (tu/with-terms [CxKitchen Tumbler TumblerGlass Water Shard]
-    (let [[intact broken] (glass-of-water kb CxKitchen Tumbler TumblerGlass Water Shard)]
+    (let [[intact broken] (tumbler-of-water kb CxKitchen Tumbler TumblerGlass Water Shard)]
       (testing "the vessel is a made container, never stuff and never glass"
         (is (holds-isa Tumbler 'made CxKitchen))
         (is (true? (v/disjoint? kb 'container 'glass_stuff 'CxUniverse)))
@@ -171,17 +222,18 @@
       (testing "the vessel's matter is glass, and so solid"
         (is (tu/holds-ask (list 'solid TumblerGlass) intact))
         (is (tu/holds-ask (list 'substance TumblerGlass) intact)))
-      (testing "the water in the vessel is not concluded glass"
+      (testing "the portion of water is not concluded glass"
         (is (not (tu/holds-ask (list 'glass_stuff Water) intact))))
-      (testing "the shard is glass and solid after the vessel breaks"
+      (testing "in 2001 the shard is glass, solid and a part of the vessel's portion of glass"
         (is (tu/holds-ask (list 'glass_stuff Shard) broken))
-        (is (tu/holds-ask (list 'solid Shard) broken)))
+        (is (tu/holds-ask (list 'solid Shard) broken))
+        (is (tu/holds-ask (list 'tangiblePartOf Shard TumblerGlass) broken)))
       (testing "nothing clashes"
         (is (empty? (clashes-naming kb [Tumbler TumblerGlass Water Shard])))))))
 
 (tu/deftest-kb ^:red the-water-in-a-glass-is-derived-no-glass
   (tu/with-terms [CxKitchen Tumbler TumblerGlass Water Shard]
-    (let [[intact _] (glass-of-water kb CxKitchen Tumbler TumblerGlass Water Shard)]
+    (let [[intact _] (tumbler-of-water kb CxKitchen Tumbler TumblerGlass Water Shard)]
       (is (true? (v/query? kb (list 'not (list 'glass_stuff Water)) intact {:max-depth 5}))
           "red until (vaelii#377) (diachronicallyDisjoint liquid solid) concludes (not (solid ?x)) from (liquid ?x) at one time; the clash check reads the pair, and with (genl glass_stuff solid) the denial of glass would follow"))))
 

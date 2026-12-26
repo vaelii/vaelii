@@ -1862,8 +1862,11 @@
                           " directly above ?lower on the metatype-order ladder. core.txt's"
                           " (genlInverse successorTypeOrder typeGenl) reads each fact as the"
                           " typeGenl fact with its arguments swapped.")}
-             (str "ontology, not grammar: no engine check names it. Its one inference path"
-                  " is the genlInverse edge to typeGenl (the typeGenl entry above)."))]
+             (str "ontology, not grammar: no engine check names it. One inference path is"
+                  " the genlInverse edge to typeGenl (the typeGenl entry above). Its functional"
+                  " marks are a second path, enforced by the generic functional chain, not by"
+                  " name. The irreflexive mark is read by the irreflexive check, which"
+                  " convicts a self tuple."))]
      ['typeOrthogonal
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}

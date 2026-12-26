@@ -164,6 +164,9 @@
     (doseq [a members, b members :when (neg? (compare a b))]
       (is (true? (v/disjoint? kb a b ctx)) (str a " and " b " are disjoint")))))
 
+(tu/deftest-kb type-type-by-order-separates-fixed-order-type
+  (is (true? (v/ask? kb '(separatedByType fixed_order_type type_type_by_order) 'CxUniverse))))
+
 (tu/deftest-kb the-shipped-order-types-are-under-fixed-order-type-at-monotonic
   ;; The three type_type_by_order memberships are :monotonic, so the edge the generator
   ;; draws from each is :monotonic, and no premise states it.
@@ -331,6 +334,49 @@
       (is (true? (v/ask? kb (list 'time_invariant_relation m) 'CxUniverse))
           (str m ", a member of " c)))))
 
+;; (genl disjoint_metatype eternal_predicate) concludes each marked classifier eternal, and
+;; (genl eternal_predicate time_invariant_relation) carries the mark to time invariance.
+;; The five partition classifiers reach disjoint_metatype through the longest path:
+;; partitionedByType, its genl edge to separatedByType, and the rule concluding the mark.
+(tu/deftest-kb the-nine-classifier-rigidity-marks-are-derived-monotonic
+  (doseq [c '[origin_type relation_kind type_type_by_order spatiality_type temporality_type
+              folk_species invertebrate_class plant_class vertebrate_class]]
+    (testing (str c)
+      (is (true? (v/ask? kb (list 'disjoint_metatype c) 'CxUniverse)))
+      (is (true? (v/ask? kb (list 'time_invariant_relation c) 'CxUniverse)))
+      (is (not-any? #(v/premise? kb (:id %))
+                    (v/sentexes-matching kb (list 'time_invariant_relation c) '?ctx))
+          "no premise states the time_invariant_relation mark")
+      (let [h (v/handle-of kb (list 'eternal_predicate c) 'CxUniverse)]
+        (is h "the eternal_predicate mark is stored in CxUniverse")
+        (when h
+          (is (= :monotonic (v/defeat-class kb h)))
+          (is (not (v/premise? kb h)) "derived, not stated"))))))
+
+(tu/deftest-kb a-separation-of-a-time-agnostic-whole-claims-no-time-invariance
+  ;; food is time-agnostic: some food could stop being food and go on existing, and some
+  ;; could not.  A separation claims no coverage, so its whole need only be possibly
+  ;; time-invariant.
+  ;; The possibly-time-invariant mark holds without the separation; the
+  ;; no-time-invariant-mark and no-clash checks are what the separation must pass.
+  (tu/with-terms [snack_kind food_kind_a food_kind_b]
+    (v/assert kb (list 'metatype snack_kind) 'CxUniverse)
+    (v/assert kb (list snack_kind food_kind_a) 'CxUniverse)
+    (v/assert kb (list snack_kind food_kind_b) 'CxUniverse)
+    (v/assert kb (list 'separatedByType 'food snack_kind) 'CxUniverse)
+    (testing "the separation places and separates the members"
+      (is (true? (v/genl? kb food_kind_a 'food 'CxUniverse)))
+      (is (true? (v/genl? kb food_kind_b 'food 'CxUniverse)))
+      (is (true? (v/disjoint? kb food_kind_a food_kind_b 'CxUniverse)))
+      (is (true? (v/ask? kb (list 'eternal_predicate snack_kind) 'CxUniverse))))
+    (testing "the whole is possibly time-invariant and not concluded time-invariant"
+      (is (true? (v/ask? kb '(possibly_time_invariant_relation food) 'CxUniverse)))
+      (is (true? (v/ask? kb '(time_agnostic_relation food) 'CxUniverse)))
+      (is (not (true? (v/ask? kb '(time_invariant_relation food) 'CxUniverse)))))
+    (testing "nothing clashes"
+      (is (empty? (clashes-naming kb #{snack_kind food_kind_a food_kind_b 'food})))
+      (is (empty? (forced-conclusions-naming kb #{snack_kind food_kind_a food_kind_b}))))))
+
 (tu/deftest-kb the-substance-classes-separate-only-the-pairs-that-hold
   (testing "a phase is kept apart from another at one time, not at any time, and the KB states the overlap"
     (doseq [[a b] '[[gas liquid] [gas plasma] [gas solid] [liquid plasma] [liquid solid]
@@ -338,27 +384,49 @@
       (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
-  (testing "lava is liquid stone, so liquid and stone overlap and the KB states the decline"
-    (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
-    (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
-    (is (not (v/disjoint? kb 'liquid 'stone 'CxUniverse))))
-  (testing "obsidian, native copper and metallic glass each overlap two of stone, metal and glass, and the KB states each overlap"
-    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
+  (testing "every phase has a stone member, so the phase classifier is orthogonal to stone and the KB states each decline"
+    (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter stone) 'CxUniverse)))
+    (doseq [p '[solid liquid gas plasma glass_stuff]]
+      (is (derived-not-stated? kb 'orthogonal p 'stone 'CxUniverse) (str p " stone orthogonal, derived"))
+      (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint p 'stone)) 'CxUniverse))
+          (str p " stone not diachronically disjoint"))
+      (is (not (v/disjoint? kb p 'stone 'CxUniverse)) (str p " and stone are not disjoint"))))
+  (testing "one portion of native copper ionised in an arc is plasma, stone and metal at once"
+    (tu/with-terms [ArcCopperPortion]
+      ;; One untimed context gives the three memberships one shared time, which is all "at once" needs.
+      (doseq [t '[plasma stone metal_stuff]]
+        (v/assert kb (list t ArcCopperPortion) 'CxWell))
+      (doseq [t '[plasma stone metal_stuff]]
+        (is (true? (v/ask? kb (list t ArcCopperPortion) 'CxWell)) (str t)))
+      (is (empty? (clashes-naming kb #{ArcCopperPortion})))))
+  (testing "every phase has a metal member, so the phase classifier is orthogonal to metal_stuff and the KB states each decline"
+    (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter metal_stuff) 'CxUniverse)))
+    (doseq [p '[solid liquid gas plasma glass_stuff]]
+      (is (true? (v/ask? kb (list 'orthogonal p 'metal_stuff) 'CxUniverse)) (str p " metal_stuff orthogonal"))
+      (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint p 'metal_stuff)) 'CxUniverse))
+          (str p " metal_stuff not diachronically disjoint"))
+      (is (not (v/disjoint? kb p 'metal_stuff 'CxUniverse)) (str p " and metal_stuff are not disjoint"))))
+  (testing "obsidian, native copper, metallic glass and ball-milled wood each overlap two of stone, metal, wood and glass, the KB states or derives each overlap, and each is two at once"
+    (doseq [[a b] '[[stone metal_stuff] [glass_stuff metal_stuff] [wood glass_stuff]]]
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
-      (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
+      (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint")))
+    (doseq [[a b] '[[wood glass_stuff] [stone metal_stuff]]]
+      (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint a b)) 'CxUniverse))
+          (str a " " b " not diachronically disjoint"))))
   (testing "native mercury is mercury and stone at once, and no glassy mercury is known"
     (is (true? (v/ask? kb '(orthogonal mercury stone) 'CxUniverse)))
+    (is (true? (v/ask? kb '(not (diachronicallyDisjoint mercury stone)) 'CxUniverse)))
     (is (not (v/disjoint? kb 'mercury 'stone 'CxUniverse)))
     (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
-  (testing "mercury is no stuff_type_by_substance, and the KB states the decline"
+  (testing "mercury is no stuff_type_by_substance, and the KB concludes the negation"
     (is (true? (v/ask? kb '(not (stuff_type_by_substance mercury)) 'CxUniverse))))
   (testing "glass is a solid state, nested under solid, and no material"
     (is (true? (v/ask? kb '(stuff_type_by_state_of_matter glass_stuff) 'CxUniverse)))
     (is (true? (v/genl? kb 'glass_stuff 'solid 'CxUniverse)))
     (is (not (true? (v/ask? kb '(stuff_type_by_substance glass_stuff) 'CxUniverse))))
     (is (true? (v/ask? kb '(genl stuff_type_by_substance time_invariant_relation) 'CxUniverse))))
-  (testing "wood is apart from the other two materials and from glass"
-    (doseq [b '[glass_stuff metal_stuff stone]]
+  (testing "wood is apart from the other two materials"
+    (doseq [b '[metal_stuff stone]]
       (is (true? (v/disjoint? kb 'wood b 'CxUniverse)) (str "wood and " b))))
   (testing "neither substance classifier separates substance, and the KB states each decline"
     (doseq [c '[stuff_type_by_state_of_matter stuff_type_by_substance]]
@@ -369,8 +437,11 @@
 (tu/deftest-kb the-narrower-material-rule-concludes-mercurys-negation
   ;; A narrower material below a member of stuff_type_by_substance is no member.  The rule
   ;; runs forward, and over the shipped KB its one conclusion is the negation on mercury,
-  ;; which abstract.txt also states as a decline.
-  (testing "the rule concludes the mercury negation, beside the stated decline"
+  ;; which abstract.txt records as a negativeExample of stuff_type_by_substance.
+  (testing "the rule concludes the mercury negation, and the negativeExample records it"
+    (is (true? (v/ask? kb '(negativeExample stuff_type_by_substance
+                                            (Quote (stuff_type_by_substance mercury)))
+                       'CxUniverse)))
     (let [h (v/handle-of kb '(not (stuff_type_by_substance mercury)) 'CxUniverse)]
       (is h)
       (is (seq (v/supporting-justifications kb h)) "a firing of the rule supports the negation")))
