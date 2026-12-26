@@ -32,9 +32,9 @@
 ;; mercury would be concluded solid and liquid at once, and liquid and solid are
 ;; diachronically disjoint.
 ;; A phase stated only in a time slice excepts the portion in that slice and in every
-;; slice of a time within it: a stone stated liquid in a 2000 slice is not concluded solid
-;; there.  The context the slice slices, which does not see the slice, still concludes it
-;; solid, as does a slice of a time outside 2000, such as 2001
+;; slice of a time within the slice's time: a stone stated liquid in a 2000 slice is not
+;; concluded solid there.  The context the slice slices, which does not see the slice,
+;; still concludes it solid, as does a slice of a time outside 2000, such as 2001
 ;; (normal_physical_conditions_test).
 ;; Known exception not yet concluded: stone dissolved in a liquid, such as halite dissolved
 ;; in brine, is no solid.  A dissolved portion stated liquid is excepted, and the KB has no
@@ -44,7 +44,7 @@
 ;; exception per rule reading (thereExists ?p (and (stuff_type_by_state_of_matter ?p)
 ;; (diachronicallyDisjoint ?p solid) (?p ?x))), is not used: the engine accepts it and
 ;; never finds it holding, since the exception query does not answer a literal whose
-;; functor is a variable, so liquid mercury would be concluded solid.
+;; functor is a variable, so liquid mercury would be concluded solid (vaelii#381).
 (exceptWhen (liquid ?x)
   (set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x)))))
 (exceptWhen (gas ?x)
@@ -71,7 +71,7 @@
 ;; mercury rule above decides mercury's case. The rule concludes no solid membership for
 ;; a portion of mercury, so the portion's liquid membership meets no solid one and
 ;; nothing clashes.  A phase stated only in a time slice excepts the portion there and in
-;; every slice of a time within it, as for stone.
+;; every slice of a time within the slice's time, as for stone.
 ;; See docs/exceptions.md.
 (exceptWhen (liquid ?x)
   (set/defaultRule (set/forwardRule (implies (and (metal_stuff ?x)) (solid ?x)))))

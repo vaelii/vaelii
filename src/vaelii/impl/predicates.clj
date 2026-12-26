@@ -1449,7 +1449,7 @@
            [at_least_metatype "ontology, not grammar: a type of order two or higher, on the metatype-order ladder. No engine check names it."]
            [fixed_order_type "ontology, not grammar: a type whose members are all of one order, on the metatype-order ladder. No engine check names it."]
            [variable_order_type "ontology, not grammar: a type holding members of any order, on the metatype-order ladder. No engine check names it."]
-           [type_type_by_order "ontology, not grammar: the disjoint_metatype partitioning fixed_order_type by order. No engine check names it."]
+           [type_type_by_order "ontology, not grammar: the disjoint_metatype separating fixed_order_type by order. No engine check names it."]
            [ontology_predicate "ontology, not grammar: a definitional_predicate whose sentences place terms in the hierarchy, by a parent, a cover, an intersection, a separation, an orthogonality or an inverse, named directly or over a classifier's members or a parent's specializations. vocabulary/audit reads its members through the genl edge to definitional_predicate; no engine check names it."]
            [wff_predicate "ontology, not grammar: a definitional_predicate whose sentences state part of what a well-formed sentence or application headed by a relation is. vocabulary/audit reads its members through the genl edge to definitional_predicate; no engine check names it."]
            [wff_constraint "ontology, not grammar: one part of the partition of wff_predicate, whose sentences constrain which terms may fill a relation's argument positions. vocabulary/audit reads its members through wff_predicate's genl edge to definitional_predicate; no engine check names it."]
@@ -1864,8 +1864,8 @@
                           " typeGenl fact with its arguments swapped.")}
              (str "ontology, not grammar: no engine check names it. One inference path is"
                   " the genlInverse edge to typeGenl (the typeGenl entry above). Its functional"
-                  " and irreflexive marks are a second, enforced by the generic functional"
-                  " chain and irreflexive check, not by name."))]
+                  " marks are a second path, enforced by the generic functional chain, not by"
+                  " name. The irreflexive mark is a check that convicts a self tuple."))]
      ['typeOrthogonal
       (enforced {:shape {:args [:type :type]} :storage [:none] :checked false
                  :family nil :facets #{}

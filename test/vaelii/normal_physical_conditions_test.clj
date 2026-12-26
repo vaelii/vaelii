@@ -177,6 +177,24 @@
       (testing "nothing clashes"
         (is (empty? (clashes-naming kb [Lump Ingot])))))))
 
+(tu/deftest-kb each-phase-apart-from-solid-is-an-exception-to-the-stone-and-metal-rules
+  (let [phases (->> (v/sentexes-matching kb '(stuff_type_by_state_of_matter ?p) 'CxUniverse)
+                    (map (comp second v/sentence-of))
+                    (filter #(true? (v/ask? kb (list 'diachronicallyDisjoint % 'solid) 'CxUniverse)))
+                    distinct
+                    sort)]
+    (is (<= 3 (count phases)) (str "the walk finds the phases apart from solid: " (pr-str phases)))
+    (tu/with-terms [CxRoom]
+      (v/assert kb (list 'genlCx CxRoom NPC) 'CxUniverse)
+      (testing "the exceptions are kept listed, one per phase in each rule, so a phase apart from solid with no exception in the stone or metal_stuff rule fails here"
+        (doseq [p phases, kind '[stone metal_stuff]]
+          (tu/with-terms [Portion]
+            (v/assert kb (list kind Portion) CxRoom)
+            (v/assert kb (list p Portion) CxRoom)
+            (is (not (tu/holds-ask (list 'solid Portion) CxRoom)) (str "a " p " " kind " is not concluded solid"))
+            (is (= :excepted (:reason (v/why-not kb (list 'solid Portion) CxRoom)))
+                (str "the " kind " rule applied and its " p " exception held"))))))))
+
 (defn- tumbler-of-water
   "States, below CxUniverse and so without the theory, a container made of a portion that
   is glass in 2000, when a portion of water is liquid.  In 2001 a shard is glass and a
