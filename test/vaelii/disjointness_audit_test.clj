@@ -373,7 +373,14 @@
 ;; remove no separation, so the absolute floor rises. Retain that approved baseline and
 ;; unknown band under the policy above. Chimerism overlaps 44 kinds.
 ;; The percentage floors are the values the starter gives; the pair count floor catches a
-;; removal. With the agent kinds: 299 types, 44,551 pairs, 36,684 disjoint, no loss.
+;; removal. Agent kinds: 299 types, 44,551 pairs, 36,684 disjoint. Twelve pairs are then given up; glass_stuff × mercury is restated, and the 11 below are not disjoint (36,673).
+
+(def ^:private given-up-since-36684
+  "The pairs the phases and the shared materials open, which abstract.txt states orthogonal
+  and names a witness for."
+  '#{#{gas liquid} #{gas plasma} #{gas solid} #{liquid plasma} #{liquid solid} #{plasma solid}
+     #{glass_stuff stone} #{metal_stuff stone} #{mercury stone} #{glass_stuff metal_stuff}
+     #{liquid stone}})
 
 (def ^:private unknown-committed-% 7.47)
 (def ^:private unknown-slack-pp 0.5)
@@ -389,12 +396,12 @@
         unknown-%  (* 100.0 (/ unknown pairs))
         verdict    (dr/ratchet-verdict unknown-committed-% unknown-% unknown-slack-pp
                                        unknown-ceiling-%)]
-    (is (>= disjoint 36684)
-        (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 36684 (got %d). "
+    (is (>= disjoint 36673)
+        (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 36673 (got %d). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint))
-    (is (>= disjoint-% 82.34)
-        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.34%% (got %.2f%%). "
+    (is (>= disjoint-% 82.31)
+        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.31%% (got %.2f%%). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint-%))
     (is (:pass? verdict)
@@ -402,6 +409,12 @@
                      "%.1f%% ceiling (got %.2f%%). Coverage moved; check whether that was "
                      "intended, then update the committed value.")
                 unknown-committed-% unknown-slack-pp unknown-ceiling-% unknown-%))
+    (is (= given-up-since-36684
+           (into #{} (keep (fn [{x :a y :b st :status}]
+                             (let [pair #{x y}]
+                               (when (and (given-up-since-36684 pair) (not= :disjoint st)) pair))))
+                 (:pairs-data a)))
+        "a given-up pair restated: drop it from the list and raise the floor")
     (doseq [line (dr/slack-lines unknown-committed-% unknown-% unknown-slack-pp verdict)]
       (println line))))
 

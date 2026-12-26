@@ -30,11 +30,10 @@
 (comment origin_type "A type of tangible by where its form came from: made or natural.")
 (metatype origin_type)
 (set/monotonic (genl origin_type type))
-(set/monotonic (typeGenl origin_type tangible))
 (set/monotonic (time_invariant_relation origin_type))
 (origin_type made)
 (origin_type natural)
-(partitionedByType tangible origin_type)
+(set/monotonic (partitionedByType tangible origin_type))
 (typeOrthogonal origin_type organism)
 (typeOrthogonal origin_type animal)
 (typeOrthogonal origin_type body_part)
@@ -134,9 +133,15 @@
 (set/monotonic (genl furniture made))
 
 (unary_predicate glass_stuff)
-(comment glass_stuff "A hard, brittle, transparent substance.")
-(set/monotonic (time_invariant_relation glass_stuff))
-(set/monotonic (genl glass_stuff substance))
+(comment glass_stuff "A solid with no long-range crystalline order.")
+(positiveExampleComment glass_stuff "the soda-lime glass of a bottle")
+(positiveExampleComment glass_stuff "obsidian, a volcanic glass")
+(positiveExampleComment glass_stuff "a metallic glass, a metal cooled too fast to crystallize")
+(positiveExampleComment glass_stuff "sugar glass, and a glassy polymer such as polystyrene")
+(positiveExampleComment glass_stuff "silica deposited from a vapour or a sol-gel, never melted")
+;; A glass that melts is no glass, so every glass is solid, at every time and in every
+;; context.  substance follows through solid.
+(set/monotonic (genl glass_stuff solid))
 
 (comment hollow "Has, at that time, an interior space that other things can occupy. A thing can stop being hollow and still exist: a box crushed flat stops being hollow, and a hand is hollow only while it is cupped. What a thing is shaped like, not what it is for, and a container is made to be hollow. Spatiotemporal rather than tangible, since a cave is a space in rock and is made of nothing.")
 (unary_predicate hollow)
@@ -259,9 +264,7 @@
 (comment mercury "The metallic element quicksilver, as stuff: the metal in an old thermometer, a barometer or a dental amalgam. Mercury is liquid at ordinary room temperature and pressure. Mercury freezes at about -39 °C, so its state of matter depends on the temperature a context assumes.")
 (set/monotonic (time_invariant_relation mercury))
 (set/monotonic (genl mercury metal_stuff))
-;; A portion of mercury is an individual, so mercury is a first-order `type`.  Mercury is
-;; not a stuff_type_by_substance: that metatype separates its members, and mercury is
-;; below metal_stuff, one of them.
+;; A portion of mercury is an individual, so mercury is a first-order `type`.
 (type mercury)
 
 (unary_predicate natural)
@@ -391,7 +394,13 @@
 (set/monotonic (genl root body_part))
 
 (unary_predicate stone)
-(comment stone "A hard mineral substance.")
+(comment stone "The mineral matter rock is made of, other than water, in any phase of matter and dissolved or not. A chemical change ends a portion of stone. A change of phase or shape, or dissolving, does not. Water is excluded so that the phase clause does not make liquid water stone, since ice is a mineral.")
+(positiveExampleComment stone "lava, which is molten stone")
+(positiveExampleComment stone "native copper drawn into a wire, still the matter it was in the rock")
+(positiveExampleComment stone "halite dissolved in brine")
+(negativeExampleComment stone "ice and liquid water, though ice is a mineral")
+(negativeExampleComment stone "the carbon dioxide a lime kiln drives out of limestone")
+(negativeExampleComment stone "the glass of a bottle made from sand")
 (set/monotonic (time_invariant_relation stone))
 (set/monotonic (genl stone substance))
 
@@ -399,8 +408,7 @@
 (comment substance "A homogeneous stuff (water, iron) rather than a countable object.")
 (set/monotonic (time_invariant_relation substance))
 (set/monotonic (genl substance tangible))
-;; substance's instances are individuals, so it is a first-order `type`; the interArg on
-;; typeGenl requires this because the stuff metatypes classify it (typeGenl … substance).
+;; substance's instances are individuals, so it is a first-order `type`.
 (type substance)
 
 ;; --- time / uninterrupted_time / intermittent_time / time_point / time_interval ---
@@ -732,9 +740,10 @@
 (unary_predicate solid)
 (comment solid "A substance in the solid state of matter.")
 (unary_predicate stuff_type_by_state_of_matter)
-(comment stuff_type_by_state_of_matter "A disjoint_metatype classifying substances by physical state — solid, liquid, gas, plasma.")
+(comment stuff_type_by_state_of_matter "A metatype classifying substances by the physical state a portion of stuff is in at a time.")
 (unary_predicate stuff_type_by_substance)
-(comment stuff_type_by_substance "A disjoint_metatype classifying substances by material — wood, metal_stuff, glass_stuff, stone.")
+(comment stuff_type_by_substance "A metatype classifying substances by material, at the level of the broad materials a portion of stuff is made of. A narrower material below one of them is no member.")
+(negativeExample stuff_type_by_substance (Quote (stuff_type_by_substance mercury)))
 ;; Neither an organism nor a part it grew is stuff; stated once of biological, it reaches
 ;; both parts and every kind below them.
 (set/monotonic (disjoint biological substance))
@@ -761,9 +770,13 @@
 (set/monotonic (disjoint clothing building))
 (set/monotonic (disjoint clothing furniture))
 (set/monotonic (disjoint clothing vehicle))
-(set/monotonic (disjoint liquid stone))
-(set/monotonic (disjoint_metatype stuff_type_by_state_of_matter))
-(set/monotonic (disjoint_metatype stuff_type_by_substance))
+;; Weighed and declined: a separation of liquid from stone, at any time or at one time.
+;; Lava is molten stone.  Stone is a kind a portion of stuff keeps through a change of
+;; phase: melting ends no portion's membership in stone, while freezing or boiling ends a
+;; portion's membership in liquid and the portion goes on existing.  So a portion of lava is liquid and stone at
+;; once.
+(set/monotonic (orthogonal liquid stone))
+(set/monotonic (not (diachronicallyDisjoint liquid stone)))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
@@ -772,6 +785,9 @@
 ;; Every member is a type of substance, and a type is a unary predicate.
 (set/monotonic (genl stuff_type_by_state_of_matter unary_predicate))
 (metatype stuff_type_by_substance)
+;; A portion of stuff is of its material for as long as the portion exists: a change of
+;; phase or shape ends no portion's membership.  So every member is time-invariant.
+(set/monotonic (genl stuff_type_by_substance time_invariant_relation))
 ;; Every member of either metatype is a first-order type, whose instances are portions of stuff.
 (set/monotonic (genl stuff_type_by_state_of_matter type))
 (set/monotonic (genl stuff_type_by_substance type))
@@ -780,15 +796,74 @@
 (set/monotonic (genl gas substance))
 (set/monotonic (genl plasma substance))
 (set/monotonic (genl solid substance))
-(stuff_type_by_state_of_matter gas)
-(stuff_type_by_state_of_matter liquid)
-(stuff_type_by_state_of_matter plasma)
-(stuff_type_by_state_of_matter solid)
-(stuff_type_by_substance glass_stuff)
-(stuff_type_by_substance metal_stuff)
-(stuff_type_by_substance stone)
-(stuff_type_by_substance wood)
+(set/monotonic (stuff_type_by_state_of_matter gas))
+(set/monotonic (stuff_type_by_state_of_matter liquid))
+(set/monotonic (stuff_type_by_state_of_matter plasma))
+(set/monotonic (stuff_type_by_state_of_matter solid))
+;; Glass is a state a portion of stuff is in, nested under solid: a metallic glass annealed
+;; crystallizes, and the portion goes on existing as a crystalline solid.  So glass_stuff is
+;; time-varying, as every member is.
+(set/monotonic (stuff_type_by_state_of_matter glass_stuff))
+(set/monotonic (stuff_type_by_substance metal_stuff))
+(set/monotonic (stuff_type_by_substance stone))
+(set/monotonic (stuff_type_by_substance wood))
+(set/forwardRule (implies (and (stuff_type_by_substance ?m) (genl ?n ?m) (different ?n ?m))
+                          (not (stuff_type_by_substance ?n))))
+;; Weighed and declined: mercury, a narrower material below metal_stuff.
+(set/monotonic (not (stuff_type_by_substance mercury)))
 
 ;; typeGenl relates the substance metatypes to `substance` itself, both of them this file's.
 (set/monotonic (typeGenl stuff_type_by_state_of_matter substance))
 (set/monotonic (typeGenl stuff_type_by_substance substance))
+;; Implementation: the rule stating typeGenl's meaning is inert (the implementationNote on
+;; typeGenl), so each member's genl to substance is stated with the member.
+;; Weighed and declined: a portion of stuff changes phase and goes on existing, so one
+;; portion is an instance of two members at different times.  The phases are kept apart at
+;; any one time by the diachronicallyDisjoint pairs below.
+(set/monotonic (not (separatedByType substance stuff_type_by_state_of_matter)))
+;; Kept listed: a mark stating a pair for every two different members, guarded by
+;; (different ?a ?b) as disjoint_metatype's inert rule is, would be new vocabulary for six
+;; facts.  The mark would be overbroad, since one member is nested under another: every
+;; glass is a solid, so the mark would state glass_stuff and solid diachronically disjoint.
+(set/monotonic (diachronicallyDisjoint gas liquid))
+(set/monotonic (diachronicallyDisjoint gas plasma))
+(set/monotonic (diachronicallyDisjoint gas solid))
+(set/monotonic (diachronicallyDisjoint liquid plasma))
+(set/monotonic (diachronicallyDisjoint liquid solid))
+(set/monotonic (diachronicallyDisjoint plasma solid))
+;; Kept listed, as the diachronic pairs above are.  A portion of metal melted, boiled and
+;; ionized is solid, liquid, gas and plasma in turn, so the portion is an instance of each
+;; pair of phases at different times.
+(set/monotonic (orthogonal gas liquid))
+(set/monotonic (orthogonal gas plasma))
+(set/monotonic (orthogonal gas solid))
+(set/monotonic (orthogonal liquid plasma))
+(set/monotonic (orthogonal liquid solid))
+(set/monotonic (orthogonal plasma solid))
+;; Weighed and declined: metal_stuff and stone share a portion of stuff (the witness on the
+;; orthogonal pair below), so the materials do not separate as a class.
+(set/monotonic (not (separatedByType substance stuff_type_by_substance)))
+;; Kept listed: a mark stating every pair of members orthogonal would be false, since wood
+;; is disjoint from the other two.
+;; Native copper is metallic copper found as a mineral in rock, so a portion of native
+;; copper is metal and stone at once.
+(set/monotonic (orthogonal metal_stuff stone))
+(set/monotonic (disjoint wood metal_stuff))
+;; Petrified wood is stone whose minerals replaced the wood's matter, so no portion of
+;; stuff is wood at one time and stone at any time.
+(set/monotonic (disjoint wood stone))
+;; Native mercury is metallic mercury found as a mineral in rock, so a portion of native
+;; mercury is mercury and stone at once.
+(set/monotonic (orthogonal mercury stone))
+
+;; glass_stuff, a solid state, against the materials.
+;; Obsidian is volcanic rock with no crystal lattice, so a portion of obsidian is stone and
+;; glass at once.
+(set/monotonic (orthogonal glass_stuff stone))
+;; A metallic glass is a metal cooled too fast to form a crystal lattice, so a portion of
+;; a metallic glass is metal and glass at once.
+(set/monotonic (orthogonal glass_stuff metal_stuff))
+(set/monotonic (disjoint wood glass_stuff))
+;; No glassy mercury is known: liquid mercury freezes to a crystalline solid. A pure metal
+;; quenched to a glass shows one could be made; revise the separation if one is.
+(set/monotonic (disjoint glass_stuff mercury))

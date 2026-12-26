@@ -491,7 +491,14 @@
         mono     (keep #(when (and (seq? %) (= 'set/monotonic (first %)) (seq? (second %)))
                           (second %))
                        sents)
-        edges    (filter #(and (= 'genl (first %)) (= 3 (count %))) mono)
+        wholes   (into {} (keep (fn [s] (when (and (#{'separatedByType 'partitionedByType} (first s))
+                                                   (= 3 (count s)))
+                                          [(nth s 2) (second s)])))
+                       mono)
+        edges    (concat (filter #(and (= 'genl (first %)) (= 3 (count %))) mono)
+                         (keep (fn [s] (when-let [w (and (= 2 (count s)) (get wholes (first s)))]
+                                         (list 'genl (second s) w)))
+                               mono))
         metas    (loop [m classes]
                    (let [m' (into m (keep (fn [[_ a b]] (when-let [n (get m b)]
                                                           (when-not (contains? m a) [a n]))))
@@ -658,8 +665,8 @@
 (tu/deftest-kb empty-and-nonempty-state-typeGenl-so-the-audit-does-not-report-them
   ;; empty and nonempty are at_least_metatype (above) with no stated typeGenl until
   ;; CxUniverse states (typeGenl empty thing) and (typeGenl nonempty thing) beside their
-  ;; declaration — vacuous, since thing is already a genl of every type, and inert,
-  ;; since typeGenl has no inference path.
+  ;; declaration — vacuous, since thing is already a genl of every type, and they conclude
+  ;; no genl edge, since the rule stating typeGenl's meaning is inert (vaelii#362).
   (testing "the two typeGenl facts are present"
     (is (v/ask? kb '(typeGenl empty thing) 'CxUniverse))
     (is (v/ask? kb '(typeGenl nonempty thing) 'CxUniverse)))
@@ -668,12 +675,12 @@
       (is (= :audited (:status r)))
       (is (not (contains? (:violations r) 'empty)))
       (is (not (contains? (:violations r) 'nonempty)))))
-  (testing "typeGenl is read by nothing, so the two facts conclude no new genl edge"
+  (testing "the rule stating typeGenl's meaning is inert (vaelii#362), so the two facts conclude no new genl edge"
     (let [spec (pr/entry 'typeGenl)]
       (is (= [:none] (:storage spec))
-          "typeGenl stores a fact for a reader only, never for inference")
+          "typeGenl has no storage of its own (the typeGenl entry in predicates.clj says what reads a fact)")
       (is (false? (:checked spec))
-          "typeGenl has no structural well-formedness arm — no engine reads it"))))
+          "typeGenl has no structural well-formedness arm"))))
 
 (tu/deftest-kb successor-type-order-reads-as-typegenl-with-the-arguments-swapped
   (testing "the ladder's two steps are stated"
@@ -706,7 +713,7 @@
   deliberately NOT here: they constrain a relation's OWN argument or classify the relation
   itself, and the type they name is checked from the DATA context that asserts a tuple —
   every data context sits below CxUniverse and sees the whole upper layer."
-  '#{genl disjoint typeGenl genlInverse intersection partitionedByType
+  '#{genl disjoint typeGenl genlInverse intersection partitionedByType separatedByType
      covering separating partition orthogonal})
 
 (tu/deftest-kb no-authored-type-relation-names-a-term-its-own-context-cannot-see
@@ -1476,12 +1483,6 @@
     [disjoint keyword predicate CxUniverse "keyword genl unrepresented_term, predicate genl relation; unrepresented_term genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
     [disjoint boolean predicate CxUniverse "boolean genl unrepresented_term, predicate genl relation; unrepresented_term genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
     [disjoint character predicate CxUniverse "character genl unrepresented_term, predicate genl relation; unrepresented_term genl linguistic, relation genl logical; separating nowhere_never logical linguistic quantitative"]
-    [disjoint glass_stuff stone CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint metal_stuff glass_stuff CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint metal_stuff stone CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint metal_stuff wood CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint wood glass_stuff CxUniverse "disjoint_metatype stuff_type_by_substance"]
-    [disjoint wood stone CxUniverse "disjoint_metatype stuff_type_by_substance"]
     [genl reifiable_function function CxUniverse "partition function reifiable_function unreifiable_function"]
     [genl unreifiable_function function CxUniverse "partition function reifiable_function unreifiable_function"]
     [genl fixed_order_type unary_predicate CxUniverse "partition unary_predicate fixed_order_type variable_order_type"]

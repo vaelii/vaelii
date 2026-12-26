@@ -244,10 +244,12 @@ that is a forced-monotonic literal is stored in both polarities
 (`exc/yielding-reads?`, which reads the opposed bodies by functor, one or two counts per
 predicate of the forced-monotonic set: [indexing.md](indexing.md#the-bodies-stored-in-both-polarities)),
 the read walk takes no `:monotonic` handle at its label. The
-negation nogood pairs stored sentexes, so a denial stays believed beside a literal that a
-closure or an equation answers without storing it; a denial of an equation instance is
-one of these, and the equation rewrites the denied instance as it rewrites every other
-(`equational_test`).
+negation nogood pairs stored sentexes, and it pairs a monotonic denial of a separation
+with a separation derived from a stated `disjoint` over `:monotonic` `genl` edges
+([The negation family](#the-nogood-families)). A denial stays believed beside a literal
+that another closure or an equation answers without storing it. A denial of an equation
+instance is one of these, and the equation rewrites the denied instance as it rewrites
+every other (`equational_test`).
 
 **A rule concludes a forced-monotonic literal from forced-monotonic antecedents only.** A
 firing is convicted when its conclusion is a denial of a forced-monotonic literal, or a
@@ -950,7 +952,9 @@ three, and a read runs the last at its reader:
    members keep their network labels.
 2. **Find the nogoods.** A **nogood** is a set of believed sentexes that cannot all hold.
    A negation pair comes off the index family of the bodies stored in both polarities
-   ([The nogood families](#the-nogood-families)). A tuple-mark nogood, a membership
+   ([The nogood families](#the-nogood-families)); a monotonic denial of a separation
+   comes off the write-time candidate index with the supports of the derived route. A
+   tuple-mark nogood, a membership
    nogood, an `irreflexive` or `anti_symmetric` nogood, and a declaration over
    related types come off the write-time candidate index. The settle finds the remaining
    family itself:
@@ -1053,7 +1057,7 @@ The members and the reading, per source:
 
 | source | members | read *through* | admissible because |
 |---|---|---|---|
-| negation, placed at the settle | the believed `P` and the believed `(not P)` | joint visibility — the placement sees both contexts ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)) | no member supports the visibility verdict, and defeating either side removes one of the two claims the pair was about |
+| negation, placed at the settle | the believed `P` and the believed `(not P)`; for a separation derived over `:monotonic` `genl` edges, the monotonic denial and the route's `disjoint` declaration and `genl` edges | joint visibility — the placement sees every member's context ([A nogood placed as a conclusion](#a-nogood-placed-as-a-conclusion)) | no member supports the visibility verdict; a stored pair's defeat removes a claim the pair was about, and a derived-separation member reads `:monotonic`, so it leaves belief only by retraction or an `except` |
 | a membership nogood, placed at the settle | the clashing memberships and denials alone, keyed on the **handle set**; the separations, covers and disjoint metatypes are read through and never members | the separating declaration or the cover, and the `genl` closure | no defeat this nogood licenses can unmake the reading that convicted |
 | `preserving-nogoods` | the stored claim **and its reasons** — the general claim, the declaration permitting the move, the relation edges the reach travelled, any `(transitive R)` the reading hangs on | the same reasons, which here *are* members, and for a stored membership the separation that makes it a denial | defeating a reason withdraws the reach, which is what the pair was about, and the reason stays defeated |
 | `arity`, placed at the settle | the offending tuple alone; for two related predicates, their bindings | the binding, a ground of the placement, and at the reader the bindings it believes ([The nogood families](#the-nogood-families)) | the binding is forced-monotonic and goes OUT only by retraction, so no defeat unmakes the conviction |
@@ -1927,6 +1931,25 @@ separation) is a ground of the membership families, so where the pair's `defeat`
 ground, it hides the membership nogood placed through that ground too
 ([A defeat is scoped to its vantage](#a-defeat-is-scoped-to-its-vantage)).
 
+A stored denial `(not (disjoint a b))` keeps a row under `::ddenials`, keyed by the pair
+`[a b]`, in the negation family's candidate index. The candidate index pairs it with
+each separation route `tax/separation-routes` gives over the unscoped taxonomy. A route
+is a stated `disjoint` of two types the `genl` closure reaches from `a` and `b` through
+`:monotonic` edges. The denial, the `disjoint` declaration and every `genl` edge on the
+route must read `:monotonic` (`chain/separation-support-sets`). The nogood's members are
+the denial and those support handles, so `decide/verdict` weighs them and retraction and
+`why` name them. The candidate index records a denial arriving or leaving and queues the
+pairs a `disjoint` or `genl`-installing declaration arriving or leaving can reach,
+including `covering`, `separating` and `partition`. At a read it
+compares `tax/separation-inputs` and the `genl` relation moves to queue the pairs a
+taxonomy move reaches (`negation/sync-ddenials`). `recover` reads the stored denials off
+the `disjoint` predicate extent. `chain/place-derived-separations!` places each member
+set at the maximal contexts that see every member and drops a placement its routes no
+longer give. It re-places a pair with a denial or support stated in `reach`'s `:below`
+(`chain/pairs-in-contexts`): a context a reader at or below the moved edge's lower end
+sees and the upper end does not. A route over a `:default` `genl` edge or a `:default`
+`disjoint` declaration forms no derived clash.
+
 **The tuple-mark family.** A tuple under a `functional`, `functionalInArg` or
 `anti_transitive` mark on its functor or above it reads, when it is stored, the stored
 tuples its own arguments name (`tuple/found-for`): for each mark the tuples of the
@@ -2055,7 +2078,7 @@ each context it is placed in, and a report names the most general contexts that 
 so. A membership report's `:grounds` are the declarations of the keys its placement's
 routes (`membership/membership-routes`) read at its vantages, so a route the placement
 left out names no ground. A nogood whose placements defeat different members is reported once, with
-`:vantages`. A negation pair reports as a rebuttal: no `:kind`, and the rebuttal
+`:vantages`. A negation-family nogood reports as a rebuttal: no `:kind`, and the rebuttal
 priority.
 
 **The published set.** A placed `defeat` moves belief with no relabel, and the published
@@ -2649,7 +2672,7 @@ reader is not in force there.
 
 **The negation family places its pairs** (`chain/place-negations!`, once a settle pass).
 The pass reads one count first, the number of bodies stored in both polarities
-(`reads/stores-opposed?`), and places nothing when it is 0. A pair is placed when both
+(`reads/stores-opposed?`), and places no opposed pair when it is 0. A pair is placed when both
 members are IN in the network, over the bodies with a member the pass relabelled (a stored member is
 among them), the bodies whose placed `contradicts` the pass relabelled or removed
 (`negation/take-moved!`), and the bodies with a member stated in a context a context at
@@ -2674,6 +2697,17 @@ moves' reach compares its placements in `:under`, and finds its stale placements
 `contradicts` stated in `:under` while those are fewer than its members' term postings
 (`perf`'s `context-edge-beside-membership-placements`, `-related-` and
 `-tuple-placements`).
+
+The separation-denial pairs `negation/take-moved!` queues are placed in the same pass
+(`chain/place-derived-separations!`). Each denial is paired with every stated `disjoint`
+route whose declaration and `genl` edges read `:monotonic` (`chain/separation-support-sets`).
+The nogood over the denial and the route's supports is placed at the maximal contexts
+seeing every member. A pair is re-placed when its denial or a support arrives, leaves or
+is relabelled, and when a taxonomy move reaches its types (`negation/sync-ddenials`). A
+`genlCx` move re-places a pair with a denial or support stated in `reach`'s `:below`
+(`chain/pairs-in-contexts`), within `:under`. `:below` holds the contexts a reader at or
+below the moved edge's lower end sees and the upper end does not. A placement the routes
+no longer give is dropped.
 
 **The membership and related-types families place their nogoods** in the same pass
 (`chain/place-memberships!`, `chain/place-related!`). A nogood's routes are each way the

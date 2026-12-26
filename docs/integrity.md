@@ -281,9 +281,13 @@ There is no complement type or closed-world completion. A positive eternal mark 
 yes, explicit `(not (eternal_predicate P))` records a decided no, and the absence of both
 leaves the meaning open. Absence of a promotion does not itself authorize a negative assertion.
 
-The taxonomy-law family is time-agnostic and explicitly non-eternal: a subsumption or
-separation can be valid only within a temporal slice while its types retain their
-meanings. Closed-world grants (global and per-argument spellings) and abducibility
+The taxonomy-law family is time-agnostic and explicitly non-eternal: it relates types of
+any rigidity, and a subsumption or separation of two types whose instances can change
+type, such as two roles, can hold within one period only. `disjoint_metatype` and
+`separatedByType` are the exceptions. A classifier either one marks keeps its members
+apart by what each kind is, so both are time-invariant. Their arguments are predicates,
+which are sempiternal, so both are eternal too. Closed-world grants (global and
+per-argument spellings) and abducibility
 are time-varying inference permissions, explicitly non-eternal. As time-varying predicates they
 fail the bridge's invariant-membership condition. `modal_predicate`, by
 contrast, is eternal: modal projection is part of the marked predicate's meaning,

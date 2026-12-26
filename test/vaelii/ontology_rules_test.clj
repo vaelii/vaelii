@@ -246,9 +246,9 @@
   ;;
   ;; The rigidity-kind transfer pairs are review findings too.  Seven pair two rules concluding
   ;; disjoint rigidity kinds of one relation, which fire together only where the facts
-  ;; already give it two kinds, and core.txt acknowledges them.  The eighth pairs
-  ;; CxNormalPhysicalConditions' metal-is-solid and mercury-is-liquid defaults, and the
-  ;; metal rule states mercury as its exception.
+  ;; already give it two kinds, and core.txt acknowledges them.  CxNormalPhysicalConditions'
+  ;; metal-is-solid and mercury-is-liquid defaults make no pair: solid and liquid are
+  ;; diachronicallyDisjoint, not disjoint, and the metal rule states mercury as its exception.
   (let [live        (rule-clashes-everywhere kb #{:rule-clash})
         pairs       (rule-clashes-everywhere kb #{:rule-clash-review})
         kinds       (frequencies (map :kind (concat live pairs)))
@@ -287,13 +287,13 @@
         definitions (remove #(or (rigidity? %) (arity-copy? %) (policy-copy? %) (class-copy? %)) acked)]
     (is (empty? live)
         (str "live clashes: " (pr-str (mapv (juxt :kind :sentences) live))))
-    (is (= {:negation 13 :disjoint 99 :functional 10} kinds)
+    (is (= {:negation 13 :disjoint 98 :functional 10} kinds)
         (str "clashes: " (pr-str (mapv (juxt :kind :sentences) (concat live pairs)))))
     (is (every? #(or (:excepted %) (:acknowledged %)) (filter #(= :negation (:kind %)) pairs))
         "negation clashes are excepted or acknowledged")
     (is (every? :excepted (remove #(or (rigidity? %) (policy-copy? %) (class-copy? %) (:inert %))
                                   (filter #(= :disjoint (:kind %)) pairs)))
-        "the one other disjoint pair with a live rule, a metal solid and mercury liquid, is excepted")
+        "every other disjoint pair with a live rule is excepted")
     (is (= 9 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'unbounded_arity_predicate 'unbounded_arity_function} (first (nth s 2)))
                                                                 (symbol? (second (nth s 2)))))
                                                    (:sentences %))) pairs)))

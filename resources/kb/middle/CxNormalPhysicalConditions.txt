@@ -23,19 +23,21 @@
 ;; a genl edge, and the rule-macro suggestion to make it an edge is declined.
 
 ;; ---- the solids ---------------------------------------------------------
-;; Stone, wood and glass are solid at room temperature. Glass is an amorphous solid: a
-;; pane does not flow.
-(set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x))))
+;; Stone and wood are solid at room temperature.
+;; Native mercury is mercury and stone at once, and mercury is liquid at room temperature,
+;; so the stone rule states mercury as its exception, as the metal_stuff rule below does.
+;; Without the exception, a portion of native mercury would be concluded solid and liquid
+;; at once, and liquid and solid are diachronically disjoint.
+(exceptWhen (mercury ?x)
+  (set/defaultRule (set/forwardRule (implies (and (stone ?x)) (solid ?x)))))
 (set/defaultRule (set/forwardRule (implies (and (wood ?x)) (solid ?x))))
-(set/defaultRule (set/forwardRule (implies (and (glass_stuff ?x)) (solid ?x))))
 (declined_rule_macro (Quote (genl stone solid)))
 (declined_rule_macro (Quote (genl wood solid)))
-(declined_rule_macro (Quote (genl glass_stuff solid)))
 
 ;; ---- the liquid metal ---------------------------------------------------
 (set/defaultRule (set/forwardRule (implies (and (mercury ?x)) (liquid ?x))))
 (declined_rule_macro (Quote (genl mercury liquid)))
-(implementationNote stuff_type_by_state_of_matter "The phases this theory gives stone, wood, glass_stuff and mercury are default rules, not genl edges, since a phase is a state a portion of stuff is in, not a kind it is. The rule-macro suggestion of each edge is recorded declined.")
+(implementationNote stuff_type_by_state_of_matter "The phases this theory gives stone, wood and mercury are default rules, not genl edges, since a phase is a state a portion of stuff is in, not a kind it is. The rule-macro suggestion of each edge is recorded declined.")
 
 ;; ---- metal_stuff is solid, by default -----------------------------------
 ;; A default rule with its exception rather than a genl edge per known metal: a metal

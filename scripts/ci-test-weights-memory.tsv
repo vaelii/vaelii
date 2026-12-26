@@ -59,7 +59,7 @@ vaelii.cardinality-solve-test	0.03
 vaelii.catalog-export-test	167.40
 vaelii.catalog-test	400.84
 vaelii.catalog-unload-test	169.39
-vaelii.catbus-test	3.33
+vaelii.catbus-test	71.99
 vaelii.causality-cluster-test	50.32
 vaelii.causation-timing-test	0.89
 vaelii.chain-fast-paths-test	0.13

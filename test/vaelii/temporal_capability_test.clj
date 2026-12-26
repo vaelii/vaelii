@@ -493,7 +493,8 @@
 (tu/deftest-kb the-states-of-matter-separation-is-a-membership-fluent-clash
   (tu/with-terms [PhaseFn Portion Freeze Thaw ThreeOClock FourOClock FiveOClock]
     (let [W 'CxWell]
-      (is (true? (v/disjoint? kb 'solid 'liquid W)))
+      (is (true? (v/ask? kb '(diachronicallyDisjoint solid liquid) W)))
+      (is (not (v/disjoint? kb 'solid 'liquid W)) "a portion changes phase and goes on existing")
       (declare-member-fn! kb PhaseFn ThreeOClock FourOClock FiveOClock W)
       (v/assert kb (list 'happens Freeze ThreeOClock) W)
       (v/assert kb (list 'initiates Freeze (list PhaseFn Portion 'solid) ThreeOClock) W)
@@ -501,7 +502,7 @@
         (v/assert kb (list 'happens Thaw FourOClock) W)
         (v/assert kb (list 'initiates Thaw (list PhaseFn Portion 'liquid) FourOClock) W)
         (is (= #{{:function PhaseFn :subject Portion :instant FiveOClock
-                  :types #{'solid 'liquid} :kind :disjoint}}
+                  :types #{'solid 'liquid} :kind :diachronic}}
                (v/membership-fluent-violations kb PhaseFn W))))
       (testing "ending the solid state where the liquid one begins leaves no clash"
         (v/assert kb (list 'terminates Thaw (list PhaseFn Portion 'solid) FourOClock) W)
