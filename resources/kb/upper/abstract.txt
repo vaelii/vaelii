@@ -259,7 +259,7 @@
 (arg madeOf 2 substance)
 
 (unary_predicate metal_stuff)
-(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out. A metalloid counts as a nonmetal here: its compounds with a metal, such as gallium arsenide, are no metal.")
+(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out. A metalloid counts as a nonmetal here, so a compound of a metal with a metalloid is no metal_stuff, even one that conducts as a metal does.")
 (positiveExampleComment metal_stuff "iron")
 (positiveExampleComment metal_stuff "copper")
 (positiveExampleComment metal_stuff "gold")
@@ -270,6 +270,7 @@
 (negativeExampleComment metal_stuff "cuprite, Cu2O, a compound of copper with oxygen though most of its atoms are copper")
 (negativeExampleComment metal_stuff "gallium arsenide, a compound of a metal with a metalloid")
 (negativeExampleComment metal_stuff "silicon, a metalloid, which counts as a nonmetal here")
+(negativeExampleComment metal_stuff "titanium diboride, a compound of a metal with a metalloid, though it conducts as a metal does")
 (set/monotonic (genl metal_stuff substance))
 
 (unary_predicate mercury)
@@ -814,7 +815,8 @@
 ;; (stuff_type_by_substance's comment: a change of phase ends no portion).
 ;; A phase added later is checked against stone first: a liquid-crystal phase has no stone
 ;; member, because in a mineral sol, such as a nematic clay sol, the order belongs to the
-;; suspension, which is mostly water, and each mineral particle stays a crystalline solid.
+;; suspension, which is mostly its liquid and is no stone, and each mineral particle stays
+;; a crystalline solid.
 (set/monotonic (typeOrthogonal stuff_type_by_state_of_matter stone))
 ;; As for metal_stuff above: orthogonal does not give at once, so each line is stated.
 ;; Kept listed: a classifier-level form of the (not (diachronicallyDisjoint P M)) lines
