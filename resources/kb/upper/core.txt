@@ -3935,8 +3935,10 @@
 (comment variable_order_type "A type that can hold members of any order.")
 (unary_predicate type_type_by_order)
 (comment type_type_by_order "A classifier with one member per order of type. Each member holds the fixed-order types of that order.")
-;; Weighed and declined: a rule stating that every order has one directly above it.
-(implementationNote type_type_by_order "No rule states that every order has one directly above it: a thereExists head is refused as not range-restricted, and an exists head declares SkolemFn even under set/inertRule, which the integrity audit rejects (vaelii#383).")
+;; Wanted and blocked by the engine: a rule that every order has a successorTypeOrder.
+;; Without it the KB does not derive that the ladder of orders has no top.
+(implementationNote type_type_by_order "No rule states that every order has a successorTypeOrder: a thereExists head is refused as not range-restricted, and an exists head declares a SkolemFn even under set/inertRule, and the integrity audit then flags that SkolemFn for having no comment and no rigidity_kind (vaelii#383).")
+(seeAlso type_type_by_order successorTypeOrder)
 (comment partitionedByType "(partitionedByType ?whole ?classifier) means that the members of ?classifier partition ?whole: each member is a subtype of ?whole, no instance of one member is ever an instance of another, at any time, and every instance of ?whole is an instance of some member. e.g. (partitionedByType tangible origin_type) says that made and natural partition tangible.")
 (binary_predicate partitionedByType)
 ;; A partition's coverage half can lapse: an instance of ?whole that is an instance of

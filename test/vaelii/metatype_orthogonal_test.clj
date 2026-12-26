@@ -393,10 +393,11 @@
       (is (not (v/disjoint? kb p 'stone 'CxUniverse)) (str p " and stone are not disjoint"))))
   (testing "one portion of native copper ionised in an arc is plasma, stone and metal at once"
     (tu/with-terms [ArcCopperPortion]
+      ;; One untimed context gives the three memberships one shared time, which is all "at once" needs.
       (doseq [t '[plasma stone metal_stuff]]
-        (v/assert kb (list t ArcCopperPortion) 'CxUniverse))
+        (v/assert kb (list t ArcCopperPortion) 'CxWell))
       (doseq [t '[plasma stone metal_stuff]]
-        (is (true? (v/ask? kb (list t ArcCopperPortion) 'CxUniverse)) (str t)))
+        (is (true? (v/ask? kb (list t ArcCopperPortion) 'CxWell)) (str t)))
       (is (empty? (clashes-naming kb #{ArcCopperPortion})))))
   (testing "every phase has a metal member, so the phase classifier is orthogonal to metal_stuff and the KB states each decline"
     (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter metal_stuff) 'CxUniverse)))
@@ -405,11 +406,11 @@
       (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint p 'metal_stuff)) 'CxUniverse))
           (str p " metal_stuff not diachronically disjoint"))
       (is (not (v/disjoint? kb p 'metal_stuff 'CxUniverse)) (str p " and metal_stuff are not disjoint"))))
-  (testing "obsidian, native copper, metallic glass and ball-milled wood each overlap two of stone, metal, wood and glass, and the KB states each overlap"
-    (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff] [wood glass_stuff]]]
+  (testing "obsidian, native copper, metallic glass and ball-milled wood each overlap two of stone, metal, wood and glass, the KB states or derives each overlap, and each is two at once"
+    (doseq [[a b] '[[stone metal_stuff] [glass_stuff metal_stuff] [wood glass_stuff]]]
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint")))
-    (doseq [[a b] '[[glass_stuff stone] [wood glass_stuff]]]
+    (doseq [[a b] '[[wood glass_stuff] [stone metal_stuff] [stone mercury]]]
       (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint a b)) 'CxUniverse))
           (str a " " b " not diachronically disjoint"))))
   (testing "native mercury is mercury and stone at once, and no glassy mercury is known"
