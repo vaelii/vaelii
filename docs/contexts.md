@@ -151,8 +151,8 @@ Data hangs below CxWell.
   where several overlapping theories can coexist. One context per theory, each seeing
   CxUniverse and seen by CxWell:
   - `CxKinship` — grandparentOf, ancestorOf, olderThan.
-  - `CxMereology` — a part is located where its whole is; owning a whole entails
-    owning its parts.
+  - `CxMereology` — a part is located where its whole is; owning a whole is, by
+    default, owning its parts.
   - `CxBiology` — birds fly by default except penguins; organisms are mortal;
     flight enables travel.
   - `CxChange` — a simple event calculus: a state persists until an event ends it,

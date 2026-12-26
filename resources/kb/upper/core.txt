@@ -2941,7 +2941,7 @@
          "Kinship and age: ancestry derived from parenthood, relative age from birth years.")
 (context CxKinship)
 (comment CxMereology
-         "Parts, location and ownership: a part is where its whole is, and an owner of a whole owns its parts.")
+         "Parts, location and ownership: a part is where its whole is, and by default an owner of a whole owns its parts.")
 (context CxMereology)
 (comment CxNormalPhysicalConditions
          "Opt-in: the states of matter of substances at ordinary room temperature and pressure in the real world.")

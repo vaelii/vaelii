@@ -38,9 +38,134 @@
     (is (v/ask? kb (list 'locatedIn Piston Garage) CxParts) "two parthood steps down")
     (is (= [{'?w Garage}] (v/query kb (list 'locatedIn Piston '?w) CxParts)))
     (is (seq (v/prove kb (list 'locatedIn Piston '?w) CxParts)))
+    (is (= #{{'?x Car} {'?x Engine} {'?x Piston}}
+           (set (v/query kb (list 'locatedIn '?x Garage) CxParts)))
+        "a goal open at the part reads the stored locatedIn facts")
     (is (= #{{'?p Car} {'?p Engine} {'?p Piston}}
            (set (v/query kb (list 'owns Ada '?p) CxParts))))
     (is (not (v/ask? kb (list 'locatedIn Garage Piston) CxParts)))))
+
+(defn- clash-names?
+  "Does a standing `contradictions` or `conflicts` nogood's side name a term in `terms`?"
+  [kb terms]
+  (boolean (some #(some (set terms) (flatten (map :sentence (:sides %))))
+                 (concat (v/contradictions kb) (v/conflicts kb)))))
+
+(tu/deftest-kb a-separately-owned-part-is-not-owned-with-its-whole
+  (tu/with-terms [CxLease Ann Car1 Engine1 Battery1]
+    (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+    (doseq [s [(list 'person Ann) (list 'vehicle Car1) (list 'tangible Engine1)
+               (list 'tangible Battery1) (list 'tangiblePartOf Engine1 Car1)
+               (list 'tangiblePartOf Battery1 Car1) (list 'owns Ann Car1)
+               (list 'not (list 'owns Ann Battery1))]]
+      (v/assert kb s CxLease {:strength :monotonic}))
+    (testing (str "a car sold with a leased traction battery: every fact is known-true, so a"
+                  " strict owns rule would clash with the denial, and the default yields to it")
+      (is (not (v/ask? kb (list 'owns Ann Battery1) CxLease)) "the leased battery is not the buyer's")
+      (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")
+      (is (v/ask? kb (list 'owns Ann Engine1) CxLease) "a second part is still the buyer's"))))
+
+(tu/deftest-kb a-default-denial-of-a-part-is-an-exception-not-a-tie
+  (tu/with-terms [CxLease Ann Car1 Battery1]
+    (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+    (doseq [s [(list 'person Ann) (list 'vehicle Car1) (list 'tangible Battery1)
+               (list 'tangiblePartOf Battery1 Car1) (list 'owns Ann Car1)]]
+      (v/assert kb s CxLease {:strength :monotonic}))
+    (v/assert kb (list 'not (list 'owns Ann Battery1)) CxLease {:strength :default})
+    (testing (str "the denial is a default, so only the exception's ?part-itself arm, through"
+                  " tangiblePartOf's reflexivity, keeps the owns default from tying with it")
+      (is (not (v/ask? kb (list 'owns Ann Battery1) CxLease)) "the leased battery is not the buyer's")
+      (is (v/ask? kb (list 'not (list 'owns Ann Battery1)) CxLease) "the denial is believed")
+      (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported"))))
+
+(defn- narrower-slice-denial!
+  "States the whole's owns in CxLease and Ann's denial of the battery in its 2020 slice at
+  `strength`, and returns the 2020 slice."
+  [kb strength CxLease Ann Car1 Battery1]
+  (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+  (doseq [s [(list 'person Ann) (list 'vehicle Car1) (list 'tangible Battery1)
+             (list 'tangiblePartOf Battery1 Car1) (list 'owns Ann Car1)]]
+    (v/assert kb s CxLease {:strength :monotonic}))
+  (let [slice (list 'CxTimeFn CxLease '(YearFn 2020))]
+    (v/assert kb (list 'not (list 'owns Ann Battery1)) slice {:strength strength})
+    slice))
+
+(tu/deftest-kb a-monotonic-denial-in-a-narrower-slice-wins-there-by-strength
+  (tu/with-terms [CxLease Ann Car1 Battery1]
+    (let [slice (narrower-slice-denial! kb :monotonic CxLease Ann Car1 Battery1)
+          o (list 'owns Ann Battery1)]
+      (testing (str "the denial is stated only in a slice of the context the whole's owns is"
+                    " stated in, so it wins over the inherited default by strength in that slice"
+                    " and every context that sees it, and the whole's context still concludes"
+                    " the part is the buyer's")
+        (is (v/ask? kb o CxLease) "the battery is the buyer's in CxLease")
+        (is (v/ask? kb o (list 'CxTimeFn CxLease '(YearFn 2021))) "and in a slice outside the denial's")
+        (is (not (v/ask? kb o slice)) "not in the slice the denial is stated in")
+        (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
+        (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
+
+(tu/deftest-kb ^:red a-default-denial-in-a-narrower-slice-holds-the-default-back-there
+  (tu/with-terms [CxLease Ann Car1 Battery1]
+    (let [slice (narrower-slice-denial! kb :default CxLease Ann Car1 Battery1)
+          o (list 'owns Ann Battery1)]
+      (testing (str "the denial is a default, so only the exception, holding in the slice below"
+                    " the placement, keeps the inherited owns default from tying with it there"
+                    " (red, vaelii#380: its blocker is the reflexive pair"
+                    " (tangiblePartOf Battery1 Battery1), which the prover answers and no"
+                    " stored fact states)")
+        (is (v/ask? kb o CxLease) "the battery is the buyer's in CxLease")
+        (is (v/ask? kb o (list 'CxTimeFn CxLease '(YearFn 2021))) "and in a slice outside the denial's")
+        (is (not (v/ask? kb o slice)) "not in the slice")
+        (is (not (v/ask? kb o (list 'CxTimeFn CxLease '(MonthFn 2020 3)))) "nor in a slice inside it")
+        (is (v/ask? kb (list 'not o) slice) "the denial is believed in the slice")
+        (is (not (clash-names? kb [Ann Battery1])) "and no clash is reported")))))
+
+(tu/deftest-kb ^:red a-default-denial-of-a-middle-whole-in-a-narrower-slice-holds-back-its-parts
+  (tu/with-terms [CxLease Ann Car1 Battery1 Cell1]
+    (let [slice (narrower-slice-denial! kb :default CxLease Ann Car1 Battery1)]
+      (doseq [s [(list 'tangible Cell1) (list 'tangiblePartOf Cell1 Battery1)
+                 (list 'tangiblePartOf Cell1 Car1)]]
+        (v/assert kb s CxLease {:strength :monotonic}))
+      (testing (str "the battery's denial holds in the slice, so the cell, a part of the battery,"
+                    " is not the buyer's there (red, vaelii#380: the firing from the battery"
+                    " as the whole has a prover-answered reflexive blocker)")
+        (is (v/ask? kb (list 'owns Ann Cell1) CxLease) "the cell is the buyer's in CxLease")
+        (is (not (v/ask? kb (list 'owns Ann Cell1) slice)) "not in the slice")
+        (is (not (v/ask? kb (list 'owns Ann Cell1) (list 'CxTimeFn CxLease '(MonthFn 2020 3))))
+            "nor in a slice inside it")))))
+
+(tu/deftest-kb a-part-inside-a-separately-owned-part-is-not-owned-with-the-outer-whole
+  (tu/with-terms [CxLease Ann Lessor1 Car1 Battery1 Cell1]
+    (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+    (doseq [s [(list 'person Ann) (list 'organization Lessor1) (list 'vehicle Car1)
+               (list 'tangible Battery1) (list 'tangible Cell1)
+               (list 'tangiblePartOf Battery1 Car1) (list 'tangiblePartOf Cell1 Battery1)
+               (list 'tangiblePartOf Cell1 Car1)
+               (list 'owns Ann Car1) (list 'not (list 'owns Ann Battery1))
+               (list 'owns Lessor1 Battery1) (list 'not (list 'owns Lessor1 Car1))]]
+      (v/assert kb s CxLease {:strength :monotonic}))
+    (testing (str "a cell of the leased battery, stated a part of the car outright too: for Ann the"
+                  " battery is between the car and the cell, and for Lessor1 the battery is the owned whole")
+      (is (not (v/ask? kb (list 'owns Ann Cell1) CxLease)) "the cell is not the buyer's")
+      (is (v/ask? kb (list 'owns Lessor1 Cell1) CxLease) "the cell is the lessor's")
+      (is (not (clash-names? kb [Ann Lessor1 Battery1 Cell1])) "and no clash is reported"))))
+
+(tu/deftest-kb a-part-shared-by-two-separately-owned-wholes-is-owned-from-each
+  (tu/with-terms [CxLease Ann Lessor1 Car1 Engine1 Battery1 Cell2]
+    (v/assert kb (list 'genlCx CxLease 'CxMereology) 'CxUniverse)
+    (doseq [s [(list 'person Ann) (list 'organization Lessor1) (list 'vehicle Car1)
+               (list 'tangible Engine1) (list 'tangible Battery1) (list 'tangible Cell2)
+               (list 'tangiblePartOf Engine1 Car1) (list 'tangiblePartOf Battery1 Car1)
+               (list 'tangiblePartOf Cell2 Battery1) (list 'tangiblePartOf Cell2 Engine1)
+               (list 'owns Ann Car1) (list 'owns Ann Engine1) (list 'not (list 'owns Ann Battery1))
+               (list 'owns Lessor1 Battery1) (list 'not (list 'owns Lessor1 Car1))]]
+      (v/assert kb s CxLease {:strength :monotonic}))
+    (testing (str "a cell of both the leased battery and the engine Ann owns: owns is not"
+                  " exclusive, so the cell is concluded Ann's from the engine and the lessor's"
+                  " from the battery")
+      (is (v/ask? kb (list 'owns Ann Cell2) CxLease) "the cell is the buyer's, from the engine")
+      (is (v/ask? kb (list 'owns Lessor1 Cell2) CxLease) "the cell is the lessor's, from the battery")
+      (is (not (clash-names? kb [Ann Lessor1 Engine1 Battery1 Cell2])) "and no clash is reported"))))
 
 (tu/deftest-kb a-generated-rule-is-not-exempt-from-the-subsumption-reading
   ;; The reading does not spare a rule for having been generated by a generator: a

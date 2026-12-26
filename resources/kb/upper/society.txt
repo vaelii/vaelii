@@ -39,12 +39,15 @@
 (arg memberOf 2 organization)
 
 (comment owns
-         "(owns ?party ?object) means that ?party owns ?object. For a person, owns is personal legal ownership. For an organization, owns is ownership by the body itself, apart from any member's own ownership of the same object. The second argument is a physical object, and CxMereology states that owning a whole is owning each of its parts. Legal ownership rather than possession: nothing here says who is holding the thing.")
-(implementationNote owns "CxMereology states (transitiveInArgInverse owns 2 tangiblePartOf), so a goal about who owns a part is answered at query time from the owner of its whole, and no owns fact about the part is stored.")
+         "(owns ?party ?object) means that ?party owns ?object. For a person, owns is personal legal ownership. For an organization, owns is ownership by the body itself, apart from any member's own ownership of the same object. The second argument is a physical object, and CxMereology states that, by default, owning a whole is owning each of its parts. Legal ownership rather than possession: nothing here says who is holding the thing. An object can have more than one owner.")
+(implementationNote owns "CxMereology concludes owns facts about tangible parts. CxMereology's acknowledgment states how those facts are answered.")
+(negativeExampleComment owns "the buyer of a car sold with a leased traction battery, and that battery: the buyer leases the battery and does not own it, and the lessor owns it")
+(positiveExampleComment owns "each of two spouses and the house they own together: each owns the house, and neither ownership excludes the other")
 (set/monotonic (instance_relation_predicate owns))
 (set/monotonic (time_varying_relation owns))
 (arg owns 1 party)
 (arg owns 2 tangible)
+(not (functionalInArg owns 1))
 
 (comment speaks
          "(speaks ?person ?language) means that ?person speaks ?language. Says nothing about fluency and nothing about which language they speak best, and a person may speak several.")
