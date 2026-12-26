@@ -110,7 +110,7 @@
           o (list 'owns Ann Battery1)]
       (testing (str "the denial is a default, so only the exception, holding in the slice below"
                     " the placement, keeps the inherited owns default from tying with it there"
-                    " (red until vaelii#380: its blocker is the reflexive pair"
+                    " (red, vaelii#380: its blocker is the reflexive pair"
                     " (tangiblePartOf Battery1 Battery1), which the prover answers and no"
                     " stored fact states)")
         (is (v/ask? kb o CxLease) "the battery is the buyer's in CxLease")
@@ -127,7 +127,7 @@
                  (list 'tangiblePartOf Cell1 Car1)]]
         (v/assert kb s CxLease {:strength :monotonic}))
       (testing (str "the battery's denial holds in the slice, so the cell, a part of the battery,"
-                    " is not the buyer's there (red until vaelii#380: the firing from the battery"
+                    " is not the buyer's there (red, vaelii#380: the firing from the battery"
                     " as the whole has a prover-answered reflexive blocker)")
         (is (v/ask? kb (list 'owns Ann Cell1) CxLease) "the cell is the buyer's in CxLease")
         (is (not (v/ask? kb (list 'owns Ann Cell1) slice)) "not in the slice")
