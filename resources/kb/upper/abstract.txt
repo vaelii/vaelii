@@ -135,7 +135,7 @@
 (comment glass_stuff "A solid with no long-range crystalline order. Its disorder is frozen in: the solid is below its glass transition, so stiff rather than rubbery.")
 (positiveExampleComment glass_stuff "the soda-lime glass of a bottle")
 (positiveExampleComment glass_stuff "obsidian, a volcanic glass")
-(positiveExampleComment glass_stuff "a metallic glass, a metal cooled too fast to crystallize")
+(positiveExampleComment glass_stuff "a copper-zirconium metallic glass, an all-metal alloy cooled too fast to crystallize")
 (positiveExampleComment glass_stuff "ball-milled wood, whose cellulose the milling has made amorphous")
 (positiveExampleComment glass_stuff "sugar glass, and a glassy polymer such as polystyrene")
 (positiveExampleComment glass_stuff "silica deposited from a vapour or a sol-gel, never melted")
@@ -259,12 +259,13 @@
 (arg madeOf 2 substance)
 
 (unary_predicate metal_stuff)
-(comment metal_stuff "Matter made of metallic elements that are not combined with a nonmetal into a compound, apart from a minor admixture, in any phase of matter.")
+(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out.")
 (positiveExampleComment metal_stuff "iron")
 (positiveExampleComment metal_stuff "copper")
 (positiveExampleComment metal_stuff "gold")
 (positiveExampleComment metal_stuff "molten iron")
 (positiveExampleComment metal_stuff "mercury vapour")
+(positiveExampleComment metal_stuff "steel, iron with a minor admixture of carbon, part of it as cementite")
 (negativeExampleComment metal_stuff "rust, a compound of iron with oxygen")
 (negativeExampleComment metal_stuff "cuprite, Cu2O, a compound of copper with oxygen though most of its atoms are copper")
 (set/monotonic (genl metal_stuff substance))
@@ -785,32 +786,13 @@
 (set/monotonic (disjoint clothing building))
 (set/monotonic (disjoint clothing furniture))
 (set/monotonic (disjoint clothing vehicle))
-;; Weighed and declined: a separation of liquid from stone, at any time or at one time.
-;; Lava is molten stone.  Stone is a kind a portion of stuff keeps through a change of
-;; phase: melting ends no portion's membership in stone, while freezing or boiling ends a
-;; portion's membership in liquid and the portion goes on existing.  So a portion of lava is liquid and stone at
-;; once.
-(set/monotonic (orthogonal liquid stone))
-(set/monotonic (not (diachronicallyDisjoint liquid stone)))
-;; Native sulfur sublimed just below its melting point is a vapour of S8, the molecule the
-;; mineral is made of.  That sublimation changes no molecule.  So a portion of the vapour
-;; is stone and gas at once.  Well above the melting point, sulfur vapour breaks into S2.
-;; That breakdown is a chemical change: it ends the S8 portion, and the S2 vapour is a new
-;; portion, which is no stone.
-(set/monotonic (orthogonal gas stone))
-(set/monotonic (not (diachronicallyDisjoint gas stone)))
-;; Weighed and left unknown: whether plasma meets stone.  Ionising copper, Cu to Cu+, is an
-;; oxidation, a chemical change, so it ends the portion of the copper it ionises.  An arc is
-;; weakly ionised, and its neutral copper atoms go on as the same portion, still stone.
-;; Whether that portion is plasma, and whether ionised mineral matter can enter stone as a
-;; new portion, the KB does not say.
-
 ;; A change of phase ends no portion of metal_stuff.  Freezing, condensing or
 ;; recombining ends a portion's membership in its phase, and the portion goes on existing.
 ;; An iron ingot is metal and solid at once.  Molten iron
 ;; is metal and liquid at once.  Mercury vapour is metal and gas at once.  The metal plasma
-;; of an arc is metal and plasma at once.  A metallic glass is a metal cooled too fast to
-;; form a crystal lattice, so a portion of a metallic glass is metal and glass at once.
+;; of an arc is metal and plasma at once.  A copper-zirconium metallic glass is an all-metal
+;; alloy cooled too fast to form a crystal lattice.  So a portion of it is metal and glass
+;; at once.
 ;; Each phase the KB states has a metal_stuff member.  A phase added later is checked
 ;; against metal_stuff first: a liquid-crystal phase has no metal member.
 (set/monotonic (typeOrthogonal stuff_type_by_state_of_matter metal_stuff))
@@ -818,16 +800,45 @@
 ;; instance at once.  So each phase's (not (diachronicallyDisjoint P metal_stuff)) is stated.
 ;; Implementation: (not (diachronicallyDisjoint glass_stuff metal_stuff)) and
 ;; (genl glass_stuff solid) entail this line, and the engine does not carry a negated
-;; diachronicallyDisjoint up genl.
+;; diachronicallyDisjoint up genl (vaelii#384).
 (set/monotonic (not (diachronicallyDisjoint solid metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint liquid metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint gas metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint plasma metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint glass_stuff metal_stuff)))
-;; A granite boulder is stone and solid at once.  Lava is stone and not solid, so stone is
-;; no spec of solid.
-(set/monotonic (orthogonal solid stone))
+
+;; A change of phase ends no portion of stone.  A granite boulder is stone and solid at
+;; once.  Lava is stone and liquid at once.  The S8 vapour of native sulfur is stone and
+;; gas at once.  Native copper ionised in an arc is stone and plasma at once.  Obsidian is
+;; stone and glass at once.  Lava is stone and not solid, so stone is no spec of solid.
+;; Each phase the KB states has a stone member.  A phase added later is checked against
+;; stone first: a liquid-crystal phase has no stone member.
+(set/monotonic (typeOrthogonal stuff_type_by_state_of_matter stone))
+;; orthogonal says that a pair is not disjoint, and does not say that the two share an
+;; instance at once.  So each phase's (not (diachronicallyDisjoint P stone)) is stated.
+;; Implementation: (not (diachronicallyDisjoint glass_stuff stone)) and
+;; (genl glass_stuff solid) entail this line, and the engine does not carry a negated
+;; diachronicallyDisjoint up genl (vaelii#384).
 (set/monotonic (not (diachronicallyDisjoint solid stone)))
+;; Weighed and declined: a separation of liquid from stone, at any time or at one time.
+;; Lava is molten stone.  Stone is a kind a portion of stuff keeps through a change of
+;; phase: melting ends no portion of stone.  Freezing or boiling ends a portion's
+;; membership in liquid, and the portion goes on existing.  So a portion of lava is liquid
+;; and stone at once.
+(set/monotonic (not (diachronicallyDisjoint liquid stone)))
+;; Native sulfur sublimed just below its melting point is a vapour of S8, the molecule the
+;; mineral is made of.  That sublimation changes no molecule.  So a portion of the vapour
+;; is stone and gas at once.  Well above the melting point, sulfur vapour breaks into S2.
+;; That breakdown is a chemical change: it ends the S8 portion, and the S2 vapour is a new
+;; portion, which is no stone.
+(set/monotonic (not (diachronicallyDisjoint gas stone)))
+;; Native copper is metallic copper found as a mineral in rock.  Ionising is a change of
+;; phase, and a change of phase ends no portion.  So native copper ionised in an arc is one
+;; portion, and that portion is stone and plasma at once.
+(set/monotonic (not (diachronicallyDisjoint plasma stone)))
+;; Obsidian is volcanic rock with no crystal lattice, so a portion of obsidian is stone and
+;; glass at once.
+(set/monotonic (not (diachronicallyDisjoint glass_stuff stone)))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
@@ -908,15 +919,13 @@
 (set/monotonic (orthogonal mercury stone))
 
 ;; glass_stuff, a solid state, against the materials.
-;; Obsidian is volcanic rock with no crystal lattice, so a portion of obsidian is stone and
-;; glass at once.
-(set/monotonic (orthogonal glass_stuff stone))
 ;; Ball-milling makes wood's cellulose amorphous.  That is a change of solid phase, which
 ;; ends no portion of wood, and the matter the milling does not change chemically goes on
 ;; as wood.  Dry amorphous cellulose is far below its glass transition, so a portion of
 ;; ball-milled wood is wood and glass at once.  The portion stops being glass if it
 ;; crystallises or is warmed past its glass transition, and goes on as wood.
 (set/monotonic (orthogonal wood glass_stuff))
+(set/monotonic (not (diachronicallyDisjoint wood glass_stuff)))
 ;; No glassy mercury is known: liquid mercury freezes to a crystalline solid. A pure metal
 ;; quenched to a glass shows one could be made; revise the separation if one is.
 (set/monotonic (disjoint glass_stuff mercury))
