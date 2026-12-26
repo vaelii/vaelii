@@ -165,12 +165,7 @@
       (is (true? (v/disjoint? kb a b ctx)) (str a " and " b " are disjoint")))))
 
 (tu/deftest-kb the-three-orders-separate-fixed-order-type
-  (is (true? (v/ask? kb '(separatedByType fixed_order_type type_type_by_order) 'CxUniverse)))
-  (let [members '[type metatype meta_metatype]]
-    (doseq [m members]
-      (is (true? (v/genl? kb m 'fixed_order_type 'CxUniverse)) (str m " is under fixed_order_type")))
-    (doseq [a members, b members :when (neg? (compare a b))]
-      (is (true? (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are disjoint")))))
+  (is (true? (v/ask? kb '(separatedByType fixed_order_type type_type_by_order) 'CxUniverse))))
 
 (tu/deftest-kb the-shipped-order-types-are-under-fixed-order-type-at-monotonic
   ;; The three type_type_by_order memberships are :monotonic, so the edge the generator

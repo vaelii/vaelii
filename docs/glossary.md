@@ -646,7 +646,7 @@ call; a **standing query** is a filter over the moved region and never a re-run 
 its goal. Silent under `preview`, `recover` and `reindex`, and refuses a goal the
 region cannot answer. See [feed.md](feed.md).
 
-**`fixed_order_type`** ![kb](../.github/badges/cat-kb.svg): A type all of whose members sit at one metatype order. `type_type_by_order` partitions it, one member per order. The KB states three of the members: `type`, `metatype` and `meta_metatype`. See [taxonomy.md](taxonomy.md).
+**`fixed_order_type`** ![kb](../.github/badges/cat-kb.svg): A type all of whose members sit at one metatype order. `type_type_by_order` partitions it, one member per order. `type`, `metatype` and `meta_metatype` are members. See [taxonomy.md](taxonomy.md).
 
 **Fluent** ![kb](../.github/badges/cat-kb.svg): A state of affairs that holds
 over some stretches of time and not others — a cat asleep, a tortoise ahead. A fluent
@@ -1619,7 +1619,7 @@ See [sign.md](sign.md).
 
 **`type`** ![kb](../.github/badges/cat-kb.svg): A first-order type — its instances are individuals, `(dog Muffet)`. The base of the metatype-order ladder, below `metatype`. See [taxonomy.md](taxonomy.md).
 
-**`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that partitions `fixed_order_type`, one member per order of type. The KB states three of the members: `type`, `metatype` and `meta_metatype`. See [taxonomy.md](taxonomy.md).
+**`type_type_by_order`** ![kb](../.github/badges/cat-kb.svg): The `disjoint_metatype` that partitions `fixed_order_type`, one member per order of type. `type`, `metatype` and `meta_metatype` are members. See [taxonomy.md](taxonomy.md).
 
 **`typeGenl`** ![kb](../.github/badges/cat-kb.svg): Higher-order `genl` — `(typeGenl ?classifier ?genl)` says every instance of `?classifier` is a spec of `?genl`. The rule stating its meaning is inert (the implementationNote on `typeGenl` in `core.txt`). Two paths read a `typeGenl` fact, both stated in `core.txt`: `transitiveInArgInverse` carries it down `genl` in argument 1, and `(predAllSpecified typeGenl at_least_metatype)` audits it. The `genlInverse` edges from `separatedByType` and `successorTypeOrder` answer a `typeGenl` goal from their own facts. See [taxonomy.md](taxonomy.md).
 
