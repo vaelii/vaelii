@@ -259,7 +259,7 @@
 (arg madeOf 2 substance)
 
 (unary_predicate metal_stuff)
-(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out. A metalloid counts as a nonmetal here, so a compound of a metal with a metalloid is no metal_stuff, even one that conducts as a metal does.")
+(comment metal_stuff "Matter made of metallic elements, in any phase of matter, in which no metal is combined with a nonmetal into a compound. A minor admixture, of a nonmetal or of a compound of one, does not take a portion out. A metalloid counts as a nonmetal here. That keeps the test one of what a portion is made of, with no appeal to how it conducts. So a compound of a metal with a metalloid is no metal_stuff, even one that conducts as a metal does.")
 (positiveExampleComment metal_stuff "iron")
 (positiveExampleComment metal_stuff "copper")
 (positiveExampleComment metal_stuff "gold")
@@ -813,10 +813,7 @@
 ;; Each phase the KB states has a stone member, witnessed at its line below.  A change of
 ;; phase ends a portion's membership in its phase, and the portion goes on as stone
 ;; (stuff_type_by_substance's comment: a change of phase ends no portion).
-;; A phase added later is checked against stone first: a liquid-crystal phase has no stone
-;; member, because in a mineral sol, such as a nematic clay sol, the order belongs to the
-;; suspension, which is mostly its liquid and is no stone, and each mineral particle stays
-;; a crystalline solid.
+;; A phase added later is checked against stone first.
 (set/monotonic (typeOrthogonal stuff_type_by_state_of_matter stone))
 ;; As for metal_stuff above: orthogonal does not give at once, so each line is stated.
 ;; Kept listed: a classifier-level form of the (not (diachronicallyDisjoint P M)) lines
