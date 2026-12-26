@@ -3917,7 +3917,7 @@
 ;; The metatype-order ladder: a type is first-order (its instances are individuals), a
 ;; metatype second-order (its instances are types), a meta_metatype third-order.
 ;; fixed_order_type holds the types of any one order.  type_type_by_order partitions
-;; fixed_order_type, one member per order, and the KB states three of the members.
+;; fixed_order_type, one member per order.
 ;; variable_order_type holds members of any order.  at_least_metatype is metatype and up.
 (comment type "A first-order type — its instances are individuals, not types. Contrasts with metatype (second order) and meta_metatype (third order).")
 (unary_predicate metatype)
@@ -3930,7 +3930,7 @@
 (comment fixed_order_type "A type all of whose members are of one order.")
 (positiveExample fixed_order_type (Quote (fixed_order_type dog)))
 (negativeExample fixed_order_type (Quote (fixed_order_type thing)))
-(borderlineExampleComment fixed_order_type "meta_metatype, taken as a collection, is a fourth-order fixed_order_type, covered by an order the KB does not name")
+(positiveExample fixed_order_type (Quote (fixed_order_type meta_metatype)))
 (unary_predicate variable_order_type)
 (comment variable_order_type "A type that can hold members of any order.")
 (unary_predicate type_type_by_order)
@@ -4042,7 +4042,8 @@
 ;; fixed_order_type from variable_order_type and installs each genl edge to unary_predicate.
 (set/monotonic (partition unary_predicate fixed_order_type variable_order_type))
 ;; type_type_by_order has one member per order of type.  So every fixed-order type is of
-;; some member's order, and the members cover fixed_order_type.
+;; some member's order, and the members cover fixed_order_type.  meta_metatype is itself a
+;; fourth-order fixed-order type, so the member that covers it is one the KB does not name.
 (set/monotonic (partitionedByType fixed_order_type type_type_by_order))
 (set/monotonic (type_type_by_order type))
 (set/monotonic (type_type_by_order metatype))
