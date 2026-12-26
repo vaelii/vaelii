@@ -410,11 +410,12 @@
     (doseq [[a b] '[[stone metal_stuff] [glass_stuff metal_stuff] [wood glass_stuff]]]
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint")))
-    (doseq [[a b] '[[wood glass_stuff] [stone metal_stuff] [stone mercury]]]
+    (doseq [[a b] '[[wood glass_stuff] [stone metal_stuff]]]
       (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint a b)) 'CxUniverse))
           (str a " " b " not diachronically disjoint"))))
   (testing "native mercury is mercury and stone at once, and no glassy mercury is known"
     (is (true? (v/ask? kb '(orthogonal mercury stone) 'CxUniverse)))
+    (is (true? (v/ask? kb '(not (diachronicallyDisjoint mercury stone)) 'CxUniverse)))
     (is (not (v/disjoint? kb 'mercury 'stone 'CxUniverse)))
     (is (true? (v/disjoint? kb 'glass_stuff 'mercury 'CxUniverse))))
   (testing "mercury is no stuff_type_by_substance, and the KB concludes the negation"
