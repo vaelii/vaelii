@@ -618,8 +618,8 @@ So with `(arg fooPred 1 type_a)` and `(set/backwardRule (implies (srcPred ?x ?y)
 `prove` answers `(fooPred X Y)`, since the entailing reading convicts only a value or a
 function application and X is a symbol, so the backward filter above holds nothing. But
 `(type_a X)` is not derived, and its clash with `(type_b X)` goes unreported. Storing
-`(fooPred X Y)` itself derives `(type_a X)`. The backward row is the KB owner's ruling,
-not a gap: argument checking is not expected to do backward inference, though
+`(fooPred X Y)` itself derives `(type_a X)`. The backward row is by design,
+not a gap: argument checking does no backward inference, even though
 `(type_a X)` holds. Under the inert row nothing follows, since an inert rule claims
 nothing. `backward_answer_arg_test`
 runs the same fixture under each mode.
