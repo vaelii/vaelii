@@ -538,8 +538,9 @@
 ;; No real vehicle, building, container, piece of furniture or item of clothing acts for
 ;; ends of its own, but fiction has each: KITT in Knight Rider, the Casita in Encanto, the
 ;; Luggage in the Discworld books, the enchanted furniture in Beauty and the Beast, and the
-;; Sorting Hat in Harry Potter.  So each pair is disjoint at the default strength, and
-;; CxRealWorld restates it monotonic.
+;; Sorting Hat in Harry Potter.  So each pair is disjoint at the default strength.
+;; CxRealWorld restates each monotonic except agent and building, which follows there from
+;; (disjoint agent container) through (genl building container).
 (disjoint agent vehicle)
 (disjoint agent building)
 (disjoint agent container)
@@ -762,8 +763,9 @@
 (set/monotonic (disjoint mechanism substance))
 ;; animal and vehicle are disjoint at the default strength rather than monotonic: the Catbus
 ;; in My Neighbor Totoro is both a cat and a bus, so a context for that film below CxWell may
-;; deny the default monotonic. CxRealWorld restates the same separation monotonic, so the
-;; real world can never hold the overlap.
+;; deny the default monotonic. In CxRealWorld the separation follows monotonic from
+;; (disjoint agent vehicle) through (genl animal agent), so the real world can never hold
+;; the overlap.
 (disjoint animal vehicle)
 (set/monotonic (disjoint building furniture))
 (set/monotonic (disjoint building vehicle))
