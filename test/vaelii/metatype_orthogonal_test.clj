@@ -397,7 +397,9 @@
                 (orthogonal plasma stone)
                 (diachronicallyDisjoint plasma stone) (not (diachronicallyDisjoint plasma stone))]]
       (is (not (true? (v/ask? kb s 'CxUniverse))) (str s " is not concluded")))
-    (is (not (v/disjoint? kb 'plasma 'stone 'CxUniverse)) "and the pair is not concluded disjoint"))
+    (is (not (v/disjoint? kb 'plasma 'stone 'CxUniverse)) "and the pair is not concluded disjoint")
+    (doseq [s '[(not (genl stone plasma)) (not (genl plasma stone))]]
+      (is (true? (v/ask? kb s 'CxUniverse)) (str s ", which holds whatever the open case is"))))
   (testing "every phase has a metal member, so the phase classifier is orthogonal to metal_stuff and the KB states each decline"
     (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter metal_stuff) 'CxUniverse)))
     (doseq [p '[solid liquid gas plasma glass_stuff]]
