@@ -407,7 +407,8 @@
 (set/monotonic (genl root body_part))
 
 (unary_predicate stone)
-(comment stone "The mineral matter rock is made of, other than water, in any phase of matter and dissolved or not. Whether matter ionised out of rock without forming a compound is still stone is left open, since that turns on whether it is still the portion that was in the rock. Water is excluded so that the phase clause does not make liquid water stone, since ice is a mineral.")
+(comment stone "The mineral matter rock is made of, other than water, in any phase of matter and dissolved or not. Water is excluded so that the phase clause does not make liquid water stone, since ice is a mineral.")
+(borderlineExampleComment stone "native copper ionised in an arc without forming a compound: stone only if the ionised copper is still the portion that was in the rock")
 (positiveExampleComment stone "lava, which is molten stone")
 (positiveExampleComment stone "native copper drawn into a wire, still the matter it was in the rock")
 ;; Dissolving ends no portion (stuff_type_by_substance's comment), and dissolving halite
@@ -761,7 +762,7 @@
 (unary_predicate stuff_type_by_state_of_matter)
 (comment stuff_type_by_state_of_matter "A metatype classifying substances by the physical state a portion of stuff is in at a time.")
 (unary_predicate stuff_type_by_substance)
-(comment stuff_type_by_substance "A metatype classifying substances by material, at the level of the broad materials a portion of stuff is made of. A narrower material below one of them is no member. A portion is of its material for as long as it exists. A chemical change ends the portion of the matter it changes; the matter that results is a new portion, and the unchanged rest goes on as the same portion. Melting, freezing, boiling, condensing, sublimating, depositing, crystallising, a change of shape, or dissolving ends no portion. Whether ionisation that forms no compound ends a portion is left open.")
+(comment stuff_type_by_substance "A metatype classifying substances by material, at the level of the broad materials a portion of stuff is made of. A narrower material below one of them is no member. A portion is of its material for as long as it exists. A chemical change ends the portion of the matter it changes; the matter that results is a new portion, and the unchanged rest goes on as the same portion. No change of phase other than ionisation or a plasma's recombination ends a portion, and neither does a change of shape or dissolving. Whether ionisation or recombination that forms no compound ends a portion is left open.")
 (negativeExample stuff_type_by_substance (Quote (stuff_type_by_substance mercury)))
 ;; Neither an organism nor a part it grew is stuff; stated once of biological, it reaches
 ;; both parts and every kind below them.
@@ -789,8 +790,8 @@
 (set/monotonic (disjoint clothing building))
 (set/monotonic (disjoint clothing furniture))
 (set/monotonic (disjoint clothing vehicle))
-;; A change of phase other than ionisation ends a portion's membership in its phase, and the
-;; portion of metal_stuff goes on existing (stuff_type_by_substance's comment).
+;; A change of phase ends a portion's membership in its phase; whether it also ends the
+;; portion is stuff_type_by_substance's comment.
 ;; An iron ingot is metal and solid at once.  Molten iron
 ;; is metal and liquid at once.  Mercury vapour is metal and gas at once.  The metal plasma
 ;; of an arc is metal and plasma at once.  A copper-zirconium metallic glass is an all-metal
@@ -810,14 +811,14 @@
 (set/monotonic (not (diachronicallyDisjoint plasma metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint glass_stuff metal_stuff)))
 
-;; Each phase but plasma has a stone member, witnessed at its line below.  A change of phase
-;; other than ionisation ends a portion's membership in its phase, and the portion goes on
-;; as stone (stuff_type_by_substance's comment).  Whether stone and plasma share a portion
-;; is left open: the one candidate, native copper ionised in an arc, is stone only if the
-;; ionised copper is still the portion that was in the rock.  So no typeOrthogonal line
-;; covers stone, and each orthogonal pair is stated with its witness.
+;; Each phase but plasma has a stone member, witnessed at its line below.  Whether stone and
+;; plasma share a portion is left open (stone's borderline example), so no typeOrthogonal
+;; line covers stone, and each orthogonal pair is stated with its witness.
 ;; Neither of stone and plasma is a genl of the other, whatever the open case turns out to
 ;; be.  A granite boulder is stone and solid at once, and no solid is plasma at that time.
+;; Implementation: (not (diachronicallyDisjoint solid stone)) and
+;; (diachronicallyDisjoint plasma solid) entail this line, and the engine does not derive a
+;; negated genl from them.
 (set/monotonic (not (genl stone plasma)))
 ;; The hydrogen plasma of a star is no mineral matter of rock.
 (set/monotonic (not (genl plasma stone)))
