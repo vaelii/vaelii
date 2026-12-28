@@ -1851,6 +1851,11 @@
 (set/forwardRule (implies (intersection ?combined ?type1 ?type2 ?type3) (genl ?combined ?type1)))
 (set/forwardRule (implies (intersection ?combined ?type1 ?type2 ?type3) (genl ?combined ?type2)))
 (set/forwardRule (implies (intersection ?combined ?type1 ?type2 ?type3) (genl ?combined ?type3)))
+;; A genl edge between two predicates is forced-monotonic, and a rule concludes a
+;; forced-monotonic literal only from forced-monotonic antecedents, so intersection is
+;; forced-monotonic too.  Without it the firings above are void for such a pair.  An
+;; intersection is a definition, so a denial of one loses to it.
+(forced_monotonic_predicate intersection)
 ;; membership: the consequent's predicate is a variable, so a generator generates a
 ;; concrete-functor rule per intersection fact.  The generated rule is bare, so it confers
 ;; :monotonic and its conclusion is capped at its weakest antecedent: a thing stated of

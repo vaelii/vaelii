@@ -578,6 +578,38 @@
                   (v/violations kb))
         "and its firing is not void")))
 
+;; ---- predicates spelled in camelCase --------------------------------------
+;; A genl edge between two constants spelled as predicates of arity 2 or more is
+;; forced-monotonic, and a rule concludes one only from forced-monotonic antecedents.
+
+(def ^:private camel-case-terms
+  '[testAbleTo testAbleAndMayDo testMayDo])
+
+(tu/deftest-kb a-binary-intersection-of-camel-case-predicates-derives-each-edge
+  (let [[able both may] camel-case-terms
+        edges  [(list 'genl both able) (list 'genl both may)]
+        status (fn [a b] (:verdict (v/argue kb (list both a b) 'CxUniverse)))]
+    (doseq [p camel-case-terms]
+      (v/assert kb (list 'binary_predicate p) 'CxUniverse {:strength :monotonic}))
+    (v/assert kb (list able 'Alice 'kayaking) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (list may 'Alice 'kayaking) 'CxUniverse {:strength :monotonic})
+    (v/assert kb (list 'not (list able 'Bob 'kayaking)) 'CxUniverse {:strength :monotonic})
+    (let [h (v/assert kb (list 'intersection both able may) 'CxUniverse {:strength :monotonic})]
+      (testing "each edge is concluded, so a denied part denies the combined tuple"
+        (is (every? #(true? (v/ask? kb % 'CxUniverse)) edges))
+        (is (= [:true :false :unknown]
+               [(status 'Alice 'kayaking) (status 'Bob 'kayaking) (status 'Carol 'kayaking)])))
+      (testing "a denial of the definition loses to it"
+        (let [d (v/assert kb (list 'not (list 'intersection both able may)) 'CxUniverse
+                          {:strength :monotonic})]
+          (is (every? #(true? (v/ask? kb % 'CxUniverse)) edges))
+          (v/retract! kb d)))
+      (testing "and retracting the definition withdraws both edges and what they conclude"
+        (v/retract! kb h)
+        (is (not-any? #(v/ask? kb % 'CxUniverse) edges))
+        (is (= [:unknown :unknown :unknown]
+               [(status 'Alice 'kayaking) (status 'Bob 'kayaking) (status 'Carol 'kayaking)]))))))
+
 ;; ---- the forward reading, at every reader and in every arrival order ------
 ;; These tests read belief through `ask?` alone, whether a firing is stored or not.
 ;; `only_kind` reaches the two parts through the combined kind alone; `both_kind` also
