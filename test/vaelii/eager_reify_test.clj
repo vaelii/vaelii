@@ -1,10 +1,11 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.eager-reify-test
-  "`eagerly_reifiable_function`: core.txt's general rule reifies every application of an
-  eagerly reifiable function whose arguments meet its argument constraints. The
-  constraint check is a TEMPORARY rule over a unary function's one position, read one arg
-  declaration at a time and without argGenl. The `^:red` tests state the general reading."
+  "`eagerly_reifiable_function`: core.txt's general rule reifies an application of an
+  eagerly reifiable function when (meetsArgConstraints ?function . ?args) holds.
+  core.txt's unary meetsArgConstraints rule (see its implementationNote) concludes that
+  literal only for a unary function's one position, read one arg declaration at a time
+  and without argGenl. The `^:red` tests state the general reading."
   (:require [clojure.test :refer [is use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -46,22 +47,21 @@
 
 (tu/deftest-kb an-argument-meeting-the-constraint-has-its-application-reified
   (is (true? (v/ask? kb '(reify (TestReadingFn TestWidget)) U)))
-  (is (true? (v/ask? kb '(comment (TestReadingFn TestWidget)
-                                  "@hack: temporary implementation of `reify` until it has engine support")
-                     U)))
+  (is (empty? (v/prove kb '(comment (TestReadingFn TestWidget) ?c) U))
+      "reification writes no comment onto the reified term")
   (is (not (v/ask? kb '(reify (TestReadingFn TestReadingFn)) U)))
   (is (empty? (v/contradictions kb))))
 
 (tu/deftest-kb ^:red an-argument-meeting-one-of-two-constraints-is-not-reified
-  ;; The TEMPORARY rule reads each arg declaration alone, so TestWidget passes.
+  ;; core.txt's unary meetsArgConstraints rule reads each arg declaration alone, so TestWidget passes.
   (is (true? (v/ask? kb '(reify (TestShinyReadingFn TestSprocket)) U)))
   (is (not (v/ask? kb '(reify (TestShinyReadingFn TestWidget)) U))))
 
 (tu/deftest-kb ^:red a-binary-function-has-its-applications-reified
-  ;; The TEMPORARY rule reads a unary function's one position only.
+  ;; core.txt's unary meetsArgConstraints rule reads a unary function's one position only.
   (is (true? (v/ask? kb '(reify (TestPairReadingFn TestWidget TestSprocket)) U)))
   (is (not (v/ask? kb '(reify (TestPairReadingFn TestSprocket TestWidget)) U))))
 
 (tu/deftest-kb ^:red an-argument-meeting-an-arg-genl-constraint-is-reified
-  ;; The TEMPORARY rule ignores argGenl.
+  ;; core.txt's unary meetsArgConstraints rule ignores argGenl.
   (is (true? (v/ask? kb '(reify (TestKindReadingFn test_small_gadget)) U))))
