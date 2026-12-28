@@ -782,8 +782,9 @@
 ;; A portion of stuff can change its phase and go on existing, so every member is
 ;; time-varying.  For plasma, the edge assumes that a portion of stuff stays the same
 ;; portion through ionisation or recombination, the question the orthogonal pairs with
-;; plasma below leave open.  The edge is kept for plasma because narrowing it to the other
-;; three phases would split the metatype.
+;; plasma below leave open.  The edge stays at full strength because no portion that
+;; ionisation or recombination ends is known.  An orthogonal pair needs a witness of its
+;; own, and none is known for a pair with plasma.
 (set/monotonic (genl stuff_type_by_state_of_matter time_varying_relation))
 ;; Every member is a type of substance, and a type is a unary predicate.
 (set/monotonic (genl stuff_type_by_state_of_matter unary_predicate))
