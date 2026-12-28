@@ -836,16 +836,18 @@
 (set/monotonic (diachronicallyDisjoint liquid plasma))
 (set/monotonic (diachronicallyDisjoint liquid solid))
 (set/monotonic (diachronicallyDisjoint plasma solid))
-;; Kept listed, as the diachronic pairs above are.  A portion of metal melted and boiled
-;; is solid, liquid and gas in turn, so the portion is an instance of each of those three
-;; pairs of phases at different times.  Melting, freezing, boiling and condensing keep the
-;; same particles.  Ionisation splits atoms or molecules into ions and electrons, and
+;; Kept listed, as the diachronic pairs above are.  Each kept pair's witness is a
+;; positiveExampleComment on orthogonal below.  Melting, freezing, boiling and condensing
+;; keep the same particles.  Ionisation splits atoms or molecules into ions and electrons, and
 ;; recombination joins them back.
 ;; Whether ionisation or recombination ends a portion of stuff is open, so each pair with
 ;; plasma is stated neither disjoint nor orthogonal.
 (set/monotonic (orthogonal gas liquid))
 (set/monotonic (orthogonal gas solid))
 (set/monotonic (orthogonal liquid solid))
+(positiveExampleComment orthogonal "(orthogonal gas liquid): a portion of metal boiled is liquid and then gas, and goes on existing as the same portion")
+(positiveExampleComment orthogonal "(orthogonal gas solid): a portion of metal melted and boiled is solid and later gas, and goes on existing as the same portion")
+(positiveExampleComment orthogonal "(orthogonal liquid solid): a portion of metal melted is solid and then liquid, and goes on existing as the same portion")
 ;; Weighed and declined: metal_stuff and stone share a portion of stuff (the witness on the
 ;; orthogonal pair below), so the materials do not separate as a class.
 (set/monotonic (not (separatedByType substance stuff_type_by_substance)))
