@@ -95,10 +95,9 @@
 ;; and alive is stable_once_false, so it never lives, and never operates as an organism,
 ;; again.  That step also needs an organism that is not operational to be busted, a
 ;; covering of organism by operational and busted that the KB does not state.  busted's
-;; negativeExampleComment gives the case the rule does not reach.  The rule is inert for the reason dead's
-;; converse is: live, it closes the cycle through CxBiology's busted-excepted alive
-;; default that vaelii#391 reports.
+;; negativeExampleComment gives the case the rule does not reach.
 (set/inertRule (implies (and (busted ?x) (organism ?x)) (permabusted ?x)))
+(implementationNote permabusted "The rule concluding permabusted of a busted organism is inert for the reason dead's converse is: live, it closes the cycle through CxBiology's busted-excepted alive default that vaelii#391 reports. So an organism stated busted at one time only is not concluded permabusted.")
 ;; operational and busted are diachronically disjoint, and orthogonal is not inherited,
 ;; so each pair below that pair is stated.
 (set/monotonic (orthogonal alive dead))
