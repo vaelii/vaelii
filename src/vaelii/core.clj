@@ -3764,9 +3764,7 @@
    ;; `by-print-key`, never bare `sort`: a type node may be a NAT (a list), which `compare`
    ;; throws on.  A relation is a genl node when `genl` specializes it by another
    ;; (`(genl performedBy doneBy)`) but has no instances to share or keep apart, so every
-   ;; pair it entered could only read :unknown.  The audit leaves each term_status_predicate
-   ;; member out of the swept types: its pairs with the types would say nothing about which
-   ;; kinds overlap.
+   ;; pair it entered could only read :unknown, and so could a term_status_predicate member's.
    (let [rd   (instance-reads kb context)
          ts   (let [status (set ((:members rd) 'term_status_predicate))]
                 (into [] (remove #(or (relation? kb % context) (status %)))
