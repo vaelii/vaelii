@@ -16,6 +16,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Fix: inference
 
+- **`orthogonalMetatypes` crosses every pair of distinct classifiers at any arity.**
+  The starter's rule enumerates the argument set and generates the membership-pair
+  rules. An intersection of binary predicates also derives `symmetric` when every
+  predicate in one complete parent list is symmetric, using positive recursion over
+  that list's finite suffixes. Removing a parent mark or the definition withdraws the
+  derived symmetry; definitions sharing a suffix keep their independent support.
+  The intersection membership and `genl` rules cover two and three parents.
+  ([#170](https://github.com/vaelii/vaelii/issues/170))
+  *Migration:* none.
+
 - **A monotonic denial of a separation conflicts with a separation derived through
   `:monotonic` `genl` edges.** `(not (disjoint A B))` beside `(disjoint C B)` and
   `(genl A C)` at `:monotonic` now places a `(contradicts …)` over the denial and the

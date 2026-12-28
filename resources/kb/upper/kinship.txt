@@ -704,3 +704,25 @@
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (symmetric ?predicate)) (symmetric ?version)))
    (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version))))
   "The two copy rules class one reading both binary and unbounded only where a fixed-arity input and an unbounded-arity input share that reading. Both rules stay active so a reading stated for two such inputs is diagnosed rather than excepted.")
+
+(acknowledgedFinding :rule-clash
+  (RulePairFn
+   (Quote (implies (and (geneticVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
+   (Quote (implies (and (intersection ?combined . ?types)
+                        (listOf ?list . ?types)
+                        (predicate ?combined)
+                        (binary ?combined)
+                        (symmetric_intersection_type_suffix ?list))
+                   (symmetric ?combined))))
+  "The intersection rule requires a binary output. When both conclusions hold, the copied unbounded policy conflicts with that output's fixed arity independently of symmetry. Both rules stay active so contradictory metadata is diagnosed, not excepted.")
+
+(acknowledgedFinding :rule-clash
+  (RulePairFn
+   (Quote (implies (and (chosenVersionOf ?predicate ?version) (unbounded_arity ?predicate)) (unbounded_arity_predicate ?version)))
+   (Quote (implies (and (intersection ?combined . ?types)
+                        (listOf ?list . ?types)
+                        (predicate ?combined)
+                        (binary ?combined)
+                        (symmetric_intersection_type_suffix ?list))
+                   (symmetric ?combined))))
+  "The intersection rule requires a binary output. When both conclusions hold, the copied unbounded policy conflicts with that output's fixed arity independently of symmetry. Both rules stay active so contradictory metadata is diagnosed, not excepted.")
