@@ -860,6 +860,81 @@
         (str "one answer, whatever the order — got " (pr-str (distinct answers))))
     (is (= {:a 0 :b 1 :c 2 :d 3} (first answers)))))
 
+(defn- cats-in-room!
+  [kb reading reify?]
+  (tu/with-terms [cat manx inRoom tailOf tailCount TailFn Cat1 Cat2 Cat3 Room Stripe]
+    (let [census (list 'agg/count '?n '?t (list 'and (list inRoom '?c Room) (list tailOf '?c '?t)))
+          check! (fn [n]
+                   ;; The stored-only run never asks a goal that could refresh the census.
+                   (is (= [(list tailCount Room n)]
+                          (mapv :sentence (v/sentexes-matching kb (list tailCount Room '?n) 'CxWell))))
+                   (when (= reading :also-ask)
+                     (is (= n (one kb census '?n)))))]
+      (when reify?
+        (v/assert kb (list 'reifiable_function TailFn) 'CxUniverse))
+      (v/assert kb (tu/except-rule (list manx '?c) [(list cat '?c)]
+                                   (list tailOf '?c (list TailFn '?c))) 'CxWell)
+      (v/assert kb (tu/fwd [census] (list tailCount Room '?n)) 'CxWell)
+      (doseq [c [Cat1 Cat2 Cat3]]
+        (v/assert kb (list cat c) 'CxWell)
+        (v/assert kb (list inRoom c Room) 'CxWell))
+      (check! 3)
+      {:check! check!
+       :exception (list manx Cat2)
+       :exact (list tailOf Cat2 (list TailFn Cat2))
+       :named (list tailOf Cat2 Stripe)
+       :tails #(mapv (comp last :sentence)
+                     (v/sentexes-matching kb (list tailOf Cat2 '?t) 'CxWell))})))
+
+(tu/deftest-kb a-tail-observed-before-the-exception-outlives-the-default
+  (doseq [reading [:stored-only :also-ask]]
+    (testing reading
+      (let [{:keys [check! exception exact]} (cats-in-room! kb reading false)
+            observation (v/assert kb exact 'CxWell)]
+        (check! 3)
+        (v/assert kb exception 'CxWell)
+        (check! 3)
+        (v/retract! kb observation)
+        (check! 2)))))
+
+(tu/deftest-kb a-tail-observed-after-the-exception-counts-until-withdrawn
+  (doseq [reading [:stored-only :also-ask]]
+    (testing reading
+      (let [{:keys [check! exception exact]} (cats-in-room! kb reading false)
+            blocker (v/assert kb exception 'CxWell)]
+        (check! 2)
+        (let [observation (v/assert kb exact 'CxWell)]
+          (check! 3)
+          (v/retract! kb observation)
+          (check! 2))
+        (v/retract! kb blocker)
+        (check! 3)))))
+
+(tu/deftest-kb a-separately-named-tail-counts-apart-from-the-default
+  (doseq [reading [:stored-only :also-ask]]
+    (testing reading
+      (let [{:keys [check! exception named tails]} (cats-in-room! kb reading false)
+            observation (v/assert kb named 'CxWell)]
+        (check! 4)
+        (v/assert kb exception 'CxWell)
+        (check! 3)
+        (is (= [(last named)] (tails)))
+        (v/retract! kb observation)
+        (check! 2)))))
+
+(tu/deftest-kb identifying-the-named-tail-with-the-reified-tail-changes-the-count
+  (doseq [reading [:stored-only :also-ask]]
+    (testing reading
+      (let [{:keys [check! named tails]} (cats-in-room! kb reading true)
+            [tail] (tails)]
+        (is (v/reified-term? tail))
+        (v/assert kb named 'CxWell)
+        (check! 4)
+        (let [link (v/assert kb (list 'sameAs (last named) tail) 'CxWell)]
+          (check! 3)
+          (v/retract! kb link)
+          (check! 4))))))
+
 (defn- counting-rule!
   "`(person ?x) & count > 2 => (large_family ?x)`, in `CxWell`."
   [kb {:keys [person childOf large_family]}]
