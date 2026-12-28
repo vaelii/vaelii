@@ -1321,8 +1321,8 @@ of two or more, read from `(arity P n)` or an exact-arity class, or an `unbounde
 membership. A node with an arity of one or none is a type, and no spelling is read.
 `describe` reads the same fn and describes such a node as a predicate. A member of
 `term_status_predicate` that a facts-only read answers at the vantage context is left out
-too. `core.txt`'s `reify` is one: a `(reify ?term)` fact is about the term, so `reify` is
-a `genl` node and no type. An entry whose `:statuses`
+too. `core.txt`'s `reify` is one: a `(reify ?term)` fact is about the term, so its pairs
+with the types say nothing about which kinds overlap. An entry whose `:statuses`
 holds `:orthogonal` also carries `:witness` — `:declared`, `:shared-instance`,
 `:shared-spec` or `:unwitnessed-spec` — and, for the last three, `:via`, the instance or
 the subtype found. Of several shared subtypes it names a nonempty one ahead of the

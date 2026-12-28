@@ -1479,7 +1479,7 @@
                           "integrity/subsumption-reading — a shared subtype for which a facts-only read answers (empty c) is no overlap witness")]
      ['nonempty (enforced (collection :notes "a unary predicate with at least one instance in the context the claim is stated in.")
                           "integrity/subsumption-reading — a shared subtype for which a facts-only read answers (nonempty c) is the :shared-spec witness; provers/NonemptyProver — answers (nonempty c) for a type c with a believed member")]
-     ['term_status_predicate (enforced (collection :notes "a unary predicate whose fact records a status the KB gives a term, and no type.")
+     ['term_status_predicate (enforced (collection :notes "a unary predicate whose fact records a status the KB gives the term written for its argument, and does not say what kind of thing the term denotes.")
                                        "core/disjointness-audit — a member a facts-only read answers at the vantage context is left out of the swept types")]]
 
     ;; ---- the hierarchy roots and the meta-level targets -------------------

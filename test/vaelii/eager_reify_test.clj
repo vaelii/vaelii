@@ -70,7 +70,7 @@
   (doseq [s sentences] (v/assert kb s U {:strength :monotonic})))
 
 (tu/deftest-kb ^:red reifying-one-of-three-equal-terms-reifies-neither-other
-  ;; Red until the equality closure stops carrying reify to every equal name: vaelii#NNN.
+  ;; Red until the equality closure stops carrying reify to every equal name: vaelii#388.
   ;; (StarFn Evening) keeps both sides of the check applications of StarFn.
   (assert-all! kb '[(unary_function StarFn)
                     (reifiable_function StarFn)
