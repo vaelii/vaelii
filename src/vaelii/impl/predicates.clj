@@ -1437,6 +1437,7 @@
     ;; and `typeGenl` is itself inert.
     (map (fn [[t why]] [t (inert (collection :notes why) why)])
          '[[temporal "ontology, not grammar: something that exists in time. core.txt states it because time.txt and abstract.txt both extend it; no engine check names it."]
+           [orthogonalOnlyAcrossTime "ontology, not grammar: the intersection of diachronicallyDisjoint and orthogonal. The engine enforces the two it intersects, each from its own stored declaration; no engine check names it."]
            [aspatial "ontology, not grammar: not located in any space, the complement of spatial. core.txt states it as the top of the ontology the domain files place kinds under; no engine check names it."]
            [atemporal "ontology, not grammar: not located in time, the complement of temporal. core.txt states it so nowhere_never can sit under it; no engine check names it."]
            [sempiternal "ontology, not grammar: present at every evaluation time, the common genl of atemporal, time and situation. core.txt states it so the eternal_predicate bridge rule can read it; no engine check names it."]

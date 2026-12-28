@@ -1258,6 +1258,7 @@
 (ontology_predicate typeGenl)
 (ontology_predicate typeOrthogonal)
 (ontology_predicate diachronicallyDisjoint)
+(ontology_predicate orthogonalOnlyAcrossTime)
 (ontology_predicate disjoint_metatype)
 (ontology_predicate sibling_disjoint)
 (ontology_predicate siblingDisjointException)

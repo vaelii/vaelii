@@ -34,6 +34,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
   *Migration:* a stored denial of a believed `intersection` now loses to it. Retract the
   `intersection` instead.
 
+### Additive: shipped ontology
+
+- **`orthogonalOnlyAcrossTime`** holds of two types that are both `diachronicallyDisjoint`
+  and `orthogonal`, as `liquid` and `solid` are.
+  *Migration:* none.
+
 ## 0.38.0 — 2026-12-23 — "`agent` and `party` in the upper ontology, hosted objects and media causal, `unbounded_arity` and the retirement of `arityMax`, one rule for asymmetric converses and membership nogoods, a fork following its base and `preview`'s `:read` function"
 
 | Area | Change |

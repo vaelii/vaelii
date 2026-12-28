@@ -349,6 +349,16 @@
     (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
     (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
     (is (not (v/disjoint? kb 'liquid 'stone 'CxUniverse))))
+  (testing "orthogonalOnlyAcrossTime holds of melted ice, is denied of lava and is open for plasma, in either order"
+    ;; The lava denial travels down the genl edge to diachronicallyDisjoint, which the
+    ;; intersection concludes at :monotonic.
+    (doseq [[a b verdict] '[[solid liquid :true] [liquid stone :false] [gas plasma :unknown]]
+            [x y]         [[a b] [b a]]]
+      (is (= verdict (:verdict (v/argue kb (list 'orthogonalOnlyAcrossTime x y) 'CxUniverse)))
+          (str x " " y))))
+  (testing "both genl edges of orthogonalOnlyAcrossTime are concluded"
+    (doseq [p '[diachronicallyDisjoint orthogonal]]
+      (is (true? (v/ask? kb (list 'genl 'orthogonalOnlyAcrossTime p) 'CxUniverse)) (str p))))
   (testing "obsidian, native copper and metallic glass each overlap two of stone, metal and glass, and the KB states each overlap"
     (doseq [[a b] '[[stone glass_stuff] [stone metal_stuff] [glass_stuff metal_stuff]]]
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
