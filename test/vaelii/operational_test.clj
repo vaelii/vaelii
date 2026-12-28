@@ -270,6 +270,17 @@
     (is (true? (v/ask? kb (list 'not (list 'alive Lee)) (day CxStory 9))))
     (is (empty? (clashes-naming kb Lee)))))
 
+(tu/deftest-kb ^:red an-organism-busted-on-one-day-is-not-alive-later
+  ;; vaelii#391: the rule concluding permabusted of a busted organism is inert, so an
+  ;; organism stated busted on one day only is concluded alive again the next day.
+  (tu/with-terms [CxStory Lee]
+    (v/assert kb (list 'genlCx CxStory 'CxWell) U)
+    (v/assert kb (list 'human Lee) CxStory)
+    (v/assert kb (list 'busted Lee) (day CxStory 5))
+    (is (true? (v/ask? kb (list 'alive Lee) (day CxStory 3))) "the positive control")
+    (is (true? (v/ask? kb (list 'permabusted Lee) (day CxStory 6))))
+    (is (not (v/ask? kb (list 'alive Lee) (day CxStory 6))))))
+
 (tu/deftest-kb an-organism-past-its-end-with-no-death-stated-under-the-alive-default
   ;; The default's alive stays visible past endDate (the bound reads time-invariant
   ;; types only); this holds what the bound reaches, and that nothing clashes.

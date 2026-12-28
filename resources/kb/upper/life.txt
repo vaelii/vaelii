@@ -5,7 +5,7 @@
 ;; the rest of kb/upper/.
 
 (comment alive
-         "(alive ?organism) means that ?organism is currently living. In a context that sees CxBiology, alive is true by default of every organism and blocked for one known to be busted, a dead one among them, so such a context takes its organisms to be alive unless told otherwise — which is the common-sense reading, and the one every story assumes without saying.")
+         "(alive ?organism) means that ?organism is currently living. In a context that sees CxBiology, every organism is alive by default. The default is blocked for an organism known to be busted, such as a dead one. Such a context takes its organisms to be alive unless told otherwise. That is the common-sense reading, and the one every story assumes without saying.")
 (unary_predicate alive)
 (set/monotonic (stable_once_false alive))
 ;; An organism able to operate as an organism operates is living, and a living organism
@@ -87,13 +87,15 @@
 (unary_predicate dead)
 (set/monotonic (genl dead organism))
 (set/monotonic (stable_once_true dead))
-;; dead's implementationNote says why the converse is an inert rule.
+;; A permabusted organism is dead, the converse of the genl edge below; dead's
+;; implementationNote says why that converse is an inert rule.
 (set/monotonic (genl dead permabusted))
 (set/inertRule (implies (and (permabusted ?x) (organism ?x)) (dead ?x)))
 ;; An organism busted at a time is permabusted then.  It is not operational, so not alive,
 ;; and alive is stable_once_false, so it never lives, and never operates as an organism,
-;; again.  An organism in cardiac arrest whose heart can still be restarted is still able
-;; to live, so operational and not busted.  The rule is inert for the reason dead's
+;; again.  That step also needs an organism that is not operational to be busted, a
+;; covering of organism by operational and busted that the KB does not state.  busted's
+;; negativeExampleComment gives the case the rule does not reach.  The rule is inert for the reason dead's
 ;; converse is: live, it closes the cycle through CxBiology's busted-excepted alive
 ;; default that vaelii#391 reports.
 (set/inertRule (implies (and (busted ?x) (organism ?x)) (permabusted ?x)))
@@ -106,7 +108,7 @@
 (set/monotonic (orthogonal alive permabusted))
 (comment (orthogonal alive permabusted) "A dog that lives and then dies is alive, then permabusted.")
 (set/monotonic (orthogonal operational dead))
-(comment (orthogonal operational dead) "A dog that lives and then dies is operational, then dead.")
+(comment (orthogonal operational dead) "A dog that lives and then dies is operational, then dead. Losing the ability to operate ends its membership in operational.")
 (implementationNote dead "(intersection dead permabusted organism) would state both halves of the definition, and the stratification check (vaelii#391) refuses CxBiology's alive default beside it. The intersection's live membership rule reads (organism ?x), which a fact of alive answers, and the default is excepted on busted, which dead is below, so the two rules close a cycle through negation. So the genl edge states one half and an inert rule the other, and a permabusted organism is not concluded dead.")
 
 (comment eats
