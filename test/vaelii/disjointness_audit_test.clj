@@ -366,14 +366,14 @@
 ;; measurement, so the 10% ceiling is the bound on the cumulative growth.
 ;;
 ;; The audit sweeps the genl nodes CxWell sees (the context below the seven theories)
-;; less each `relation?` there, so `orthogonal`, `siblingDisjointException` and the three
-;; arity-class predicates are not swept, nor any opt-in theory's type. Before kinship:
+;; less each `relation?` there and each term_status_predicate member a facts-only read answers there.
+;; So `orthogonal`, `siblingDisjointException`, the three arity-class predicates and `reify` are not swept, nor is any opt-in theory's type. Before kinship:
 ;; 282 types, 39,621 pairs, 33,040 disjoint (83.4%) and 2,545 unknown (6.4%). The rigidity
 ;; metatypes and kinship's predicate kinds and chimera type add types and open pairs and
 ;; remove no separation, so the absolute floor rises. Retain that approved baseline and
 ;; unknown band under the policy above. Chimerism overlaps 44 kinds.
 ;; The percentage floors are the values the starter gives; the pair count floor catches a
-;; removal. Agent kinds: 299 types, 44,551 pairs, 36,684 disjoint. Twelve pairs are then given up; glass_stuff × mercury is restated, and the 11 below are not disjoint (36,673). reify, a term_status_predicate, leaves the sweep and term_status_predicate enters it: 299 types, 36,961 disjoint (82.96%) and 3,038 unknown (6.82%).
+;; removal. Agent kinds: 299 types, 44,551 pairs, 36,684 disjoint. Twelve pairs are then given up; glass_stuff × mercury is restated, and the 11 below are not disjoint (36,673). reify, a term_status_predicate, leaves the sweep and term_status_predicate enters it: 299 types, 36,976 disjoint (82.99%) and 3,022 unknown (6.78%).
 
 (def ^:private given-up-since-36684
   "The pairs the phases and the shared materials open, which abstract.txt states orthogonal
@@ -382,7 +382,7 @@
      #{glass_stuff stone} #{metal_stuff stone} #{mercury stone} #{glass_stuff metal_stuff}
      #{liquid stone}})
 
-(def ^:private unknown-committed-% 6.83)
+(def ^:private unknown-committed-% 6.79)
 (def ^:private unknown-slack-pp 0.5)
 (def ^:private unknown-ceiling-% 10.0)
 
@@ -396,12 +396,12 @@
         unknown-%  (* 100.0 (/ unknown pairs))
         verdict    (dr/ratchet-verdict unknown-committed-% unknown-% unknown-slack-pp
                                        unknown-ceiling-%)]
-    (is (>= disjoint 36961)
-        (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 36961 (got %d). "
+    (is (>= disjoint 36976)
+        (format (str "coverage ratchet: disjoint pairs fell below the recorded floor 36976 (got %d). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint))
-    (is (>= disjoint-% 82.96)
-        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.96%% (got %.2f%%). "
+    (is (>= disjoint-% 82.99)
+        (format (str "coverage ratchet: disjoint coverage fell below the recorded floor 82.99%% (got %.2f%%). "
                      "Coverage moved; check whether that was intended, then update the floor.")
                 disjoint-%))
     (is (:pass? verdict)
@@ -431,6 +431,8 @@
 (tu/deftest-kb a-term-status-predicate-is-left-out-of-the-sweep
   (is (true? (v/ask? kb '(term_status_predicate reify) 'CxWell))
       "a (reify ?term) fact is about the term, and reify is a term_status_predicate")
+  (is (true? (v/ask? kb '(variable_order_type reify) 'CxWell))
+      "reify holds members of any order, through term_status_predicate's genl")
   (is (some #{'reify} (v/types kb 'CxWell))
       "reify is a genl node, which disjointness-coverage-ratchet's audit leaves out"))
 
