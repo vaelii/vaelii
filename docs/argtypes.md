@@ -601,6 +601,29 @@ on it; where none does, nothing is drawn. The descended `functional` and `anti_s
 equalities ([equality.md](equality.md)) name their routes the same way and are drawn again
 by the same two arms.
 
+### Argument checking draws no type from a conclusion no forward join reaches
+
+The entailment is drawn from a fact the KB stores and from a conclusion a forward join
+reaches. Checking a sentence's arguments never runs backward inference. A rule's mode
+decides which conclusions the check reads:
+
+| Rule mode | Should the check draw the conclusion's argument types? |
+|---|---|
+| `set/forwardRule` | yes: the conclusion is stored and the entailment drawn from it |
+| `set/lazyForwardRule` | yes, since a forward join proves the conclusion; not drawn yet (vaelii#372) |
+| `set/backwardRule` (a bare `implies` is the same mode, [inference.md](inference.md)) | no |
+| `set/inertRule` | no |
+
+So with `(arg fooPred 1 type_a)` and `(set/backwardRule (implies (srcPred ?x ?y) (fooPred ?x ?y)))`,
+`prove` answers `(fooPred X Y)`, since the entailing reading convicts only a value or a
+function application and X is a symbol, so the backward filter above holds nothing. But
+`(type_a X)` is not derived, and its clash with `(type_b X)` goes unreported. Storing
+`(fooPred X Y)` itself derives `(type_a X)`. The backward row is the KB owner's ruling,
+not a gap: argument checking is not expected to do backward inference, though
+`(type_a X)` holds. Under the inert row nothing follows, since an inert rule claims
+nothing. `backward_answer_arg_test`
+runs the same fixture under each mode.
+
 ## Four directions, or belief depends on arrival order
 
 A declaration has to reach back over content already stored, or belief depends on which
@@ -1050,7 +1073,7 @@ declarations; the target materialized those entailments when it first became bel
 | a genuine negation, or a rule | not argument-checked, so not entailed from either |
 | an **inert** fact (`assert-inert`, or `set/inert` in a text file) | nothing, in every arrival order: the fact, a declaration reaching back over it, a forward chain, and a `genlCx` edge each skip it, since an inert sentex claims nothing (`argtype_entail_test/a-declaration-draws-no-type-from-an-inert-fact`) |
 | a `genlCx` edge the structural producer computed: no premise, every support under the `contextArgSubrelation` informant (`nat-read/computed-genlCx-edge?`) | nothing, in every arrival order: the producer places the edge and draws no entailment, and a `genlCx` declaration's sweep (`entail-existing`), asserted or derived again by a rule, skips it. The orphan sweep reads the same edge as the engine's own wiring ([context-nat.md](context-nat.md#orphan-collection-a-context-is-a-place-as-well-as-a-name)), so a mint over it would be one more sentex the order of arrival decides (`context_nat_test/a-re-derived-declaration-draws-no-membership-over-a-computed-edge`) |
-| a **query** | nothing, ever. The entailment is on the store path alone |
+| a **query** | nothing, ever. The entailment is on the store path alone, so a conclusion only a backward or inert rule reaches draws nothing ([why](#argument-checking-draws-no-type-from-a-conclusion-no-forward-join-reaches)) |
 | a bulk or dump load | skipped: `*bulk-load?*` draws none of the four arrival orders (the fact, the declaration, the `genl` edge, and the `genlCx` edge the settle drains), and a dump import writes records directly. `v/record-arg-types`, run once after the load on the recovered KB, records what the stored facts derive, so the store then holds what a per-fact load holds (`argtype_entail_test/a-bulk-loaded-store-records-its-derivations-once`). The pass holds each mint's admission answer until it writes a mint or brings one IN (`special/*admission-memo*`), so the facts naming one term ask the checks, and their cover arm the provers, once between writes (`argtype_entail_test/a-record-pass-asks-each-terms-admission-once-between-writes`; `argtype_entail_test/a-record-pass-holding-its-checks-stores-and-believes-what-asking-each-afresh-does`). A mint written by every fact asks afresh, and the checks keep that ask cheap: the cover arm proves a part only of a cover that could refuse the mint ([taxonomy.md](taxonomy.md)), and the inheritance prover answers a denial of a part with no stated denial in range without reading the part's extent ([inherit.md](inherit.md#reading-it-back), `lein perf`'s `record-pass-mints-beside-an-inherited-extent`) |
 
 ## The pass over a stored KB
