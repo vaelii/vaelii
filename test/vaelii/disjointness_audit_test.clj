@@ -384,7 +384,7 @@
 
 (def ^:private open-since-36684
   "The given-up pairs with plasma, which abstract.txt states neither disjoint nor orthogonal,
-  because whether ionisation ends a portion of stuff is open."
+  because whether ionisation or recombination ends a portion of stuff is open."
   '#{#{gas plasma} #{liquid plasma} #{plasma solid}})
 
 (def ^:private unknown-committed-% 7.47)
