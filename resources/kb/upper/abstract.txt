@@ -780,8 +780,10 @@
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
-;; time-varying.  For plasma, being time-varying rests on a portion of stuff staying the
-;; same portion through recombination or ionisation, which the KB otherwise leaves open.
+;; time-varying.  For plasma, the edge assumes that a portion of stuff stays the same
+;; portion through ionisation or recombination, the question the orthogonal pairs with
+;; plasma below leave open.  The edge is kept for plasma because narrowing it to the other
+;; three phases would split the metatype.
 (set/monotonic (genl stuff_type_by_state_of_matter time_varying_relation))
 ;; Every member is a type of substance, and a type is a unary predicate.
 (set/monotonic (genl stuff_type_by_state_of_matter unary_predicate))
@@ -835,8 +837,9 @@
 (set/monotonic (diachronicallyDisjoint plasma solid))
 ;; Kept listed, as the diachronic pairs above are.  A portion of metal melted and boiled
 ;; is solid, liquid and gas in turn, so the portion is an instance of each of those three
-;; pairs of phases at different times.  Melting and boiling keep the same particles.
-;; Ionisation splits atoms into ions and electrons, and recombination joins them back.
+;; pairs of phases at different times.  Melting, freezing, boiling and condensing keep the
+;; same particles.  Ionisation splits atoms or molecules into ions and electrons, and
+;; recombination joins them back.
 ;; Whether ionisation or recombination ends a portion of stuff is open, so each pair with
 ;; plasma is stated neither disjoint nor orthogonal.
 (set/monotonic (orthogonal gas liquid))

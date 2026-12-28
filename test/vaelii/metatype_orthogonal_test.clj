@@ -374,8 +374,10 @@
           (pr-str c)))))
 
 ;; A portion of gas in a discharge tube is ionised at (InstantFn 2001 1 1 0 0 0), where the
-;; 2000 slice ends and the 2001 slice begins.  CxTubeHistory sees both slices, so a
-;; separation of gas from plasma at any time would clash there.  One portion stated gas
+;; 2000 slice ends and the 2001 slice begins.  CxTubeHistory sees both slices, so a stated
+;; (disjoint gas plasma), which keeps the two phases apart across times, would clash there.
+;; The stated (diachronicallyDisjoint gas plasma) keeps them apart only at one time, and the
+;; two slices do not overlap.  One portion stated gas
 ;; before the change and plasma after it clashes with nothing, so the KB does not rule one
 ;; portion across ionisation out.
 (tu/deftest-kb one-portion-stated-gas-before-and-plasma-after-clashes-with-nothing
