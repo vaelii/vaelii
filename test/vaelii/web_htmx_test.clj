@@ -195,6 +195,13 @@
   (let [found (mapcat (fn [[uri qs]] (id-problems uri (:body (GET uri qs)))) pages)]
     (is (empty? found) (str/join "\n" found))))
 
+(deftest a-context-under-two-roots-opens-under-each-with-its-own-id
+  (tu/with-terms [CxRootA CxRootB CxShared CxSharedKid]
+    (doseq [[sub sup] [[CxShared CxRootA] [CxShared CxRootB] [CxSharedKid CxShared]]]
+      (v/assert tu/*kb* (list 'genlCx sub sup) 'CxUniverse))
+    (let [found (id-problems "/" (:body (GET "/")))]
+      (is (empty? found) (str/join "\n" found)))))
+
 (deftest the-out-of-band-header-label-rides-answers-and-not-documents
   ;; the entries panel refreshes the header's KB name out of band, because the header is
   ;; outside every region a swap replaces — but a document ships its own header

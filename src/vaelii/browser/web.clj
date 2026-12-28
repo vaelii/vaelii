@@ -2348,10 +2348,10 @@
   and its label, not a `<details>`/`<summary>`, which would swallow the click on a term
   inside it.  `attrs` is what the caret fetches, empty for a node whose children are
   already on the page.  CSS hides `ul.tree-kids` until the box is checked, so a page with
-  no script still opens a level.  The id keys on the edge (`pred`, `node`): a type with two
-  parents is a different disclosure under each."
-  [pred node attrs]
-  (let [id (str "tg" (Math/abs ^int (hash [pred node])))]
+  no script still opens a level.  The id keys on the edge (`pred`, `parent`, `node`): a
+  type with two parents is a different disclosure under each.  `parent` is nil for a root."
+  [pred parent node attrs]
+  (let [id (str "tg" (Math/abs ^int (hash [pred parent node])))]
     (list
      [:input.tree-tog (merge {:type "checkbox" :id id} attrs)]
      [:label.tree-tog-l {:for id :title (str "subterms of " (pr-str node))}])))
@@ -2380,9 +2380,9 @@
          ;; column, and it is **inherited** — against a fragment of bare rows it selects
          ;; nothing and the open would swap in nothing.  So a caret says explicitly that
          ;; it selects nothing out of what it fetched, exactly as a sentinel does.
-         [:li (tree-caret pred t {:hx-get (href t 0) :hx-trigger "change once"
-                                  :hx-target "next ul.tree-kids" :hx-select "unset"
-                                  :hx-swap "innerHTML" :hx-indicator "#page-indicator"})
+         [:li (tree-caret pred node t {:hx-get (href t 0) :hx-trigger "change once"
+                                       :hx-target "next ul.tree-kids" :hx-select "unset"
+                                       :hx-swap "innerHTML" :hx-indicator "#page-indicator"})
           (term-link env t)
           [:ul.tree-kids [:li.muted "…"]]]
          [:li (term-link env t)]))
@@ -2554,7 +2554,7 @@
                                  (if (expandable? kb 'genlCx r)
                                    ;; the root's children are already on the page, so its
                                    ;; caret opens the level rather than fetching it
-                                   [:li (tree-caret 'genlCx r {:checked "checked"})
+                                   [:li (tree-caret 'genlCx nil r {:checked "checked"})
                                     (term-link env r)
                                     [:ul.tree-kids (tree-rows env 'genlCx r 0)]]
                                    [:li (term-link env r)]))]
@@ -2578,7 +2578,7 @@
             (panel 3 (list "Types " [:span.muted "(genl, rooted at thing)"])
                    ;; the root is drawn open, as the context roots are: the heading names it, and
                    ;; a tree whose stated root is not on the page is indistinguishable from a list of orphans
-                   [:ul.tree [:li (tree-caret 'genl 'thing {:checked "checked"})
+                   [:ul.tree [:li (tree-caret 'genl nil 'thing {:checked "checked"})
                               (term-link env 'thing)
                               [:ul.tree-kids (tree-rows env 'genl 'thing 0)]]]
                    [:p.muted (commas genls) " genl edges — a subtype list opens when you open its node."])
