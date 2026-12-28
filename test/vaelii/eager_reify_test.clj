@@ -6,7 +6,7 @@
   core.txt's unary meetsArgConstraints rule (see its implementationNote) concludes that
   literal only for a unary function's one position, read one arg declaration at a time
   and without argGenl. The `^:red` tests state the general reading."
-  (:require [clojure.test :refer [is use-fixtures]]
+  (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
 
@@ -65,3 +65,29 @@
 (tu/deftest-kb ^:red an-argument-meeting-an-arg-genl-constraint-is-reified
   ;; core.txt's unary meetsArgConstraints rule ignores argGenl.
   (is (true? (v/ask? kb '(reify (TestKindReadingFn test_small_gadget)) U))))
+
+(defn- assert-all! [kb sentences]
+  (doseq [s sentences] (v/assert kb s U {:strength :monotonic})))
+
+(tu/deftest-kb ^:red reifying-one-of-three-equal-terms-reifies-neither-other
+  ;; Red: the equality closure carries a stated membership, reify's included, to every
+  ;; equal name.  (StarFn Evening) keeps both sides of the check applications of StarFn.
+  (assert-all! kb '[(unary_function StarFn)
+                    (reifiable_function StarFn)
+                    (unary_predicate test_bright)
+                    (genl test_bright thing)
+                    (equals (StarFn Morning) Venus)
+                    (equals (StarFn Evening) Venus)
+                    (test_bright (StarFn Morning))])
+  (testing "the control: an ordinary property of (StarFn Morning) holds of each term equal to it"
+    (is (true? (v/ask? kb '(test_bright (StarFn Evening)) U)))
+    (is (true? (v/ask? kb '(test_bright Venus) U))))
+  (testing "naming the three terms in the equalities reifies none of them"
+    (doseq [t '[(StarFn Morning) (StarFn Evening) Venus]]
+      (is (not (v/ask? kb (list 'reify t) U)) (str "(reify " (pr-str t) ") before the request"))))
+  (assert-all! kb '[(reify (StarFn Morning))])
+  (testing "a request to reify one term is about that term, and reifies neither term equal to it"
+    (is (true? (v/ask? kb '(reify (StarFn Morning)) U)))
+    (is (not (v/ask? kb '(reify (StarFn Evening)) U)))
+    (is (not (v/ask? kb '(reify Venus) U))))
+  (is (empty? (v/contradictions kb))))

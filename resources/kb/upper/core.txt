@@ -2790,6 +2790,29 @@
 ;; so reify and not_assertible are not disjoint, and neither is a genl of the other.
 (orthogonal reify not_assertible)
 
+(comment term_status_predicate
+         "(term_status_predicate ?predicate) means that a (?predicate ?x) fact records a status the KB gives the term written for ?x, and does not say what kind of thing ?x is. A member is no type: the disjointness audit leaves it out of the types it sweeps, since its pairs with the types would say nothing about which kinds overlap.")
+(positiveExample term_status_predicate (Quote (term_status_predicate reify)))
+(unary_predicate term_status_predicate)
+;; term_status_predicate's members are predicates, individuals of the first order, as
+;; ternary_predicate's are.
+(set/monotonic (type term_status_predicate))
+(set/monotonic (genl term_status_predicate unary_predicate))
+(set/monotonic (time_invariant_relation term_status_predicate))
+;; term_status_predicate is not stated disjoint from fixed_order_type or from
+;; variable_order_type.  (partition unary_predicate fixed_order_type variable_order_type)
+;; would then leave term_status_predicate no member.
+;; Whether a predicate records a term's status does not decide whether the KB stores the
+;; predicate's sentences, as with the kinds of relation orthogonal to not_assertible above.
+;; A reify fact is stored, and different is not_assertible and records no term's status.  A
+;; status a prover computes from the term would be answered and never stored.
+(orthogonal not_assertible term_status_predicate)
+
+;; A (reify ?term) fact asks the KB to reify the term ?term.  The fact is about the term,
+;; and says nothing about what kind of thing ?term denotes.  So reify is a
+;; term_status_predicate, which the disjointness audit leaves out of the types it sweeps.
+(set/monotonic (term_status_predicate reify))
+
 (set/forwardRule
  (implies
   (and

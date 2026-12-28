@@ -1472,13 +1472,15 @@
            [stable_once_true "ontology, not grammar: a time-varying relation that, once it holds at a time, holds at every later time. No engine check names it."]
            [stable_once_false "ontology, not grammar: a time-varying relation that, once it fails at a time, fails at every later time. No engine check names it."]])
 
-    ;; ---- the two halves of unary_predicate ---------------------------------
-    ;; `empty` and `nonempty` partition `unary_predicate`.  The disjointness audit reads
-    ;; both by name to decide whether a shared subtype witnesses an overlap.
+    ;; ---- the unary predicates the disjointness audit reads by name ----------
+    ;; `empty` and `nonempty` partition `unary_predicate` and decide a shared subtype's
+    ;; witness.  A `term_status_predicate` member is left out of the swept types.
     [['empty    (enforced (collection :notes "a unary predicate with no instance in the context the claim is stated in.")
                           "integrity/subsumption-reading — a shared subtype for which a facts-only read answers (empty c) is no overlap witness")]
      ['nonempty (enforced (collection :notes "a unary predicate with at least one instance in the context the claim is stated in.")
-                          "integrity/subsumption-reading — a shared subtype for which a facts-only read answers (nonempty c) is the :shared-spec witness; provers/NonemptyProver — answers (nonempty c) for a type c with a believed member")]]
+                          "integrity/subsumption-reading — a shared subtype for which a facts-only read answers (nonempty c) is the :shared-spec witness; provers/NonemptyProver — answers (nonempty c) for a type c with a believed member")]
+     ['term_status_predicate (enforced (collection :notes "a unary predicate whose fact records a status the KB gives a term, and no type.")
+                                       "core/disjointness-audit — a member a facts-only read answers at the vantage context is left out of the swept types")]]
 
     ;; ---- the hierarchy roots and the meta-level targets -------------------
     [['thing     (enforced (collection :notes "the hierarchy root the open-world floors test against by name.")
