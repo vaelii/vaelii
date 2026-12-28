@@ -255,8 +255,11 @@
         root-denial '(implies (properPartOf ?part ?whole) (not (partOf ?whole ?part)))
         no-flight   '(implies (penguin ?x) (not (able ?x flying)))
         can-rule?   #(and (seq? %) (= 'implies (first %)) (= 'can (first (nth % 2))))
+        no-life     '(implies (dead ?x) (not (alive ?x)))
+        alive-rule? #(and (seq? %) (= 'implies (first %)) (= 'alive (first (nth % 2))))
         definition? #(or (some #{root-denial} (:sentences %))
-                         (and (some #{no-flight} (:sentences %)) (some can-rule? (:sentences %))))
+                         (and (some #{no-flight} (:sentences %)) (some can-rule? (:sentences %)))
+                         (and (some #{no-life} (:sentences %)) (some alive-rule? (:sentences %))))
         rigidity    '#{time_invariant_relation time_agnostic_relation time_varying_relation
                        eternal_predicate situation_predicate genetic_kinship_predicate chosen_kinship_predicate}
         rigidity?   (fn [pair] (every? #(contains? rigidity (first (nth % 2))) (:sentences pair)))
@@ -287,7 +290,7 @@
         definitions (remove #(or (rigidity? %) (arity-copy? %) (policy-copy? %) (class-copy? %)) acked)]
     (is (empty? live)
         (str "live clashes: " (pr-str (mapv (juxt :kind :sentences) live))))
-    (is (= {:negation 13 :disjoint 98 :functional 10} kinds)
+    (is (= {:negation 14 :disjoint 98 :functional 10} kinds)
         (str "clashes: " (pr-str (mapv (juxt :kind :sentences) (concat live pairs)))))
     (is (every? #(or (:excepted %) (:acknowledged %)) (filter #(= :negation (:kind %)) pairs))
         "negation clashes are excepted or acknowledged")
@@ -300,9 +303,9 @@
         "the four inert arity-policy intersections pair, review-only, with the unbounded-policy copies, the exact-class and symmetry copies and the associative meet rule, and the two unbounded-policy copies conclude of an unbounded reading")
     (is (= 14 (count (filter rigidity? acked)))
         "the seven existing transfers and seven kinship branch contracts are acknowledged")
-    (is (= 9 (count definitions))
-        "the root denial meets the two proper readings', TimeIntersectionFn's four and subtimeOf's two definitions, unexcepted, and CxBiology's penguin flight denial meets the strict membership rule (intersection can able may) generates, since can is a spec of able; it fires only for a penguin stated able to fly, so CxBiology acknowledges it as the other eight are")
-    (is (every? definition? definitions) "and those are the nine other acknowledged pairs")
+    (is (= 10 (count definitions))
+        "the root denial meets the two proper readings', TimeIntersectionFn's four and subtimeOf's two definitions, unexcepted, and CxBiology's penguin flight denial meets the strict membership rule (intersection can able may) generates, since can is a spec of able; it fires only for a penguin stated able to fly, so CxBiology acknowledges it as the other eight are. CxBiology's denial of alive to a dead organism meets the membership rule (intersection alive operational organism) generates; it fires only for an organism operational and dead at one time, which the facts already clash on, so CxBiology acknowledges it too")
+    (is (every? definition? definitions) "and those are the ten other acknowledged pairs")
     (is (= (set (for [constructor '[GeneticKinFn ChosenKinFn]
                       [kind n] '[[unary 1] [binary 2] [ternary 3] [quaternary 4] [quinary 5]]]
                   [constructor kind n]))

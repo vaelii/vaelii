@@ -21,6 +21,14 @@
 (set/forwardRule (implies (and (dead ?x)) (not (alive ?x))))
 (exceptWhen (dead ?x)
   (set/defaultRule (set/forwardRule (implies (and (organism ?x)) (alive ?x)))))
+;; kb-integrity pairs the denial above with the rule life.txt's (intersection alive
+;; operational organism) generates, concluding alive of an operational organism.  The pair
+;; is acknowledged rather than excepted, for the reason the record gives.
+(acknowledgedFinding :rule-clash
+  (RulePairFn
+   (Quote (implies (dead ?x) (not (alive ?x))))
+   (Quote (implies (and (operational ?x) (organism ?x)) (alive ?x))))
+  "Left unexcepted on purpose. The membership rule (intersection alive operational organism) generates concludes alive of an operational organism, and this rule denies alive of a dead one. Both fire for one organism only where the facts already clash: an organism operational and dead at one time, which (diachronicallyDisjoint operational busted) refuses, since dead is below busted. The clash is the one the facts owe, and an exception would hide it.")
 
 ;; ---- awake until told otherwise ------------------------------------------
 ;; Sleep is what this theory is willing to assume. A proof that dead-ends on an animal

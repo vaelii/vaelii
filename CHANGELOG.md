@@ -14,6 +14,26 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Additive: shipped ontology
+
+- **`operational`, `busted` and `permabusted` state whether a thing can do what its kind
+  does, at a time.** `abstract.txt` declares all three below `causal`. `operational` and
+  `busted` are time-varying, and `permabusted` is a `busted` that is `stable_once_true`.
+  `operational` means able to operate, not operating at that moment: a seaworthy ship at
+  a dock is operational, and so is an animal asleep. `(diachronicallyDisjoint
+  operational busted)` refuses the two of one thing at one time, and `orthogonal` records
+  that a car broken down and repaired is each in turn. A thing that does not exist at a
+  time is in none of the three states; `startDate` and `endDate` state its existence.
+  `life.txt` declares `(intersection alive operational organism)`, so an operational
+  organism is alive, and `(genl dead permabusted)`, so a dead organism is busted for
+  good. An argument constraint naming `operational` on a time-varying relation concludes
+  it only in the slice the tuple holds in: a drive entered after the driver's death
+  concludes the driver alive on the day of the drive and on no later day. CxBiology
+  acknowledges the rule pair the intersection forms with its denial of `alive` to a dead
+  organism. The disjointness audit over the starter reads 45,451 pairs, 37,282 disjoint
+  (82.03%) and 3,582 unknown (7.88%).
+  *Migration:* none.
+
 ### Fix: inference
 
 - **A monotonic denial of a separation conflicts with a separation derived through

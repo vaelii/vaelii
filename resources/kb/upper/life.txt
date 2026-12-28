@@ -7,8 +7,12 @@
 (comment alive
          "(alive ?organism) means that ?organism is currently living. True by default of every organism and blocked for one known to be dead, so a KB never told otherwise takes its organisms to be alive — which is the common-sense reading, and the one every story assumes without saying.")
 (unary_predicate alive)
+;; Documentation: the intersection below implies this edge.
 (set/monotonic (genl alive organism))
 (set/monotonic (stable_once_false alive))
+;; An organism able to operate as an organism operates is living, and a living organism
+;; is one able to operate so.
+(set/monotonic (intersection alive operational organism))
 
 (comment ancestorOf
          "(ancestorOf ?ancestor ?descendant) means ?ancestor is a parent of ?descendant, or a parent of an ancestor of ?descendant. Parenthood may be genetic or by choice.")
@@ -85,6 +89,13 @@
 (unary_predicate dead)
 (set/monotonic (genl dead organism))
 (set/monotonic (stable_once_true dead))
+;; A dead organism is busted beyond recovery.  The converse holds too: an organism busted
+;; beyond recovery is dead.  (intersection dead permabusted organism) would state both
+;; halves, and the stratification check refuses CxBiology's alive default beside it.  The
+;; intersection's membership rule reads (organism ?x), which a fact of alive answers, and
+;; the default is excepted on dead, so the two close a cycle through negation.  The genl
+;; edge states the one half, and the converse is not concluded.
+(set/monotonic (genl dead permabusted))
 
 (comment eats
          "(eats ?animal ?food) means that ?animal takes ?food as nourishment. Both arguments are individuals — a particular animal and a particular food — and the fact says nothing about when or how often, there being no time argument to say it with. A whole kind's diet is a different sentence: state it of the kind, and declare (transitiveInArgInverse eats 1 genl) if it should reach that kind's members.")
