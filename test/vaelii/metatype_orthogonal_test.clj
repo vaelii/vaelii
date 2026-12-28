@@ -332,12 +332,19 @@
           (str m ", a member of " c)))))
 
 (tu/deftest-kb the-substance-classes-separate-only-the-pairs-that-hold
-  (testing "a phase is kept apart from another at one time, not at any time, and the KB states the overlap"
+  (testing "a phase is kept apart from another at one time, not at any time"
     (doseq [[a b] '[[gas liquid] [gas plasma] [gas solid] [liquid plasma] [liquid solid]
                     [plasma solid]]]
       (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
-      (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
+  (testing "a portion melted and boiled is solid, liquid and gas in turn, and the KB states each overlap"
+    (doseq [[a b] '[[gas liquid] [gas solid] [liquid solid]]]
+      (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
+      (is (= :orthogonal (v/subsumption-status kb a b)) (str a " and " b " read orthogonal"))))
+  (testing "whether ionisation ends a portion is open, so each pair with plasma is neither orthogonal nor disjoint"
+    (doseq [[a b] '[[gas plasma] [liquid plasma] [plasma solid]]]
+      (is (not (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " not orthogonal"))
+      (is (= :unknown (v/subsumption-status kb a b)) (str a " and " b " read unknown"))))
   (testing "lava is liquid stone, so liquid and stone overlap and the KB states the decline"
     (is (true? (v/ask? kb '(orthogonal liquid stone) 'CxUniverse)))
     (is (true? (v/ask? kb '(not (diachronicallyDisjoint liquid stone)) 'CxUniverse)))
@@ -365,6 +372,28 @@
       (is (not (v/ask? kb (list 'disjoint_metatype c) 'CxUniverse)) (pr-str c))
       (is (true? (v/ask? kb (list 'not (list 'separatedByType 'substance c)) 'CxUniverse))
           (pr-str c)))))
+
+;; A portion of gas is ionised in a discharge tube in 2000.  Whether the ionisation ends
+;; the portion of stuff is open, so the KB neither concludes that the portion goes on
+;; existing as plasma in 2001 nor rules one portion across the change out.
+(tu/deftest-kb a-portion-across-ionisation-is-left-open
+  (tu/with-terms [CxDischargeTube Puff]
+    (let [before (list 'CxTimeFn CxDischargeTube '(DatetimeFn "2000"))
+          after  (list 'CxTimeFn CxDischargeTube '(DatetimeFn "2001"))]
+      (v/assert kb (list 'genlCx CxDischargeTube 'CxUniverse) 'CxUniverse)
+      (testing "no stated overlap claims that some portion is gas at one time and plasma at another"
+        (is (not (v/ask? kb '(orthogonal gas plasma) 'CxUniverse)))
+        (is (= :unknown (v/subsumption-status kb 'gas 'plasma))))
+      (testing "the gas is not concluded a portion of stuff, or plasma, after the ionisation"
+        (v/assert kb (list 'gas Puff) before)
+        (is (true? (v/ask? kb (list 'substance Puff) before)))
+        (doseq [s [(list 'substance Puff) (list 'plasma Puff)]]
+          (is (not (v/ask? kb s after)) (pr-str s))))
+      (testing "one portion stated gas before and plasma after clashes with nothing"
+        (v/assert kb (list 'plasma Puff) after)
+        (is (true? (v/ask? kb (list 'gas Puff) before)))
+        (is (true? (v/ask? kb (list 'plasma Puff) after)))
+        (is (empty? (clashes-naming kb #{Puff})))))))
 
 (tu/deftest-kb the-narrower-material-rule-concludes-mercurys-negation
   ;; A narrower material below a member of stuff_type_by_substance is no member.  The rule
