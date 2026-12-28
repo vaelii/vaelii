@@ -256,18 +256,19 @@
     (testing "busted for good, it is not alive, and nothing clashes"
       (is (not (v/ask? kb (list 'alive Mo) (day CxStory 5))))
       (is (true? (v/ask? kb (list 'not (list 'alive Mo)) (day CxStory 5))))
-      (is (not (v/ask? kb (list 'dead Mo) (day CxStory 5))))
       (is (empty? (clashes-naming kb Mo))))))
 
-(tu/deftest-kb a-busted-organism-is-not-alive-while-it-is-busted
+(tu/deftest-kb a-busted-organism-is-not-alive
+  ;; An organism busted at a time is permabusted then (life.txt), so the fixture states
+  ;; it busted from day 5 with no end.
   (tu/with-terms [CxStory Lee]
     (v/assert kb (list 'genlCx CxStory 'CxWell) U)
     (v/assert kb (list 'human Lee) CxStory)
-    (v/assert kb (list 'busted Lee) (day CxStory 5))
+    (v/assert kb (list 'busted Lee) (from CxStory 5))
     (is (true? (v/ask? kb (list 'alive Lee) (day CxStory 3))) "the positive control")
-    (is (true? (v/ask? kb (list 'not (list 'alive Lee)) (day CxStory 5))))
+    (is (true? (v/ask? kb (list 'not (list 'alive Lee)) (day CxStory 6))))
+    (is (true? (v/ask? kb (list 'not (list 'alive Lee)) (day CxStory 9))))
     (is (empty? (clashes-naming kb Lee)))))
-
 
 (tu/deftest-kb an-organism-past-its-end-with-no-death-stated-under-the-alive-default
   ;; The default's alive stays visible past endDate (the bound reads time-invariant
@@ -286,3 +287,14 @@
     (is (not (v/ask? kb (list pats Ash Kit) (day CxStory 12))) "a tuple past Kit's end is defeated")
     (is (not (v/ask? kb (list 'human Kit) (day CxStory 12))) "and so is the bounded kind")
     (is (empty? (clashes-naming kb Kit)))))
+
+(tu/deftest-kb ^:red an-organism-past-its-end-is-not-alive
+  ;; vaelii#390: no existence bound reads a time-varying unary type, so the default's
+  ;; alive, and operational through the intersection, are still concluded past endDate.
+  (tu/with-terms [CxStory Kit]
+    (v/assert kb (list 'genlCx CxStory 'CxWell) U)
+    (v/assert kb (list 'human Kit) CxStory)
+    (exists-until! kb Kit 10 CxStory)
+    (is (true? (v/ask? kb (list 'alive Kit) (day CxStory 5))) "the positive control")
+    (is (not (v/ask? kb (list 'alive Kit) (day CxStory 12))))
+    (is (not (v/ask? kb (list 'operational Kit) (day CxStory 12))))))

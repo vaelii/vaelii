@@ -549,16 +549,21 @@
 ;; --- operational, busted, permabusted: whether a thing can do what its kind does ----
 ;; A thing of a kind that operates is, at a time, able to operate or busted.  An organism
 ;; lives, a ship sails and a process runs.  Each of the three types is a state the thing
-;; passes through, and the thing goes on existing through each change of state.  A thing
-;; is in none of the three states before it begins to exist.  A permabusted thing stays
-;; permabusted after it ceases to exist, as a dead organism stays dead.  startDate and
-;; endDate (time.txt) state when a thing exists, so the three types say nothing of
-;; existence.
+;; passes through, and the thing goes on existing through each change of state.  A
+;; permabusted thing stays permabusted after it ceases to exist, as a dead organism stays
+;; dead.  startDate and endDate (time.txt) state when a thing exists.  The three types are
+;; time-varying and no existence bound reads them (vaelii#390), so the KB does not refuse
+;; operational or busted stated of a thing before it begins or after it ends.
 ;;
 ;; Each of the three is below causal: whatever can operate can be a cause, and a busted
 ;; thing still can, as a wreck holes a hull.  No spec of causal covers organisms, ships and
 ;; processes.  spatiotemporal covers those three and is false as a parent: an organization
-;; is aspatial, and a company that has ceased trading is busted.
+;; is aspatial, and a company in insolvent liquidation, which can no longer trade, is
+;; busted.
+(set/monotonic (not (genl operational spatiotemporal)))
+(comment (not (genl operational spatiotemporal)) "An organization is aspatial, and a trading company is operational.")
+(set/monotonic (not (genl busted spatiotemporal)))
+(comment (not (genl busted spatiotemporal)) "An organization is aspatial, and a company in insolvent liquidation, which can no longer trade, is busted.")
 ;;
 ;; operational is not (able ?x K) for one happening kind K.  The operation is the kind's
 ;; own: living for an organism, sailing for a ship, running for a process.  So no single
@@ -586,10 +591,10 @@
 (positiveExampleComment busted "a car with a flat battery")
 (positiveExampleComment busted "a zombie process")
 (positiveExampleComment busted "a dead organism")
-(positiveExampleComment busted "a company that has ceased trading")
+(positiveExampleComment busted "a company in insolvent liquidation, which can no longer trade")
 (negativeExampleComment busted "a seaworthy ship tied up at a dock")
 (negativeExampleComment busted "a rock, which is of no kind that operates")
-(borderlineExampleComment busted "an organism in cardiac arrest before its heart is restarted: unable to live then, and able again after")
+(negativeExampleComment busted "an organism in cardiac arrest whose heart can still be restarted: still able to live, so operational")
 (set/monotonic (genl busted causal))
 ;; Weighed and declined: a car with a flat battery is busted until the battery is charged.
 (set/monotonic (not (stable_once_true busted)))
@@ -600,7 +605,7 @@
 (set/monotonic (orthogonal operational busted))
 (set/monotonic (diachronicallyDisjoint operational busted))
 
-(comment permabusted "Busted at that time and at every later time: it never operates again.")
+(comment permabusted "Unable to operate as a thing of its kind operates, with no repair, recovery or restart that brings it back.")
 (unary_predicate permabusted)
 (positiveExampleComment permabusted "a ship wrecked beyond salvage, or broken up for scrap")
 (positiveExampleComment permabusted "a zombie process: it has exited, and only its exit status remains to be collected")
@@ -612,7 +617,7 @@
 (set/monotonic (stable_once_true permabusted))
 ;; orthogonal is not inherited, so the pair below the diachronic pair is stated.
 (set/monotonic (orthogonal operational permabusted))
-(comment (orthogonal operational permabusted) "A ship that sails and is then sunk beyond salvage is operational, then permabusted. Losing the ability to sail ends its membership in operational, and nothing it undergoes after the sinking ends its membership in permabusted.")
+(comment (orthogonal operational permabusted) "A ship that sails and is then sunk beyond salvage is operational, then permabusted.")
 (termsRelated operational busted permabusted)
 (termsRelated operational able)
 

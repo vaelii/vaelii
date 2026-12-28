@@ -126,7 +126,7 @@
             organism, and nothing about being a dog mentions organisms — the rule's
             antecedent is matched by fanning it out over the subtype closure. The
             conclusion is defeasible, which the next card is about."
-    :rests-on [['(exceptWhen (dead ?x)
+    :rests-on [['(exceptWhen (busted ?x)
                              (set/defaultRule (implies (and (organism ?x)) (alive ?x))))
                 'CxBiology]]
     :premises '[(dog RexEx)]
@@ -139,7 +139,7 @@
             separate rule concludes the negation, so the KB ends up holding that Max is
             not alive rather than merely failing to conclude that he is. Those are
             different claims, and only the first supports an argument."
-    :rests-on [['(implies (and (dead ?x)) (not (alive ?x))) 'CxBiology]]
+    :rests-on [['(implies (and (busted ?x)) (not (alive ?x))) 'CxBiology]]
     ;; a different dog from the card above, deliberately: the reader's sandbox holds
     ;; every example at once, so killing that one would turn the card above into a
     ;; verdict the example above does not expect

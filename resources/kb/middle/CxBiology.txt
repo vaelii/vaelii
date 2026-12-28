@@ -15,12 +15,15 @@
 (genlCx CxWell CxBiology)
 
 ;; ---- alive until told otherwise -----------------------------------------
-;; The negation is derived separately, so death is a positive claim and not merely
+;; The negation is derived separately, so busted is a positive claim and not merely
 ;; the failure of a default: an application can query (not (alive X)) and argue from
 ;; it, where "we never concluded it was alive" supports nothing at all.  The guard is
 ;; busted rather than dead: a living organism is operational, nothing busted is
 ;; operational at the same time, and a dead organism is busted, so the one guard covers a
-;; dead organism and a permabusted one no fact states dead.
+;; dead organism and a permabusted one no fact states dead.  The intersection and
+;; (diachronicallyDisjoint operational busted) already entail this denial, and the engine
+;; places a clash for that pair without concluding the negation (vaelii#377), so the
+;; denial is stated as a rule.
 (set/forwardRule (implies (and (busted ?x)) (not (alive ?x))))
 (exceptWhen (busted ?x)
   (set/defaultRule (set/forwardRule (implies (and (organism ?x)) (alive ?x)))))

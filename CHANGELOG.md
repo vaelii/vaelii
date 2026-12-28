@@ -23,13 +23,16 @@ it — `git show v0.16.0:CHANGELOG.md`.
   seaworthy ship at a dock is operational, and so is an animal asleep.
   `(diachronicallyDisjoint operational busted)` refuses the two of one thing at one time.
   `orthogonal` records that neither type is disjoint from or a genl of the other; a car
-  broken down and repaired is each in turn. A thing is in none of the three states before
-  it begins to exist, and a permabusted thing stays permabusted after it ceases to exist,
-  as a dead organism stays dead; `startDate` and `endDate` state its existence.
+  broken down and repaired is each in turn. A permabusted thing stays permabusted after it
+  ceases to exist, as a dead organism stays dead; `startDate` and `endDate` state its
+  existence.
   `life.txt` declares `(intersection alive operational organism)`, so an operational
   organism is alive, and `(genl dead permabusted)`, so a dead organism is busted for good.
   The converse, that a permabusted organism is dead, is an inert rule, and `dead`'s
-  `implementationNote` says why. CxBiology's `alive` default and its denial of `alive`
+  `implementationNote` says why ([#391](https://github.com/vaelii/vaelii/issues/391)). An
+  organism busted at a time is permabusted then, an inert rule for the same reason: an
+  organism in cardiac arrest whose heart can still be restarted is still operational.
+  CxBiology's `alive` default and its denial of `alive`
   now read `busted` rather than `dead`, so a busted organism, dead or not, is not
   concluded alive. CxBiology acknowledges the rule pair the intersection forms with that
   denial. An argument constraint naming `operational` on a time-varying relation concludes
@@ -37,7 +40,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
   concludes the driver alive on the day of the drive. A drive on a later day is
   refused. The default still concludes an organism alive, and so operational, in a slice
   after its `endDate` when no death or busted state is stated: the existence bound reads
-  only time-invariant types. The disjointness audit over the starter reads 45,451 pairs, 37,282 disjoint
+  only time-invariant types ([#390](https://github.com/vaelii/vaelii/issues/390)). The disjointness audit over the starter reads 45,451 pairs, 37,282 disjoint
   (82.03%) and 3,577 unknown (7.87%).
   *Migration:* none.
 
