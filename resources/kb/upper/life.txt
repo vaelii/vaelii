@@ -5,10 +5,8 @@
 ;; the rest of kb/upper/.
 
 (comment alive
-         "(alive ?organism) means that ?organism is currently living. True by default of every organism and blocked for one known to be dead, so a KB never told otherwise takes its organisms to be alive — which is the common-sense reading, and the one every story assumes without saying.")
+         "(alive ?organism) means that ?organism is currently living. True by default of every organism and blocked for one known to be busted, a dead one among them, so a KB never told otherwise takes its organisms to be alive — which is the common-sense reading, and the one every story assumes without saying.")
 (unary_predicate alive)
-;; Documentation: the intersection below implies this edge.
-(set/monotonic (genl alive organism))
 (set/monotonic (stable_once_false alive))
 ;; An organism able to operate as an organism operates is living, and a living organism
 ;; is one able to operate so.
@@ -89,13 +87,22 @@
 (unary_predicate dead)
 (set/monotonic (genl dead organism))
 (set/monotonic (stable_once_true dead))
-;; A dead organism is busted beyond recovery.  The converse holds too: an organism busted
-;; beyond recovery is dead.  (intersection dead permabusted organism) would state both
-;; halves, and the stratification check refuses CxBiology's alive default beside it.  The
-;; intersection's membership rule reads (organism ?x), which a fact of alive answers, and
-;; the default is excepted on dead, so the two close a cycle through negation.  The genl
-;; edge states the one half, and the converse is not concluded.
+;; A dead organism is permabusted, and a permabusted organism is dead.  The genl edge
+;; states the first half and the inert rule the second.
 (set/monotonic (genl dead permabusted))
+(set/inertRule (implies (and (permabusted ?x) (organism ?x)) (dead ?x)))
+;; operational and busted are diachronically disjoint, and orthogonal is not inherited,
+;; so each pair below that pair is stated with its witness.  A dog that lives and then
+;; dies is a member of each type in turn.
+(set/monotonic (orthogonal alive dead))
+(comment (orthogonal alive dead) "A dog that lives and then dies is alive, then dead. Its death ends its membership in alive, and nothing it undergoes after its death ends its membership in dead.")
+(set/monotonic (orthogonal alive busted))
+(comment (orthogonal alive busted) "A dog that lives and then dies is alive, then busted. Its death ends its membership in alive, and nothing it undergoes after its death ends its membership in busted.")
+(set/monotonic (orthogonal alive permabusted))
+(comment (orthogonal alive permabusted) "A dog that lives and then dies is alive, then permabusted. Its death ends its membership in alive, and nothing it undergoes after its death ends its membership in permabusted.")
+(set/monotonic (orthogonal operational dead))
+(comment (orthogonal operational dead) "A dog that lives and then dies is operational, then dead. Its death ends its membership in operational, and nothing it undergoes after its death ends its membership in dead.")
+(implementationNote dead "(intersection dead permabusted organism) would state both halves of the definition, and the stratification check refuses CxBiology's alive default beside it. The intersection's live membership rule reads (organism ?x), which a fact of alive answers, and the default is excepted on busted, which dead is below, so the two rules close a cycle through negation. So the genl edge states one half and an inert rule the other, and a permabusted organism is not concluded dead.")
 
 (comment eats
          "(eats ?animal ?food) means that ?animal takes ?food as nourishment. Both arguments are individuals — a particular animal and a particular food — and the fact says nothing about when or how often, there being no time argument to say it with. A whole kind's diet is a different sentence: state it of the kind, and declare (transitiveInArgInverse eats 1 genl) if it should reach that kind's members.")

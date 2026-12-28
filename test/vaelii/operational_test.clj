@@ -1,21 +1,12 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.operational-test
-  "operational, busted and permabusted (abstract.txt): whether a thing can do what its
-  kind does, at a time.
-
-  A thing that exists at a time is operational or busted then, and a busted thing may be
-  busted for good.  A thing that does not exist at a time is in none of the three states:
-  startDate and endDate state its existence, and an existence-bounded argument position
-  reads them.  Each triad here is one kind's three cases: an organism alive, dead and not
-  existing; a ship seaworthy, wrecked and broken up; a process running, a zombie and
-  reaped.
-
-  An argument position can need its filler operational at the time of the tuple (a driver,
-  a tug), only existing then (a hull banged on), permabusted then (a child whose exit
-  status is collected), or neither (a namesake).  The relations that type those positions
-  here are the test's own, declared per test: the shipped KB has no relation of driving,
-  towing or collecting an exit status.  Every individual and relation is a temporary."
+  "operational, busted and permabusted (abstract.txt): which state a thing is in at a
+  time, which argument positions need which state, and that an arg constraint naming a
+  state concludes it in the tuple's slice only.  Each triad is one kind's cases: an
+  organism alive, dead and past its end; a ship seaworthy, wrecked and scrapped; a
+  process running, a zombie and reaped.  The relations are the test's own, declared per
+  test, and every individual and relation is a temporary."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -57,14 +48,14 @@
           (concat (v/contradictions kb) (v/conflicts kb))))
 
 (defn- relation!
-  "Declare `r` a time-varying binary relation, each `[n type]` of `args` an arg
-  constraint, and each position in `bounded` one whose argument's existence bounds a
-  tuple."
-  [kb r args bounded]
-  (v/assert kb (list 'binary_predicate r) U)
-  (v/assert kb (list 'time_varying_relation r) U)
-  (doseq [[n t] args] (v/assert kb (list 'arg r n t) U))
-  (doseq [n bounded] (v/assert kb (list 'existenceBoundedInArg r n) U)))
+  "Declare `r` a time-varying binary relation in `context`, each `[n type]` of `args` an
+  arg constraint, and each position in `bounded` one whose argument's existence bounds a
+  tuple.  `context` sees every type `args` names."
+  [kb context r args bounded]
+  (v/assert kb (list 'binary_predicate r) context)
+  (v/assert kb (list 'time_varying_relation r) context)
+  (doseq [[n t] args] (v/assert kb (list 'arg r n t) context))
+  (doseq [n bounded] (v/assert kb (list 'existenceBoundedInArg r n) context)))
 
 (defn- exists-until!
   "State that `x` began to exist on 2031-01-01 and ceased to exist on 2031-03-`d`."
@@ -131,8 +122,7 @@
     (is (= :ok (refusal kb (list 'dead Kit) (from CxStory 4))))))
 
 (tu/deftest-kb permabusted-holds-at-every-later-time-it-is-stated-from
-  ;; stable_once_true has no rule of its own (its implementationNote says why), so a
-  ;; thing busted for good is stated so in a slice with no end.
+  ;; stable_once_true has no rule, so permabusted is stated in a slice with no end.
   (tu/with-terms [CxStory Wreck]
     (v/assert kb (list 'genlCx CxStory U) U)
     (v/assert kb (list 'vehicle Wreck) CxStory)
@@ -150,12 +140,11 @@
 ;; ---- the triads ------------------------------------------------------------
 
 (tu/deftest-kb an-organism-alive-dead-and-not-existing
-  ;; drives needs its driver operational, pats needs what it pats to exist, and
-  ;; namedAfter needs neither of its namesake.
+  ;; drives needs operational, pats existence, and namedAfter neither.
   (tu/with-terms [CxStory drives pats namedAfter Kit Ash Cab Street]
     (v/assert kb (list 'genlCx CxStory U) U)
-    (relation! kb drives [[1 'person] [1 'operational] [2 'vehicle] [2 'operational]] [1 2])
-    (relation! kb pats [[1 'person] [2 'animal]] [1 2])
+    (relation! kb U drives [[1 'person] [1 'operational] [2 'vehicle] [2 'operational]] [1 2])
+    (relation! kb U pats [[1 'person] [2 'animal]] [1 2])
     (v/assert kb (list 'binary_predicate namedAfter) U)
     (v/assert kb (list 'human Kit) CxStory)
     (v/assert kb (list 'human Ash) CxStory)
@@ -179,37 +168,37 @@
       (is (true? (v/ask? kb (list namedAfter Street Kit) (day CxStory 12)))))
     (is (empty? (clashes-naming kb Kit)))))
 
-(tu/deftest-kb a-ship-seaworthy-wrecked-and-broken-up
-  ;; tows needs the tug operational and the tow only existing, so swapping the two
-  ;; arguments changes the answer.  bangsOn needs the hull to exist.
-  (tu/with-terms [CxStory tows bangsOn Tug Wreck Hulk Diver]
+(tu/deftest-kb a-ship-seaworthy-wrecked-and-scrapped
+  ;; tows needs the tug operational and the tow existing; bangsOn the hull existing.
+  (tu/with-terms [CxStory tows bangsOn Tug Wreck Scrapped Diver]
     (v/assert kb (list 'genlCx CxStory U) U)
-    (relation! kb tows [[1 'vehicle] [1 'operational] [2 'vehicle]] [1 2])
-    (relation! kb bangsOn [[1 'person] [2 'vehicle]] [1 2])
-    (doseq [x [Tug Wreck Hulk]] (v/assert kb (list 'vehicle x) CxStory))
+    (relation! kb U tows [[1 'vehicle] [1 'operational] [2 'vehicle]] [1 2])
+    (relation! kb U bangsOn [[1 'person] [2 'vehicle]] [1 2])
+    (doseq [x [Tug Wreck Scrapped]] (v/assert kb (list 'vehicle x) CxStory))
     (v/assert kb (list 'human Diver) CxStory)
     (v/assert kb (list 'operational Tug) (day CxStory 5))
     (v/assert kb (list 'permabusted Wreck) (from CxStory 1))
-    (v/assert kb (list 'permabusted Hulk) (from CxStory 1))
-    (exists-until! kb Hulk 8 CxStory)
+    (v/assert kb (list 'permabusted Scrapped) (from CxStory 1))
+    (exists-until! kb Scrapped 8 CxStory)
     (testing "the seaworthy tug tows the wreck"
       (v/assert kb (list tows Tug Wreck) (day CxStory 5))
       (is (true? (v/ask? kb (list tows Tug Wreck) (day CxStory 5)))))
     (testing "the wreck tows nothing: the same two ships, swapped, clash"
       (is (= diachronic-clash (refusal kb (list tows Wreck Tug) (day CxStory 5)))))
-    (testing "a diver bangs on the hulk's hull while the hulk exists, and not after it is broken up"
-      (v/assert kb (list bangsOn Diver Hulk) (day CxStory 5))
-      (v/assert kb (list bangsOn Diver Hulk) (day CxStory 12))
-      (is (true? (v/ask? kb (list bangsOn Diver Hulk) (day CxStory 5))))
-      (is (not (v/ask? kb (list bangsOn Diver Hulk) (day CxStory 12)))))
+    (testing "a diver bangs on the hull while the ship exists, and not after it is scrapped"
+      (v/assert kb (list bangsOn Diver Scrapped) (day CxStory 5))
+      (v/assert kb (list bangsOn Diver Scrapped) (day CxStory 12))
+      (is (true? (v/ask? kb (list bangsOn Diver Scrapped) (day CxStory 5))))
+      (is (not (v/ask? kb (list bangsOn Diver Scrapped) (day CxStory 12)))))
+    (testing "the scrapped ship stays permabusted after it ceases to exist"
+      (is (true? (v/ask? kb (list 'permabusted Scrapped) (day CxStory 12)))))
     (is (empty? (clashes-naming kb Wreck)))))
 
 (tu/deftest-kb a-process-running-a-zombie-and-reaped
-  ;; A parent collects the exit status of a child that has exited and is not yet reaped:
-  ;; the child position needs a permabusted process that still exists.
+  ;; The child position needs a permabusted process that still exists.
   (tu/with-terms [CxStory collectsExitStatus Shell Running Zombie]
     (v/assert kb (list 'genlCx CxStory 'CxTra) U)
-    (relation! kb collectsExitStatus
+    (relation! kb 'CxTra collectsExitStatus
                [[1 'running_software] [1 'operational] [2 'running_software] [2 'permabusted]]
                [1 2])
     (doseq [x [Shell Running Zombie]] (v/assert kb (list 'running_software x) CxStory))
@@ -225,17 +214,17 @@
     (testing "a reaped process has none either: it no longer exists"
       (v/assert kb (list collectsExitStatus Shell Zombie) (day CxStory 9))
       (is (not (v/ask? kb (list collectsExitStatus Shell Zombie) (day CxStory 9)))))
+    (testing "the reaped process stays permabusted after it ceases to exist"
+      (is (true? (v/ask? kb (list 'permabusted Zombie) (day CxStory 9)))))
     (is (empty? (clashes-naming kb Zombie)))))
 
 ;; ---- the time an argument type takes ----------------------------------------
 
 (tu/deftest-kb a-late-entry-concludes-the-driver-alive-on-the-day-of-the-drive-only
-  ;; Kit drove on Monday and died on Tuesday, and the drive is entered after the death.
-  ;; The driver position concludes Kit alive on Monday.  It concludes nothing on
-  ;; Wednesday, refuses nothing, and leaves Kit dead from Tuesday on.
+  ;; Kit drove on Monday and died on Tuesday; the drive is entered after the death.
   (tu/with-terms [CxStory drives namedAfter Kit Cab Street]
     (v/assert kb (list 'genlCx CxStory 'CxWell) U)
-    (relation! kb drives [[1 'person] [1 'operational] [2 'vehicle] [2 'operational]] [])
+    (relation! kb U drives [[1 'person] [1 'operational] [2 'vehicle] [2 'operational]] [])
     (v/assert kb (list 'binary_predicate namedAfter) U)
     (v/assert kb (list 'human Kit) CxStory)
     (v/assert kb (list 'vehicle Cab) CxStory)
@@ -252,4 +241,48 @@
     (testing "the control: on Wednesday a street is named after Kit, and a drive is refused"
       (is (= :ok (refusal kb (list namedAfter Street Kit) (day CxStory 5))))
       (is (= diachronic-clash (refusal kb (list drives Kit Cab) (day CxStory 5)))))
+    (is (empty? (clashes-naming kb Kit)))))
+
+;; ---- CxBiology's alive default ----------------------------------------------
+
+(tu/deftest-kb a-permabusted-organism-no-fact-states-dead-is-not-alive
+  ;; CxBiology's default and denial read busted; dead's converse rule is inert.
+  (tu/with-terms [CxStory Mo]
+    (v/assert kb (list 'genlCx CxStory 'CxWell) U)
+    (v/assert kb (list 'human Mo) CxStory)
+    (v/assert kb (list 'permabusted Mo) (from CxStory 4))
+    (testing "the positive control: before it was busted, the default concludes it alive"
+      (is (true? (v/ask? kb (list 'alive Mo) (day CxStory 3)))))
+    (testing "busted for good, it is not alive, and nothing clashes"
+      (is (not (v/ask? kb (list 'alive Mo) (day CxStory 5))))
+      (is (true? (v/ask? kb (list 'not (list 'alive Mo)) (day CxStory 5))))
+      (is (not (v/ask? kb (list 'dead Mo) (day CxStory 5))))
+      (is (empty? (clashes-naming kb Mo))))))
+
+(tu/deftest-kb a-busted-organism-is-not-alive-while-it-is-busted
+  (tu/with-terms [CxStory Lee]
+    (v/assert kb (list 'genlCx CxStory 'CxWell) U)
+    (v/assert kb (list 'human Lee) CxStory)
+    (v/assert kb (list 'busted Lee) (day CxStory 5))
+    (is (true? (v/ask? kb (list 'alive Lee) (day CxStory 3))) "the positive control")
+    (is (true? (v/ask? kb (list 'not (list 'alive Lee)) (day CxStory 5))))
+    (is (empty? (clashes-naming kb Lee)))))
+
+
+(tu/deftest-kb an-organism-past-its-end-with-no-death-stated-under-the-alive-default
+  ;; The default's alive stays visible past endDate (the bound reads time-invariant
+  ;; types only); this holds what the bound reaches, and that nothing clashes.
+  (tu/with-terms [CxStory drives pats Kit Ash Cab]
+    (v/assert kb (list 'genlCx CxStory 'CxWell) U)
+    (relation! kb U drives [[1 'person] [1 'operational] [2 'vehicle] [2 'operational]] [1 2])
+    (relation! kb U pats [[1 'person] [2 'animal]] [1 2])
+    (v/assert kb (list 'human Kit) CxStory)
+    (v/assert kb (list 'human Ash) CxStory)
+    (v/assert kb (list 'vehicle Cab) CxStory)
+    (exists-until! kb Kit 10 CxStory)
+    (is (= :ok (refusal kb (list drives Kit Cab) (day CxStory 5))) "the positive control")
+    (is (true? (v/ask? kb (list 'alive Kit) (day CxStory 5))))
+    (v/assert kb (list pats Ash Kit) (day CxStory 12))
+    (is (not (v/ask? kb (list pats Ash Kit) (day CxStory 12))) "a tuple past Kit's end is defeated")
+    (is (not (v/ask? kb (list 'human Kit) (day CxStory 12))) "and so is the bounded kind")
     (is (empty? (clashes-naming kb Kit)))))

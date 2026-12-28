@@ -255,7 +255,7 @@
         root-denial '(implies (properPartOf ?part ?whole) (not (partOf ?whole ?part)))
         no-flight   '(implies (penguin ?x) (not (able ?x flying)))
         can-rule?   #(and (seq? %) (= 'implies (first %)) (= 'can (first (nth % 2))))
-        no-life     '(implies (dead ?x) (not (alive ?x)))
+        no-life     '(implies (busted ?x) (not (alive ?x)))
         alive-rule? #(and (seq? %) (= 'implies (first %)) (= 'alive (first (nth % 2))))
         definition? #(or (some #{root-denial} (:sentences %))
                          (and (some #{no-flight} (:sentences %)) (some can-rule? (:sentences %)))
@@ -304,7 +304,7 @@
     (is (= 14 (count (filter rigidity? acked)))
         "the seven existing transfers and seven kinship branch contracts are acknowledged")
     (is (= 10 (count definitions))
-        "the root denial meets the two proper readings', TimeIntersectionFn's four and subtimeOf's two definitions, unexcepted, and CxBiology's penguin flight denial meets the strict membership rule (intersection can able may) generates, since can is a spec of able; it fires only for a penguin stated able to fly, so CxBiology acknowledges it as the other eight are. CxBiology's denial of alive to a dead organism meets the membership rule (intersection alive operational organism) generates; it fires only for an organism operational and dead at one time, which the facts already clash on, so CxBiology acknowledges it too")
+        "the root denial meets the two proper readings', TimeIntersectionFn's four and subtimeOf's two definitions, unexcepted, and CxBiology's penguin flight denial meets the strict membership rule (intersection can able may) generates, since can is a spec of able; it fires only for a penguin stated able to fly, so CxBiology acknowledges it as the other eight are. CxBiology's denial of alive to a busted thing meets the membership rule (intersection alive operational organism) generates; it fires only for an organism operational and busted at one time, which the facts already clash on, so CxBiology acknowledges it too")
     (is (every? definition? definitions) "and those are the ten other acknowledged pairs")
     (is (= (set (for [constructor '[GeneticKinFn ChosenKinFn]
                       [kind n] '[[unary 1] [binary 2] [ternary 3] [quaternary 4] [quinary 5]]]
