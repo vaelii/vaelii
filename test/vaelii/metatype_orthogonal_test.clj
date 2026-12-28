@@ -384,21 +384,20 @@
       (is (true? (v/ask? kb (list 'diachronicallyDisjoint a b) 'CxUniverse)) (str a " " b))
       (is (true? (v/ask? kb (list 'orthogonal a b) 'CxUniverse)) (str a " " b " orthogonal"))
       (is (not (v/disjoint? kb a b 'CxUniverse)) (str a " and " b " are not disjoint"))))
-  (testing "every phase has a stone member, so the phase classifier is orthogonal to stone and the KB states each decline"
-    (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter stone) 'CxUniverse)))
-    (doseq [p '[solid liquid gas plasma glass_stuff]]
-      (is (derived-not-stated? kb 'orthogonal p 'stone 'CxUniverse) (str p " stone orthogonal, derived"))
+  (testing "every phase but plasma has a stone member, and the KB states each overlap with its witness"
+    (is (not (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter stone) 'CxUniverse)))
+        "no classifier-level line covers stone, since plasma is left open")
+    (doseq [p '[solid liquid gas glass_stuff]]
+      (is (true? (v/ask? kb (list 'orthogonal p 'stone) 'CxUniverse)) (str p " stone orthogonal"))
       (is (true? (v/ask? kb (list 'not (list 'diachronicallyDisjoint p 'stone)) 'CxUniverse))
           (str p " stone not diachronically disjoint"))
       (is (not (v/disjoint? kb p 'stone 'CxUniverse)) (str p " and stone are not disjoint"))))
-  (testing "one portion of native copper ionised in an arc is plasma, stone and metal at once"
-    (tu/with-terms [ArcCopperPortion]
-      ;; One untimed context gives the three memberships one shared time, which is all "at once" needs.
-      (doseq [t '[plasma stone metal_stuff]]
-        (v/assert kb (list t ArcCopperPortion) 'CxWell))
-      (doseq [t '[plasma stone metal_stuff]]
-        (is (true? (v/ask? kb (list t ArcCopperPortion) 'CxWell)) (str t)))
-      (is (empty? (clashes-naming kb #{ArcCopperPortion})))))
+  (testing "plasma and stone are left open: whether ionised native copper is still stone is the gray case of portion identity"
+    (doseq [s '[(disjoint plasma stone) (not (disjoint plasma stone))
+                (orthogonal plasma stone)
+                (diachronicallyDisjoint plasma stone) (not (diachronicallyDisjoint plasma stone))]]
+      (is (not (true? (v/ask? kb s 'CxUniverse))) (str s " is not concluded")))
+    (is (not (v/disjoint? kb 'plasma 'stone 'CxUniverse)) "and the pair is not concluded disjoint"))
   (testing "every phase has a metal member, so the phase classifier is orthogonal to metal_stuff and the KB states each decline"
     (is (true? (v/ask? kb '(typeOrthogonal stuff_type_by_state_of_matter metal_stuff) 'CxUniverse)))
     (doseq [p '[solid liquid gas plasma glass_stuff]]

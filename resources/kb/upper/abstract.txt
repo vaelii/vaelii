@@ -789,8 +789,9 @@
 (set/monotonic (disjoint clothing building))
 (set/monotonic (disjoint clothing furniture))
 (set/monotonic (disjoint clothing vehicle))
-;; A change of phase ends no portion of metal_stuff.  Freezing, condensing or
-;; recombining ends a portion's membership in its phase, and the portion goes on existing.
+;; Melting, boiling, freezing or condensing ends no portion of metal_stuff: it ends a
+;; portion's membership in its phase, and the portion goes on existing.  Whether a portion
+;; ionised without forming a compound is still the same portion is left open.
 ;; An iron ingot is metal and solid at once.  Molten iron
 ;; is metal and liquid at once.  Mercury vapour is metal and gas at once.  The metal plasma
 ;; of an arc is metal and plasma at once.  A copper-zirconium metallic glass is an all-metal
@@ -810,12 +811,12 @@
 (set/monotonic (not (diachronicallyDisjoint plasma metal_stuff)))
 (set/monotonic (not (diachronicallyDisjoint glass_stuff metal_stuff)))
 
-;; Each phase the KB states has a stone member, witnessed at its line below.  A change of
-;; phase ends a portion's membership in its phase, and the portion goes on as stone
-;; (stuff_type_by_substance's comment: a change of phase ends no portion).
-;; A phase added later is checked against stone first, because the typeOrthogonal line
-;; below makes stone orthogonal to each phase.
-(set/monotonic (typeOrthogonal stuff_type_by_state_of_matter stone))
+;; Each phase but plasma has a stone member, witnessed at its line below.  Melting or
+;; vaporising ends a portion's membership in its phase, and the portion goes on as stone.
+;; Whether stone and plasma share a portion is left open: the one candidate, native
+;; copper ionised in an arc, is stone only if the ionised copper is still the portion
+;; that was in the rock.  So no typeOrthogonal line covers stone, and each orthogonal pair
+;; is stated with its witness.
 ;; As for metal_stuff above: orthogonal does not give at once, so each line is stated.
 ;; Kept listed: a classifier-level form of the (not (diachronicallyDisjoint P M)) lines
 ;; would be new vocabulary for one line per phase per material, here and for metal_stuff
@@ -825,22 +826,22 @@
 ;; diachronicallyDisjoint up genl (vaelii#384).
 ;; A granite boulder is stone and solid at once.
 (set/monotonic (not (diachronicallyDisjoint solid stone)))
+(set/monotonic (orthogonal solid stone))
 ;; Weighed and declined: a separation of liquid from stone, at any time or at one time.
 ;; Lava is molten stone.  So a portion of lava is liquid and stone at once.
 (set/monotonic (not (diachronicallyDisjoint liquid stone)))
+(set/monotonic (orthogonal liquid stone))
 ;; Native sulfur sublimed just below its melting point is a vapour of S8, the molecule the
 ;; mineral is made of.  That sublimation changes no molecule.  So a portion of the vapour
 ;; is stone and gas at once.  Well above the melting point, sulfur vapour breaks into S2.
 ;; That breakdown is a chemical change: it ends the S8 portion, and the S2 vapour is a new
 ;; portion, which is no stone.
 (set/monotonic (not (diachronicallyDisjoint gas stone)))
-;; Native copper ionised in an arc: plasma is a member of stuff_type_by_state_of_matter, so
-;; entering it is a change of phase, though Cu to Cu+ is an oxidation.  So the ionised
-;; copper is one portion, and that portion is stone and plasma at once.
-(set/monotonic (not (diachronicallyDisjoint plasma stone)))
+(set/monotonic (orthogonal gas stone))
 ;; Obsidian is volcanic rock with no crystal lattice, so a portion of obsidian is stone and
 ;; glass at once.
 (set/monotonic (not (diachronicallyDisjoint glass_stuff stone)))
+(set/monotonic (orthogonal glass_stuff stone))
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
