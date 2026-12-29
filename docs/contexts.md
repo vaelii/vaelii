@@ -834,6 +834,12 @@ millions of facts costs what the new context holds (`lein perf`'s
 `genlcx-edge-over-a-small-context-under-a-large-one`); `genlcx_move_gain_test` holds the
 split against the whole sweep (`checks/*whole-move-sweeps?*`).
 
+The two walks that give a reader's gain have different inputs. The walk over all active
+edges reads only the reader and the `genlCx` forward map, including the implicit step to
+CxUniverse. So `tax/move-gains` shares that walk across moves in one `settle*` while the
+map is identical. The walk without the moved edges also reads which edges to skip and
+which supporters face opposition. Its answers stay local to one call.
+
 An except stated in a context a reader sees only through a hidden edge is not in force
 there. With `(genlCx CxSup CxTop)` excepted at CxSup and an except of `(ff Aa)` stated in
 CxTop, the edge `(genlCx CxSub CxSup)` puts CxTop in CxSub's unscoped ancestor set and not

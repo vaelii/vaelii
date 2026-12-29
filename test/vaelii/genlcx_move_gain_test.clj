@@ -35,10 +35,13 @@
             [vaelii.core :as v]
             [vaelii.impl.checks :as checks]
             [vaelii.impl.decide.argument :as argument]
+            [vaelii.impl.graph :as graph]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.memory :as mem]
             [vaelii.impl.protocols :as p]
+            [vaelii.impl.settle :as settle]
             [vaelii.impl.special :as special]
+            [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu])
   (:import [java.util Random]))
@@ -73,6 +76,61 @@
 (defn- close! [{:keys [kb space]}]
   (try (v/close! kb)
        (finally (mem/drop-record-space! space) (mem/drop-index-space! space))))
+
+(deftest a-settle-shares-only-the-walk-over-the-current-context-graph
+  (let [{:keys [kb] :as world} (run-world [] [] false)
+        base  '{CxReader #{CxParent}}
+        wider (update base 'CxReader conj 'CxOther)
+        walks (atom 0)
+        reach graph/reach-all
+        rounds (atom 0)
+        walk  (fn [reader fwd usable?]
+                (reset! walks 0)
+                (with-redefs [graph/reach-all (fn [starts adj]
+                                                (when (= starts [reader]) (swap! walks inc))
+                                                (reach starts adj))]
+                  (let [m (#'tax/move-gains {:genlCx {:fwd fwd}} #{reader} #{}
+                                            [reader 'CxParent] #{} usable?)]
+                    [@walks (:seen m) (:gain (first (:groups m)))])))
+        probe (partial walk 'CxReader)
+        all   (constantly true)
+        step  (deref #'settle/settle*)]
+    (try
+      (with-redefs-fn
+        {#'settle/settle*
+         (fn [k]
+           (swap! rounds inc)
+           (testing "the first move walks both graphs, the next only the one without the edge"
+             (is (= '[2 #{CxReader CxParent CxUniverse} #{CxParent}] (probe base all)))
+             (is (= '[1 #{CxReader CxParent CxUniverse} #{CxParent}] (probe base all))))
+           (testing "an equal but distinct forward map starts a fresh cache"
+             (let [twin (with-meta base {:copy true})]
+               (is (= [2 1] (repeatedly 2 #(first (probe twin all)))))))
+           (testing "a new parent changes the full walk, a new visibility check changes only the gain"
+             (is (= '[2 #{CxReader CxParent CxOther CxUniverse} #{CxParent}] (probe wider all)))
+             (is (= '[1 #{CxReader CxParent CxOther CxUniverse} #{CxParent CxOther}]
+                    (probe wider (fn [_ p] (not= p 'CxOther))))))
+           (testing "losing the parent walks again even on a graph visited earlier"
+             (is (= '[2 #{CxReader CxParent CxUniverse} #{CxParent}] (probe base all))))
+           (testing "an oversized set stays local and the old graph is dropped"
+             (with-redefs-fn {#'tax/move-ancestor-limit 3}
+               #(do (is (= 2 (first (probe wider all))))
+                    (is (= 2 (first (probe wider all))))
+                    (is (= 2 (first (probe base all))))
+                    (is (= 1 (first (probe base all)))))))
+           (testing "two readers of the same graph share one allowance"
+             (let [both (assoc base 'CxSecond '#{CxParent})]
+               (with-redefs-fn {#'tax/move-ancestor-limit 3}
+                 #(is (= [2 2 1 2]
+                         (mapv (fn [r] (first (walk r both all)))
+                               '[CxReader CxSecond CxReader CxSecond]))))))
+           (testing "the next settle begins with the same graph and reader as this one ends with"
+             (is (= 2 (first (probe base all)))))
+           (step k))}
+        #(dotimes [_ 2] (settle/settle kb)))
+      (is (= 2 @rounds))
+      (is (= [2 2] (repeatedly 2 #(first (probe base all)))) "no sharing outside a settle")
+      (finally (close! world)))))
 
 ;; ---- reading -----------------------------------------------------------
 
