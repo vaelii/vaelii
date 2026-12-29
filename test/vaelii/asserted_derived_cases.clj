@@ -3,29 +3,31 @@
 (ns vaelii.asserted-derived-cases
   "The cases of `vaelii.asserted-derived-predicates-test`, one per predicate.")
 
+;; The keys of a case:
+;;
+;;   :witness       the sentence asserted on one side and derived on the other
+;;   :setup         facts stored first, on every side
+;;   :via           `{label facts}`, each a way the engine itself derives the witness.  A map
+;;                  for `facts` replaces the case's own keys, its `:from` the facts
+;;   :given         facts stored after the witness, for `:effect` to read
+;;   :effect        what the KB shows because of the witness and not without it; the readings
+;;                  are `observe`'s.  A case without one checks proof and rule reading alone
+;;   :read          `[antecedent variables arguments]` of the probe rules, for a witness
+;;                  holding a sentence
+;;   :reach         `:open` when absent.  `:bound` for a witness a rule reads only with its
+;;                  arguments bound, `:none` for one no rule reads, on every side alike
+;;   :computed      a prover answers the witness with nothing stored, which is one derivation
+;;   :query-only    `assert` refuses the witness, with `:refusal` or `:not-well-formed`
+;;   :reasoner      the optional reasoner that answers it
+;;   :unassertable  `[refusal reason]` of the witness asserted
+;;   :underivable   `[refusal reason]` of a rule concluding the witness
+;;   :not-stored    the reason `assert` stores no such sentence
+;;   :unprobed      storing a probe rule throws, so only the `:reach` test stores one
+;;   :red           `{label #{part}}`, the parts the engine fails today
 (def cases
   "`{predicate case}`.  A term spelled `A`, `t_a`, `relP`, `AFn`, `CxA` or `CxFn` stands for a
-  fresh one per run; every other term is the upper ontology's.  The keys of a case:
-
-    :witness       the sentence asserted on one side and derived on the other
-    :setup         facts stored first, on every side
-    :via           `{label facts}`, each a way the engine itself derives the witness.  A map
-                   for `facts` replaces the case's own keys, its `:from` the facts
-    :given         facts stored after the witness, for `:effect` to read
-    :effect        what the KB shows because of the witness and not without it; the readings
-                   are `observe`'s.  A case without one checks proof and rule reading alone
-    :read          `[antecedent variables arguments]` of the probe rules, for a witness
-                   holding a sentence
-    :reach         `:open` when absent.  `:bound` for a witness a rule reads only with its
-                   arguments bound, `:none` for one no rule reads, on every side alike
-    :computed      a prover answers the witness with nothing stored, which is one derivation
-    :query-only    `assert` refuses the witness, with `:refusal` or `:not-well-formed`
-    :reasoner      the optional reasoner that answers it
-    :unassertable  `[refusal reason]` of the witness asserted
-    :underivable   `[refusal reason]` of a rule concluding the witness
-    :not-stored    the reason `assert` stores no such sentence
-    :unprobed      storing a probe rule throws, so only the `:reach` test stores one
-    :red           `{label #{part}}`, the parts the engine fails today"
+  fresh one per run; every other term is the upper ontology's.  The comment above lists
+  the keys of a case."
   '{;; ---- the closures and separations
     genlCx {:witness (genlCx CxA CxC)
             :via     {:closure [(genlCx CxA CxB) (genlCx CxB CxC)]

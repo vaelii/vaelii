@@ -7,12 +7,7 @@
   Each case of `asserted-derived-cases` runs on forks of one KB: the witness asserted, then
   derived in each way the case lists.  Every run must prove the witness, have an all-open
   forward rule emit it whichever arrives first, and show the case's effects.  A part the
-  engine fails is a `^:red` test of its own.
-
-  The population is the engine's own tables (`registries`), less the inert terms and the
-  terms the upper ontology proves no `predicate`.  Outside it: the heads of the optional
-  reasoners, other than the predicates a default table names too, and the predicates of a
-  custom prover that does not declare its heads."
+  engine fails is a `^:red` test of its own."
   (:require [clojure.set :as set]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
@@ -26,6 +21,11 @@
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.special :as special]
             [vaelii.test-util :as tu]))
+
+;; The population is the engine's own tables (`registries`), less the inert terms and the
+;; terms the upper ontology proves no `predicate`.  Outside it: the heads of the optional
+;; reasoners, other than the predicates a default table names too, and the predicates of a
+;; custom prover that does not declare its heads.
 
 (def ^:private C 'CxUniverse)
 
