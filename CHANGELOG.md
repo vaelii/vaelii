@@ -44,6 +44,11 @@ it — `git show v0.16.0:CHANGELOG.md`.
   once, the sweeps can read the same reader's ancestors from one walk while the forward
   map holds still. Each move still walks without its own excluded edges.
   [contexts.md](docs/contexts.md#one-context-move)
+- **A batch of `genlCx` moves shares the walks that leave its edges out.** Each drain,
+  argument check and mint sweep walks a reader's ancestors without the batch's edges once,
+  in place of once per move. Any `genlCx` sentence stored in both polarities keeps those
+  walks local to each move. The gain of each move is unchanged.
+  [contexts.md](docs/contexts.md#one-context-move)
 
 ## 0.38.0 — 2026-12-23 — "`agent` and `party` in the upper ontology, hosted objects and media causal, `unbounded_arity` and the retirement of `arityMax`, one rule for asymmetric converses and membership nogoods, a fork following its base and `preview`'s `:read` function"
 

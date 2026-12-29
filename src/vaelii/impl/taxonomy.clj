@@ -7,6 +7,7 @@
   stored supporter of it is believed, and `refresh-beliefs` reconciles the entries after a
   relabel.  See docs/taxonomy.md and docs/equality.md."
   (:require [clojure.set :as set]
+            [taoensso.trove :as trove]
             [vaelii.impl.caches :as caches]
             [vaelii.impl.graph :as graph]
             [vaelii.impl.journal :as journal]
@@ -4099,7 +4100,7 @@
   nil)
 
 (def ^:private move-ancestor-limit
-  "This bounds how many ancestor terms a settle shares, counting each reader's set."
+  "The ancestor terms held per settle for full walks and per batch for masked walks."
   65536)
 
 (defn- move-ancestors
@@ -4118,6 +4119,56 @@
                 (not same?) (vreset! mem nil))))
           seen))))
 
+(defn move-batch
+  "One group of moves sharing the same excluded edges and opposition check. Each
+  drain, argument check and mint sweep builds its own, never shared between them.
+  `caller` names which of the three it is, for the line `note-local-batch!` logs."
+  [kb edges caller]
+  (let [idx (:index kb)]
+    {:edges   (set edges)
+     :usable? (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b))))
+     :index   idx
+     :clock   (:clock kb)
+     :caller  caller
+     :local?  (volatile! false)
+     :cache   (volatile! nil)}))
+
+(defn- note-local-batch!
+  "Log once per batch that an opposed genlCx body keeps its walks local to each move.
+  The line names the caller and how many edges the batch excludes, not the edges."
+  [{:keys [caller edges local?]}]
+  (when-not @local?
+    (vreset! local? true)
+    (trove/log! {:level :debug :id ::batch-walks-local
+                 :data {:caller caller :edges (count edges)}})))
+
+(defn- batch-walk
+  "Share a walk without the batch's edges only for that exact mask and predicate.
+  Read the graph from the move's snapshot but the opposition clock when forced.
+  While any genlCx body is opposed, walk locally even between an index mutation
+  and its clock tick. Keep only the latest table, bounded as for move-ancestors."
+  [{:keys [fwd gen]} batch edge usable? walk]
+  (if (and batch (identical? usable? (:usable? batch)) (contains? (:edges batch) edge)
+           (or (not (reads/stores-opposed-with-functor? (:index batch) 'genlCx))
+               (do (note-local-batch! batch) false)))
+    (let [mem (:cache batch)
+          now (observe/change-clock (:clock batch))
+          [prev g c held] @mem
+          table (if (and (identical? prev fwd) (= gen g) (= now c))
+                  held
+                  (let [fresh (volatile! [{} 0])]
+                    (vreset! mem [fwd gen now fresh])
+                    fresh))]
+      (fn [r]
+        (let [[by-reader weight] @table]
+          (or (get by-reader r)
+              (let [seen (walk r)
+                    n    (+ (long weight) (count seen))]
+                (when (<= n move-ancestor-limit)
+                  (vreset! table [(assoc by-reader r seen) n]))
+                seen)))))
+    walk))
+
 (defn- move-gains
   "`context-move`'s `:gains` and `:displaced` over the snapshot `t`, as `{:groups
   :displaced :seen}`, or nil past `move-gain-readers`.  `:groups`: the readers of `under`
@@ -4130,14 +4181,16 @@
   ingredient.  `:seen`: the contexts the readers of `under` see now."
   [t under up edge off usable?]
   (when (<= (count under) move-gain-readers)
-    (let [fwd     (get-in t [:genlCx :fwd])
-          off     (conj (set off) edge)
+    (let [rel     (:genlCx t)
+          fwd     (:fwd rel)
+          batch   (when (map? off) off)
+          mask    (conj (if batch (:edges batch) (set off)) edge)
           memo    (fn [f] (let [m (volatile! {})]
                             (fn [r] (or (get @m r) (let [v (f r)] (vswap! m assoc r v) v)))))
           after   (memo (fn [r] (move-ancestors fwd r)))
-          without (memo (fn [r] (graph/reach-all [r] (fn [n] (filter #(and (not (contains? off [n %]))
-                                                                           (usable? n %))
-                                                                     (with-root-parents n (get fwd n #{})))))))
+          parents (fn [n] (filter #(and (not (contains? mask [n %])) (usable? n %))
+                                  (with-root-parents n (get fwd n #{}))))
+          without (memo (batch-walk rel batch edge usable? #(graph/reach-all [%] parents)))
           gain    (fn [r] (into #{} (remove (without r)) (after r)))
           by-gain (reduce (fn [acc r]
                             (let [s (after r)
@@ -4313,7 +4366,7 @@
   shows or hides: the contexts some reader under `sub` sees through the edge and no other
   route.  `except-ctxs` holds the contexts stating an `except` reaching a `genlCx`
   supporter's support; `usable?` refuses an edge the walks without the edge must not cross;
-  `seen` is the move's `:seen` delay when the caller holds it (`pass-reach`), else nil.
+  `seen` holds the move's `:seen` delay; `off` gives the other moved edges or a `move-batch`.
   Keys: `:raw` (the global stratum), `:moved` (per reader class, `reader-classes`),
   `:shown` / `:hidden`, `:readers`, `:up`, and the delays `:under`, `:seen`, `:below`,
   `:gained-below`, `:gains`, `:displaced`.  `move-gains` answers the last two; they are nil
@@ -6324,7 +6377,7 @@
  {:id :T10 :label "Taxonomy pass caches" :kind :pass :keyed-by :node :reads [:T1 :M1 :index :records]
   :holds-content? false
   :retired-by {} :computed :pass :imaged? false
-  :note "`*move-ancestors*`, the ancestor sets of readers over one genlCx forward map in a settle; `*visible-neighbours-cache*`, bound for one reading pass (`with-neighbours`): the filtered and sorted neighbours and edge supporters the walks read, a reader's scope, the maximal common descendants of a context set, a flat-cache key's believed supporters and whether an except reaches a handle (`pass-held`); `chain/*witnesses*`, the witnesses, supporter classes, sorted neighbours and `genl` route lengths (`reach-support`'s router) one `place-nogoods!` reads, answered while the change clock holds"})
+  :note "`*move-ancestors*`, the ancestor sets of readers over one genlCx forward map in a settle; `move-batch`, masked ancestor sets under one exclusion set, graph and clock with no opposed genlCx bodies; `*visible-neighbours-cache*`, bound for one reading pass (`with-neighbours`): the filtered and sorted neighbours and edge supporters the walks read, a reader's scope, the maximal common descendants of a context set, a flat-cache key's believed supporters and whether an except reaches a handle (`pass-held`); `chain/*witnesses*`, the witnesses, supporter classes, sorted neighbours and `genl` route lengths (`reach-support`'s router) one `place-nogoods!` reads, answered while the change clock holds"})
 
 (caches/register-derived
  {:id :J4 :label "Flat context moves" :kind :journal :keyed-by :value :reads [:T2]
