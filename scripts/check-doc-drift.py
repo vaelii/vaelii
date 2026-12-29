@@ -1744,6 +1744,8 @@ E16_GLOBAL_ALLOW = {
     # The mint withdrawal: a mint is a fact about a stored justification, filed in every
     # context, and each candidate's belief and placement are read per record.
     ("src/vaelii/impl/special.clj", "withdrawal-candidates"),
+    # The restart preflight: whether any stored mint support, in any context, is stale.
+    ("src/vaelii/impl/special.clj", "any-surplus?"),
     ("src/vaelii/impl/special.clj", "edge-route-candidates"),
     ("src/vaelii/impl/special.clj", "subsumed-mint-blocks"),
     ("src/vaelii/impl/special.clj", "departed-context-edge-mints"),

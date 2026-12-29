@@ -2731,8 +2731,8 @@
             (:id by))
           (checks/subsumed-mint kb (:sentence sx) (:context sx) #(not (rests-on? kb % h))))))))
 
-(def ^:private withdrawal-hint-chunk
-  "`[handle by]` pairs per prefetch hint of the withdrawal loop (`withdrawal-hinter`)."
+(def ^:private mint-hint-chunk
+  "Jids per surplus preflight hint, or `[handle by]` pairs per withdrawal hint."
   256)
 
 (defn- withdrawal-hinter
@@ -3003,6 +3003,58 @@
                     (distinct))
               xs)))))
 
+(defn- mint-reader
+  "Read a justification by id, returning nil for a missing or non-mint support."
+  [kb]
+  (let [tms (reasoning/tms kb)]
+    (fn [jid]
+      (when-let [j (jtms/justification tms jid)]
+        (when (kb/mint-informant? kb (:informant j)) j)))))
+
+(defn- surplus-test
+  "Does a mint support stand outside its pair's placements?"
+  [kb]
+  (let [cx (fn [h] (:context (p/get-sentex (:records kb) h)))]
+    (fn [j]
+      (when j
+        (let [c     (cx (:consequence j))
+              [f d] (:antecedents j)
+              fc    (cx f)]
+          (and fc (not= c fc) (not-any? #{c} (placements-of-pair kb f d))))))))
+
+(defn- some-surplus?
+  "Hint consequence, fact and declaration for a chunk of supports read from the
+  in-memory TMS. Keep nils: filtering out missing and non-mint supports first could
+  read arbitrarily many chunks to fill one hint."
+  [kb jids]
+  (let [recs     (:records kb)
+        mint     (mint-reader kb)
+        surplus? (surplus-test kb)]
+    (if-let [pf (cap/prefetcher recs)]
+      (let [hint (fn [js]
+                   (pf (into [] (comp (remove nil?)
+                                      (mapcat (fn [{:keys [consequence antecedents]}]
+                                                (cons consequence (take 2 antecedents))))
+                                      (remove nil?)
+                                      (distinct))
+                             js)))]
+        (some surplus? (cap/hinting hint mint-hint-chunk (map mint jids))))
+      (some (comp surplus? mint) jids))))
+
+(defn- any-surplus?
+  "On a whole-store pass asking every mint for withdrawal, the edges are needed only
+  for surplus placements. Every edge candidate comes from a mint posting. If none of
+  those supports is surplus, skip every edge plan. A hit still needs the original
+  plans: the edge may not displace the context where the support was found.
+  Reads every context: a mint support is a stored justification, not a reader's fact."
+  [kb]
+  (let [idx (:index kb)
+        tms (reasoning/tms kb)]
+    (some-surplus? kb (for [c   (reads/as-stored-mint-contexts-global idx)
+                            h   (reads/as-stored-mints-in idx c)
+                            jid (jtms/supports tms h)]
+                        jid))))
+
 (defn surplus-placements
   "The mint justifications, in id order, that a `genlCx` edge among `edges` (sentexes)
   left at a context that is no longer a placement of their fact and declaration
@@ -3014,8 +3066,6 @@
    (when (seq edges)
      (let [tms  (reasoning/tms kb)
            idx  (:index kb)
-           recs (:records kb)
-           cx   (fn [h] (:context (p/get-sentex recs h)))
            jids (fn [e]
                   (let [plan (get plans e)]
                     (if-not plan
@@ -3026,17 +3076,7 @@
                             h   (reads/as-stored-mints-in idx c)
                             jid (jtms/supports tms h)]
                         jid))))]
-       (into (sorted-set)
-             (for [e     edges
-                   jid   (jids e)
-                   :let  [j (jtms/justification tms jid)]
-                   :when (and j (kb/mint-informant? kb (:informant j)))
-                   :let  [c     (cx (:consequence j))
-                          [f d] (:antecedents j)
-                          fc    (cx f)]
-                   :when (and fc (not= c fc)
-                              (not-any? #{c} (placements-of-pair kb f d)))]
-               jid))))))
+       (into (sorted-set) (comp (mapcat jids) (filter (comp (surplus-test kb) (mint-reader kb)))) edges)))))
 
 (defn descent-surplus-placements
   "The mint justifications, in id order, that a record among `moved` left at a context
@@ -3141,7 +3181,8 @@
                         (filter #(and (ask? %) (subsumer-shaped? (:sentence %))) @moved))))
         ;; the `genlCx` edges among the moved records, each read per group of the readers
         ;; it gives a context, without the others (`edge-mint-plan`)
-        edges   (filter #(context-edge-shaped? (:sentence %)) moved)
+        edges   (when (and moved (or (not each?) (any-surplus? kb)))
+                  (filter #(context-edge-shaped? (:sentence %)) moved))
         plans   (when (seq edges)
                   (let [pairs (into #{} (map #(let [s (:sentence %)] [(nth s 1) (nth s 2)])) edges)
                         off   (tax/move-batch kb pairs :mint-sweep)]
@@ -3165,7 +3206,7 @@
                         (jtms/supports tms h)))))
         {:blocked #{} :withdrawn #{}}
         (cap/hinting
-         (withdrawal-hinter kb) withdrawal-hint-chunk
+         (withdrawal-hinter kb) mint-hint-chunk
          (concat (if each?
                    (map (fn [h] [h nil])
                         (mapcat #(reads/as-stored-mints-in idx %)

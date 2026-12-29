@@ -34,6 +34,7 @@
             [clojure.test :refer [deftest is testing]]
             [taoensso.trove :as trove]
             [vaelii.core :as v]
+            [vaelii.impl.capabilities :as cap]
             [vaelii.impl.checks :as checks]
             [vaelii.impl.decide.argument :as argument]
             [vaelii.impl.graph :as graph]
@@ -708,3 +709,79 @@
     (is (contains? (get (reads-of base edit #(= 'equals (first %))) 'CxL) '(equals C0 C1)))
     (with-redefs-fn {#'special/plain-gain? (fn [_ _ _] true)}
       #(is (seq (disagreements base edit))))))
+
+(defn- whole-store-blocks
+  "Ask every context edge as newly believed, as on a cold restart."
+  [kb]
+  (let [asked (volatile! #{})
+        answer (special/subsumed-mint-blocks kb (delay (throw (ex-info "forced moved" {})))
+                                             #{} asked (constantly true) false 100)]
+    (is (seq @asked))
+    answer))
+
+(deftest a-whole-store-with-no-surplus-still-withdraws
+  (doseq [asserted? [false true]]
+    (let [base  (into upper [['(genlCx CxX CxUniverse) 'CxUniverse M]
+                             ['(declR X Y) 'CxX M]])
+          edit  (cond-> [['(sub_kind_t X) 'CxX M]]
+                  asserted? (conj ['(kind_t X) 'CxX M]))
+          world (binding [checks/*prune-subsumed-mints?* false] (run-world base edit false))]
+      (try
+        (binding [argument/*assertive-arg-types?* true
+                  checks/*prune-subsumed-mints?* true]
+          (let [calls (atom 0)
+                plan  @#'special/edge-mint-plan
+                ans   (with-redefs-fn {#'special/edge-mint-plan
+                                       (fn [& args] (swap! calls inc) (apply plan args))}
+                        #(whole-store-blocks (:kb world)))]
+            (is (zero? @calls))
+            (is (nil? (:surplus ans)))
+            (is (= (if asserted? 0 1) (count (:withdrawn ans)) (count (:blocked ans))))))
+        (finally (close! world))))))
+
+(defn- check-surplus-hints [kb jid]
+  (let [j       (jtms/justification (reasoning/tms kb) jid)
+        handles (vec (distinct (cons (:consequence j) (take 2 (:antecedents j)))))
+        hints   (atom [])
+        missing Integer/MAX_VALUE
+        ids     (lazy-cat [missing jid] (throw (ex-info "read past first chunk" {})))]
+    (with-redefs-fn {#'special/mint-hint-chunk 2
+                     #'cap/prefetcher (fn [_] (fn [hs] (swap! hints conj (vec hs))))}
+      (fn []
+        (is (true? (#'special/some-surplus? kb ids)))
+        (is (= [handles] @hints) "no second chunk, even with a missing support")
+        (reset! hints [])
+        (is (true? (#'special/some-surplus? kb [missing missing jid])))
+        (is (= [[] handles] @hints) "an empty first chunk must not hide a later hit")))))
+
+(deftest a-stale-placement-still-needs-the-edge-test
+  (let [base  (for [[s c] '[[(genlCx CxX CxUniverse) CxUniverse]
+                            [(genlCx CxY CxUniverse) CxUniverse]
+                            [(genlCx CxP CxX) CxUniverse]
+                            [(genlCx CxP CxY) CxUniverse]
+                            [(genlCx CxR CxX) CxUniverse]
+                            [(genlCx CxR CxY) CxUniverse]
+                            [(genl y_kind thing) CxUniverse]
+                            [(arg yRel 1 y_kind) CxY]
+                            [(yRel I0 Z) CxX]
+                            [(y_kind I0) CxP]]]
+                [s c M])
+        edit  [['(genlCx CxP CxR) 'CxUniverse M]]
+        world (with-redefs [special/surplus-placements (constantly nil)]
+                (run-world base edit false))]
+    (try
+      (binding [argument/*assertive-arg-types?* true
+                checks/*prune-subsumed-mints?* true]
+        (doseq [whole? [false true]]
+          (let [calls (atom 0)
+                plan  @#'special/edge-mint-plan
+                ans   (binding [checks/*whole-move-sweeps?* whole?]
+                        (with-redefs-fn {#'special/edge-mint-plan
+                                         (fn [& args] (swap! calls inc) (apply plan args))}
+                          #(whole-store-blocks (:kb world))))]
+            (when-not whole? (is (pos? @calls) "stale split must plan edges"))
+            (is (= (if whole? 1 0) (count (:surplus ans))))
+            (when whole? (check-surplus-hints (:kb world) (first (:surplus ans))))
+            (is (empty? (:withdrawn ans)))
+            (is (empty? (:blocked ans))))))
+      (finally (close! world)))))
