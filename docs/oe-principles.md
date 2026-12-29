@@ -163,7 +163,7 @@ A predicate's name, its argument order, its direction and the split between an a
 
 **Example:** English phrases of the form adjective-noun suggest a `genl` edge from the phrase's type to the noun's. Blue paint is paint, a cute kitten is a kitten, and a snarky construct is a construct. The same form gives three other answers:
 - **Never a member:** no fake diamond is a diamond at any time. The pair is `disjoint`.
-- **Never a member at the same time:** a former president held the office earlier and does not hold it now. The pair is `diachronicallyDisjoint`. A `disjoint` is false, since one person is a president first and a former president later.
+- **Never a member at the same time:** a former president of the chess club held that office earlier and does not hold it now. The pair with "president of the chess club" is `diachronicallyDisjoint`. A `disjoint` is false, since one person is the club's president first and its former president later. The club has to be named, because a former president of one club can be president of another at the same time.
 - **Sometimes a member:** some alleged thieves are thieves, some are not, and some thieves were never accused. The pair is `orthogonal`.
 
 One adjective can give different answers for different nouns, and **what ends a member** settles this pair. A dead cat is not a cat, since an organism ends at death. A dead heart is still a heart, since a body part does not end when its organism dies.
