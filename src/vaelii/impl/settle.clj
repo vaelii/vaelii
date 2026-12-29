@@ -402,6 +402,7 @@
              observe/*reach-memo*          nil
              observe/*held-values*         nil
              tax/*visible-neighbours-cache* nil
+             tax/*move-ancestors*          nil
              inherit/*memo*                nil
              exc/*routes*                  nil]
      ~@body))
@@ -1565,6 +1566,7 @@
                   ;; a later round's region is what the drop moved, not the whole store
                   {:keys [retired converged?]}
                   (binding [*unmerged-sink*       seeds
+                            tax/*move-ancestors* (volatile! nil)
                             *rechain-queued?*    rechain?
                             *relabelled-before?* (or *relabelled-before?* dropped?)
                             discovery/*whole-store-region?* (and discovery/*whole-store-region?*

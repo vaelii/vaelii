@@ -3065,6 +3065,11 @@ region.
 `n` is the store, `r` the relabelled region (`jtms/touched`), `q` the rules the recheck
 queue holds, and `k` the nogoods whose placement a move can change.
 
+Each `settle*` binds `tax/*move-ancestors*` (T10) for the
+[`genlCx` moves](contexts.md#one-context-move). It holds up to `move-ancestor-limit`
+terms across the readers' ancestor sets. A set that does not fit serves its own move
+alone. A walk over a different forward map drops all the held sets.
+
 ```
 write entry point (assert / retract)                          bound
  ├─ canonicalize · checks · index · record · JTMS node        O(1) per fact

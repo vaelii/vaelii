@@ -1533,7 +1533,10 @@ Assert known-true facts with `{:strength :monotonic}`; the default is `:default`
 `opts` on assert: `{:chain? false}` skips forward chaining, and computes none of the
 seeds it would chain from, `{:max-depth n}` bounds it. A `with-deferred-settle` batch's
 closing settle seeds chaining from the `genlCx` moves it settles only when a write of
-the batch chained. `vaelii.host.core-context/load-into` asserts the upper layer into CxUniverse: every
+the batch chained. Moves in the same settle can share a reader's ancestor walk over
+the same context graph ([contexts.md](contexts.md#one-context-move)).
+
+`vaelii.host.core-context/load-into` asserts the upper layer into CxUniverse: every
 file under `resources/kb/upper/`, with `core.txt` the vocabulary — every special
 predicate the engine interprets (types/contexts, arg/genlArg/interArg,
 disjoint/disjoint_metatype,
