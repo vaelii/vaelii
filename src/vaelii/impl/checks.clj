@@ -5148,14 +5148,14 @@
                 :handles   #(reads/as-stored-with-functor idx 'genlCx)}
         edges  (vec (sort-by #(mapv nm/print-key %) edges))
         shared (tax/pass-reach tax edges)
-        usable? (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b))))]
+        batch  (tax/move-batch kb edges :argument-check)]
     (when-not *whole-move-sweeps?*
       (let [groups  (reduce (fn [acc [l p :as e]]
                               (if (nil? acc)
                                 acc
                                 (let [seen (delay ((:seen-of shared) e))
                                       ex   (exc/genlCx-except-contexts kb sups @seen)]
-                                  (when-let [gs @(:gains (tax/context-move tax l p ex usable? edges seen))]
+                                  (when-let [gs @(:gains (tax/context-move tax l p ex (:usable? batch) batch seen))]
                                     (into acc gs)))))
                             [] edges)]
         (when groups

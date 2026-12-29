@@ -628,6 +628,24 @@
             (is (= [true true false] (mapv #(v/genl? kb dog animal %) [CxA CxB CxD])))
             (is (not (v/ask? kb (list animal Fido) CxD)))))))))
 
+(tu/deftest-kb an-excepted-genlCx-edge-takes-its-context-out-of-the-meet-closure
+  (tu/with-terms [CxA CxB CxD CxE]
+    (let [M  {:strength :monotonic}
+          tx (reasoning/taxonomy kb)
+          pairwise @#'tax/pairwise-meet-closure]
+      (doseq [[sub super] [[CxA 'CxUniverse] [CxB 'CxUniverse] [CxD CxA] [CxE CxA] [CxE CxB]]]
+        (v/assert kb (list 'genlCx sub super) 'CxUniverse M))
+      (let [edge  (v/assert kb (list 'genlCx CxD CxB) 'CxUniverse M)
+            check (fn [expected]
+                    (is (= expected (pairwise tx #{CxA CxB})))
+                    (is (= expected (tax/meet-closure tx #{CxA CxB}))))]
+        (check #{CxA CxB CxD CxE})
+        (let [x (v/assert kb (list 'except (list 'sentexHandle edge)) CxD M)]
+          (testing "CxD reads no edge to CxB, and CxE still does"
+            (check #{CxA CxB CxE}))
+          (v/retract! kb x)
+          (check #{CxA CxB CxD CxE}))))))
+
 (tu/deftest-kb a-read-naming-no-context-reads-each-edge-and-declaration-at-its-own-context
   (tu/with-terms [dog mammal reptile Rex insideOf parentOf childOf CxA CxB]
     (let [M     {:strength :monotonic}

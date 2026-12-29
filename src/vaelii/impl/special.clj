@@ -1596,7 +1596,9 @@
   [kb ctxs sub super off seen]
   (let [idx (:index kb)]
     (tax/context-move (reasoning/taxonomy kb) sub super ctxs
-                      (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b))))
+                      (if (map? off)
+                        (:usable? off)
+                        (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b)))))
                       off seen)))
 
 (defn context-move
@@ -3141,7 +3143,8 @@
         ;; it gives a context, without the others (`edge-mint-plan`)
         edges   (filter #(context-edge-shaped? (:sentence %)) moved)
         plans   (when (seq edges)
-                  (let [off (into #{} (map #(let [s (:sentence %)] [(nth s 1) (nth s 2)])) edges)]
+                  (let [pairs (into #{} (map #(let [s (:sentence %)] [(nth s 1) (nth s 2)])) edges)
+                        off   (tax/move-batch kb pairs :mint-sweep)]
                     (into {} (keep #(some->> (edge-mint-plan kb % off) (vector %))) edges)))
         surplus (into (or (surplus-placements kb edges plans)
                           (sorted-set))
@@ -7532,6 +7535,7 @@
       {:reach (delay (cond rebuilt? {:all? true} since {:under #{} :below #{}})) :first? first?}
       (let [idx      (:index kb)
             moved    (moved-edges kb ends departed read)
+            batch    (tax/move-batch kb moved :drain)
             ups      (into [] (mapcat (fn [l] (map #(vector l %) (tax/context-parents-global tax l))))
                            ends)
             shared   (delay (tax/pass-reach tax (into (set ups) moved)))
@@ -7550,7 +7554,7 @@
                                           ctxs (if excepts?
                                                  (exc/genlCx-except-contexts kb sups @seen)
                                                  #{})]
-                                      (context-move* kb ctxs sub super moved seen)))
+                                      (context-move* kb ctxs sub super batch seen)))
                             [sub super])))
             ;; a delay: the placement reach reads the pass's `:under` and `:below` only
             ;; when a pass holds a placement candidate

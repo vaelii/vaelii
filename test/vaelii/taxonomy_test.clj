@@ -1145,6 +1145,166 @@
                    (tax/maximal-common-descendant-contexts t cs))
                 (str "trial " trial " " (pr-str cs)))))))))
 
+;; ---- the contexts a set of contexts meets at -----------------------------
+;;
+;; `pairwise-meet-closure` compares every pair to a fixpoint and answers for every
+;; relation, so `label-meet-closure` and `meet-closure`, which picks between the two, are
+;; compared with it.
+
+(def ^:private pairwise-meet-closure @#'tax/pairwise-meet-closure)
+(def ^:private label-meet-closure @#'tax/label-meet-closure)
+
+(defn- context-taxonomy
+  "A taxonomy holding the `genlCx` `edges`, `[sub super]` each, edge i under handle i."
+  [edges]
+  (let [t (tax/create-taxonomy)]
+    (doseq [[i [a b]] (map-indexed vector edges)] (tax/add-genlCx t a b i))
+    t))
+
+(defn- check-meets
+  "Every closure of `seeds` over the acyclic `t` answers `expected`."
+  [t seeds expected]
+  (is (= expected (pairwise-meet-closure t seeds)))
+  (is (= expected (label-meet-closure t (set seeds))))
+  (is (= expected (tax/meet-closure t seeds))))
+
+(defn- comparisons
+  "How many `sees?` reads `f` makes."
+  [f]
+  (let [n (atom 0), sees? tax/sees?]
+    (with-redefs [tax/sees? (fn [t k y] (swap! n inc) (sees? t k y))] (f))
+    @n))
+
+(deftest a-context-under-two-seeds-is-a-meet-until-one-edge-goes
+  (let [t (context-taxonomy '[[CxA CxUniverse] [CxB CxUniverse]])]
+    (check-meets t '#{CxA CxB} '#{CxA CxB})
+    (tax/add-genlCx t 'CxD 'CxA 10)
+    (tax/add-genlCx t 'CxD 'CxB 11)
+    (check-meets t '#{CxA CxB} '#{CxA CxB CxD})
+    (tax/del-genlCx! t 'CxD 'CxB 11)
+    (check-meets t '#{CxA CxB} '#{CxA CxB})))
+
+(deftest meets-of-small-context-graphs
+  (testing "one context under three incomparable parents"
+    (check-meets (context-taxonomy '[[CxD CxA] [CxD CxB] [CxD CxC]])
+                 '#{CxA CxB CxC} '#{CxA CxB CxC CxD}))
+  (testing "a context under two seeds, one already below the other, is no meet"
+    (check-meets (context-taxonomy '[[CxB CxA] [CxD CxA] [CxD CxB]])
+                 '#{CxA CxB} '#{CxA CxB}))
+  (testing "a context joining a seed to a non-seed below that seed is no meet"
+    (check-meets (context-taxonomy '[[CxM CxA] [CxD CxA] [CxD CxM] [CxE CxB]])
+                 '#{CxA CxB} '#{CxA CxB}))
+  (testing "a new child of two existing non-seed contexts"
+    (let [t (context-taxonomy '[[CxP CxA] [CxQ CxB]])]
+      (check-meets t '#{CxA CxB} '#{CxA CxB})
+      (tax/add-genlCx t 'CxD 'CxP 10)
+      (tax/add-genlCx t 'CxD 'CxQ 11)
+      (check-meets t '#{CxA CxB} '#{CxA CxB CxD})))
+  (testing "a meet joins a third seed, and a context below one meet alone adds none"
+    (check-meets (context-taxonomy '[[CxM CxA] [CxM CxB] [CxN CxM] [CxN CxC] [CxO CxM] [CxO CxA]])
+                 '#{CxA CxB CxC} '#{CxA CxB CxC CxM CxN}))
+  (testing "CxUniverse as a seed meets nothing"
+    (check-meets (context-taxonomy '[[CxA CxUniverse] [CxD CxA] [CxD CxUniverse]])
+                 '#{CxA CxUniverse} '#{CxA CxUniverse}))
+  (testing "a seed CxUniverse sees is above every context"
+    (check-meets (context-taxonomy '[[CxUniverse CxTop] [CxUniverse CxTip] [CxD CxA] [CxD CxTop]
+                                     [CxE CxTop] [CxE CxTip]])
+                 '#{CxTop CxTip CxA} '#{CxTop CxTip CxA}))
+  (testing "fewer than two seeds, and seeds no edge names"
+    (let [t (context-taxonomy '[[CxD CxA] [CxD CxB]])]
+      (check-meets t #{} #{})
+      (check-meets t '#{CxA} '#{CxA})
+      (check-meets t '[CxA CxLone CxB CxA] '#{CxA CxLone CxB CxD}))))
+
+(deftest meet-closure-agrees-with-the-pairwise-closure-over-random-graphs
+  (let [rnd   (java.util.Random. 141421)                 ; fixed seed: a failure reproduces
+        cx    (mapv #(symbol (str "CxR" %)) (range 14))
+        seeds (into cx '[CxUniverse CxLone])
+        grew  (atom 0)]
+    (dotimes [trial 60]
+      (let [;; an edge runs from a later context to an earlier one, so no trial closes a cycle
+            edges (distinct
+                   (concat (when (even? trial) [['CxUniverse (cx 0)] ['CxUniverse (cx 1)]])
+                           (for [_ (range (+ 8 (.nextInt rnd 22)))
+                                 :let [a (+ 2 (.nextInt rnd 12)), b (dec (.nextInt rnd (inc a)))]]
+                             [(cx a) (if (neg? b) 'CxUniverse (cx b))])))
+            t     (context-taxonomy edges)
+            check (fn [what]
+                    (dotimes [_ 6]
+                      (let [ss  (set (repeatedly (+ 2 (.nextInt rnd 5))
+                                                 #(seeds (.nextInt rnd (count seeds)))))
+                            old (pairwise-meet-closure t ss)]
+                        (when (not= old ss) (swap! grew inc))
+                        (is (= old (label-meet-closure t ss) (tax/meet-closure t ss))
+                            (str "trial " trial " " what " " (pr-str ss (tax/genlCx-edges t)))))))]
+        (check "loaded")
+        (doseq [[i [a b]] (take 4 (tu/shuffled rnd (vec (map-indexed vector edges))))]
+          (tax/del-genlCx! t a b i)
+          (check (str "without " [a b])))))
+    (is (< 200 @grew) "the graphs hold meets")))
+
+(deftest meet-closure-over-a-cycle-or-loose-depths-is-the-pairwise-closure
+  (testing "each cycle under two seeds is one meet, named by its least member"
+    (let [l (fn [i] (symbol (str "CxL" i)))
+          m (fn [i] (symbol (str "CxM" i)))
+          t (context-taxonomy (mapcat (fn [i] [[(m i) 'CxA] [(l i) 'CxB] [(m i) (l i)] [(l i) (m i)]])
+                                      (range 8)))]
+      (is (= (into '#{CxA CxB} (map l) (range 8))
+             (pairwise-meet-closure t '#{CxA CxB})
+             (tax/meet-closure t '#{CxA CxB})))))
+  (testing "a relation whose depths a batch left unrepaired: CxD is not above CxP"
+    (let [t (tax/create-taxonomy)]
+      (binding [tax/*defer-depths?* true]
+        (doseq [[i [a b]] (map-indexed vector '[[CxT CxS] [CxA CxT] [CxD CxP] [CxD CxB] [CxP CxA]])]
+          (tax/add-genlCx t a b i))
+        (let [{:keys [loose? depth]} (:genlCx @t)]
+          (is loose?)
+          (is (< (depth 'CxD) (depth 'CxP))))
+        (is (= '#{CxA CxB CxD}
+               (pairwise-meet-closure t '#{CxA CxB})
+               (tax/meet-closure t '#{CxA CxB}))))
+      (tax/restore-depths t)
+      (check-meets t '#{CxA CxB} '#{CxA CxB CxD}))))
+
+(deftest meet-closure-labels-once-the-meets-of-a-few-seeds-are-many
+  ;; Two seeds are few enough to compare, and the 200 contexts under both are not.
+  (let [n     200
+        d     (fn [i] (symbol (str "CxD" i)))
+        t     (context-taxonomy (mapcat (fn [i] [[(d i) 'CxA] [(d i) 'CxB]]) (range n)))
+        want  (into '#{CxA CxB} (map d) (range n))
+        label label-meet-closure
+        from  (atom [])]
+    (with-redefs-fn {#'tax/label-meet-closure (fn [t s] (swap! from conj (count s)) (label t s))}
+      #(is (= want (tax/meet-closure t '#{CxA CxB}))))
+    (is (= [(+ n 2)] @from) "the pass starts from the first round's meets")))
+
+(deftest meet-closure-over-a-chain-of-seeds-compares-no-pair-of-them
+  ;; Each seed CxS<i> sees the one before it, and CxJ<i> stands under both.
+  (let [cost (fn [n]
+               (let [s (fn [i] (symbol (str "CxS" i)))
+                     j (fn [i] (symbol (str "CxJ" i)))
+                     t (context-taxonomy
+                        (mapcat (fn [i] [[(s i) (s (dec i))] [(j i) (s i)] [(j i) (s (dec i))]])
+                                (range 1 n)))
+                     seeds (into #{} (map s) (range n))]
+                 (comparisons #(is (= seeds (tax/meet-closure t seeds))))))]
+    (is (pos? (cost 20)) "the count reads the comparisons")
+    (doseq [n [20 40 80]]
+      (is (<= (cost n) (* 4 n)) (str n " seeds")))))
+
+(deftest meet-closure-walks-a-long-chain-above-a-join
+  ;; 20,000 non-seed contexts stand between the join and one seed.
+  (let [c (fn [i] (symbol (str "CxC" i)))
+        n 20000
+        t (tax/create-taxonomy)]
+    (binding [tax/*defer-depths?* true]
+      ;; from the bottom up, so no insert walks the chain for a cycle
+      (doseq [i (range (dec n) 0 -1)] (tax/add-genlCx t (c i) (c (dec i)) i))
+      (tax/add-genlCx t 'CxD (c (dec n)) n)
+      (tax/add-genlCx t 'CxD 'CxB (inc n)))
+    (tax/restore-depths t)
+    (check-meets t '#{CxC0 CxB} '#{CxC0 CxB CxD})))
+
 (deftest common-descendant-existence
   ;; the boolean sibling of the placement function, for the callers that only ever
   ;; ask existence — asserted shape by shape, then against the full function wholesale.
