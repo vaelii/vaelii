@@ -4597,6 +4597,19 @@
                   (or (seeing-member tax cs)
                       (seq (common-descendant-set tax cs)))))))
 
+(defn- with-pair-meets
+  "The set `acc` with what `meet`, `(fn [a b])` answering a set of contexts, answers for
+  each of its pairs."
+  [meet acc]
+  (into acc
+        ;; contexts are symbols, so order them directly — a `str` would be
+        ;; rebuilt for both on every pair of an n² sweep, and the result
+        ;; is a set, so the pair-dedup order is immaterial anyway
+        (for [a acc, b acc
+              :when (neg? (compare a b))
+              m (meet a b)]
+          m)))
+
 (defn- close-under-meets
   "`ctxs` closed under `meet`, `(fn [a b])` answering a set of contexts, over its pairs.
   Fewer than two contexts close with no call."
@@ -4605,22 +4618,75 @@
     (if (< (count start) 2)
       start
       (loop [acc start]
-        (let [more (into acc
-                         ;; contexts are symbols, so order them directly — a `str` would be
-                         ;; rebuilt for both on every pair of an n² sweep, and the result
-                         ;; is a set, so the pair-dedup order is immaterial anyway
-                         (for [a acc, b acc
-                               :when (neg? (compare a b))
-                               m (meet a b)]
-                           m))]
+        (let [more (with-pair-meets meet acc)]
           (if (= more acc) acc (recur more)))))))
+
+(defn- pairwise-meet-closure
+  "`meet-closure` by comparing every pair of the set to a fixpoint: the path for a relation
+  `label-meet-closure` does not read."
+  [tax ctxs]
+  (close-under-meets #(maximal-common-descendant-contexts tax [%1 %2]) ctxs))
+
+(defn- most-specific
+  "The contexts in the set `labels` that no other one of them sees.  Fewer than two are
+  answered with no comparison, and contexts that all see each other answer none."
+  [tax labels]
+  (if (< (count labels) 2)
+    labels
+    (remove (fn [a] (some (fn [b] (and (not= a b) (sees? tax b a))) labels)) labels)))
+
+(defn- label-meet-closure
+  "`meet-closure` of the set `seeds` in one pass over an acyclic `genlCx` relation with
+  repaired depths and no `except` holes.  A seed is its own label.  Any other context takes
+  the `most-specific` of its parents' labels: one is its label, and two or more make the
+  context a meet, which is its own label.  The pass labels each non-seed context with two
+  stored parents and its ancestors up to the first seed, parents first by `:depth`.  See
+  docs/contexts.md, \"How the closure is computed\"."
+  [tax seeds]
+  (let [{:keys [fwd depth]} (:genlCx @tax)
+        joins   (reduce-kv (fn [acc c ps]
+                             (if (and (< 1 (count ps)) (not (contains? seeds c))) (conj acc c) acc))
+                           [] fwd)
+        reached (graph/reach-all joins #(when-not (contains? seeds %) (get fwd %)))]
+    (loop [todo (sort-by depth reached), labels {}, closed seeds]
+      (if-let [[c & more] (seq todo)]
+        (let [ls (if (contains? seeds c)
+                   [c]
+                   (most-specific tax (into #{} (keep labels) (get fwd c))))]
+          (cond
+            (empty? ls) (recur more labels closed)
+            (next ls)   (recur more (assoc labels c c) (conj closed c))
+            :else       (recur more (assoc labels c (first ls)) closed)))
+        closed))))
+
+(defn- few-pairs?
+  "Does comparing every pair of `n` contexts cost less than one `label-meet-closure` over
+  `rel`?  One pair costs about 32 contexts of the pass.  This choice moves cost, not the
+  answer."
+  [rel n]
+  (< (* 16 (long n) (dec (long n))) (count (:fwd rel))))
 
 (defn meet-closure
   "`ctxs` closed under `maximal-common-descendant-contexts` of its pairs: every context
   where two or more of them meet, plus the members.  Fewer than two contexts close with no
-  read.  See docs/contexts.md."
+  read.  A `genlCx` relation with a cycle, unrepaired depths or an `except` reaching a
+  supporter is read pair by pair (`pairwise-meet-closure`).  Any other is labelled in one
+  pass (`label-meet-closure`) once the set holds too many pairs to compare (`few-pairs?`).
+  See docs/contexts.md."
   [tax ctxs]
-  (close-under-meets #(maximal-common-descendant-contexts tax [%1 %2]) ctxs))
+  (let [seeds (set ctxs)
+        t     @tax
+        rel   (:genlCx t)]
+    (cond
+      (< (count seeds) 2) seeds
+      (or (:loose? rel) (seq (:scc rel)) (relation-filter-active? t :genlCx))
+      (pairwise-meet-closure tax seeds)
+      :else
+      (loop [acc seeds]
+        (if (few-pairs? rel (count acc))
+          (let [more (with-pair-meets #(maximal-common-descendant-contexts tax [%1 %2]) acc)]
+            (if (= more acc) acc (recur more)))
+          (label-meet-closure tax acc))))))
 
 (defn meet-closure-global
   "`meet-closure` over the active `genlCx` edges with no `except` holes: each pair's

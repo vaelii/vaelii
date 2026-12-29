@@ -1015,8 +1015,8 @@ set is resident on the `:qcn` atom under the change clock, and chaining memoizes
 agenda datum besides (`chain/*qcn-contexts*`; `chain/process-datum` binds it).
 
 So the set is the fact-holding contexts **closed under where they meet** —
-`taxonomy/meet-closure`, which is `maximal-common-descendant-contexts` over pairs to a
-fixpoint, the same primitive placement uses ([contexts.md](contexts.md), where the
+`taxonomy/meet-closure`, the closure under `maximal-common-descendant-contexts` of its
+pairs, the same primitive placement uses ([contexts.md](contexts.md), where the
 closure argument and its cost live; equality's migration is the other caller). A context
 maximal for no subset costs one network read and cannot cost an answer here, because a
 more specific reader sees a superset of the facts and narrowing only ever adds
