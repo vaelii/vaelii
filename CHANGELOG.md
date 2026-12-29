@@ -38,6 +38,13 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#399](https://github.com/vaelii/vaelii/pull/399))
   *Migration:* none.
 
+### Internal: performance
+
+- **A settle shares ancestor walks across `genlCx` moves.** When several edges move at
+  once, the sweeps can read the same reader's ancestors from one walk while the forward
+  map holds still. Each move still walks without its own excluded edges.
+  [contexts.md](docs/contexts.md#one-context-move)
+
 ## 0.38.0 — 2026-12-23 — "`agent` and `party` in the upper ontology, hosted objects and media causal, `unbounded_arity` and the retirement of `arityMax`, one rule for asymmetric converses and membership nogoods, a fork following its base and `preview`'s `:read` function"
 
 | Area | Change |
