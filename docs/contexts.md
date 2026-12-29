@@ -873,6 +873,9 @@ and opposition check are read when the gain is forced. A different map, generati
 or clock starts a fresh table. An extra excluded edge, a different check, or any
 `genlCx` body stored in both polarities (even in different contexts or out of belief)
 keeps the walk local to that call. Each table has its own `move-ancestor-limit`.
+A batch kept local by a body stored in both polarities logs one `:debug` line,
+`:vaelii.impl.taxonomy/batch-walks-local`, with its caller (`:drain`, `:argument-check`
+or `:mint-sweep`) and how many edges it excludes.
 
 An except stated in a context a reader sees only through a hidden edge is not in force
 there. With `(genlCx CxSup CxTop)` excepted at CxSup and an except of `(ff Aa)` stated in

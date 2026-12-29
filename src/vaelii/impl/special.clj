@@ -3144,7 +3144,7 @@
         edges   (filter #(context-edge-shaped? (:sentence %)) moved)
         plans   (when (seq edges)
                   (let [pairs (into #{} (map #(let [s (:sentence %)] [(nth s 1) (nth s 2)])) edges)
-                        off   (tax/move-batch kb pairs)]
+                        off   (tax/move-batch kb pairs :mint-sweep)]
                     (into {} (keep #(some->> (edge-mint-plan kb % off) (vector %))) edges)))
         surplus (into (or (surplus-placements kb edges plans)
                           (sorted-set))
@@ -7535,7 +7535,7 @@
       {:reach (delay (cond rebuilt? {:all? true} since {:under #{} :below #{}})) :first? first?}
       (let [idx      (:index kb)
             moved    (moved-edges kb ends departed read)
-            batch    (tax/move-batch kb moved)
+            batch    (tax/move-batch kb moved :drain)
             ups      (into [] (mapcat (fn [l] (map #(vector l %) (tax/context-parents-global tax l))))
                            ends)
             shared   (delay (tax/pass-reach tax (into (set ups) moved)))

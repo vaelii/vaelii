@@ -7,6 +7,7 @@
   stored supporter of it is believed, and `refresh-beliefs` reconciles the entries after a
   relabel.  See docs/taxonomy.md and docs/equality.md."
   (:require [clojure.set :as set]
+            [taoensso.trove :as trove]
             [vaelii.impl.caches :as caches]
             [vaelii.impl.graph :as graph]
             [vaelii.impl.journal :as journal]
@@ -4120,23 +4121,36 @@
 
 (defn move-batch
   "One group of moves sharing the same excluded edges and opposition check. Each
-  drain, argument check and mint sweep builds its own, never shared between them."
-  [kb edges]
+  drain, argument check and mint sweep builds its own, never shared between them.
+  `caller` names which of the three it is, for the line `note-local-batch!` logs."
+  [kb edges caller]
   (let [idx (:index kb)]
     {:edges   (set edges)
      :usable? (fn [a b] (not (reads/stored-opposed? idx (list 'genlCx a b))))
      :index   idx
      :clock   (:clock kb)
+     :caller  caller
+     :local?  (volatile! false)
      :cache   (volatile! nil)}))
+
+(defn- note-local-batch!
+  "Log once per batch that an opposed genlCx body keeps its walks local to each move.
+  The line names the caller and how many edges the batch excludes, not the edges."
+  [{:keys [caller edges local?]}]
+  (when-not @local?
+    (vreset! local? true)
+    (trove/log! {:level :debug :id ::batch-walks-local
+                 :data {:caller caller :edges (count edges)}})))
 
 (defn- batch-walk
   "Share a walk without the batch's edges only for that exact mask and predicate.
   Read the graph from the move's snapshot but the opposition clock when forced.
   While any genlCx body is opposed, walk locally even between an index mutation
-  and its clock tick. Retain just the last view and bound it as for move-ancestors."
+  and its clock tick. Keep only the latest table, bounded as for move-ancestors."
   [{:keys [fwd gen]} batch edge usable? walk]
   (if (and batch (identical? usable? (:usable? batch)) (contains? (:edges batch) edge)
-           (not (reads/stores-opposed-with-functor? (:index batch) 'genlCx)))
+           (or (not (reads/stores-opposed-with-functor? (:index batch) 'genlCx))
+               (do (note-local-batch! batch) false)))
     (let [mem (:cache batch)
           now (observe/change-clock (:clock batch))
           [prev g c held] @mem

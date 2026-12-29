@@ -32,6 +32,7 @@
   the judge then disagrees on a world that needs it."
   (:require [clojure.set :as set]
             [clojure.test :refer [deftest is testing]]
+            [taoensso.trove :as trove]
             [vaelii.core :as v]
             [vaelii.impl.checks :as checks]
             [vaelii.impl.decide.argument :as argument]
@@ -614,7 +615,7 @@
         l    '[CxReader CxLeft]
         r    '[CxReader CxRight]
         off  #{l r}
-        b    (tax/move-batch kb off)
+        b    (tax/move-batch kb off :test)
         ok?  (:usable? b)
         read-gains (fn [g e mask pred]
                      (#'tax/move-gains {:genlCx g} #{'CxReader} #{} e mask pred))
@@ -635,7 +636,7 @@
         (testing "a different predicate, an extra excluded edge, and a separate batch walk locally"
           (is (= 2 (probe rel r b (fn [_ p] (not= p 'CxOther)))))
           (is (= 2 (probe rel '[CxReader CxOther] b ok?)))
-          (let [other (tax/move-batch kb off)]
+          (let [other (tax/move-batch kb off :test)]
             (is (= 2 (probe rel r other (:usable? other))))))
         (testing "each snapshot key expires the walk independently"
           (is (= 1 (probe rel l b ok?)))
@@ -652,12 +653,12 @@
 
 (deftest a-denial-between-two-forces-changes-the-second-gain
   (let [{:keys [kb] :as world} (run-world [] '[[(genlCx CxReader CxLeft) CxUniverse]
-                                              [(genlCx CxReader CxRight) CxUniverse]
-                                              [(genlCx CxReader CxOther) CxUniverse]] false)]
+                                               [(genlCx CxReader CxRight) CxUniverse]
+                                               [(genlCx CxReader CxOther) CxUniverse]] false)]
     (try
       (let [edges  '#{[CxReader CxLeft] [CxReader CxRight]}
             frozen (observe/new-clock)
-            batch  (assoc (tax/move-batch kb edges) :clock frozen)
+            batch  (assoc (tax/move-batch kb edges :test) :clock frozen)
             tick   (observe/change-clock frozen)
             move   (fn [parent mask] (#'special/context-move* kb #{} 'CxReader parent mask nil))
             left   (move 'CxLeft batch)
@@ -673,6 +674,26 @@
           (is (= @(:displaced local) @(:displaced right)))
           (v/retract! kb h)
           (is (= before @(:gains (move 'CxLeft batch))))))
+      (finally (close! world)))))
+
+(deftest a-batch-kept-local-by-a-denial-is-logged-once
+  (let [{:keys [kb] :as world} (run-world [] '[[(genlCx CxReader CxLeft) CxUniverse]
+                                               [(genlCx CxReader CxRight) CxUniverse]
+                                               [(genlCx CxReader CxOther) CxUniverse]] false)
+        edges  '#{[CxReader CxLeft] [CxReader CxRight]}
+        lines  (fn []
+                 (let [seen  (atom [])
+                       batch (tax/move-batch kb edges :drain)]
+                   (binding [trove/*log-fn* (fn [_ns _coords _level id payload]
+                                              (when (= id ::tax/batch-walks-local)
+                                                (swap! seen conj (:data (force payload)))))]
+                     (doseq [parent '[CxLeft CxRight]]
+                       @(:gains (#'special/context-move* kb #{} 'CxReader parent batch nil))))
+                   @seen))]
+    (try
+      (is (= [] (lines)) "a batch that shares its walks logs nothing")
+      (v/assert kb '(not (genlCx CxReader CxOther)) 'CxElsewhere)
+      (is (= [{:caller :drain :edges 2}] (lines)) "two moves, one line, no edge named")
       (finally (close! world)))))
 
 (deftest the-gain-guard-is-needed
