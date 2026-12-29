@@ -161,6 +161,12 @@ A predicate's name, its argument order, its direction and the split between an a
 
 **Example:** `(startOf ?interval ?instant)` puts the interval first because `(functionCorrespondingBinaryPredicate StartFn startOf)` reads the function's value from the last argument (time.txt), not because "start of" reads that way in English.
 
+**Example:** English phrases of the form adjective-noun suggest a `genl` edge from the phrase's type to the noun's. Blue paint is paint, a cute kitten is a kitten, and a snarky construct is a construct. The same form gives two other answers:
+- **Not a member:** a fake diamond is not a diamond.
+- **Not settled by the phrase:** an alleged thief may or may not be a thief, and a former president may hold the office again. A `disjoint` is as unwarranted here as a `genl`.
+
+One adjective can give different answers for different nouns. A dead cat is not a cat, since an organism ends at death, and a dead heart is still a heart. So the edge rests on what the type's members are, checked against a member that might fail it, and never on the form of the phrase.
+
 ## classify before you constrain
 *Classify before you constrain*
 **genlPrinciple:** strongest form
