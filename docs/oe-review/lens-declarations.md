@@ -134,7 +134,7 @@ Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
 Source: [README.md](README.md#principles-with-no-upstream-chapter).
 
-> arg derives; a write is never refused. A test asserting an :arg-type / :arg-genl conviction must test the constraint-only reading (check), not the default.
+> A test of an `:arg-type` or `:arg-genl` conviction must use the constraint-only reading. For example, call `tu/check-or-conviction` inside `tu/without-entailing`. The default reading derives types. `v/check` alone can miss a conviction that holds a stored fact inert.
 
 ### B13: one test fixture per filler kind
 
