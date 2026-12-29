@@ -81,6 +81,7 @@ The placement reads share these rules:
   ([qcn.md](qcn.md), [equality.md](equality.md)). Pairs reach every subset, since a
   common descendant of `{a b c}` lies under a maximal common descendant of `{m c}`. Fewer
   than two contexts closes with no read.
+  [How the closure is computed](#how-the-closure-is-computed) states its two paths.
 - **`context-up-global`** is the unscoped `genlCx` read, with no `except` holes. The read
   of an except or defeat hiding a `genlCx` supporter uses it, since those excepts decide
   `context-up` (`exc/staged`). Every other caller wants `context-up`.
@@ -618,6 +619,33 @@ CxSocialWorld, so the intersection is non-empty and the conclusion lands there.
 But `(owns Tom Engine1)` is **not** derived — `(owns Tom Car1)` is in CxSocialWorld
 while `(tangiblePartOf Engine1 Car1)` is in CxNaturalWorld (sibling data contexts with no
 common view), so the placement intersection is empty and no justification is made.
+
+#### How the closure is computed
+
+`meet-closure` has two paths with one answer. The pairwise path compares every pair of the
+set and repeats until a round adds nothing. The label pass
+(`taxonomy/label-meet-closure`) visits parents before children and gives each context one
+label, the most specific seed or meet it sees:
+
+- A seed is its own label.
+- Any other context takes its parents' labels and drops each one that another of them sees.
+  One label left is the context's label.
+- Two or more labels left make the context a meet, and a meet is its own label.
+
+Fewer than two distinct labels need no visibility read, so a chain of n seeds costs no
+comparison between them. The implicit edge to CxUniverse adds no label, since every context
+sees what CxUniverse sees.
+
+Only a context with two stored parents can be a meet. The pass finds those contexts by
+reading the parent count of every context with a stored parent, then labels them and their
+ancestors up to the first seed. The scan is linear in the contexts of the KB and holds
+nothing between calls. Comparing one pair costs about as much as 32 contexts of the pass. A
+set with fewer pairs than that ratio allows takes a pairwise round instead (`few-pairs?`),
+and the choice is made again on what the round answers.
+
+The pass reads the raw adjacency and orders contexts by `:depth`. The pairwise path
+therefore answers alone in three cases: the `genlCx` relation holds a cycle, a deferred batch
+has left its depths unrepaired, or an `except` reaches a `genlCx` supporter.
 
 ## except: removing belief down a context subtree
 

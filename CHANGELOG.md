@@ -26,6 +26,18 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#371](https://github.com/vaelii/vaelii/issues/371))
   *Migration:* none.
 
+### Fix: performance
+
+- **The contexts where a set of contexts meet are found in one pass over the `genlCx`
+  edges.** `taxonomy/meet-closure` labels each context with the most specific member or meet
+  it sees, in place of comparing every pair of the set to a fixpoint, so a chain of n
+  contexts costs no n² comparisons. A set with few pairs for the size of the KB is still
+  compared pair by pair, as is every set while the relation holds a cycle or an `except`
+  reaches a `genlCx` edge. The answer is unchanged.
+  [contexts.md](docs/contexts.md#how-the-closure-is-computed)
+  ([#399](https://github.com/vaelii/vaelii/pull/399))
+  *Migration:* none.
+
 ## 0.38.0 — 2026-12-23 — "`agent` and `party` in the upper ontology, hosted objects and media causal, `unbounded_arity` and the retirement of `arityMax`, one rule for asymmetric converses and membership nogoods, a fork following its base and `preview`'s `:read` function"
 
 | Area | Change |
