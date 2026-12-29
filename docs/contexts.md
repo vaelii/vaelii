@@ -866,7 +866,13 @@ The two walks that give a reader's gain have different inputs. The walk over all
 edges reads only the reader and the `genlCx` forward map, including the implicit step to
 CxUniverse. So `tax/move-gains` shares that walk across moves in one `settle*` while the
 map is identical. The walk without the moved edges also reads which edges to skip and
-which supporters face opposition. Its answers stay local to one call.
+which supporters face opposition. Each drain, argument check and mint sweep shares
+that walk within its own batch of excluded edges, with the same opposition check.
+The forward map and generation come from the move's snapshot; the KB change clock
+and opposition check are read when the gain is forced. A different map, generation
+or clock starts a fresh table. An extra excluded edge, a different check, or any
+`genlCx` body stored in both polarities (even in different contexts or out of belief)
+keeps the walk local to that call. Each table has its own `move-ancestor-limit`.
 
 An except stated in a context a reader sees only through a hidden edge is not in force
 there. With `(genlCx CxSup CxTop)` excepted at CxSup and an except of `(ff Aa)` stated in

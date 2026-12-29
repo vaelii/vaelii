@@ -685,8 +685,8 @@
                               "it; the memo is dropped with the question or pass, not a "
                               "registered cache")
    "move-ancestor-limit" (str "taxonomy.clj — this bounds the ancestor terms shared across "
-                              "readers in `*move-ancestors*` (T10). The memo ends with one "
-                              "settle and serves no later write.")
+                              "readers in `*move-ancestors*` per settle and separately "
+                              "in each `move-batch` (T10). Neither serves a later write.")
    "spec-walk-limit"     (str "checks.clj — how many specializations of a moved type the "
                               "argument-hold refresh walks before reading every stored "
                               "declaration; a walk bound, nothing retained")

@@ -38,6 +38,7 @@
             [vaelii.impl.graph :as graph]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.memory :as mem]
+            [vaelii.impl.observe :as observe]
             [vaelii.impl.protocols :as p]
             [vaelii.impl.settle :as settle]
             [vaelii.impl.special :as special]
@@ -605,6 +606,74 @@
         (with-redefs-fn {#'checks/gained-ends-candidates
                          (fn [& _] (when-not checks/*whole-move-sweeps?* []))}
           #(is (seq (disagreements base edit))))))))
+
+(deftest a-batch-shares-only-the-same-masked-walk
+  (let [{:keys [kb] :as world} (run-world [] [] false)
+        fwd  '{CxReader #{CxLeft CxRight CxOther}}
+        rel  {:fwd fwd :gen 1}
+        l    '[CxReader CxLeft]
+        r    '[CxReader CxRight]
+        off  #{l r}
+        b    (tax/move-batch kb off)
+        ok?  (:usable? b)
+        read-gains (fn [g e mask pred]
+                     (#'tax/move-gains {:genlCx g} #{'CxReader} #{} e mask pred))
+        probe (fn [g e batch pred]
+                (let [n (atom 0)
+                      reach graph/reach-all
+                      want (read-gains g e (:edges batch) pred)]
+                  (with-redefs [graph/reach-all (fn [starts adj]
+                                                  (when (= starts '[CxReader]) (swap! n inc))
+                                                  (reach starts adj))]
+                    (is (= want (read-gains g e batch pred))))
+                  @n))]
+    (try
+      (binding [tax/*move-ancestors* nil]
+        (testing "two moves under one mask reuse the second walk only"
+          (is (= 2 (probe rel l b ok?)))
+          (is (= 1 (probe rel r b ok?))))
+        (testing "a different predicate, an extra excluded edge, and a separate batch walk locally"
+          (is (= 2 (probe rel r b (fn [_ p] (not= p 'CxOther)))))
+          (is (= 2 (probe rel '[CxReader CxOther] b ok?)))
+          (let [other (tax/move-batch kb off)]
+            (is (= 2 (probe rel r other (:usable? other))))))
+        (testing "each snapshot key expires the walk independently"
+          (is (= 1 (probe rel l b ok?)))
+          (observe/note-change (:clock kb))
+          (is (= 2 (probe rel l b ok?)))
+          (is (= 1 (probe rel l b ok?)))
+          (is (= 2 (probe (assoc rel :gen 2) r b ok?)))
+          (is (= 2 (probe rel l b ok?)))
+          (is (= 2 (probe (assoc rel :fwd (assoc fwd 'CxOther #{'CxAbove})) l b ok?))))
+        (testing "an oversized walk is not retained"
+          (with-redefs-fn {#'tax/move-ancestor-limit 1}
+            #(is (= [2 2] (mapv (fn [e] (probe rel e b ok?)) [l r]))))))
+      (finally (close! world)))))
+
+(deftest a-denial-between-two-forces-changes-the-second-gain
+  (let [{:keys [kb] :as world} (run-world [] '[[(genlCx CxReader CxLeft) CxUniverse]
+                                              [(genlCx CxReader CxRight) CxUniverse]
+                                              [(genlCx CxReader CxOther) CxUniverse]] false)]
+    (try
+      (let [edges  '#{[CxReader CxLeft] [CxReader CxRight]}
+            frozen (observe/new-clock)
+            batch  (assoc (tax/move-batch kb edges) :clock frozen)
+            tick   (observe/change-clock frozen)
+            move   (fn [parent mask] (#'special/context-move* kb #{} 'CxReader parent mask nil))
+            left   (move 'CxLeft batch)
+            right  (move 'CxRight batch)
+            local  (move 'CxRight edges)
+            before @(:gains left)]
+        (is (= '#{CxLeft CxRight} (:gain (first before))))
+        (let [h (v/assert kb '(not (genlCx CxReader CxOther)) 'CxElsewhere)]
+          (is (= tick (observe/change-clock frozen)) "the denial is visible before the clock ticks")
+          (is (not ((:usable? batch) 'CxReader 'CxOther)))
+          (is (= '#{CxLeft CxRight CxOther} (:gain (first @(:gains right)))))
+          (is (= @(:gains local) @(:gains right)))
+          (is (= @(:displaced local) @(:displaced right)))
+          (v/retract! kb h)
+          (is (= before @(:gains (move 'CxLeft batch))))))
+      (finally (close! world)))))
 
 (deftest the-gain-guard-is-needed
   ;; with the guard broken, a mark stated where the edge brings the reader is read as a
