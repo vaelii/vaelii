@@ -35,6 +35,14 @@ it — `git show v0.16.0:CHANGELOG.md`.
   [contexts.md](docs/contexts.md#one-context-move)
   ([#404](https://github.com/vaelii/vaelii/pull/404))
   *Migration:* none.
+- **A term's cover nogoods no longer grow with the pairs of its memberships of one type.**
+  A cover refuted through separations took a denier for each part on its own, so two
+  memberships of one type joined one nogood beside the smaller nogoods holding either. Each
+  choice now takes one denier per type and polarity. Belief is unchanged. `conflicts` and
+  `contradictions` no longer list the larger member set. Two types a
+  `siblingDisjointException` exempts keep every choice.
+  [nmtms.md](docs/nmtms.md#the-nogood-families)
+  *Migration:* none.
 - **A KB with many stored `genlCx` edges reopens without planning each edge again.** On a
   restart every stored `genlCx` edge counts as newly believed, and the subsumed-mint sweep
   planned each one to look for placements it had left stale. The sweep now reads the

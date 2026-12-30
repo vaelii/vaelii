@@ -251,10 +251,11 @@
           (try
             (is (installed? a))
             (decide/synced a)
-            (is (every? true? (map identical?
-                                   (tax/separation-inputs (reasoning/taxonomy a) false)
-                                   (:vaelii.impl.decide.membership/sep-inputs
-                                    @(reasoning/nogood-candidates a)))))
+            (let [ours (tax/separation-inputs (reasoning/taxonomy a))
+                  held (:vaelii.impl.decide.membership/sep-inputs
+                        @(reasoning/nogood-candidates a))]
+              (is (= (count ours) (count held)))
+              (is (every? true? (map identical? ours held))))
             (finally (v/close! a))))
         (finally (tu/rm-rf! dir))))))
 

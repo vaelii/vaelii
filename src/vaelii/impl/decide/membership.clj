@@ -241,8 +241,8 @@
   memberships of a pair of types a separation holds apart (`::sep`, a superset over every
   reader), `:disjoint`; a membership beside a denial of a strict supertype of its type, `:supertype`; and a
   membership under a cover's whole with, for each part, a denier of it, `:cover`, one
-  nogood per choice of deniers, less a member set the `:disjoint` or `:supertype` arm
-  already holds.  A denier of a part is a denial of the part or of a supertype of it, or a
+  nogood per choice of deniers holding one per `[type polarity]` (or each, of a lone type an
+  exception can exempt), less a set the other arms hold.  A denier of a part is a denial of the part or of a supertype of it, or a
   membership of another type a declaration separates from the part
   (`tax/pair-separated?`, unscoped and with no exception read): the separation's denial
   (`res/separation-denials`), whose soundness rule the placement reads
@@ -277,19 +277,25 @@
      dis
      sups
      (when (cover-candidate? tax c x)
-       (let [m   (get-in c [::mem x])
-             pos (filterv #(nth (val %) 2) m)
-             neg (filterv #(not (nth (val %) 2)) m)
-             neg-pairs (map (fn [[d [q]]] [d q]) neg)
-             pos-pairs (map (fn [[d [s']]] [d s']) pos)
+       (let [m      (get-in c [::mem x])
+             pos    (filterv #(nth (val %) 2) m)
+             by-key (group-by (fn [h] (let [[t _ p?] (get m h)] [t p?])) (keys m))
+             keyed  (fn [p?] (for [[t p' :as k] (keys by-key) :when (= p? p')] [k t]))
+             neg-keys (keyed false)
+             pos-keys (keyed true)
              reach? (fn [p q] (contains? (above p) q))]
          (distinct
           (for [[h [s]]   pos
                 [_ parts] (distinct ((:covers-over-global w) s))
                 :let [per (for [p (distinct parts)]
-                            (cover-deniers neg-pairs pos-pairs s p reach? sep?))]
+                            (cover-deniers neg-keys pos-keys s p reach? sep?))]
                 :when (every? seq per)
-                combo (combinations per)
+                ks    (distinct (map set (combinations per)))
+                combo (let [[[t p?] & more] (seq ks)]
+                        (if (and p? (not more) (next (by-key [t p?]))
+                                 (tax/exception-between? tax (above s) (above t)))
+                          (combinations (map (constantly (by-key [t p?])) per))
+                          (combinations (map by-key ks))))
                 :let [ms (into #{h} combo)]
                 :when (not (held ms))]
             {:members ms :kind :cover})))))))
@@ -376,14 +382,14 @@
 
 (defn- membership-synced?
   "Is `c`'s membership index read under the taxonomy as it stands: the declarations
-  (`tax/separation-inputs`, exceptions left out), each table the identical value, and the
+  (`tax/separation-inputs`), each table the identical value, and the
   `genl` generation?
   A table equal and not identical answers false, and `sync-memberships` takes the
   taxonomy's (docs/nmtms.md, \"How a settle finds the clashes\")."
   [tax c]
   (let [seen (::sep-inputs c)]
     (and (some? seen) (some? (::reach c))
-         (let [st (tax/separation-inputs tax false)]
+         (let [st (tax/separation-inputs tax)]
            (and (= (count st) (count seen)) (every? true? (map identical? st seen))))
          (= (tax/relation-gen tax :genl) (::genl-seen c)))))
 
@@ -413,7 +419,7 @@
   is not a full one.  On a full test every term holding nogoods is placed again too."
   [kb w c]
   (let [tax    (:tax w)
-        st     (tax/separation-inputs tax false)
+        st     (tax/separation-inputs tax)
         old    (::sep-inputs c)
         g      (tax/relation-gen tax :genl)
         seen   (::genl-seen c)
