@@ -28,6 +28,13 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ### Fix: performance
 
+- **A KB with many stored `genlCx` edges reopens without planning each edge again.** On a
+  restart every stored `genlCx` edge counts as newly believed, and the subsumed-mint sweep
+  planned each one to look for placements it had left stale. The sweep now reads the
+  support of each stored mint first, and plans the edges only when one of them is stale.
+  The placements blocked and withdrawn are unchanged.
+  ([#403](https://github.com/vaelii/vaelii/pull/403))
+  *Migration:* none.
 - **The contexts where a set of contexts meet are found in one pass over the `genlCx`
   edges.** `taxonomy/meet-closure` labels each context with the most specific member or meet
   it sees, in place of comparing every pair of the set to a fixpoint, so a chain of n
