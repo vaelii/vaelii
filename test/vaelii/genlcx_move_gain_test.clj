@@ -677,6 +677,59 @@
           (is (= before @(:gains (move 'CxLeft batch))))))
       (finally (close! world)))))
 
+(defn- displaced-by-pairs
+  "`move-gains`' `:displaced`, comparing every pair of the contexts a reader meets."
+  [fwd under [sub super]]
+  (let [walk    (fn [skip r]
+                  (graph/reach-all [r] (fn [n] (remove #(= skip [n %])
+                                                       (#'tax/with-root-parents n (get fwd n #{}))))))
+        after   (memoize (partial walk nil))
+        without (memoize (partial walk [sub super]))
+        gain    (fn [r] (into #{} (remove (without r)) (after r)))
+        gainers (into #{} (filter (comp seq gain)) under)]
+    (into #{}
+          (filter (fn [p]
+                    (let [k (into #{} (for [c (after p)
+                                            :when (and (not= c p) (or ((gain p) c) (gainers c)))
+                                            x (after c)
+                                            :when ((without p) x)]
+                                        x))]
+                      (and (seq k)
+                           (not-any? #(and (not= % p) (every? (without %) k)) k)))))
+          under)))
+
+(deftest the-displaced-readers-match-a-comparison-of-every-pair
+  (let [rnd   (java.util.Random. 403)
+        nodes '[CxA CxB CxC CxD CxE CxF CxUniverse]
+        sizes (for [_ (range 600)
+                    :let [fwd   (reduce (fn [m _] (let [a (nodes (.nextInt rnd 6)) b (nodes (.nextInt rnd 7))]
+                                                    (cond-> m (not= a b) (update a (fnil conj #{}) b))))
+                                        {} (range (+ 4 (.nextInt rnd 8))))
+                          sub   (first (keys fwd))
+                          edge  [sub (first (fwd sub))]
+                          under (into #{} (filter #(contains? (graph/reach-all [%] (fn [n] (get fwd n #{}))) sub)) nodes)
+                          want  (displaced-by-pairs fwd under edge)]]
+                (do (is (= want (:displaced (#'tax/move-gains {:genlCx {:fwd fwd}} under #{} edge #{} (constantly true))))
+                        (pr-str fwd edge))
+                    [(count want) (- (count under) (count want))]))]
+    (is (< 50 (count (filter (comp pos? first) sizes))) "graphs with a displaced reader")
+    (is (< 50 (count (filter (comp pos? second) sizes))) "graphs with one that keeps its place")))
+
+(deftest contexts-in-a-cycle-share-one-walk-without-the-edge
+  (let [ring   (mapv #(symbol (str "CxN" %)) (range 8))
+        fwd    (into '{CxP #{CxS CxN0} CxS #{CxN0}} (map (fn [a b] [a #{b}]) ring (rest (cycle ring))))
+        reach  graph/reach-all
+        asked? (atom false)
+        walked (atom #{})]
+    (with-redefs [graph/reach-all (fn [starts adj]
+                                    (reset! asked? false)
+                                    (let [seen (reach starts adj)]
+                                      (when @asked? (swap! walked into starts))
+                                      seen))]
+      (is (= #{} (:displaced (#'tax/move-gains {:genlCx {:fwd fwd}} '#{CxP} #{} '[CxP CxS] #{}
+                                               (fn [_ _] (reset! asked? true)))))))
+    (is (= 1 (count (filter @walked ring))) "every context of the cycle sees the others, so the first one held answers for all")))
+
 (deftest a-batch-kept-local-by-a-denial-is-logged-once
   (let [{:keys [kb] :as world} (run-world [] '[[(genlCx CxReader CxLeft) CxUniverse]
                                                [(genlCx CxReader CxRight) CxUniverse]

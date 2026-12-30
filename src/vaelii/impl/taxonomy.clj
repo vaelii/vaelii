@@ -4207,9 +4207,12 @@
                           wp (without p)
                           gp (gain p)
                           cs (filter #(and (not= % p) (or (contains? gp %) (contains? gainers %))) ap)
-                          k  (into #{} (comp (mapcat after) (filter wp)) cs)]
+                          k  (into #{} (filter wp)
+                                   (reduce #(if (contains? %1 %2) %1 (into %1 (after %2))) #{} cs))
+                          low (reduce (fn [m x] (if (and (some? m) (contains? (without m) x)) m x))
+                                      nil (disj k p))]
                       (and (seq k)
-                           (not-any? #(and (not= % p) (every? (without %) k)) k))))]
+                           (not (and (some? low) (every? (without low) k))))))]
       {:groups    (->> by-gain
                        (map (fn [[g {:keys [readers seen]}]]
                               {:gain g :readers readers :seen seen :below (into #{} (remove up) seen)}))

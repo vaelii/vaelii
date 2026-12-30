@@ -892,6 +892,17 @@ CxY (`except_gnarly_test/a-genlCx-edge-shows-a-reader-below-its-sub-what-the-sub
 `genlcx-edge-revealing-one-except` in the firings that do not rest on the target of the
 one it moves.
 
+`tax/move-gains` also names the readers where a placement can lose its place to a more
+general one (`:displaced`). For a reader `p`, start from the contexts `p` sees now,
+other than `p`, that `p` gains through the move or that gain a context through it themselves. The meeting set is
+every context those see that `p` also sees without the edge. `p` is displaced when the
+meeting set has a member and no member other than `p` sees all of it without the edge. Both
+steps use that seeing is transitive. While the contexts' ancestor sets are joined, a context
+already joined brought everything it sees, so its ancestors are not read again. To find a
+member that sees the whole meeting set, a single pass holds a candidate and replaces it when
+it misses the next member, and one check of the survivor decides. In a cycle the first
+candidate answers for the rest, so one walk is enough.
+
 ## ist: find or create in a context
 
 `ist` — "is true in", the operator from the literature — expresses that S holds in
