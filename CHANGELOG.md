@@ -32,6 +32,7 @@ it — `git show v0.16.0:CHANGELOG.md`.
   reader, the sweep asks whether one of the contexts it meets sees all the others. It now
   finds that context in one pass and checks it once, and it skips the ancestors of a context
   already covered. The placements found are unchanged.
+  [contexts.md](docs/contexts.md#one-context-move)
   ([#404](https://github.com/vaelii/vaelii/pull/404))
   *Migration:* none.
 - **A KB with many stored `genlCx` edges reopens without planning each edge again.** On a
