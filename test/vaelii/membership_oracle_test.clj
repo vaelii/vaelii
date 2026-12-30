@@ -166,6 +166,7 @@
      :members (fn [m] (active-decls kb m))
      :siblings (active-decls kb 'sibling_disjoint)
      :exceptions []
+     :stored-exceptions (active-decls kb 'siblingDisjointException)
      :covers covers
      :covering-covers (filterv #(contains? #{:covering :partition} (:kind %)) covers)
      :monotonic-keys? (constantly true)}))
@@ -193,6 +194,7 @@
      :members (fn [m] (believed-decls kb m context))
      :siblings (believed-decls kb 'sibling_disjoint context)
      :exceptions (believed-decls kb 'siblingDisjointException context)
+     :stored-exceptions (active-decls kb 'siblingDisjointException)
      :covers covers
      :covering-covers (filterv #(contains? #{:covering :partition} (:kind %)) covers)
      :cls cls
@@ -340,9 +342,12 @@
 
 (defn- cover-nogoods
   "The `:cover` nogoods of term `x` in `reading` over the entries `pos`/`neg`: for each
-  held type `s` and cover over it, each choice of one denier per part.  `reader?` reads
+  held type `s` and cover over it, each choice of one denier per part that takes no two
+  members of one type, held or denied.  A choice of memberships of one type `t` takes any
+  of them where a stored `siblingDisjointException` names a supertype of `s` and one of
+  `t`.  `reader?` reads
   the soundness rule on the membership's climb to the whole and on each denier."
-  [{:keys [up mono-up covering-covers] :as reading} pos neg reader?]
+  [{:keys [up mono-up covering-covers stored-exceptions] :as reading} pos neg reader?]
   (for [{:keys [whole parts]} covering-covers
         h pos
         :let [s (:type h)]
@@ -354,7 +359,15 @@
                       (into denials memberships)))]
         :when (every? seq per)
         combo (combinations per)
-        :let [ms (into #{(:handle h)} combo)]]
+        :let [ms   (into #{(:handle h)} combo)
+              keys (keep #(when (ms (:handle %)) [(:type %) (:positive? %)]) (concat pos neg))
+              [[t held?] & more] (distinct (remove #{[s true]} keys))
+              exempt? (and held? (not more)
+                           (some (fn [sx]
+                                   (let [[_ a b] (:sentence sx)]
+                                     (or (and ((up s) a) ((up t) b)) (and ((up s) b) ((up t) a)))))
+                                 stored-exceptions))]
+        :when (or (empty? keys) (apply distinct? keys) exempt?)]
     {:members ms :kind cover-kind}))
 
 (defn- nogoods-of
@@ -1170,13 +1183,15 @@
         (v/assert kb (list b_t IndB) CxB M)
         (v/assert kb (list 'not (list 'genl b_t a_t)) CxC M)
         (v/assert kb (list 'forced_monotonic_predicate b_t) U)
-        (let [r (first (filter #(= :cover (:kind %)) (concat (v/conflicts kb) (v/contradictions kb))))
-              gs (into #{} (map :sentence) (:grounds r))]
-          (is (some? r))
-          (is (contains? gs (list 'covering a_t c_t d_t)))
-          (is (contains? gs (list 'disjoint b_t c_t)))
-          (is (contains? gs (list 'disjoint a_t b_t))
-              "the member-pair disjoint nogood's route names its separation too"))))))
+        (let [rs (concat (v/conflicts kb) (v/contradictions kb))]
+          (is (= [[:disjoint 2] [:disjoint 2]] (map (juxt :kind (comp count :handles)) rs))
+              "one report per b_t membership, and none holding both")
+          (doseq [r rs
+                  :let [gs (into #{} (map :sentence) (:grounds r))]]
+            (is (contains? gs (list 'covering a_t c_t d_t)))
+            (is (contains? gs (list 'disjoint b_t c_t)))
+            (is (contains? gs (list 'disjoint a_t b_t))
+                "the member-pair disjoint nogood's route names its separation too")))))))
 
 (deftest a-supertype-report-names-no-edge-ground
   (tu/with-neutral-kb [kb tu/isolated-fresh]
@@ -1215,6 +1230,32 @@
               gs (into #{} (map :sentence) (:grounds r))]
           (is (some? r))
           (is (contains? gs (list 'separating whole_t p1_t p2_t))))))))
+
+;; (partition whole ess tee), (covering ess p1 p2), tee disjoint from p1 and p2.  X holds
+;; `ess` in CxUniverse and `tee` in CxA and CxB.
+(deftest a-repeated-membership-is-a-candidate-while-an-exception-names-its-type
+  (tu/with-neutral-kb [kb tu/isolated-fresh]
+    (tu/with-terms [whole_t ess_t tee_t p1_t p2_t XX CxA CxB CxExc]
+      (let [U 'CxUniverse M {:strength :monotonic}]
+        (doseq [s (concat [(list 'partition whole_t ess_t tee_t) (list 'covering ess_t p1_t p2_t)
+                           (list 'disjoint tee_t p1_t) (list 'disjoint tee_t p2_t)]
+                          (for [c [CxA CxB CxExc]] (list 'genlCx c U)))]
+          (v/assert kb s U M))
+        (let [he     (v/assert kb (list ess_t XX) U)
+              hs     (mapv #(v/assert kb (list tee_t XX) % M) [CxA CxB])
+              triple (into #{he} hs)
+              put!   #(v/assert kb (list 'siblingDisjointException ess_t tee_t) CxExc M)
+              read   (fn []
+                       (let [eng (ng-pairs (membership/nogoods-of (decide/synced kb) XX))]
+                         (is (= (ng-pairs (candidate-nogoods kb XX)) eng))
+                         (contains? (into #{} (map second) eng) triple)))]
+          (is (false? (read)) "no exception stored")
+          (let [exc (put!)]
+            (is (true? (read)) "stored, with no membership written after it")
+            (v/retract! kb exc)
+            (is (false? (read)) "withdrawn"))
+          (put!)
+          (is (true? (read)) "restored"))))))
 
 (deftest a-two-membership-cover-nogood-is-exempted-by-a-sibling-exception
   (tu/with-neutral-kb [kb tu/isolated-fresh]

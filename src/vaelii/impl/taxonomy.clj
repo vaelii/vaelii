@@ -4940,6 +4940,15 @@
               (some (fn [[h c]] (and (or (nil? c) (contains? up c)) (not (and hidden? (hidden? h)))))
                     (supporters-of @tax [:sib-exception (hash-set x y)]))))))))
 
+(defn exception-between?
+  "Does a stored `siblingDisjointException` name a type of the set `as` and one of the set
+  `bs`, over every reader?"
+  [tax as bs]
+  (let [idx     (:sib-exception-index @tax)
+        [ps qs] (if (<= (count as) (count bs)) [as bs] [bs as])]
+    (boolean (and (seq idx)
+                  (some (fn [x] (some #(contains? qs %) (get idx x))) ps)))))
+
 (defn sib-exceptions?
   "Is any `siblingDisjointException` stored?"
   [tax]

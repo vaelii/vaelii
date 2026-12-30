@@ -1990,7 +1990,17 @@ lists the cover `argue` reads as refuted. `membership/cover-deniers` is the one 
 rule.  `membership/term-nogoods` reads it unscoped; `checks/cover-problem` reads it at the
 asserting context with the sentence under assertion as an entry.  A membership of the held
 type denies no part.  A member set a `:disjoint` or `:supertype` nogood already holds is
-that nogood, not a cover. The denying membership is a member, and the
+that nogood, not a cover. Each choice of deniers takes one
+per distinct type and polarity. The routes read types and polarities alone, so a second
+denier of the same type and polarity adds no route. The nogood without it is placed at or
+above every context the larger one would be. A held and a denied membership of one type can
+deny different parts, so both stay. Repeated memberships of one type therefore add nogoods
+one by one and not by their pairs (`cover_nogood_growth_test`). A
+`siblingDisjointException` between the held type and the only denying type, or between types
+above them, keeps every choice of that type's memberships. The held membership and one other
+are the `:disjoint` nogood the exception exempts, and a reader reads the refuted cover off a
+nogood holding two others (`membership/exempt-at?`). An exception arriving or leaving moves
+`tax/separation-inputs`, so the index reads these choices again. The denying membership is a member, and the
 separation and the `genl` edges it climbs are grounds. The candidate is read over the
 unscoped taxonomy (`tax/pair-separated?`, held in the closure cache under the `genl`
 generation and the separation inputs), and the placement holds the separation to the
