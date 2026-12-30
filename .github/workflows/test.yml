@@ -888,13 +888,14 @@ jobs:
   # job, which takes only the `verdicts-*` artifacts, finds nothing of it. The history
   # is public, so the restore takes no token.
   #
-  # Each leg selects from its own source, `lein-<leg>` as the `history` job records
-  # it, with the default `--min-runs`, which sorts the poor tests and leaves the rich
-  # ones alone. `lein test :greenshift` runs exactly the tests the file in
-  # `-Dgreenshift.names` names (the selector `greenshift init lein` added to
-  # project.clj). A rich test fails the job. An empty rich set, a leg with no full run
-  # recorded, or a history that could not be restored passes with a notice: there
-  # is nothing yet to run first. A `select` that errors fails the job.
+  # Each leg selects from two sources of its own: `lein-<leg>`, as the `history` job
+  # records it, and `lein-log-<leg>`, the older runs read back from job logs
+  # (`scripts/ci-log-verdicts.py`). It takes the default `--min-runs`, which sorts the
+  # poor tests and leaves the rich ones alone. `lein test :greenshift` runs exactly the
+  # tests the file in `-Dgreenshift.names` names (the selector `greenshift init lein`
+  # added to project.clj). A rich test fails the job. An empty rich set, a leg with no
+  # full run recorded, or a history that could not be restored passes with a notice:
+  # there is nothing yet to run first. A `select` that errors fails the job.
   #
   # Not a required check: a ready pull request never runs it. Marking the pull request
   # ready triggers no run of this workflow; the next push runs the full suite alone.
@@ -976,7 +977,7 @@ jobs:
           names="$RUNNER_TEMP/greenshift-rich-$LEG.txt"
           "$RUNNER_TEMP/greenshift" history restore --remote "$HISTORY_REMOTE" --db "$db"
           rc=0
-          "$RUNNER_TEMP/greenshift" select --db "$db" --source "lein-$LEG" > "$RUNNER_TEMP/select-$LEG.tsv" || rc=$?
+          "$RUNNER_TEMP/greenshift" select --db "$db" --source "lein-$LEG" --source "lein-log-$LEG" > "$RUNNER_TEMP/select-$LEG.tsv" || rc=$?
           case "$rc" in
             0) ;;
             2) echo "::notice::no full $LEG run in the history, so no rich set to run first"
