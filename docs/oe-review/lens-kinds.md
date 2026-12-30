@@ -125,6 +125,10 @@ Source: [`docs/oe-principles.md` § no OE calligraphy](../oe-principles.md#no-oe
 > **specPrinciple:** does it have rules?, differentia from near-misses
 >
 > The KB exists so an inference engine can conclude useful, true things about the world. When making a modelling choice, weigh what is useful as well as what is true: list what each option lets the engine conclude (new derivations, clash checks, persistence over time) and what it forbids. An option that is true but licenses nothing, or that defines a class almost nothing can belong to, loses to one that is true and does inference work.
+>
+> **Audit:** What would common sense let someone conclude or rule out about a particular case? Test that consequence, not just the classification that explains it. Hold the other facts fixed so the test turns on the distinction the edit makes.
+>
+> **Example:** Suppose fictional characters are acausal in CxRealWorld. A test that derives `acausal` for Claudius stops short: it can pass while the KB still lets Claudius poison someone. Can Claudius be the doer of a poisoning? Keep the poisoning and its victim fixed and valid in both contexts. Use the constraint-only reading (`tu/without-entailing`). The default reading derives the argument's type instead of convicting the argument. In CxRealWorld, look for a problem matching `{:type :arg-type :position 2 :expected causal}` in the result of `tu/check-or-conviction` for `(doneBy Poisoning1 Claudius)`. Check two positive controls. In CxRealWorld, replace only Claudius with a real person. In a story context CxHamlet that sees CxWell and not CxRealWorld, keep Claudius as the doer. Assert each control sentence and check with `v/ask?` that the KB believes the sentence.
 
 ### R8: A symbol whose name carries most of its meaning is a candidate for a string.
 
