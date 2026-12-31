@@ -78,8 +78,8 @@ concurrency:
 # pinned by checksum, and the repository the history is published to and `draft`
 # reads it from.
 env:
-  GREENSHIFT_RELEASE: 'v0.13.0'
-  GREENSHIFT_SHA256: 'c1c633dcba278f940f9b849c1e08e38bde542e563446481c4f1c06faabf60b32'
+  GREENSHIFT_RELEASE: 'v0.14.0'
+  GREENSHIFT_SHA256: 'a1558388d4f01c50b1a58344560b127bd0a9ccd9dab9d88b040cbbf30ee062ad'
   HISTORY_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
 
 jobs:
