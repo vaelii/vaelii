@@ -4048,9 +4048,10 @@
 (defn- up-besides
   "The contexts `c` inherits from, incl `c`, over the `genlCx` edges effective in `scope`
   (`relation-scope`; the active adjacency when nil) but the edge `[sub super]` and every
-  edge `usable?` refuses.  The implicit edge to CxUniverse stays, so an edge to CxUniverse
-  moves no context.  A walk that comes back to `c` has found a cycle, whose members already
-  see what the edge shows, and answers `#{c}`."
+  edge `usable?` refuses.  A walk that comes back to `c` has found a cycle and answers
+  `#{c}`, so the move reports contexts its readers may already see: candidates to recheck.
+  Off a cycle the implicit edge to CxUniverse stays, and an edge to CxUniverse moves no
+  context."
   [t scope c [sub super] usable?]
   (let [up1 (fn [n] (with-root-parents
                       n (filter #(and (not (and (= n sub) (= % super))) (usable? n %))
@@ -4231,26 +4232,26 @@
   scope walks by itself, since most starts have one.  The second labels one walk
   (`start-exits`, held in `batch-table`), which answers it and every later edge.  Each edge
   walks by itself when the walk stays local.  A scope map carries its reader, reading and
-  change clock, so equal scopes read one set of edges.  A labeled walk past
-  `move-ancestor-limit` replaces the walks held, so the latest start is always held."
+  change clock, so equal scopes read one set of edges.  A start asked once weighs one term.
+  A start past `move-ancestor-limit` replaces those held, so the latest is always held."
   [t batch scope [sub super :as edge] usable?]
   (if-let [table (batch-table (:genlCx t) batch :exits usable?)]
     (let [k [scope sub]
           [held weight] @table
-          exits (get held k)]
+          exits (get held k)
+          hold! (fn [x size]
+                  (let [n (+ (long weight) (long size) (if exits -1 0))]
+                    (vreset! table (if (<= n (long move-ancestor-limit)) [(assoc held k x) n] [{k x} size]))
+                    x))]
       (if (nil? exits)
-        (do (vreset! table [(assoc held k ::asked) (inc (long weight))])
+        (do (hold! ::asked 1)
             (up-besides t scope sub edge usable?))
         (reached-besides
          (if (not= ::asked exits)
            exits
            (caches/held-if-settled
             #(start-exits t scope sub usable?)
-            (fn [exits]
-              (let [size (count (:all exits))
-                    n    (+ (long weight) size)]
-                (vreset! table (if (<= n move-ancestor-limit) [(assoc held k exits) n] [{k exits} size]))
-                exits))))
+            #(hold! % (count (:all %)))))
          sub super)))
     (up-besides t scope sub edge usable?)))
 

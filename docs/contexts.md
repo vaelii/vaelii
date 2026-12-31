@@ -888,8 +888,8 @@ starts through another parent comes back to `sub`, the answer is `sub` alone, as
 `up-besides` answers a cycle. The batch holds these walks by scope and `sub`, and they
 expire with the masked walks: a different map, generation or clock starts a fresh table.
 A move with no batch walks once per edge (`up-besides`), as does every move while a
-`genlCx` body is stored in both polarities. A walk past `move-ancestor-limit` replaces
-the walks held, so the latest `sub` stays held.
+`genlCx` body is stored in both polarities. A `sub` past `move-ancestor-limit`, walked
+once or labeled, replaces those held, so the latest `sub` stays held.
 
 An except stated in a context a reader sees only through a hidden edge is not in force
 there. With `(genlCx CxSup CxTop)` excepted at CxSup and an except of `(ff Aa)` stated in

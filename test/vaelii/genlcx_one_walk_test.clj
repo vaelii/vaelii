@@ -274,6 +274,40 @@
                                           '[[CxR CxA] [CxR CxB] [CxR CxA]
                                             [CxA CxD] [CxA CxE] [CxA CxD] [CxR CxA]])))))))))
 
+;; `held-weight` is `[starts terms]` for what the batch holds: a start asked once weighs one
+;; term, and a labeled start weighs the contexts it reaches
+(defn- held-weight [batch]
+  (let [[held weight] @(peek @(:exits batch))]
+    [(set (map second (keys held))) weight]))
+
+(deftest starts-asked-once-are-bounded-with-the-walks
+  (with-store
+    (fn [kb]
+      (let [t     {:genlCx {:fwd '{CxR #{CxA CxB} CxS #{CxA} CxT #{CxA}} :gen 1}}
+            ask!  (fn [batch edge] (#'tax/batch-besides t batch nil edge (:usable? batch)))
+            held  (fn [limit edges]
+                    (with-redefs-fn {#'tax/move-ancestor-limit limit}
+                      #(let [batch (tax/move-batch kb edges :test)]
+                         (run! (partial ask! batch) edges)
+                         (held-weight batch))))]
+        (is (= '[#{CxS} 1] (held 1 '[[CxR CxA] [CxS CxA]])))
+        (is (= '[#{CxT} 1] (held 1 '[[CxR CxA] [CxS CxA] [CxT CxA]]))
+            "past the limit the latest start alone is held")
+        (is (= '[#{CxR CxS CxT} 3] (held 3 '[[CxR CxA] [CxS CxA] [CxT CxA]])))
+        (testing "a start whose marker was replaced walks for one edge again"
+          (let [batch (tax/move-batch kb [] :test)
+                kinds (atom [])
+                noted (fn [kind g] (fn [& args] (swap! kinds conj kind) (apply g args)))]
+            (with-redefs-fn {#'tax/move-ancestor-limit 1
+                             #'tax/start-exits (noted :labels @#'tax/start-exits)
+                             #'tax/up-besides  (noted :one-edge @#'tax/up-besides)}
+              #(run! (partial ask! batch) '[[CxR CxA] [CxS CxA] [CxR CxB]]))
+            (is (= [:one-edge :one-edge :one-edge] @kinds))))
+        (testing "a labeled walk takes the place of its start's marker"
+          ;; CxR reaches CxR, CxA, CxB and CxUniverse
+          (is (= '[#{CxR} 4] (held 9 '[[CxR CxA] [CxR CxB]])))
+          (is (= '[#{CxR CxS} 5] (held 5 '[[CxS CxA] [CxR CxA] [CxR CxB]]))))))))
+
 (deftest each-hidden-edge-moves-alike-with-and-without-a-batch
   (let [edges '[[CxR CxA] [CxR CxB] [CxA CxD] [CxB CxD] [CxD CxE] [CxLow CxR]]]
     (doseq [target edges
@@ -322,7 +356,8 @@
 
 (deftest a-new-slice-walks-alike-however-many-edges-it-has
   ;; each earlier slice sees the one before it, and the new slice names every one of them.
-  ;; With an `except` of an edge above, the readers fall into two classes, so two scopes.
+  ;; The new slice is its own only reader.  With an `except` of an edge above, the move
+  ;; reads that reader twice, unscoped (`:raw`) and in its own scope, so two scopes.
   ;; Each scope takes the first edge's walk and one labeled walk
   (let [slice  #(symbol (str "CxSlice" %))
         walked (fn [n excepted?]
