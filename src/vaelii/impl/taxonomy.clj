@@ -4048,9 +4048,10 @@
 (defn- up-besides
   "The contexts `c` inherits from, incl `c`, over the `genlCx` edges effective in `scope`
   (`relation-scope`; the active adjacency when nil) but the edge `[sub super]` and every
-  edge `usable?` refuses.  The implicit edge to CxUniverse stays, so an edge to CxUniverse
-  moves no context.  A walk that comes back to `c` has found a cycle, whose members already
-  see what the edge shows, and answers `#{c}`."
+  edge `usable?` refuses.  A walk that comes back to `c` has found a cycle and answers
+  `#{c}`, so the move reports contexts its readers may already see: candidates to recheck.
+  Off a cycle the implicit edge to CxUniverse stays, and an edge to CxUniverse moves no
+  context."
   [t scope c [sub super] usable?]
   (let [up1 (fn [n] (with-root-parents
                       n (filter #(and (not (and (= n sub) (= % super))) (usable? n %))
@@ -4063,6 +4064,53 @@
               (contains? acc n) (recur acc (pop todo))
               :else             (recur (conj acc n) (into (pop todo) (up1 n))))
         acc))))
+
+(defn- start-exits
+  "One walk up from `c` over the edges `up-besides` takes with no edge skipped, which
+  `reached-besides` reads for each skipped edge out of `c`.  Each context reached is
+  labeled with the parent of `c` its routes start through: that parent, or `::several` once
+  two parents lead to it.  A label changes at most twice, so a context is expanded at most
+  twice.  The walk does not continue through `c`, whose own label is the parents a route
+  back to `c` starts through.  The implicit edge to CxUniverse is labeled `::implicit`,
+  since no skipped edge removes it.  Answers `{:all contexts, :only {parent contexts},
+  :back label}`, `:only` holding the contexts with one label."
+  [t scope c usable?]
+  (let [held (volatile! {})
+        up1  (fn [n]
+               (or (get @held n)
+                   (let [ps (with-root-parents
+                              n (filter #(usable? n %)
+                                        (if (some? scope)
+                                          (visible-neighbours t :genlCx :fwd scope n)
+                                          (get-in t [:genlCx :fwd n] #{}))))]
+                     (vswap! held assoc n ps)
+                     ps)))
+        mark (fn [[labels todo :as state] n label]
+               (let [old (get labels n)
+                     new (if (or (nil? old) (= old label)) label ::several)]
+                 (cond (= old new) state
+                       (= n c)     [(assoc labels n new) todo]
+                       :else       [(assoc labels n new) (conj todo n)])))]
+    (loop [[labels todo] (reduce (fn [state p]
+                                   (mark state p (if (and (root-context? p) (rooted? c)) ::implicit p)))
+                                 [{} []] (up1 c))]
+      (if-let [n (peek todo)]
+        (let [label (get labels n)]
+          (recur (reduce #(mark %1 %2 label) [labels (pop todo)] (up1 n))))
+        {:all  (into #{c} (keys labels))
+         :only (reduce-kv (fn [m n label]
+                            (if (or (= n c) (= label ::several)) m (update m label (fnil conj #{}) n)))
+                          {} labels)
+         :back (get labels c)}))))
+
+(defn- reached-besides
+  "What `up-besides` answers from `c` with the edge `[c super]` skipped, read off
+  `start-exits`: every context reached but those reached through `super` alone, or `#{c}`
+  when a route that starts through another parent comes back to `c`."
+  [{:keys [all only back]} c super]
+  (if (or (nil? back) (= back super))
+    (reduce disj all (get only super))
+    #{c}))
 
 (defn reader-classes
   "The reader classes under `sub` (the contexts in `under`, `sub`'s global descendant set),
@@ -4100,7 +4148,8 @@
   nil)
 
 (def ^:private move-ancestor-limit
-  "The ancestor terms held per settle for full walks and per batch for masked walks."
+  "The ancestor terms held per settle for full walks, and per batch for masked walks and
+  for the labeled walks of `start-exits`."
   65536)
 
 (defn- move-ancestors
@@ -4131,7 +4180,8 @@
      :clock   (:clock kb)
      :caller  caller
      :local?  (volatile! false)
-     :cache   (volatile! nil)}))
+     :cache   (volatile! nil)
+     :exits   (volatile! nil)}))
 
 (defn- note-local-batch!
   "Log once per batch that an opposed genlCx body keeps its walks local to each move.
@@ -4142,32 +4192,68 @@
     (trove/log! {:level :debug :id ::batch-walks-local
                  :data {:caller caller :edges (count edges)}})))
 
-(defn- batch-walk
-  "Share a walk without the batch's edges only for that exact mask and predicate.
-  Read the graph from the move's snapshot but the opposition clock when forced.
-  While any genlCx body is opposed, walk locally even between an index mutation
-  and its clock tick. Keep only the latest table, bounded as for move-ancestors."
-  [{:keys [fwd gen]} batch edge usable? walk]
-  (if (and batch (identical? usable? (:usable? batch)) (contains? (:edges batch) edge)
-           (or (not (reads/stores-opposed-with-functor? (:index batch) 'genlCx))
-               (do (note-local-batch! batch) false)))
-    (let [mem (:cache batch)
+(defn- batch-table
+  "The table `[held weight]` that `batch` holds in its volatile `slot`, for walks over the
+  `genlCx` relation of the move's snapshot under `usable?`.  Answers nil when the walk
+  stays local: with no batch, under a predicate not the batch's, or while any genlCx body
+  is opposed, even between an index mutation and its clock tick.  The graph is read from
+  the snapshot and the opposition clock at the call.  A different graph, generation or clock
+  starts a fresh table, and only the latest is kept."
+  [{:keys [fwd gen]} batch slot usable?]
+  (when (and batch (identical? usable? (:usable? batch))
+             (or (not (reads/stores-opposed-with-functor? (:index batch) 'genlCx))
+                 (do (note-local-batch! batch) false)))
+    (let [mem (slot batch)
           now (observe/change-clock (:clock batch))
-          [prev g c held] @mem
-          table (if (and (identical? prev fwd) (= gen g) (= now c))
-                  held
-                  (let [fresh (volatile! [{} 0])]
-                    (vreset! mem [fwd gen now fresh])
-                    fresh))]
-      (fn [r]
-        (let [[by-reader weight] @table]
-          (or (get by-reader r)
-              (let [seen (walk r)
-                    n    (+ (long weight) (count seen))]
-                (when (<= n move-ancestor-limit)
-                  (vreset! table [(assoc by-reader r seen) n]))
-                seen)))))
+          [prev g c held] @mem]
+      (if (and (identical? prev fwd) (= gen g) (= now c))
+        held
+        (let [fresh (volatile! [{} 0])]
+          (vreset! mem [fwd gen now fresh])
+          fresh)))))
+
+(defn- batch-walk
+  "Share a walk without the batch's edges only for that exact mask and predicate
+  (`batch-table`), bounded as for move-ancestors."
+  [rel batch edge usable? walk]
+  (if-let [table (when (contains? (:edges batch) edge) (batch-table rel batch :cache usable?))]
+    (fn [r]
+      (let [[by-reader weight] @table]
+        (or (get by-reader r)
+            (let [seen (walk r)
+                  n    (+ (long weight) (count seen))]
+              (when (<= n move-ancestor-limit)
+                (vreset! table [(assoc by-reader r seen) n]))
+              seen))))
     walk))
+
+(defn- batch-besides
+  "`up-besides` from the edge's own `sub`.  The first edge of `batch` out of `sub` in a
+  scope walks by itself, since most starts have one.  The second labels one walk
+  (`start-exits`, held in `batch-table`), which answers it and every later edge.  Each edge
+  walks by itself when the walk stays local.  A scope map carries its reader, reading and
+  change clock, so equal scopes read one set of edges.  A start asked once weighs one term.
+  A start past `move-ancestor-limit` replaces those held, so the latest is always held."
+  [t batch scope [sub super :as edge] usable?]
+  (if-let [table (batch-table (:genlCx t) batch :exits usable?)]
+    (let [k [scope sub]
+          [held weight] @table
+          exits (get held k)
+          hold! (fn [x size]
+                  (let [n (+ (long weight) (long size) (if exits -1 0))]
+                    (vreset! table (if (<= n (long move-ancestor-limit)) [(assoc held k x) n] [{k x} size]))
+                    x))]
+      (if (nil? exits)
+        (do (hold! ::asked 1)
+            (up-besides t scope sub edge usable?))
+        (reached-besides
+         (if (not= ::asked exits)
+           exits
+           (caches/held-if-settled
+            #(start-exits t scope sub usable?)
+            #(hold! % (count (:all %)))))
+         sub super)))
+    (up-besides t scope sub edge usable?)))
 
 (defn- move-gains
   "`context-move`'s `:gains` and `:displaced` over the snapshot `t`, as `{:groups
@@ -4379,9 +4465,10 @@
   ([tax sub super except-ctxs usable? off seen]
    (let [t       @tax
          edge    [sub super]
+         batch   (when (map? off) off)
          active? (contains? (get-in t [:genlCx :fwd sub] #{}) super)
          up      (conj (set (context-up-global tax super)) super)
-         raw     (into #{} (remove (up-besides t nil sub edge usable?)) up)
+         raw     (into #{} (remove (batch-besides t batch nil edge usable?)) up)
          under   (delay (set (context-down-global tax sub)))
          ;; one walk up from all of `under`: a union of each member's cached ancestor set
          ;; costs |under| × |ancestors|, cubic over a chain of moves in one pass
@@ -4400,7 +4487,7 @@
                                  (let [scope (relation-scope tax :genlCx r)]
                                    (if (nil? scope)
                                      raw
-                                     (remove (up-besides t scope sub edge usable?)
+                                     (remove (batch-besides t batch scope edge usable?)
                                              (conj (set (closure-of-vis tax :genlCx :fwd super scope))
                                                    super))))))
                        (vals classes))]
@@ -6389,7 +6476,7 @@
  {:id :T10 :label "Taxonomy pass caches" :kind :pass :keyed-by :node :reads [:T1 :M1 :index :records]
   :holds-content? false
   :retired-by {} :computed :pass :imaged? false
-  :note "`*move-ancestors*`, the ancestor sets of readers over one genlCx forward map in a settle; `move-batch`, masked ancestor sets under one exclusion set, graph and clock with no opposed genlCx bodies; `*visible-neighbours-cache*`, bound for one reading pass (`with-neighbours`): the filtered and sorted neighbours and edge supporters the walks read, a reader's scope, the maximal common descendants of a context set, a flat-cache key's believed supporters and whether an except reaches a handle (`pass-held`); `chain/*witnesses*`, the witnesses, supporter classes, sorted neighbours and `genl` route lengths (`reach-support`'s router) one `place-nogoods!` reads, answered while the change clock holds"})
+  :note "`*move-ancestors*`, the ancestor sets of readers over one genlCx forward map in a settle; `move-batch`, masked ancestor sets under one exclusion set and the labeled walks out of a moved edge's lower end by scope, each for one graph and clock with no opposed genlCx bodies; `*visible-neighbours-cache*`, bound for one reading pass (`with-neighbours`): the filtered and sorted neighbours and edge supporters the walks read, a reader's scope, the maximal common descendants of a context set, a flat-cache key's believed supporters and whether an except reaches a handle (`pass-held`); `chain/*witnesses*`, the witnesses, supporter classes, sorted neighbours and `genl` route lengths (`reach-support`'s router) one `place-nogoods!` reads, answered while the change clock holds"})
 
 (caches/register-derived
  {:id :J4 :label "Flat context moves" :kind :journal :keyed-by :value :reads [:T2]

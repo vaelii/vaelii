@@ -71,6 +71,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
   in place of once per move. Any `genlCx` sentence stored in both polarities keeps those
   walks local to each move. The gain of each move is unchanged.
   [contexts.md](docs/contexts.md#one-context-move)
+- **A new context walks its ancestors at most twice per scope, however many `genlCx`
+  edges it arrives with, while one batch holds the walks.** Each moved edge asked what its lower
+  context sees without that edge by a walk of its own. From the second edge on, one walk
+  labels each ancestor with the parents that lead to it, and every later edge out of the
+  context reads its answer off the labels. What each move shows or hides is unchanged.
+  [contexts.md](docs/contexts.md#one-context-move)
 
 ## 0.38.0 — 2026-12-23 — "`agent` and `party` in the upper ontology, hosted objects and media causal, `unbounded_arity` and the retirement of `arityMax`, one rule for asymmetric converses and membership nogoods, a fork following its base and `preview`'s `:read` function"
 

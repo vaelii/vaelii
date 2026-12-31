@@ -877,6 +877,20 @@ A batch kept local by a body stored in both polarities logs one `:debug` line,
 `:vaelii.impl.taxonomy/batch-walks-local`, with its caller (`:drain`, `:argument-check`
 or `:mint-sweep`) and how many edges it excludes.
 
+The two strata read `sub`'s ancestor set without the edge, and a batch shares that walk
+across its edges out of one `sub`. The first such edge walks by itself (`up-besides`),
+and the second labels a walk that answers it and the rest. `tax/start-exits` walks up
+from `sub` once and labels each context with the parent of `sub` its routes start
+through, or with `::several` once two parents lead to it. The answer for one skipped
+edge is every context reached, less those labeled with that edge's `super` alone
+(`tax/reached-besides`). The walk does not continue through `sub`. When a route that
+starts through another parent comes back to `sub`, the answer is `sub` alone, as
+`up-besides` answers a cycle. The batch holds these walks by scope and `sub`, and they
+expire with the masked walks: a different map, generation or clock starts a fresh table.
+A move with no batch walks once per edge (`up-besides`), as does every move while a
+`genlCx` body is stored in both polarities. A `sub` past `move-ancestor-limit`, walked
+once or labeled, replaces those held, so the latest `sub` stays held.
+
 An except stated in a context a reader sees only through a hidden edge is not in force
 there. With `(genlCx CxSup CxTop)` excepted at CxSup and an except of `(ff Aa)` stated in
 CxTop, the edge `(genlCx CxSub CxSup)` puts CxTop in CxSub's unscoped ancestor set and not
