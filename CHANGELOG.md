@@ -14,6 +14,37 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Additive: shipped ontology
+
+- **`operational`, `busted` and `permabusted` state whether a thing can do what its kind
+  does, at a time.** `abstract.txt` declares all three below `causal`. `operational` and
+  `busted` are time-varying, and `permabusted` is a `busted` that is `stable_once_true`.
+  `operational` means able to operate, whether or not operating at that moment: a
+  seaworthy ship at a dock is operational, and so is an animal asleep.
+  `(diachronicallyDisjoint operational busted)` refuses the two of one thing at one time.
+  `orthogonal` records that neither type is disjoint from or a genl of the other; a car
+  broken down and repaired is each in turn. A thing is in none of the three states before
+  it begins to exist, and a permabusted thing stays permabusted after it ceases to exist,
+  as a dead organism stays dead; `startDate` and `endDate` state its existence.
+  `life.txt` declares `(intersection alive operational organism)`, so an operational
+  organism is alive, and `(genl dead permabusted)`, so a dead organism is busted for good.
+  The converse, that a permabusted organism is dead, is an inert rule, and `dead`'s
+  `implementationNote` says why ([#391](https://github.com/vaelii/vaelii/issues/391)). An
+  organism busted at a time is permabusted then: an organism in cardiac arrest whose heart
+  can still be restarted still operates as an organism, so it is not busted. That rule is
+  inert for the same reason.
+  CxBiology's `alive` default and its denial of `alive`
+  now read `busted` rather than `dead`, so a busted organism, dead or not, is not
+  concluded alive. CxBiology acknowledges the rule pair the intersection forms with that
+  denial. An argument constraint naming `operational` on a time-varying relation concludes
+  it only in the slice the tuple holds in. A drive entered after the driver's death
+  concludes the driver alive on the day of the drive. A drive on a later day is
+  refused. The default still concludes an organism alive, and so operational, in a slice
+  after its `endDate` when no death or busted state is stated: the existence bound reads
+  only time-invariant types ([#390](https://github.com/vaelii/vaelii/issues/390)). The disjointness audit over the starter reads 45,451 pairs, 37,282 disjoint
+  (82.03%) and 3,577 unknown (7.87%).
+  *Migration:* none.
+
 ### Fix: inference
 
 - **A monotonic denial of a separation conflicts with a separation derived through

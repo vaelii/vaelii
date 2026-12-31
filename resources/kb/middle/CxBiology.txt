@@ -15,12 +15,25 @@
 (genlCx CxWell CxBiology)
 
 ;; ---- alive until told otherwise -----------------------------------------
-;; The negation is derived separately, so death is a positive claim and not merely
-;; the failure of a default: an application can query (not (alive X)) and argue from
-;; it, where "we never concluded it was alive" supports nothing at all.
-(set/forwardRule (implies (and (dead ?x)) (not (alive ?x))))
-(exceptWhen (dead ?x)
+;; The negation is derived separately, so not being alive is a positive claim and not
+;; merely the failure of a default: an application can query (not (alive X)) and argue
+;; from it, where "we never concluded it was alive" supports nothing at all.  The guard is
+;; busted rather than dead: a dead organism is busted, so the one guard covers a dead
+;; organism and a permabusted one no fact states dead.  (intersection alive operational
+;; organism) and (diachronicallyDisjoint operational busted) entail this denial, and the
+;; engine places a clash for that pair without concluding the negation (vaelii#377), so
+;; the denial is stated as a rule.
+(set/forwardRule (implies (and (busted ?x)) (not (alive ?x))))
+(exceptWhen (busted ?x)
   (set/defaultRule (set/forwardRule (implies (and (organism ?x)) (alive ?x)))))
+;; kb-integrity pairs the denial above with the rule life.txt's (intersection alive
+;; operational organism) generates, concluding alive of an operational organism.  The pair
+;; is acknowledged rather than excepted, for the reason the record gives.
+(acknowledgedFinding :rule-clash
+  (RulePairFn
+   (Quote (implies (busted ?x) (not (alive ?x))))
+   (Quote (implies (and (operational ?x) (organism ?x)) (alive ?x))))
+  "Left unexcepted on purpose. The membership rule (intersection alive operational organism) generates concludes alive of an operational organism, and this rule denies alive of a busted thing. Both fire for one organism only where the facts already clash: an organism operational and busted at one time, which (diachronicallyDisjoint operational busted) refuses. The clash is the one the facts owe, and an exception would hide it.")
 
 ;; ---- awake until told otherwise ------------------------------------------
 ;; Sleep is what this theory is willing to assume. A proof that dead-ends on an animal

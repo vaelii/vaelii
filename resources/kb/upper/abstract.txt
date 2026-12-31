@@ -546,6 +546,82 @@
 (disjoint agent furniture)
 (disjoint agent clothing)
 
+;; --- operational, busted, permabusted: whether a thing can do what its kind does ----
+;; A thing of a kind that operates is, at a time, able to operate or busted.  An organism
+;; lives, a ship sails and a process runs.  Each of the three types is a state the thing
+;; passes through, and the thing goes on existing through each change of state.  A thing
+;; is in none of the three states before it begins to exist.  A permabusted thing stays
+;; permabusted, and so busted, after it ceases to exist, as a dead organism stays dead, and
+;; nothing is operational after it ceases to exist.  startDate and endDate (time.txt) state
+;; when a thing exists.  No existence bound reads a time-varying type (vaelii#390), so the
+;; KB does not refuse a state stated before a thing begins, or operational stated after it
+;; ends.
+;;
+;; Each of the three is below causal: whatever can operate can be a cause, and a busted
+;; thing still can, as a wreck holes a hull.  No spec of causal covers organisms, ships and
+;; processes.  spatiotemporal covers those three, and the two edges below record why it is
+;; not a parent.
+(set/monotonic (not (genl operational spatiotemporal)))
+(comment (not (genl operational spatiotemporal)) "An organization is aspatial, and a trading company is operational.")
+(set/monotonic (not (genl busted spatiotemporal)))
+(comment (not (genl busted spatiotemporal)) "An organization is aspatial, and a company in insolvent liquidation, which can no longer trade, is busted.")
+;;
+;; operational is not (able ?x K) for one happening kind K.  The operation is the kind's
+;; own: living for an organism, sailing for a ship, running for a process.  So no single
+;; K states it, and operational is related to able rather than defined by it.
+(comment operational "Able, at that time, to operate as a thing of its kind operates, whether or not it is operating at that moment.")
+(unary_predicate operational)
+(set/monotonic (time_varying_relation operational))
+(positiveExampleComment operational "a seaworthy ship tied up at a dock")
+(positiveExampleComment operational "a process that is running, or stopped by a signal and able to resume")
+(positiveExampleComment operational "a living organism, asleep or awake")
+(negativeExampleComment operational "a wrecked ship")
+(negativeExampleComment operational "a zombie process, which has exited and whose exit status no parent has collected")
+(negativeExampleComment operational "a dead organism")
+(negativeExampleComment operational "a rock, which is of no kind that operates")
+(positiveExampleComment operational "a tardigrade dried into its dormant state: it does nothing, and it revives when wetted")
+(set/monotonic (genl operational causal))
+;; Weighed and declined: a car that breaks down and is repaired is operational, then not,
+;; then operational again.
+(set/monotonic (not (stable_once_false operational)))
+
+(comment busted "Unable, at that time, to operate as a thing of its kind operates, though it is a thing of a kind that operates.")
+(unary_predicate busted)
+(set/monotonic (time_varying_relation busted))
+(positiveExampleComment busted "a wrecked ship")
+(positiveExampleComment busted "a car with a flat battery")
+(positiveExampleComment busted "a zombie process")
+(positiveExampleComment busted "a dead organism")
+(positiveExampleComment busted "a company in insolvent liquidation, which can no longer trade")
+(negativeExampleComment busted "a seaworthy ship tied up at a dock")
+(negativeExampleComment busted "a rock, which is of no kind that operates")
+(negativeExampleComment busted "an organism in cardiac arrest whose heart can still be restarted: its tissues go on living, so it still operates as an organism")
+(set/monotonic (genl busted causal))
+;; Weighed and declined: a car with a flat battery is busted until the battery is charged.
+(set/monotonic (not (stable_once_true busted)))
+
+;; One thing is operational at one time and busted at another, so the two are not
+;; disjoint.  A car that breaks down and is repaired is each in turn.  The two never hold
+;; of one thing at one time, which is what diachronicallyDisjoint states.
+(set/monotonic (orthogonal operational busted))
+(set/monotonic (diachronicallyDisjoint operational busted))
+
+(comment permabusted "Unable to operate as a thing of its kind operates, with no repair, recovery or restart that brings it back.")
+(unary_predicate permabusted)
+(positiveExampleComment permabusted "a ship wrecked beyond salvage, or broken up for scrap")
+(positiveExampleComment permabusted "a zombie process: it has exited, and only its exit status remains to be collected")
+(positiveExampleComment permabusted "a dead organism")
+(negativeExampleComment permabusted "a car with a flat battery")
+(positiveExampleComment permabusted "a reaped process: still permabusted, with no exit status left to collect")
+(borderlineExampleComment permabusted "a broken-down car awaiting repair: busted, and permabusted only if no repair will make it run again")
+(set/monotonic (genl permabusted busted))
+(set/monotonic (stable_once_true permabusted))
+;; orthogonal is not inherited, so the pair below the diachronic pair is stated.
+(set/monotonic (orthogonal operational permabusted))
+(comment (orthogonal operational permabusted) "A ship that sails and is then sunk beyond salvage is operational, then permabusted. Losing the ability to operate ends its membership in operational.")
+(termsRelated operational busted permabusted)
+(termsRelated operational able)
+
 ;; --- party: an agent that can hold rights and obligations ------------------------
 ;; Holding rights and obligations is what separates a party from the rest of agent: a
 ;; dog acts for its own ends and owns nothing.  owns takes a party first, which states
