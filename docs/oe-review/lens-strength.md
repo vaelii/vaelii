@@ -100,7 +100,7 @@ Source: [`docs/oe-principles.md` § default or enumerate](../oe-principles.md#de
 >
 > These are considerations, not a required check. The more you'd expect or want the default to reach new, hypothesized and fictional members, the better a default with stated exceptions fits. Where it shouldn't reach them, enumerate the known cases and conclude nothing about new ones.
 >
-> **Example:** `metal_stuff` is a `solid` by default, with mercury as the stated exception. A newly found, hypothesized or fictional metal should come out solid.
+> **Example:** `metal_stuff` is a `solid` by default, and the stated exception is a portion in a phase other than solid, as a portion of liquid mercury is. A newly found, hypothesized or fictional metal should come out solid.
 
 ### P41: catbus principle
 
@@ -146,15 +146,15 @@ Source: [README.md](README.md#rules), catch C1.
 
 > Each rule guard, type constraint and argument constraint names the most general class under which the sentence stays true.
 
-### D10: defence: Metal is solid by default, and mercury is the stated exception
+### D10: defence: Metal is solid by default, and a portion in another phase is the stated exception
 
-Source: [`docs/oe-defenses.md` § Metal is solid by default, and mercury is the stated exception](../oe-defenses.md#metal-is-solid-by-default-and-mercury-is-the-stated-exception).
+Source: [`docs/oe-defenses.md` § Metal is solid by default, and a portion in another phase is the stated exception](../oe-defenses.md#metal-is-solid-by-default-and-a-portion-in-another-phase-is-the-stated-exception).
 
 > **Alternative:** state that every metal is solid, or leave `metal_stuff`'s state of matter unstated.
 >
-> **Instead:** in CxNormalPhysicalConditions, the states of matter at room temperature, `metal_stuff` is a `solid` by default, and mercury is the stated exception.
+> **Instead:** in CxNormalPhysicalConditions, the states of matter at room temperature, `metal_stuff` is a `solid` by default, and a portion in a phase other than solid (liquid, gas or plasma) is the stated exception. A portion of mercury is liquid by its own default, so the exception keeps it from being concluded solid.
 >
-> **Why:** a monotonic "every metal is solid" is false, because mercury is liquid at room temperature. Leaving the state unstated gives up a conclusion that is right for almost every metal anyone will mention. A default states the common case, and the exception keeps the one known counterexample from contradicting it. The choice between a default and a list of the known solid metals turns on new cases. A newly discovered metal, a hypothesized one, or one in a fictional or counterfactual context should come out solid unless something says otherwise. A list would conclude nothing about any of them, so the default is the right form (**default or enumerate** in the principles).
+> **Why:** a monotonic "every metal is solid" is false, because mercury is liquid at room temperature. Leaving the state unstated gives up a conclusion that is right for almost every metal anyone will mention. A default states the common case, and the exception keeps every portion in another phase, mercury among them, from contradicting it. The choice between a default and a list of the known solid metals turns on new cases. A newly discovered metal, a hypothesized one, or one in a fictional or counterfactual context should come out solid unless something says otherwise. A list would conclude nothing about any of them, so the default is the right form (**default or enumerate** in the principles).
 
 ### B12: strongest form on genls
 

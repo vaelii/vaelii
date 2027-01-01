@@ -3764,10 +3764,12 @@
    ;; `by-print-key`, never bare `sort`: a type node may be a NAT (a list), which `compare`
    ;; throws on.  A relation is a genl node when `genl` specializes it by another
    ;; (`(genl performedBy doneBy)`) but has no instances to share or keep apart, so every
-   ;; pair it entered could only read :unknown.
-   (let [ts   (into [] (remove #(relation? kb % context)) (nm/by-print-key (types kb context)))
+   ;; pair it entered could only read :unknown, and so could a term_status_predicate member's.
+   (let [rd   (instance-reads kb context)
+         ts   (let [status (set ((:members rd) 'term_status_predicate))]
+                (into [] (remove #(or (relation? kb % context) (status %)))
+                      (nm/by-print-key (types kb context))))
          n    (count ts)
-         rd   (instance-reads kb context)
          data (with-open [r (progress/start ::disjointness-audit
                                             "disjointness audit: read the type pairs"
                                             (quot (* n (dec n)) 2))]
