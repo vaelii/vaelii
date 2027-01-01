@@ -345,7 +345,7 @@ stated in the schema context that declares `kbContext`, with a function that ask
 
 Also flag: a function that collects `marriedTo` facts from every context. The declaration is not its fix, because a marriage holds in the context that states it ([contexts.md](../contexts.md#what-the-shipped-ontology-declares-it-of)).
 
-Pass: the same function with an argument for the context it asks from.
+Pass: the same function with an argument for the context it asks from, or a function that searches every context and returns each marriage with the context that states it.
 
 Also flag: a function `belongs?` that judges a term by the root contexts of a specification, where every test states its facts in those contexts.
 
