@@ -376,11 +376,16 @@
 ;; removal. Agent kinds: 299 types, 44,551 pairs, 36,684 disjoint. Twelve pairs are then given up; glass_stuff × mercury is restated, and the 11 below are not disjoint (36,673).
 
 (def ^:private given-up-since-36684
-  "The pairs the phases and the shared materials open, which abstract.txt states orthogonal
-  and names a witness for."
+  "The pairs the phases and the shared materials open.  abstract.txt states each pair
+  orthogonal and names a witness for it, except the pairs in `open-since-36684`."
   '#{#{gas liquid} #{gas plasma} #{gas solid} #{liquid plasma} #{liquid solid} #{plasma solid}
      #{glass_stuff stone} #{metal_stuff stone} #{mercury stone} #{glass_stuff metal_stuff}
      #{liquid stone}})
+
+(def ^:private open-since-36684
+  "The given-up pairs with plasma, which abstract.txt states neither disjoint nor orthogonal,
+  because whether ionisation or recombination ends a portion of stuff is open."
+  '#{#{gas plasma} #{liquid plasma} #{plasma solid}})
 
 (def ^:private unknown-committed-% 7.47)
 (def ^:private unknown-slack-pp 0.5)
@@ -415,6 +420,13 @@
                                (when (and (given-up-since-36684 pair) (not= :disjoint st)) pair))))
                  (:pairs-data a)))
         "a given-up pair restated: drop it from the list and raise the floor")
+    (is (= (into {} (map (fn [p] [p (if (open-since-36684 p) :unknown :orthogonal)]))
+                 given-up-since-36684)
+           (into {} (keep (fn [{x :a y :b st :status}]
+                            (let [pair #{x y}]
+                              (when (given-up-since-36684 pair) [pair st]))))
+                 (:pairs-data a)))
+        "each given-up pair with plasma reads unknown, and each other one reads orthogonal")
     (doseq [line (dr/slack-lines unknown-committed-% unknown-% unknown-slack-pp verdict)]
       (println line))))
 

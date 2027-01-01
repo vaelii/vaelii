@@ -212,7 +212,7 @@
 (arg calendarDay 4 time_interval)
 
 (comment diachronicallyDisjoint
-         "(diachronicallyDisjoint ?type1 ?type2) means that nothing is an instance of both types at the same time, though one thing can be an instance of each at different times: caterpillar and butterfly, a child and an adult. diachronicallyDisjoint is a genl of disjoint, because never sharing an instance means never sharing one at once. The engine places a clash when one term holds both types in contexts whose times meet, and places none when the two memberships hold in slices that share no time. A disjoint pair clashes wherever both memberships hold, whatever their times. See docs/time.md.")
+         "(diachronicallyDisjoint ?type1 ?type2) means that nothing is an instance of both types at the same time: caterpillar and butterfly, a child and an adult. This alone says nothing about whether one thing can be an instance of each at different times. diachronicallyDisjoint is a genl of disjoint, because never sharing an instance means never sharing one at once. The engine places a clash when one term holds both types in contexts whose times meet, and places none when the two memberships hold in slices that share no time. A disjoint pair clashes wherever both memberships hold, whatever their times. See docs/time.md.")
 (set/monotonic (symmetric diachronicallyDisjoint))
 (set/monotonic (type_relation_predicate diachronicallyDisjoint))
 (set/monotonic (time_agnostic_relation diachronicallyDisjoint))
@@ -678,6 +678,18 @@
 (set/monotonic (eternal_predicate observedThrough))
 (arg observedThrough 1 fluent)
 (arg observedThrough 2 time_point)
+
+(comment orthogonalOnlyAcrossTime
+         "(orthogonalOnlyAcrossTime ?type1 ?type2) means that the two types exclude each other at any one time and not across times. The order of the two types says nothing about which one a thing is an instance of first.")
+(implementationNote orthogonalOnlyAcrossTime "The engine reads a separation from a stored (diachronicallyDisjoint ?type1 ?type2) declaration. A pair stated only with orthogonalOnlyAcrossTime answers diachronicallyDisjoint and places no clash, so a pair whose clashes matter states diachronicallyDisjoint too.")
+(positiveExample orthogonalOnlyAcrossTime (Quote (orthogonalOnlyAcrossTime liquid solid)))
+(negativeExample orthogonalOnlyAcrossTime (Quote (orthogonalOnlyAcrossTime liquid stone)))
+(borderlineExample orthogonalOnlyAcrossTime (Quote (orthogonalOnlyAcrossTime gas plasma)))
+(set/monotonic (type_relation_predicate orthogonalOnlyAcrossTime))
+(set/monotonic (time_agnostic_relation orthogonalOnlyAcrossTime))
+(genlArg orthogonalOnlyAcrossTime 1 thing)
+(genlArg orthogonalOnlyAcrossTime 2 thing)
+(set/monotonic (intersection orthogonalOnlyAcrossTime diachronicallyDisjoint orthogonal))
 
 (comment overlapDuration
          "(overlapDuration ?interval1 ?interval2 ?duration) means that ?duration is how long ?interval1 and ?interval2 overlap. Zero when they are temporallyDisjoint, the contained length when one is a subintervalOf the other, and at most the shorter length otherwise.")

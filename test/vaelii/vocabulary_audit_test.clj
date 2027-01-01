@@ -82,7 +82,8 @@
 
 (tu/deftest-kb the-placement-predicates-are-definitional-through-ontology_predicate
   (derived-definitional kb '[genl disjoint separating partition orthogonal covering intersection
-                             typeGenl typeOrthogonal diachronicallyDisjoint disjoint_metatype
+                             typeGenl typeOrthogonal diachronicallyDisjoint
+                             orthogonalOnlyAcrossTime disjoint_metatype
                              sibling_disjoint siblingDisjointException inverse genlInverse
                              genlCx orthogonalMetatypes partitionedByType separatedByType negates]
                         "through ontology_predicate"))

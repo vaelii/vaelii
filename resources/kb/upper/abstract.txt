@@ -736,7 +736,7 @@
 (unary_predicate gas)
 (comment gas "A substance in the gaseous state of matter.")
 (unary_predicate plasma)
-(comment plasma "A substance in the plasma state of matter — an ionized gas.")
+(comment plasma "A substance in the plasma state of matter, in which a significant share of the particles are ionized.")
 (unary_predicate solid)
 (comment solid "A substance in the solid state of matter.")
 (unary_predicate stuff_type_by_state_of_matter)
@@ -780,7 +780,11 @@
 (metatype stuff_type_by_state_of_matter)
 (set/monotonic (time_invariant_relation stuff_type_by_state_of_matter))
 ;; A portion of stuff can change its phase and go on existing, so every member is
-;; time-varying.
+;; time-varying.  For plasma, the edge assumes that a portion of stuff stays the same
+;; portion through ionisation or recombination, the question the orthogonal pairs with
+;; plasma below leave open.  The edge stays at full strength because no portion that
+;; ionisation or recombination ends is known.  An orthogonal pair needs a witness of its
+;; own, and none is known for a pair with plasma.
 (set/monotonic (genl stuff_type_by_state_of_matter time_varying_relation))
 ;; Every member is a type of substance, and a type is a unary predicate.
 (set/monotonic (genl stuff_type_by_state_of_matter unary_predicate))
@@ -817,8 +821,9 @@
 (set/monotonic (typeGenl stuff_type_by_substance substance))
 ;; Implementation: the rule stating typeGenl's meaning is inert (the implementationNote on
 ;; typeGenl), so each member's genl to substance is stated with the member.
-;; Weighed and declined: a portion of stuff changes phase and goes on existing, so one
-;; portion is an instance of two members at different times.  The phases are kept apart at
+;; Weighed and declined: a portion of stuff melted, frozen, boiled or condensed goes on
+;; existing, so one portion is an instance of two members at different times (the
+;; orthogonal pairs below).  The phases are kept apart at
 ;; any one time by the diachronicallyDisjoint pairs below.
 (set/monotonic (not (separatedByType substance stuff_type_by_state_of_matter)))
 ;; Kept listed: a mark stating a pair for every two different members, guarded by
@@ -831,15 +836,18 @@
 (set/monotonic (diachronicallyDisjoint liquid plasma))
 (set/monotonic (diachronicallyDisjoint liquid solid))
 (set/monotonic (diachronicallyDisjoint plasma solid))
-;; Kept listed, as the diachronic pairs above are.  A portion of metal melted, boiled and
-;; ionized is solid, liquid, gas and plasma in turn, so the portion is an instance of each
-;; pair of phases at different times.
+;; Kept listed, as the diachronic pairs above are.  Each kept pair's witness is a
+;; positiveExampleComment on orthogonal below.  Melting, freezing, boiling and condensing
+;; keep the same particles.  Ionisation splits atoms or molecules into ions and electrons, and
+;; recombination joins them back.
+;; Whether ionisation or recombination ends a portion of stuff is open, so each pair with
+;; plasma is stated neither disjoint nor orthogonal.
 (set/monotonic (orthogonal gas liquid))
-(set/monotonic (orthogonal gas plasma))
 (set/monotonic (orthogonal gas solid))
-(set/monotonic (orthogonal liquid plasma))
 (set/monotonic (orthogonal liquid solid))
-(set/monotonic (orthogonal plasma solid))
+(positiveExampleComment orthogonal "(orthogonal gas liquid): a portion of metal boiled is liquid and then gas, and goes on existing as the same portion")
+(positiveExampleComment orthogonal "(orthogonal gas solid): a portion of metal melted and boiled is solid and later gas, and goes on existing as the same portion")
+(positiveExampleComment orthogonal "(orthogonal liquid solid): a portion of metal melted is solid and then liquid, and goes on existing as the same portion")
 ;; Weighed and declined: metal_stuff and stone share a portion of stuff (the witness on the
 ;; orthogonal pair below), so the materials do not separate as a class.
 (set/monotonic (not (separatedByType substance stuff_type_by_substance)))

@@ -41,6 +41,20 @@ it — `git show v0.16.0:CHANGELOG.md`.
   derived clash. [nmtms.md](docs/nmtms.md#the-nogood-families)
   ([#371](https://github.com/vaelii/vaelii/issues/371))
   *Migration:* none.
+- **An `intersection` of predicates concludes each of its `genl` edges, however the
+  predicates are spelled.** `intersection` is forced-monotonic. A `genl` edge between two
+  predicates spelled in camelCase is forced-monotonic, and the rule concluding it from an
+  `intersection` was void, so `(intersection C P Q)` over such predicates gave `C` no edge
+  to `P` or `Q` and a denied `(P a b)` did not deny `(C a b)`.
+  [nmtms.md](docs/nmtms.md#the-forced-monotonic-set)
+  *Migration:* a stored denial of a believed `intersection` now loses to it. Retract the
+  `intersection` instead.
+
+### Additive: shipped ontology
+
+- **`orthogonalOnlyAcrossTime`** holds of two types that are both `diachronicallyDisjoint`
+  and `orthogonal`, as `liquid` and `solid` are.
+  *Migration:* none.
 
 ### Fix: performance
 

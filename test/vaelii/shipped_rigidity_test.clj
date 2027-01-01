@@ -529,7 +529,7 @@
   (all-of-kind kb 'time_invariant_relation
                '[at_least_quaternary at_least_quinary functionCorrespondingBinaryPredicate]
                'CxUniverse)
-  (all-of-kind kb 'time_agnostic_relation '[diachronicallyDisjoint] 'CxUniverse)
+  (all-of-kind kb 'time_agnostic_relation '[diachronicallyDisjoint orthogonalOnlyAcrossTime] 'CxUniverse)
   (all-of-kind kb 'time_varying_relation '[singlet plural_system alter] 'CxTra)
   (testing "a node role is time-varying down its genl edge to clusterNode"
     (all-of-kind kb 'time_varying_relation '[controlPlaneNode workerNode] 'CxTra))
