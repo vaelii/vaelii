@@ -13,6 +13,7 @@
             [vaelii.impl.reads :as reads]
             [vaelii.impl.reindex :as reindex]
             [vaelii.impl.sentex :as sx]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu])
   (:import (com.sun.management ThreadMXBean)
            (java.io File)
@@ -186,9 +187,9 @@
             (v/assert kb s c (merge (when (= 'implies (first s)) {:direction :forward}) o)))
           (is (= [true false]
                  (rebuilt kb path (fn [k]
-                                    (let [before (apply v/ask? k goal)]
+                                    (let [before (apply polarity/ask? k goal)]
                                       (apply v/assert k fact)
-                                      [before (apply v/ask? k goal)]))))
+                                      [before (apply polarity/ask? k goal)]))))
               (str (name row) " " (name path))))))))
 
 (defn- recheck-postings

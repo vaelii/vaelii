@@ -7,6 +7,7 @@
             [vaelii.core :as v]
             [vaelii.impl.inference :as inf]
             [vaelii.impl.sentex :as sx]
+            [vaelii.polarity :as polarity]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :each (tu/neutral-fresh tu/fresh))
@@ -68,7 +69,8 @@
       ;; the 1-arity calls the 2-arity through the var, so only the 2-arity counts
       (with-redefs [inf/step! (fn ([sess] (step! sess))
                                 ([sess dl] (swap! steps inc) (step! sess dl)))]
-        (is (= :true (:verdict (v/argue kb (list fed Muffet) 'CxUniverse {:max-depth 2})))))
+        (binding [polarity/*test-opposite-polarity?* false]
+          (is (= :true (:verdict (v/argue kb (list fed Muffet) 'CxUniverse {:max-depth 2}))))))
       (is (= 3 @steps)
           "one step for the side that holds, and two for the other: its root and the empty frontier"))))
 
@@ -285,7 +287,8 @@
 (tu/deftest-kb argue-false-for-a-functional-filler-an-observation-defeats
   (tu/with-terms [ageOf Tom]
     (assert-ages! kb ageOf Tom)
-    (let [a (v/argue kb (list ageOf Tom 3) 'CxUniverse)]
+    (let [a (binding [polarity/*test-opposite-polarity?* false]
+              (v/argue kb (list ageOf Tom 3) 'CxUniverse))]
       (is (= :false (:verdict a)))
       (is (= [[(list ageOf Tom 4)]] (mapv #(mapv :sentence (:winners %)) (:defeated-by a)))))))
 
@@ -340,15 +343,6 @@
                (denial-of-age-3 premises p))
             (str "retracting " p))))))
 
-(defn- opposite-polarity
-  "The verdict argue should give for (not P) when it gives verdict for P."
-  [verdict]
-  (case verdict
-    :true :false
-    :false :true
-    :unknown :unknown
-    :contradiction :contradiction))
-
 (def ^:private polarity-fixtures
   "Each entry asserts facts about three fresh terms in CxUniverse, returns P, and names
   the verdict argue must give for P there."
@@ -389,8 +383,8 @@
       (tu/with-terms [a b c]
         (let [p (setup kb [a b c])]
           (is (= expected (:verdict (v/argue kb p 'CxUniverse))) "P's verdict")
-          (is (= (opposite-polarity expected)
-                 (:verdict (v/argue kb (list 'not p) 'CxUniverse)))
+          (is (= (polarity/opposite-polarity expected)
+                 (:verdict (v/argue kb (sx/negate p) 'CxUniverse)))
               "(not P)'s verdict is P's with true and false swapped"))))))
 
 (tu/deftest-kb argue-gives-the-opposite-verdict-for-the-negation
