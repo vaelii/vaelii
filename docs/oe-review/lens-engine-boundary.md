@@ -185,7 +185,7 @@ Source: [`docs/argtypes.md` § The quoted twin](../argtypes.md#the-quoted-twin);
 10. For each rule a fix retracts, ask whether the rule was true until the fix. A true causal rule stays, and the fix makes its antecedent false. Where the fix changed the mechanism, the rule's time is bounded to the period that ends at the fix (P53).
 11. For each rule that concludes a negative from an `(unknown …)` over a registry, name the fact that makes the registry the complete record, such as a `closed_extent_predicate` or `closedExtentForArg` grant (P34).
 12. For each rule with an `unknown` antecedent, run the test of P54: derive a conclusion from an incomplete registry, then add the missing evidence, and check that the conclusion and its consequences lose support. Ask which observer reads the complete record, and whether that observer could assert the positive fact up to its watermark instead. An `unknown` inside another `unknown`, a `forall` antecedent included, is a finding unless the PR names why no positive concept replaces the inner `unknown` (P54).
-13. For each function outside the KB that answers a question about the KB, such as whether a term belongs to a specification, name the contexts whose facts it treats as relevant. Where it treats every context as relevant, the KB states that, and the function asks the KB. Where it does not, check for a test with a fact in an irrelevant context. Trace one lookup at a time, because one function can treat two predicates differently.
+13. For each function outside the KB that answers a question about the KB, such as whether a term belongs to a specification, trace each lookup and name the contexts whose facts it treats as relevant (P34). A lookup that asks which context states a fact reads every context by design, and passes. Where a lookup accepts a fact as true from every context, ask whether the fact's truth depends on the context. Where it does not, the KB states that with a `decontextualized_predicate` declaration, and the function asks the KB. Where it does, as for `marriedTo` or any `time_varying_relation`, the function is at fault, and it names the contexts it means. Where the function selects the relevant contexts itself, check for a test with a fact in an irrelevant context.
 
 ## A finding contains
 
@@ -316,6 +316,8 @@ where the review record asserts `(reviewPending ?r ?c)` for each requested revie
 
 ### EB8: a function that decides which contexts count
 
+`kbContext` and `belongs?` are made up. `(kbContext ?spec ?cx)` states that the specification `?spec` of a knowledge base has the root context `?cx`. Which root contexts a specification has does not depend on the context that states it, or on the time.
+
 Flag:
 
 ```clojure
@@ -331,12 +333,20 @@ The function collects `kbContext` facts from every context. The KB does not say 
 Pass:
 
 ```clojure
-(decontextualized_predicate kbContext)
+(set/monotonic (decontextualized_predicate kbContext))
 ```
 
-with a function that asks the KB:
+stated in the schema context that declares `kbContext`, with a function that asks the KB:
 
 ```clojure
 (defn root-contexts [kb spec]
   (set (map #(get % '?cx) (v/query kb (list 'kbContext spec '?cx) 'CxUniverse))))
 ```
+
+Also flag: a function that collects `marriedTo` facts from every context. The declaration is not its fix, because a marriage holds in the context that states it ([contexts.md](../contexts.md#what-the-shipped-ontology-declares-it-of)).
+
+Pass: the same function with an argument for the context it asks from.
+
+Also flag: a function `belongs?` that judges a term by the root contexts of a specification, where every test states its facts in those contexts.
+
+Pass: the same function with a test that states a fact about the term in a context no root context sees, and asserts that the verdict does not change.
