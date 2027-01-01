@@ -287,16 +287,17 @@
         definitions (remove #(or (rigidity? %) (arity-copy? %) (policy-copy? %) (class-copy? %)) acked)]
     (is (empty? live)
         (str "live clashes: " (pr-str (mapv (juxt :kind :sentences) live))))
-    (is (= {:negation 13 :disjoint 98 :functional 10} kinds)
-        (str "clashes: " (pr-str (mapv (juxt :kind :sentences) (concat live pairs)))))
+    (is (= {:negation 13 :disjoint 156 :functional 10} kinds)
+        (str "The symmetry fold adds two acknowledged pairs and 56 inert pairs: 55 from its necessary direction and one with the inert asymmetric definition. Clashes: "
+             (pr-str (mapv (juxt :kind :sentences) (concat live pairs)))))
     (is (every? #(or (:excepted %) (:acknowledged %)) (filter #(= :negation (:kind %)) pairs))
         "negation clashes are excepted or acknowledged")
     (is (every? :excepted (remove #(or (rigidity? %) (policy-copy? %) (class-copy? %) (:inert %))
                                   (filter #(= :disjoint (:kind %)) pairs)))
         "every other disjoint pair with a live rule is excepted")
-    (is (= 9 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'unbounded_arity_predicate 'unbounded_arity_function} (first (nth s 2)))
-                                                                (symbol? (second (nth s 2)))))
-                                                   (:sentences %))) pairs)))
+    (is (= 14 (count (filter #(and (:inert %) (some (fn [s] (and (#{'fixed_arity_predicate 'fixed_arity_function 'unbounded_arity_predicate 'unbounded_arity_function} (first (nth s 2)))
+                                                                 (symbol? (second (nth s 2)))))
+                                                    (:sentences %))) pairs)))
         "the four inert arity-policy intersections pair, review-only, with the unbounded-policy copies, the exact-class and symmetry copies and the associative meet rule, and the two unbounded-policy copies conclude of an unbounded reading")
     (is (= 14 (count (filter rigidity? acked)))
         "the seven existing transfers and seven kinship branch contracts are acknowledged")
@@ -316,11 +317,11 @@
                                                  [equivalence_relation symmetric]
                                                  [equivalence_relation transitive]
                                                  [injective_predicate functional] [surjective_predicate functional]
-                                                 [and bijective_predicate]]]
+                                                 [and bijective_predicate] [and symmetric]]]
                   [constructor antecedent consequence]))
            (set (map signature (filter policy-copy? acked))))
         "the unbounded-policy reviews name only the fixed unary/binary metadata contracts")
-    (is (= 20 (count (filter policy-copy? acked))))
+    (is (= 22 (count (filter policy-copy? acked))))
     (let [class-copies (filter class-copy? pairs)
           concluded    (fn [pair] (let [{:keys [sentence constructor kind]} (copy-rule pair)]
                                     [constructor kind (first (nth (first (remove #{sentence} (:sentences pair))) 2))]))]
@@ -381,9 +382,20 @@
   ;; has only the constructor-copy review pairs inventoried above. An arity floor binds one relation
   ;; above and at or below one length, and `functional-slot-conflicted?` drops that pair, so
   ;; the floors pair with nothing but the exact-class and symmetry copies inventoried above either.
-  (let [pairs   (rule-clashes-everywhere kb #{:rule-clash :rule-clash-review})
+  (let [all-pairs (rule-clashes-everywhere kb #{:rule-clash :rule-clash-review})
+        suffix-meaning '(implies (and (symmetric_intersection_type_suffix ?types)
+                                      (listOf ?types ?head . ?tail))
+                                 (symmetric ?head))
+        suffix-pair? #(some #{suffix-meaning} (:sentences %))
+        suffix-pairs (filter suffix-pair? all-pairs)
+        pairs (remove suffix-pair? all-pairs)
         about   (fn [f] (filter (fn [p] (some #(some #{f} (flatten %)) (:sentences p)))
                                 pairs))]
+    (is (= 55 (count suffix-pairs)))
+    (is (every? :inert suffix-pairs))
+    (is (not-any? :excepted suffix-pairs))
+    (is (= 16 (count (filter #(some (fn [s] (some #{'arity} (flatten s)))
+                                    (:sentences %)) suffix-pairs))))
     (let [copies '#{(implies (and (geneticVersionOf ?predicate ?version) (arity ?predicate ?arity))
                              (arity ?version ?arity))
                     (implies (and (chosenVersionOf ?predicate ?version) (arity ?predicate ?arity))
@@ -453,3 +465,35 @@
           "neither context sees the other, so both classifications stand")
       (is (tu/stored-in-clash? kb (list 'ternary_predicate ibisOf) CxBelowLeft)
           "the descendant sees the first classification, so the third clashes with it"))))
+
+(tu/deftest-kb only-the-two-kinship-copies-are-acknowledged-for-the-symmetry-fold
+  (let [pair-for? (fn [copy pair]
+                    (and (not (:inert pair))
+                         (some (fn [sentence]
+                                 (and (= 'unbounded_arity_predicate (first (nth sentence 2)))
+                                      (some #{copy} (tree-seq coll? seq (second sentence)))))
+                               (:sentences pair))
+                         (some (fn [sentence]
+                                 (and (= 'symmetric (first (nth sentence 2)))
+                                      (some #{'intersection} (tree-seq coll? seq (second sentence)))
+                                      (some #{'symmetric_intersection_type_suffix}
+                                            (tree-seq coll? seq (second sentence)))))
+                               (:sentences pair))))
+        live (rule-clashes-everywhere kb #{:rule-clash})
+        reviewed (rule-clashes-everywhere kb #{:rule-clash-review})]
+    (doseq [copy '[chosenVersionOf geneticVersionOf]]
+      (let [pairs (filter #(pair-for? copy %) reviewed)]
+        (is (= 1 (count pairs)))
+        (is (every? :acknowledged pairs))
+        (is (not-any? :excepted pairs))
+        (is (not-any? #(pair-for? copy %) live))))
+    (v/assert kb '(binary_predicate scratchVersionOf) 'CxUniverse)
+    (v/assert kb '(implies (and (scratchVersionOf ?predicate ?version)
+                                (unbounded_arity ?predicate))
+                           (unbounded_arity_predicate ?version))
+              'CxUniverse {:direction :forward :strength :monotonic})
+    (let [unrelated (filter #(pair-for? 'scratchVersionOf %)
+                            (rule-clashes-everywhere kb #{:rule-clash}))]
+      (is (= 1 (count unrelated)))
+      (is (not-any? :acknowledged unrelated))
+      (is (not-any? :excepted unrelated)))))

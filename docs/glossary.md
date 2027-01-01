@@ -845,6 +845,10 @@ the `arg` declarations, audited on demand. See [taxonomy.md](taxonomy.md).
 
 **`intangiblePartOf`** ![kb](../.github/badges/cat-kb.svg): `(intangiblePartOf ?part ?whole)` says that one intangible is a component of another, e.g. a chapter of a book's text. `intangiblePartOf` is transitive, reflexive and below `partOf`, the twin of `tangiblePartOf` for things without mass; a part and whole of mixed kinds stay plain `partOf`.
 
+**`intersection_type_suffix`** ![kb](../.github/badges/cat-kb.svg): An intersection
+type suffix contains the last zero or more parents of one definition. The whole list
+and the empty list qualify. See [taxonomy.md](taxonomy.md).
+
 **`ist`** ![kb](../.github/badges/cat-kb.svg): "Is true in" — `(ist Ctx S)`
 finds-or-creates `S` in `Ctx` and returns its handle, and given to a read it asks `S`
 in `Ctx`. Not stored as data. A rule is refused it in every position. See
@@ -1533,6 +1537,10 @@ with arguments 1 and 2 exchanged. See [inference.md](inference.md#genlinverse-th
 symmetric predicate stores with its arguments sorted, so both orders dedup to one
 sentex; a pattern is never reordered, and order-insensitive lookup probes both
 orders at match time. See [canonicalization.md](canonicalization.md).
+
+**`symmetric_intersection_type_suffix`** ![kb](../.github/badges/cat-kb.svg): A
+symmetric intersection type suffix contains only symmetric predicates. Its positive
+recursive definition supports symmetry of the combined binary predicate. See [taxonomy.md](taxonomy.md).
 
 ## T
 

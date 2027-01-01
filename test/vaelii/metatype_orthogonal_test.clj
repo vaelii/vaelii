@@ -466,7 +466,7 @@
         (str t " carries an implementation note"))))
 
 (tu/deftest-kb the-rules-stated-for-some-arities-name-the-issue-for-the-rest
-  (doseq [t '[orthogonalMetatypes partitionedByType]]
+  (doseq [t '[partitionedByType]]
     (let [notes (map (comp #(nth % 2) :sentence)
                      (v/sentexes-matching kb (list 'implementationNote t '?note) 'CxUniverse))]
       (is (some #(re-find #"github\.com/vaelii/vaelii/issues/\d+" %) notes)

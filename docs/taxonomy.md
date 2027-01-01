@@ -1096,6 +1096,27 @@ entries, `orthogonal` and `siblingDisjointException`, separate nothing:
   `(orthogonal X Y)` says nothing of a subtype of `X` or `Y`, and a KB states each
   overlapping pair it means.
 
+  `orthogonalMetatypes` crosses the members of each named classifier with the members
+  of every other one, for any number of classifiers. It does not cross two members of
+  the same classifier. Its rule enumerates the declared structural argument set and
+  generates the member-pair rules. Withdrawing the declaration withdraws those rules
+  and their unsupported conclusions.
+
+  An intersection of binary predicates is symmetric when every parent in one complete
+  definition is symmetric. The rules construct each definition's complete ordered
+  parent list with `listOf`. `intersection_type_suffix` contains its finite suffixes.
+  `symmetric_intersection_type_suffix` contains the suffixes whose parents are all
+  symmetric. The empty suffix is the base case. The fold uses no negation as failure.
+  An absent parent mark establishes nothing. Shared suffixes keep each definition's
+  support. A lost mark or definition withdraws unsupported symmetry.
+  These rules place the actual `symmetric` mark the canonicalizer reads.
+  An inherited metadata membership alone does not install that mark.
+  The suffix helpers follow context visibility. `symmetric` is decontextualized.
+  Its mark therefore has the same global visibility as a directly stated declaration.
+  The membership and `genl` directions of `intersection` use separate fixed-antecedent
+  generators for two and three parents. The property fold does not generate arbitrary
+  tuple-membership rules or parent edges.
+
   **What contradicts it is a clash.** A separation of the pair a reader sees — a
   `disjoint`, a `partition` or `separating` declaration, a `disjoint_metatype` or a
   `sibling_disjoint` parent, over `X` and `Y` or over a supertype of each — a `genl` edge

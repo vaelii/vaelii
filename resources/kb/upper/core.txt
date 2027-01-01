@@ -1839,9 +1839,58 @@
 ;; intersection is the definitional twin of disjoint (which states two kinds do NOT overlap).
 (termsRelated disjoint intersection)
 
+(comment intersection_type_suffix "A suffix, including the whole list and the empty suffix, of an intersection definition's list of parents.")
+(unary_predicate intersection_type_suffix)
+(set/monotonic (genl intersection_type_suffix list))
+(set/monotonic (time_invariant_relation intersection_type_suffix))
+(positiveExampleComment intersection_type_suffix "For an intersection with parents A, B and C, its full parent list and the list B-C are suffixes. The empty list is also a suffix.")
+(set/forwardRule
+ (implies (and (intersection ?combined . ?types) (listOf ?list . ?types))
+          (intersection_type_suffix ?list)))
+(set/forwardRule
+ (implies (and (intersection_type_suffix ?types)
+               (listOf ?types ?head . ?tail)
+               (listOf ?rest . ?tail))
+          (intersection_type_suffix ?rest)))
+
+(comment symmetric_intersection_type_suffix "An intersection type suffix in which every item is a symmetric predicate.")
+(unary_predicate symmetric_intersection_type_suffix)
+(set/monotonic (genl symmetric_intersection_type_suffix intersection_type_suffix))
+(set/monotonic (time_invariant_relation symmetric_intersection_type_suffix))
+(positiveExampleComment symmetric_intersection_type_suffix "For symmetric parents B and C, the suffix B-C qualifies. The empty suffix also qualifies.")
+(set/forwardRule
+ (implies (and (intersection_type_suffix ?empty) (cardinalityOf 0 ?empty))
+          (symmetric_intersection_type_suffix ?empty)))
+(set/forwardRule
+ (implies (and (intersection_type_suffix ?types)
+               (listOf ?types ?head . ?tail)
+               (listOf ?rest . ?tail)
+               (symmetric ?head)
+               (symmetric_intersection_type_suffix ?rest))
+          (symmetric_intersection_type_suffix ?types)))
+(set/inertRule
+ (implies (and (symmetric_intersection_type_suffix ?types)
+               (listOf ?types ?head . ?tail))
+          (symmetric ?head)))
+(set/inertRule
+ (implies (and (symmetric_intersection_type_suffix ?types)
+               (listOf ?types ?head . ?tail)
+               (listOf ?rest . ?tail))
+          (symmetric_intersection_type_suffix ?rest)))
+(implementationNote symmetric_intersection_type_suffix "The necessary-direction rules are inert to keep the property fold directional: its computed suffix memberships must not feed symmetry marks back into their own parent proofs. Each distinct suffix has one domain membership and, when every parent is symmetric, one symmetric-suffix membership. Shared suffixes retain each definition as independent support.")
+(set/forwardRule
+ (implies (and (intersection ?combined . ?types)
+               (listOf ?list . ?types)
+               (predicate ?combined)
+               (binary ?combined)
+               (symmetric_intersection_type_suffix ?list))
+          (symmetric ?combined)))
+(termsRelated intersection intersection_type_suffix)
+(termsRelated intersection_type_suffix symmetric_intersection_type_suffix)
+
 ;; --- defining rules. A combined kind is genl each type it intersects, and anything
 ;;     that is each type is a member of the combined kind. ---------------------------
-(implementationNote intersection "The defining rules are stated for two and for three intersected types, and the membership rule for a unary ?combined and for a binary one. A rule for any number of types needs list membership (vaelii/vaelii#79), so an intersection of four or more types derives neither its genl edges nor its memberships.")
+(implementationNote intersection "The genl and tuple-membership directions use separate arity-specific generators for two and three parents. Their antecedents enumerate each parent explicitly, unlike the property fold over a list. These generators cover unary and binary combined predicates. Symmetry of a binary intersection follows from its complete list of symmetric parents at any length. An intersection of four or more types derives neither its genl edges nor its memberships. General parent-edge enumeration is expressible with setOf and elementOf. The independent genl and tuple-membership directions are supplied only by their two- and three-parent generators; the property fold supplies neither direction.")
 ;; Forward rules: an intersection fact materializes the genl edges when it is asserted,
 ;; so the derived edge reaches the taxonomy closure and answers a variable-free genl
 ;; goal at every read entry point. A bare (implies …) defaults to :backward, which the
@@ -3872,8 +3921,8 @@
 (implementationNote typeOrthogonal "The rule writes (orthogonal ?type ?x). orthogonal is symmetric, so (orthogonal ?x ?type) is the same sentence, but with that spelling a genlArg entailment over the conclusion reads a different position after a text export reloads the KB: https://github.com/vaelii/vaelii/issues/173")
 (termsRelated typeGenl typeOrthogonal orthogonal)
 
-;; orthogonalMetatypes crosses two or more classifiers member by member.  A generator per
-;; pair of positions generates one strict rule over the two memberships.
+;; The two elementOf literals bind independent classifier positions. different excludes
+;; a classifier crossed with itself, not two members of different classifiers.
 (comment orthogonalMetatypes "(orthogonalMetatypes ?metatype1 ?metatype2 ...) means that every member of each named metatype is orthogonal to every member of each other named metatype, e.g. (orthogonalMetatypes spatiality_type temporality_type) says that each of spatial and aspatial overlaps each of temporal and atemporal without either side subsuming the other. Two members of one metatype are not made orthogonal.")
 (unbounded_arity_predicate orthogonalMetatypes)
 (arityMin orthogonalMetatypes 2)
@@ -3881,15 +3930,14 @@
 (commutative orthogonalMetatypes)
 (set/monotonic (time_agnostic_relation orthogonalMetatypes))
 (not (eternal_predicate orthogonalMetatypes))
-(implies (orthogonalMetatypes ?metatype1 ?metatype2)
-         (set/forwardRule (implies (and (?metatype1 ?x) (?metatype2 ?y)) (orthogonal ?x ?y))))
-(implies (orthogonalMetatypes ?metatype1 ?metatype2 ?metatype3)
-         (set/forwardRule (implies (and (?metatype1 ?x) (?metatype2 ?y)) (orthogonal ?x ?y))))
-(implies (orthogonalMetatypes ?metatype1 ?metatype2 ?metatype3)
-         (set/forwardRule (implies (and (?metatype1 ?x) (?metatype3 ?y)) (orthogonal ?x ?y))))
-(implies (orthogonalMetatypes ?metatype1 ?metatype2 ?metatype3)
-         (set/forwardRule (implies (and (?metatype2 ?x) (?metatype3 ?y)) (orthogonal ?x ?y))))
-(implementationNote orthogonalMetatypes "The rules are stated for two and for three metatypes, so a fact of four or more concludes nothing. A rule for any arity needs engine support for ranging over a fact's arguments: https://github.com/vaelii/vaelii/issues/170")
+(set/forwardRule
+ (implies (and (orthogonalMetatypes . ?metatypes)
+               (setOf ?metatypeSet . ?metatypes)
+               (elementOf ?metatype1 ?metatypeSet)
+               (elementOf ?metatype2 ?metatypeSet)
+               (different ?metatype1 ?metatype2))
+          (set/forwardRule
+           (implies (and (?metatype1 ?x) (?metatype2 ?y)) (orthogonal ?x ?y)))))
 (termsRelated typeOrthogonal orthogonalMetatypes)
 (termsRelated genlInverse inverse)
 

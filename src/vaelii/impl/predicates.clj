@@ -1249,7 +1249,19 @@
                              " intersects and conclude membership from the conjuncts.")}
                 (str "ordinary core.txt rule inference — (intersection ?combined . ?types)"
                      " drives the intersection -> genl rules and a membership generator"
-                     " (binary and ternary; general arity pends list-membership vocabulary)"))]
+                     " for two and three parents; a positive list fold derives symmetry"
+                     " of binary predicates at every parent-list length"))]
+
+     ['intersection_type_suffix
+      (enforced {:shape {:args [:term]} :storage [:none] :checked false
+                 :family nil :facets #{}
+                 :notes "a finite list suffix of an intersection definition's parents"}
+                "ordinary core.txt forward rules over intersection and listOf")]
+     ['symmetric_intersection_type_suffix
+      (enforced {:shape {:args [:term]} :storage [:none] :checked false
+                 :family nil :facets #{}
+                 :notes "an intersection type suffix whose items are all symmetric"}
+                "ordinary core.txt positive recursive rules; the empty list is the base")]
 
      ;; ---- the query operators --------------------------------------------
      ['different   (enforced (operator {:args [:term :term] :variadic :term}
@@ -1897,10 +1909,10 @@
                  :family nil :facets #{}
                  :notes (str "enforced by the generic chain, not by name: core.txt generators"
                              " generate one membership-pair rule concluding orthogonal per pair of"
-                             " positions, for two and three metatypes only.")}
-                (str "generic rule generators (docs/generators.md): a fact of two or three"
-                     " metatypes generates rules making every member of each orthogonal to every"
-                     " member of the others; four or more pends unbounded-arity rule support"))]
+                             " distinct metatypes, enumerated from its structural argument set.")}
+                (str "generic rule generators (docs/generators.md): a variadic fact"
+                     " generates rules making every member of each metatype orthogonal to every"
+                     " member of the others, at any arity"))]
      ['temporalIndexArg
       (enforced {:shape {:args [:relation :position]} :storage [:none] :checked false
                  :family nil :facets #{}
