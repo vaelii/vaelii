@@ -197,7 +197,8 @@
     [agg/sum                          [:wff]                                         nil                        false]
     [agg/min                          [:wff]                                         nil                        false]
     [agg/max                          [:wff]                                         nil                        false]
-    [agg/avg                          [:wff]                                         nil                        false]])
+    [agg/avg                          [:wff]                                         nil                        false]
+    [natFormula                       [:integrate :disintegrate :rebuild]            nil                        true]])
 
 (deftest the-table-still-holds-what-it-held-before-the-enumeration-moved
   ;; `entries` joins the arms in `special` to the declarations in

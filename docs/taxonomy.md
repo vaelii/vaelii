@@ -322,7 +322,8 @@ settled graph never has.
 `disjoint`, the disjoint metatypes and their members, the `sibling_disjoint` marks and
 their exemptions, the cover declarations, the predicate properties, `inverse`, `negates`,
 `genlInverse`, a compound `rewriteOf`'s target, the declared `arity`, `functionalInArg`,
-the commuting groups, `meetFunctionOf` and `distinctInArgAndRest`. Their supporters are in
+the commuting groups, `meetFunctionOf`, `distinctInArgAndRest` and each `natFormula` map
+naming a context ("The index of literal times"). Their supporters are in
 the same two families under each entry's `[kind key]`, `:cache-ctxs` is the twin of
 `:edge-ctxs` and `:cache-dirty` the twin of `:dirty`. `refresh-beliefs` reconciles each
 entry with the `cache-install` / `cache-uninstall` the writers use, so a defeated
@@ -805,6 +806,27 @@ a writer drops the entries its post moves and reads the family afresh, the settl
 reconcile — `recover`'s included — fills what it misses, a read outside a write reads
 through without filling, and the cache is cleared wholesale at `supporter-cache-limit`
 (the `:taxonomy-supporters` row of the cache page).
+
+### The index of literal times
+
+A context named by an application over a time, such as `(CxTimeFn (YearFn 2026))`, is held
+under that time while its `natFormula` map is believed (`tax/add-extent`,
+`vaelii.impl.time-extents`). `tax/contexts-around` answers the contexts whose time contains
+a given one and `tax/contexts-within` those whose time lies in it. Two contexts share one
+index iff their expressions agree on every other argument. Neither read asks whether a
+declaration orders the contexts: that is the caller's.
+
+A **literal** time carries its bounds in its own term: a calendar term, a
+`DatetimeRangeFn` range, an `InstantFn` moment, and an `IntervalBeforeFn` or
+`IntervalAfterFn` of such a moment. A named interval's bounds are facts, so the index holds
+none, nor a calendar term with no end the calendar can name, `(YearFn 9999)`. A time in no
+zone and an absolute one have no order between them and are held in separate trees.
+
+Each tree is a search tree ordered by start and then end, each node holding the least and
+the greatest end below it. A containing time starts at or before the given one and ends at
+or after it, so a walk leaves out every branch whose greatest end falls short; the
+contained times mirror that with the least end. The heights of a node's two branches differ
+by at most one, so no arrival order makes a long walk.
 
 ### Side atoms, probe copies and symmetric entries
 

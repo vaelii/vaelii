@@ -520,8 +520,8 @@
 (def ^:private keyed-functions
   "The functors of the times `containing-read` finds by functor, since no
   `datetime/containing-terms` lists them: a range, and an application of
-  `timepoint/open-functions`."
-  (into [datetime/range-function] (keys tp/open-functions)))
+  `datetime/open-functions`."
+  (into [datetime/range-function] (keys datetime/open-functions)))
 
 (defn- keyed-term? [x] (and (sequential? x) (some #{(first x)} keyed-functions)))
 

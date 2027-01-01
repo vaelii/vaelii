@@ -22,6 +22,7 @@
             [vaelii.impl.reads :as reads]
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.strength :as strength]
+            [vaelii.impl.time-extents :as te]
             [vaelii.impl.types.reasoning :as reasoning]))
 
 (defn- term-key
@@ -268,7 +269,7 @@
            :covers {} :cover-parts {} :partitions #{}
            :props {} :compound-targets #{}
            :rewrite-view-consumers {:gen 0 :antecedents #{} :watched #{}}
-           :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
+           :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :functional-in-arg {} :commuting {} :meet {} :distinct {} :extents {}
            :cache-dirty #{} :cache-ctxs {}
            :supporters empty-supporters
            :genl-kind (atom {})
@@ -1105,6 +1106,27 @@
   "Does a declaration of this kind claim that no two of its parts share an instance?"
   [kind] (not= kind :covering))
 
+(defn extent-key
+  "The key of the `:extents` index that holds a context of expression `e` by the time at
+  its argument position `pos`: `e` with that argument masked, so contexts share one index
+  iff they agree on every other argument."
+  [e pos]
+  (assoc (vec e) pos '_))
+
+(defn- index-extent
+  "`t` with context `k` put in (`te/add`) or taken out (`te/remove-at`) by `f` at each
+  literal time among the arguments of its expression `e`.  An emptied index is dissoc'd."
+  [t f k e]
+  (reduce (fn [t pos]
+            (let [time (nth e pos)]
+              (if (te/bounds time)
+                (let [path [:extents (extent-key e pos)]]
+                  (if-let [index (not-empty (f (get-in t path) k time))]
+                    (assoc-in t path index)
+                    (update t :extents dissoc (peek path))))
+                t)))
+          t (range 1 (count e))))
+
 (defn- cache-install
   "Install the cache entry for support key `[kind a b]` into taxonomy state `t`: the one
   definition of an active entry, which the writers (`supported-add`) and
@@ -1144,7 +1166,8 @@
     ;; a group is `[:rest f]` or `[:args [p1 p2 …]]` (docs/canonicalization.md)
     :commuting (update-in t [:commuting a] (fnil conj #{}) b)                     ; a = pred, b = group
     :meet      (update-in t [:meet a] (fnil conj #{}) b)                          ; a = fn, b = order
-    :distinct  (update-in t [:distinct a] (fnil conj #{}) b)))                    ; a = fn, b = n
+    :distinct  (update-in t [:distinct a] (fnil conj #{}) b)                      ; a = fn, b = n
+    :extent    (index-extent t te/add a b)))                                      ; a = context, b = expression
 
 (defn- cache-uninstall
   "`cache-install`'s inverse, the removal belief toggles.  An emptied set under a part,
@@ -1172,7 +1195,8 @@
     :inverse  (index-symmetric t :inverse a false)
     :negates  (index-symmetric t :negates a false)
     :genl-inverse (-> t (disj-in [:genl-inverse-down b] a) (disj-in [:genl-inverse-up a] b))
-    (:functional-in-arg :commuting :meet :distinct) (disj-in t [kind a] b)))
+    (:functional-in-arg :commuting :meet :distinct) (disj-in t [kind a] b)
+    :extent (index-extent t te/remove-at a b)))
 
 (defn- named-ops
   "`op` (`:post` or `:retire`) for each stored positive `except` and `defeat` naming
@@ -2522,7 +2546,7 @@
          :covers {} :cover-parts {} :partitions #{}
          :props {} :compound-targets #{}
          :rewrite-view-consumers {:gen 0 :antecedents #{} :watched #{}}
-         :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :functional-in-arg {} :commuting {} :meet {} :distinct {}
+         :inverse {} :negates {} :genl-inverse-down {} :genl-inverse-up {} :functional-in-arg {} :commuting {} :meet {} :distinct {} :extents {}
          :cache-dirty #{} :cache-ctxs {}
          :supporters empty-supporters
          :cache-moves (journal/restart nil)
@@ -5858,6 +5882,25 @@
   "`prop-supporters` with the context each was stated in, as `{handle context}`."
   [tax kind pred] (supporters-of @tax [:prop kind pred]))
 
+(defn add-extent
+  "Record that the context `k` is named by the application `e`, whose literal times the
+  `:extents` index holds."
+  [tax k e handle ctx]
+  (add-supported tax [:extent k e] handle ctx))
+(defn del-extent! [tax k e handle] (del-supported! tax [:extent k e] handle))
+
+(defn contexts-around
+  "The contexts whose expression is `e` with another literal time at `pos`, one that
+  contains `e`'s, those at the same bounds among them; nil when `e` holds no literal time
+  there.  No declaration is read: whether containment orders them is the caller's."
+  [tax e pos]
+  (te/containing (get-in @tax [:extents (extent-key e pos)]) (nth e pos)))
+
+(defn contexts-within
+  "`contexts-around`, for the times that lie in `e`'s."
+  [tax e pos]
+  (te/contained (get-in @tax [:extents (extent-key e pos)]) (nth e pos)))
+
 (defn add-inverse
   ([tax p q handle] (add-inverse tax p q handle nil))
   ([tax p q handle ctx] (add-supported tax (inverse-key p q) handle ctx)))
@@ -6373,7 +6416,7 @@
   [:disjoint :disjoint-index :diachronic-index
    :disjoint-metatypes :metatype-members :sibling-disjoint
    :sib-exception-index :covers :cover-parts :partitions :props :compound-targets :rewrite-view-consumers :inverse :negates :genl-inverse-down :genl-inverse-up
-   :functional-in-arg :commuting :meet :distinct :cache-dirty :cache-ctxs])
+   :functional-in-arg :commuting :meet :distinct :extents :cache-dirty :cache-ctxs])
 
 (caches/register-derived
  {:id :T1 :label "genl and genlCx relations" :kind :index :keyed-by :node
