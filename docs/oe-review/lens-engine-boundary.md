@@ -185,7 +185,7 @@ Source: [`docs/argtypes.md` § The quoted twin](../argtypes.md#the-quoted-twin);
 10. For each rule a fix retracts, ask whether the rule was true until the fix. A true causal rule stays, and the fix makes its antecedent false. Where the fix changed the mechanism, the rule's time is bounded to the period that ends at the fix (P53).
 11. For each rule that concludes a negative from an `(unknown …)` over a registry, name the fact that makes the registry the complete record, such as a `closed_extent_predicate` or `closedExtentForArg` grant (P34).
 12. For each rule with an `unknown` antecedent, run the test of P54: derive a conclusion from an incomplete registry, then add the missing evidence, and check that the conclusion and its consequences lose support. Ask which observer reads the complete record, and whether that observer could assert the positive fact up to its watermark instead. An `unknown` inside another `unknown`, a `forall` antecedent included, is a finding unless the PR names why no positive concept replaces the inner `unknown` (P54).
-13. For each function outside the KB that answers a question about the KB, such as whether a term belongs to a specification, trace each lookup and name the contexts whose facts it treats as relevant (P34). A lookup that asks which context states a fact reads every context by design, and passes. Where a lookup accepts a fact as true from every context, ask whether the fact's truth depends on the context. Where it does not, the KB states that with a `decontextualized_predicate` declaration, and the function asks the KB. Where it does, as for `marriedTo` or any `time_varying_relation`, the function is at fault, and it names the contexts it means. Where the function selects the relevant contexts itself, check for a test with a fact in an irrelevant context.
+13. For each function outside the KB that reads a predicate's facts, ask whether the function is the way to ask what the predicate states, or a survey of the statements that use it. "Is this term in this specification?" and "are these two people married?" are the first kind. A sweep that checks an invariant over every `marriedTo` statement, or a list of the contexts that state a marriage, is the second kind, and passes. For the first kind, trace each lookup and name the contexts whose facts it treats as relevant. Which contexts are relevant is a claim about the predicate, so the claim belongs in the KB and not in the function (P34). Where the function treats every context as relevant, write the claim as the sentence the KB would hold, `(decontextualized_predicate P)`. Where the sentence is true, the KB states it and the function asks the KB. Where it is false, as for `marriedTo`, the function takes the context to ask from. Where the function treats only some contexts as relevant, check for a test with a fact in an irrelevant context.
 
 ## A finding contains
 
@@ -343,9 +343,11 @@ stated in the schema context that declares `kbContext`, with a function that ask
   (set (map #(get % '?cx) (v/query kb (list 'kbContext spec '?cx) 'CxUniverse))))
 ```
 
-Also flag: a function that collects `marriedTo` facts from every context. The declaration is not its fix, because a marriage holds in the context that states it ([contexts.md](../contexts.md#what-the-shipped-ontology-declares-it-of)).
+Also flag: a function `married?` that answers yes when any context states the marriage. It is the way to ask about a marriage, so it claims `(decontextualized_predicate marriedTo)`. The claim is false, because a marriage holds in the context that states it ([contexts.md](../contexts.md#what-the-shipped-ontology-declares-it-of)).
 
-Pass: the same function with an argument for the context it asks from, or a function that searches every context and returns each marriage with the context that states it.
+Pass: `married?` with an argument for the context it asks from.
+
+Pass: a sweep that reads `marriedTo` statements in every context to check an invariant, and a function that returns each marriage with the context that states it. Neither answers whether two people are married.
 
 Also flag: a function `belongs?` that judges a term by the root contexts of a specification, where every test states its facts in those contexts.
 
