@@ -5009,7 +5009,6 @@
                    step?
                    (fn [a b] (and (= a sub) (= b super))))
          adj     (without-steps t (when (identical? off? step?) off))
-         ;; the labeled walk of `batch-besides` reads stored edges alone
          besides (if (slices-ordered? t :genlCx)
                    #(walk-besides t % sub off? usable? adj)
                    #(batch-besides t batch % edge usable?))
