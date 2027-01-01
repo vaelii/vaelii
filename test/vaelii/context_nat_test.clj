@@ -21,6 +21,8 @@
             [vaelii.impl.nat-read :as nat-read]
             [vaelii.impl.point-order :as po]
             [vaelii.impl.profile :as prof]
+            [vaelii.impl.taxonomy :as tax]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.test-util :as tu]))
 
 (use-fixtures :once (tu/loaded tu/load-core!))
@@ -267,13 +269,12 @@
 
 (tu/deftest-kb a-month-context-is-a-computed-spec-of-its-year
   (let [{:keys [year month ky km]} (year-and-month kb)]
-    (testing "the producer materialized (genlCx month year) with nobody asserting it"
+    (testing "the two times' own bounds order the contexts with nobody asserting an edge"
       (is (v/sees? kb km ky) "the month context sees the year context")
       (is (not (v/sees? kb ky km)) "but the year does not see the month"))
-    (testing "the edge is a real justified sentex, and the month is in the hierarchy"
+    (testing "no edge is stored for the pair, and the month is in the hierarchy"
       (is (contains? (set (v/contexts kb)) km))
-      (is (= [(list 'genlCx km ky)]
-             (map :sentence (v/sentexes-matching kb (list 'genlCx km ky) 'CxUniverse)))))
+      (is (= [] (v/sentexes-matching kb (list 'genlCx km ky) 'CxUniverse))))
     (testing "a fact in the year is visible from the month (inheritance up the ancestor set)"
       (is (= [{'?h 'NewYear}] (v/ask kb '(holiday ?h) month))))
     (testing "a fact in the month is NOT visible from the year"
@@ -407,21 +408,29 @@
            (tu/refusal-type #(v/assert kb (list 'contextArgGenlCx cxfn 0) 'CxUniverse))))))
 
 (tu/deftest-kb a-fact-into-an-existing-context-orders-no-sibling-pair
-  ;; The producer runs on every assert into a context NAT, so it examines only the pairs
-  ;; an assert can create: a mint pairs the new context with each sibling, both ways, and
-  ;; a fact into a context already minted pairs nothing.  `lein perf`'s
-  ;; `context-nat-existing-context` times the second.
-  (let [cxfn  (declare-datetime-dimension! kb)
-        _     (v/assert kb (list 'contextArgSubrelation cxfn 2 'subintervalOf) 'CxUniverse)
-        day   (fn [d] (list cxfn 'CxMonad (list 'DatetimeFn (format "2000-01-%02d" d))))
-        calls (atom 0)
-        oracle @#'cn/r-evidence]
-    (doseq [d (range 1 9)] (v/assert kb '(weather Cold) (day d)))
-    (with-redefs [cn/r-evidence (fn [& args] (swap! calls inc) (apply oracle args))]
-      (v/assert kb '(weather Warm) (day 1))
-      (is (zero? @calls) "a fact into an existing context")
-      (v/assert kb '(weather Cold) (day 9))
-      (is (= 16 @calls) "a mint beside eight siblings"))))
+  ;; Counted: the ordered pairs the producer asks `pair-settler` about, and the calls of
+  ;; `r-evidence`, which a pair left undecided goes on to.  A mint pairs the new context with
+  ;; each sibling, both ways, and a fact into a context already minted pairs nothing.  Two
+  ;; days' bounds decide their pair, unless a stated fact puts some time under the upper one.
+  (let [cxfn    (declare-datetime-dimension! kb)
+        _       (v/assert kb (list 'contextArgSubrelation cxfn 2 'subintervalOf) 'CxUniverse)
+        date    (fn [d] (list 'DatetimeFn (format "2000-01-%02d" d)))
+        put!    (fn [fact d] (v/assert kb fact (list cxfn 'CxMonad (date d))))
+        calls   (atom {:pairs 0 :oracle 0})
+        settler @#'cn/pair-settler
+        oracle  @#'cn/r-evidence
+        count-of (fn [f] (reset! calls {:pairs 0 :oracle 0}) (f) @calls)]
+    (doseq [d (range 1 9)] (put! '(weather Cold) d))
+    (with-redefs-fn {#'cn/pair-settler (fn [& args]
+                                         (let [settle (apply settler args)]
+                                           (fn [sub sup] (swap! calls update :pairs inc) (settle sub sup))))
+                     #'cn/r-evidence   (fn [& args] (swap! calls update :oracle inc) (apply oracle args))}
+      (fn []
+        (is (= {:pairs 0 :oracle 0} (count-of #(put! '(weather Warm) 1))) "a fact into an existing context")
+        (is (= {:pairs 16 :oracle 0} (count-of #(put! '(weather Cold) 9))) "a mint beside eight siblings")
+        (v/assert kb (list 'subtimeOf '(InstantFn 2000 1 3 5 0 0) (date 3)) 'CxUniverse)
+        (is (= {:pairs 18 :oracle 1} (count-of #(put! '(weather Cold) 10)))
+            "a mint beside nine, one of them over a stated time: its routes are asked for that pair alone")))))
 
 ;; ---- the producer reacts to belief revival, not only to assert ------------
 
@@ -1434,14 +1443,29 @@
       (let [ks (set (map (comp cx dt) ["2000-01-15T13:00:00.0" "2000-01-15T13:00:00" "2000-01-15T13"]))]
         (is (= ks (read '(InstantFn 2000 1 15 13 0 0))))))))
 
+(tu/deftest-kb a-conclusion-over-a-stated-edge-is-drawn-again-over-the-longer-route
+  (doseq [edges-first? [true false]]
+    (tu/with-terms [sunny joyful glad Ann CxP CxQ CxMid]
+      (v/assert kb (list 'implies (list 'and (list sunny '?x) (list joyful '?x)) (list glad '?x))
+                'CxUniverse {:direction :forward})
+      (let [edge   {:direct (list 'genlCx CxQ CxP) :upper (list 'genlCx CxQ CxMid) :lower (list 'genlCx CxMid CxP)}
+            facts! #(do (v/assert kb (list sunny Ann) CxP) (v/assert kb (list joyful Ann) CxQ))
+            _      (when-not edges-first? (facts!))
+            _      (run! #(v/assert kb (edge %) 'CxUniverse) [:direct :upper :lower])
+            _      (when edges-first? (facts!))
+            glad?  #(boolean (some->> (v/handle-of kb (list glad Ann) CxQ) (v/believed? kb)))
+            cut!   #(do (v/retract! kb (v/handle-of kb (edge %) 'CxUniverse)) (glad?))]
+        (is (= [true true false] [(glad?) (cut! :direct) (cut! :upper)])
+            (str "read after each removal; edges first: " edges-first?))))))
+
 ;; ---- the computed edge's supporters, stated below the context it is stored in ----
 ;;
 ;; `materialize-edge` stores the computed `genlCx` in CxUniverse and justifies it by the two
 ;; `natFormula` sentexes, the `contextArgSubrelation` declaration and, for a dimension
 ;; resolved by stored facts, the `(R a b)` evidence.  Nothing requires the declaration or
 ;; the evidence to be stated where CxUniverse can see it, so the edge can rest on a
-;; supporter in a context below its own.  These two tests assert that shape, and
-;; `VAELII_AUDIT_SUPPORT` reports both justifications.
+;; supporter in a context below its own, and so can the order of two literal times, which
+;; no edge records.
 
 (defn- supporter-contexts
   "The contexts of every sentex a justification of handle `h` names, as a set."
@@ -1457,14 +1481,19 @@
           month (list cxfn 'CxMonad (list 'DatetimeFn "2000-01"))
           ky    (:context (v/sentex kb (v/assert kb '(holiday NewYear) year)))
           km    (:context (v/sentex kb (v/assert kb '(weather Cold) month)))
-          edge  (v/handle-of kb (list 'genlCx km ky) 'CxUniverse)]
-      (testing "the declaration stated in CxData still computes the edge, stored in CxUniverse"
-        (is (v/sees? kb km ky))
-        (is (some? edge)))
-      (testing "the edge rests on the declaration in CxData, which CxUniverse does not see"
-        (is (contains? (supporter-contexts kb edge) CxData))
-        (is (not (v/sees? kb 'CxUniverse CxData))))
-      (testing "retracting the declaration withdraws the edge"
+          path  #(tax/reach-support (reasoning/taxonomy kb) :genlCx km ky km)]
+      (testing "the declaration stated in CxData still orders the two contexts"
+        (is (v/sees? kb km ky)))
+      (testing "the order rests on the declaration in CxData, which neither context sees"
+        (is (contains? (set (path)) [decl CxData]))
+        (is (= [false false] [(v/sees? kb 'CxUniverse CxData) (v/sees? kb km CxData)])))
+      (testing "an except stated elsewhere, which has each reader's edges filtered, changes nothing"
+        (let [h  (v/handle-of kb (list 'genlCx CxData 'CxUniverse) 'CxUniverse)
+              ex (v/assert kb (list 'except (v/sentex-handle h)) CxData)]
+          (is (v/sees? kb km ky))
+          (is (contains? (set (path)) [decl CxData]))
+          (v/retract! kb ex)))
+      (testing "retracting the declaration withdraws the order"
         (v/retract! kb decl)
         (is (not (v/sees? kb km ky)))))))
 

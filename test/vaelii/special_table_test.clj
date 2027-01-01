@@ -147,7 +147,7 @@
     [modal_predicate                   [:integrate :disintegrate :rebuild :wff]       :modal                     true]
     [reifiable_function                [:integrate :disintegrate :rebuild :wff]       :reifiable                 true]
     [unreifiable_function              [:integrate :disintegrate :rebuild :wff]       :unreifiable               true]
-    [contextArgSubrelation            [:wff]                                         nil                        false]
+    [contextArgSubrelation            [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [contextArgGenlCx                 [:wff]                                         nil                        false]
     [non_eternal_time_slice_context   [:wff]                                         nil                        false]
     [functionCorrespondingPredicate   [:wff]                                         nil                        false]

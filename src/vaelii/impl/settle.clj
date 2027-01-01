@@ -257,13 +257,20 @@
   "The chaining seeds the pass's `genlCx` moves owe (`special/drain-context-moves!`): the
   facts they make matchable and the twins and mints their sweeps wrote.  The supersessions
   the sweeps found are reconciled, the violations reported and the existence derivations
-  the moves withdrew removed (`special/existence-under-moves`) here."
-  [kb {:keys [seeds mig moves]}]
+  the moves withdrew removed (`special/existence-under-moves`) here, and so is what rested
+  on a step between slices a loop turned off (`special/drop-off-steps!`), its ingredients
+  seeded again."
+  [kb {:keys [seeds mig moves steps]}]
   (some->> (special/existence-under-moves kb moves) (integrate/apply-removals! kb))
   (when (seq (:superseded mig))
     (special/refresh-supersessions kb (:superseded mig)))
   (violations/report kb (:violations mig))
-  (into (vec seeds) (special/minted-seeds kb (:new mig))))
+  (let [{:keys [removed rederive] lost :seeds} (special/drop-off-steps! kb (:off steps))]
+    (some->> removed (integrate/apply-removals! kb))
+    (-> (vec seeds)
+        (into (special/minted-seeds kb (:new mig)))
+        (into (filter #(jtms/known-datum? (reasoning/tms kb) %)) lost)
+        (into (when (seq rederive) (special/rederive-descended kb rederive))))))
 
 (defn- released-subsumed
   "The mints a record leaving belief or the store no longer lets the KB withhold, as new
@@ -322,10 +329,11 @@
   "The mint justifications this settle withdraws, and the records they held up:
   `special/subsumed-mint-blocks` over `moved`, the delay of the region's sentexes
   `released-subsumed` reads too.  A `recover`'s region, the whole store, is passed as its
-  size, so the mints are read instead of the region where fewer are stored."
-  [kb region moved was-in believed? asked]
+  size, so the mints are read instead of the region where fewer are stored.  `steps` is
+  the drain's (`special/drain-context-moves!`)."
+  [kb region moved was-in believed? asked steps]
   (let [whole (when (and *rebuilding?* discovery/*whole-store-region?*) (count @region))]
-    (or (special/subsumed-mint-blocks kb moved was-in asked believed? (not *rebuilding?*) whole)
+    (or (special/subsumed-mint-blocks kb moved was-in asked believed? (not *rebuilding?*) whole steps)
         {:blocked #{} :withdrawn #{}})))
 
 (defn- removed-moves
@@ -920,6 +928,7 @@
               (when sink    (swap! sink into moved))
               (when in-sink (swap! in-sink into (remove #(contains? filed %)) was-in)))
             (when fed?    (feed/note-region! kb moved was-in)))))
+      (tax/settle-slices! (reasoning/taxonomy kb) #(exc/unwithdrawn-own? kb %) (special/ordered-both-ways kb))
       (discovery/note-touched! kb @extra)
       (kb/note-reach-touched! kb)
       (jtms/reset-touched! (reasoning/tms kb))
@@ -1054,7 +1063,7 @@
         ;; the other direction of the subsumption question: the mints a membership
         ;; arriving this settle has made redundant, whose justifications this pass blocks
         ;; so the sweep collects the records
-        wdrawn  (subsumed-blocks kb region rsx was-in believed? (:subsumption asked))
+        wdrawn  (subsumed-blocks kb region rsx was-in believed? (:subsumption asked) (:steps moves))
         ;; the mint placements a `genlCx` edge arriving this settle left below a more
         ;; general one, and the merge copies a more general merge covers
         dropped (drop-surplus-placements!
@@ -1220,7 +1229,7 @@
        :idle? (fn [kb _] (nil? (:inherited @(reasoning/nogood-candidates kb))))}
       {:id :no-context-move :cost :atom
        :arms #{#'special/drain-context-moves! #'context-move-seeds}
-       :idle? (fn [kb _] (not (decide/edge-moved? kb)))}
+       :idle? (fn [kb _] (not (or (decide/edge-moved? kb) (special/steps-due? kb))))}
       {:id :no-placement-queued :cost :atom :arms #{#'chain/place-nogoods! #'arity-class-seeds}
        :idle? (fn [kb _] (not (chain/placement-queued? kb)))}
       {:id :no-covered-merge :cost :taxonomy

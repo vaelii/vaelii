@@ -32,6 +32,10 @@
               [:local (edge m 0) unbounded-end]
               [:local unbounded-start (edge m 0)]))))))
 
+(defn open-start? "Has the time of `bounds` `b` no start?" [b] (= unbounded-start (nth b 1)))
+(defn open-end?   "Has the time of `bounds` `b` no end?" [b] (= unbounded-end (nth b 2)))
+(defn open?       "Is either side of the time of `bounds` `b` unbounded?" [b] (or (open-start? b) (open-end? b)))
+
 (def ^:dynamic *visits*
   "nil, or a volatile count of the nodes the walks of `containing` and `contained` enter."
   nil)
@@ -68,7 +72,11 @@
 
       :else (node n left right))))
 
-(defn- order [a b] (compare [(:start a) (:end a)] [(:start b) (:end b)]))
+(defn- order
+  "By start, and of two at one start the longer first, so a node comes after every node
+  that contains it."
+  [a b]
+  (compare [(:start a) (:end b)] [(:start b) (:end a)]))
 
 (defn- without-first
   "`[first rest]`: the first node of tree `t` and the tree of the others."
@@ -148,3 +156,63 @@
           #(at-most? start (:start %))
           (constantly true)
           #(and (at-most? start (:start %)) (at-most? (:end %) end)))))
+
+(defn same
+  "The members of `index` at the bounds of the literal time `t`."
+  [index t]
+  (when-let [[frame start end] (bounds t)]
+    (loop [n (get index frame)]
+      (when n
+        (let [c (order {:start start :end end} n)]
+          (cond (zero? c) (:members n) (neg? c) (recur (:left n)) :else (recur (:right n))))))))
+
+(defn in?
+  "Does the literal time `a` lie in the literal time `b`, or at its bounds?"
+  [a b]
+  (let [[fa sa ea] (bounds a) [fb sb eb] (bounds b)]
+    (and (some? fa) (= fa fb) (at-most? sb sa) (at-most? ea eb))))
+
+(defn nearest-around
+  "The members of `index` whose time contains the literal time `t`, at other bounds, with no
+  other such time inside theirs.  One walk from the latest start back, leaving out every
+  branch with no end between that of `t` and the earliest found.  With `closed?`, a time
+  with an unbounded side is passed over and covers nothing."
+  [index t closed?]
+  (when-let [[frame start end] (bounds t)]
+    (let [out  (volatile! (transient []))
+          best (volatile! (if closed? unbounded-end nil))
+          go   (fn go [n]
+                 (when (and n (at-most? end (:greatest n))
+                            (or (nil? @best) (neg? (compare (:least n) @best))))
+                   (when *visits* (vswap! *visits* inc))
+                   (when (at-most? (:start n) start) (go (:right n)))
+                   (when (and (at-most? (:start n) start) (at-most? end (:end n))
+                              (or (nil? @best) (neg? (compare (:end n) @best)))
+                              (not (and closed? (= unbounded-start (:start n))))
+                              (not (and (= start (:start n)) (= end (:end n)))))
+                     (vreset! best (:end n))
+                     (vswap! out #(reduce conj! % (:members n))))
+                   (when-not (and closed? (= unbounded-start (:start n))) (go (:left n)))))]
+      (go (get index frame))
+      (persistent! @out))))
+
+(defn nearest-within
+  "`nearest-around` the other way: the members whose time lies in `t`, at other bounds, with
+  no other such time around theirs."
+  [index t]
+  (when-let [[frame start end] (bounds t)]
+    (let [out  (volatile! (transient []))
+          best (volatile! nil)
+          go   (fn go [n]
+                 (when (and n (at-most? (:least n) end)
+                            (or (nil? @best) (pos? (compare (:greatest n) @best))))
+                   (when *visits* (vswap! *visits* inc))
+                   (when (at-most? start (:start n)) (go (:left n)))
+                   (when (and (at-most? start (:start n)) (at-most? (:end n) end)
+                              (or (nil? @best) (pos? (compare (:end n) @best)))
+                              (not (and (= start (:start n)) (= end (:end n)))))
+                     (vreset! best (:end n))
+                     (vswap! out #(reduce conj! % (:members n))))
+                   (go (:right n))))]
+      (go (get index frame))
+      (persistent! @out))))

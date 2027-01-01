@@ -95,3 +95,46 @@
         (is (agree? kb slice) "after they are written again under the same names"))
       (doseq [h (cons apart (keep #(v/handle-of kb (list 'weather Rain) (slice %)) exprs))] (v/retract! kb h))
       (is (zero? (held)) "nothing is held once every slice is collected"))))
+
+(defn- misordered
+  "The pairs of `ks` on which `slices-around` or `slices-within` differs from `sees?` over
+  the stored edges, and how many pairs `sees?` orders.  `ks` maps each context to its time;
+  a moment and an open-ended time keep their stored edge, so that pair is left out."
+  [kb ks]
+  (let [tax (reasoning/taxonomy kb)
+        up  (into {} (map (juxt identity #(tax/slices-around tax %))) (keys ks))
+        dn  (into {} (map (juxt identity #(tax/slices-within tax %))) (keys ks))
+        all (for [[a ta] ks, [b tb] ks
+                  :when (not (or (= a b) (and (= 'InstantFn (first ta))
+                                              ('#{IntervalAfterFn IntervalBeforeFn} (first tb)))))]
+              [a b (v/sees? kb a b)])]
+    {:ordered (count (filter peek all))
+     :wrong   (vec (for [[a b sees?] all
+                         :when (or (not= sees? (contains? (up a) b)) (not= sees? (contains? (dn b) a)))]
+                     [a b sees?]))}))
+
+(tu/deftest-kb the-declared-order-and-the-stored-edges-agree
+  (doseq [s '[(unreifiable_function YearFn) (unreifiable_function MonthFn) (unreifiable_function DayFn)
+              (unreifiable_function DatetimeFn) (unreifiable_function DatetimeRangeFn)]]
+    (v/assert kb s 'CxUniverse))
+  (doseq [[seed orders] (map-indexed vector '[[subintervalOf] [subtimeOf] [subintervalOf subtimeOf]])]
+    (tu/with-terms [Rain CxTmpOther]
+      (let [cxfn     (symbol (str (gensym "CxTmpExtent") "Fn"))
+            _        (v/assert kb (list 'result cxfn 'context) 'CxUniverse)
+            declare! #(v/assert kb (list 'contextArgSubrelation cxfn 2 %) 'CxUniverse)
+            hs       (mapv declare! orders)
+            r        (java.util.Random. (+ 40 seed))
+            slice    #(:context (v/sentex kb (v/assert kb (list 'weather Rain) %)))
+            times    (distinct (into '[(YearFn 2000) (InstantFn 2000 2 3 1 0 0)]
+                                     (repeatedly 34 #(random-time r))))
+            ks       (into {} (concat (map #(vector (slice (list cxfn 'CxMonad %)) %) times)
+                                      (map #(vector (slice (list cxfn CxTmpOther %)) %) (take 6 times))))
+            check    (fn [why some?]
+                       (let [{:keys [ordered wrong]} (misordered kb ks)]
+                         (is (= some? (pos? ordered)) (str orders ", " why ": " ordered " pairs ordered"))
+                         (is (empty? wrong) (str orders ", " why ": " (count wrong) " differ, " (pr-str (take 4 wrong))))))]
+        (check "declared" true)
+        (v/retract! kb (first hs))
+        (check "the first declaration withdrawn" (boolean (next orders)))
+        (declare! (first orders))
+        (check "declared again" true)))))

@@ -7,7 +7,7 @@
   A fact in the outer slice and a fact in the inner one meet in the inner one, where a
   forward rule fires.  No test asks a containment question before the write that fires the
   rule, so a containment read cannot do the write's work for it."
-  (:require [clojure.test :refer [is testing use-fixtures]]
+  (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.impl.jtms :as jtms]
             [vaelii.impl.taxonomy :as tax]
@@ -174,7 +174,7 @@
           (is (= #{inner} (set (tax/maximal-common-descendant-contexts (reasoning/taxonomy kb) [a b]))))
           (is (= [false false] [(v/sees? kb a b) (v/sees? kb b a)])))))))
 
-(tu/deftest-kb ^:red a-conclusion-moves-up-to-a-new-slice-and-back-when-it-goes
+(tu/deftest-kb a-conclusion-moves-up-to-a-new-slice-and-back-when-it-goes
   ;; The two facts meet first in two small slices.  A slice around both, still inside both
   ;; outer ones, is a more general place for the one conclusion, and holds it alone.
   (tu/with-terms [gloomyOn Rain Feast Fog Mist Wide]
@@ -215,7 +215,7 @@
                                        (:antecedents (jtms/justification tms jid)))))
                       (jtms/supports tms (:id sx)))]))))
 
-(tu/deftest-kb ^:red one-proof-is-held-at-each-widest-slice-it-reaches
+(tu/deftest-kb one-proof-is-held-at-each-widest-slice-it-reaches
   ;; Two slices that do not contain each other both hold the May slice, so the proof belongs
   ;; at both.  A slice around the pair takes it from both.
   (doseq [first-gone [0 1]]
@@ -244,7 +244,7 @@
           (v/retract! kb (nth hs (- 1 (long first-gone))))
           (is (= [#{may} true] [(where) (sees)]) "back in May once both are gone"))))))
 
-(tu/deftest-kb ^:red a-proof-moves-up-and-leaves-another-proof-behind
+(tu/deftest-kb a-proof-moves-up-and-leaves-another-proof-behind
   ;; May holds the conclusion twice: from the two outer facts, and from a fact of its own that
   ;; the wider slice cannot see.  Only the first proof moves.
   (tu/with-terms [gloomyOn Rain Feast Mist]
@@ -306,7 +306,7 @@
       (is (= [true true] [(v/sees? kb CxTmpReader CxTmpQ) (v/sees? kb CxTmpReader CxTmpT)]))
       (is (not (v/sees? kb CxTmpT CxTmpReader))))))
 
-(tu/deftest-kb ^:red removing-a-reverse-path-releases-a-suppressed-containment
+(tu/deftest-kb removing-a-reverse-path-releases-a-suppressed-containment
   ;; `outer -> Bridge -> inner` is stated before the bound that puts inner in outer, so the
   ;; containment is held off while that path stands.  It is owed once the path goes, with
   ;; the same answers as restating the bound gives.
@@ -347,9 +347,205 @@
           (str n " slices nest"))
       (- (v/count-with-functor kb 'genlCx) before))))
 
-(tu/deftest-kb ^:red nested-slices-store-edges-in-proportion-to-their-number
+(tu/deftest-kb nested-slices-store-edges-in-proportion-to-their-number
   (let [n (edges-of-nested-slices kb 20)
         m (edges-of-nested-slices kb 40)]
     (is (<= m (+ 40 (* 5/2 n)))
         (str "20 slices stored " n " genlCx edges and 40 stored " m))
     (is (<= m 80) (str "40 slices stored " m " genlCx edges"))))
+
+(defn- stored-pairs
+  "The `[sub super]` pairs of the slices `ks` with a stored `genlCx` sentex, by handle."
+  [kb ks]
+  (into {} (for [a ks, b ks
+                 :let [h (v/handle-of kb (list 'genlCx a b) U)]
+                 :when h]
+             [h [a b]])))
+
+(defn- drawn-in
+  "`[handle support]` of the believed `sentence` in the context `k`, `support` the set of
+  the sentences its justifications rest on, through every chain; nil when it is not
+  believed there."
+  [kb sentence k]
+  (let [tms (reasoning/tms kb)
+        h   (v/handle-of kb sentence k)]
+    (when (and h (v/believed? kb h))
+      (loop [todo [h], seen #{}]
+        (if-let [d (peek todo)]
+          (recur (into (pop todo) (comp (mapcat #(:antecedents (jtms/justification tms %))) (remove seen))
+                       (jtms/supports tms d))
+                 (conj seen d))
+          [h (into #{} (map #(:sentence (v/sentex kb %))) seen)])))))
+
+(deftest a-moment-in-an-open-interval-is-seen-through-the-day-between-them
+  ;; The moment lies in the open interval on the fact that such an interval has no gap, so
+  ;; that pair has an edge.  The day between them gives a second way that rests on no such
+  ;; fact.  A KB of its own, since the test retracts the shipped fact.
+  (let [kb (tu/load-core! (tu/engine-space-kb))]
+    (try
+      (tu/with-terms [gloomyOn Rain Feast Between]
+        (let [at     (declare-slices! kb gloomyOn)
+              no-gap '(result IntervalAfterFn time_interval)
+              put!   (fn [s t] (v/assert kb s (at t)))
+              place  #(:context (v/sentex kb %))
+              o      (place (put! (list 'weather Rain) (list 'IntervalAfterFn (instant 2000 1 1))))
+              m      (place (put! (list 'holiday Feast) (instant 2000 3 15)))
+              goal   (list gloomyOn Feast Rain)
+              rests? (fn [s] (contains? (second (drawn-in kb goal m)) s))
+              state  #(vector (v/sees? kb m o) (some? (drawn-in kb goal m)) (rests? no-gap))]
+          (is (= [[m o]] (vals (stored-pairs kb [m o]))) "the moment's pair is stored")
+          (is (= [true true true] (state)))
+          (let [h-day (put! (list 'weather Between) '(DayFn 2000 3 15))
+                ks    [m (place h-day) o]]
+            (is (= [[m o]] (vals (stored-pairs kb ks))) "and neither pair of the day is")
+            (v/retract! kb (v/handle-of kb no-gap U))
+            (is (= {} (stored-pairs kb ks)) "the direct edge goes with the fact")
+            (is (= [true true false] (state)) "and the day still carries both")
+            (v/retract! kb h-day)
+            (is (= [false false false] (state)) "the last way goes with the day"))))
+      (finally (v/close! kb)))))
+
+(defn- excepted-slices!
+  "Three nested slices of a fresh function, a conclusion drawn in the inner one from a fact
+  in the outer, and an `except` on the one pair those two make.  Returns the contexts, the
+  goal and the handles."
+  [kb gloomy rain feast fog]
+  (let [at    (declare-slices! kb gloomy)
+        place (fn [s t] (:context (v/sentex kb (v/assert kb s (at t)))))
+        outer (place (list 'weather rain) '(YearFn 2000))
+        mid   (place (list 'weather fog) '(MonthFn 2000 5))
+        side  (place (list 'holiday feast) (range-of 2 3))
+        order (list 'contextArgSubrelation (first (at 0)) 2 'subintervalOf)]
+    {:outer outer :mid mid :side side :ks [outer mid side] :goal (list gloomy feast rain)
+     :order (v/handle-of kb order U)
+     :drawn (v/handle-of kb (list gloomy feast rain) side)
+     :except (v/assert kb (list 'except (list 'genlCx side outer)) U)}))
+
+(deftest an-except-names-a-pair-the-index-orders
+  ;; saved and opened again, once recovered from its records and once from its image
+  (tu/with-snapshot-platform
+    (doseq [backend [:disk-log :disk-snapshot]]
+      (tu/with-terms [gloomyOn Rain Feast Fog]
+        (let [dir   (tu/tmpdir "vaelii-excepted-pair-")
+              open  #(v/open-kb {:backend backend :dir dir})
+              state (fn [k {:keys [outer mid side goal]}]
+                      [(v/sees? k side outer) (v/sees? k mid outer) (true? (v/ask? k goal side))])]
+          (try
+            (let [kb     (open)
+                  {:keys [outer side ks drawn except] :as m} (excepted-slices! kb gloomyOn Rain Feast Fog)
+                  before (stored-pairs kb ks)]
+              (is (some? drawn))
+              (is (= [[side outer]] (vals before)) "the pair the except names has a handle, and no other")
+              (is (not (jtms/premise? (reasoning/tms kb) (first (keys before)))) "computed, not stated")
+              (is (= [false true false] (state kb m)))
+              (v/close! kb)
+              (let [k (open)]
+                (try
+                  (testing backend
+                    (is (= before (stored-pairs k ks)) "the same handle once reopened")
+                    (is (= [false true false] (state k m)))
+                    (v/retract! k except)
+                    (is (= before (stored-pairs k ks)) "the handle outlives the except")
+                    (is (= [true true true] (state k m)) "and the conclusion is back")
+                    (v/assert k (list 'except (list 'genlCx side outer)) U)
+                    (is (= [false true false] (state k m)) "and rests on the edge, which a second one hides"))
+                  (finally (v/close! k)))))
+            (finally (tu/rm-rf! dir))))))))
+
+(tu/deftest-kb an-excepted-pair-goes-with-the-declaration-it-was-computed-from
+  (tu/with-terms [gloomyOn Rain Feast Fog]
+    (let [{:keys [outer side ks goal order except]} (excepted-slices! kb gloomyOn Rain Feast Fog)
+          state #(vector (v/sees? kb side outer) (drawn-in kb goal side) (stored-pairs kb ks))]
+      (v/retract! kb order)
+      (is (= [false nil {}] (state)))
+      (v/retract! kb except)
+      (is (= [false nil {}] (state)) "nothing is left for the except to have hidden"))))
+
+(tu/deftest-kb a-pair-two-declarations-order-keeps-its-conclusion-while-one-stands
+  ;; The two times' own bounds put the month in the year by `subintervalOf`, and a stated fact
+  ;; puts it there by `subtimeOf`.
+  (tu/with-terms [gloomyOn Rain Feast]
+    (let [at     (declare-slices! kb gloomyOn)
+          f      (first (at 0))
+          order  #(list 'contextArgSubrelation f 2 %)
+          within '(subtimeOf (MonthFn 2000 5) (YearFn 2000))
+          _      (v/assert kb within U)
+          _      (v/assert kb (list 'weather Rain) (at '(YearFn 2000)))
+          k      (:context (v/sentex kb (v/assert kb (list 'holiday Feast) (at '(MonthFn 2000 5)))))
+          drawn  #(drawn-in kb (list gloomyOn Feast Rain) k)
+          orders (fn [[_ support]] (into #{} (filter support) (map order '[subintervalOf subtimeOf])))
+          h      (first (drawn))]
+      (is (= #{(order 'subintervalOf) (order 'subtimeOf)} (orders (drawn))))
+      (v/retract! kb (v/handle-of kb (order 'subintervalOf) U))
+      (is (= [h #{(order 'subtimeOf)}] [(first (drawn)) (orders (drawn))]) "it stays, on the other declaration")
+      (is (contains? (second (drawn)) within))
+      (v/retract! kb (v/handle-of kb (order 'subtimeOf) U))
+      (is (nil? (drawn)) "and goes with that one"))))
+
+(tu/deftest-kb two-slices-ordered-both-ways-see-neither-each-other-nor-past
+  ;; The month lies in the range by their bounds, and a stated fact puts the range in the
+  ;; month.  `Past` is stated above the range, so the month sees it through that pair alone.
+  (doseq [fact-last? [false true]]
+    (tu/with-terms [gloomyOn Rain Feast CxTmpPast]
+      (let [at    (declare-slices! kb gloomyOn)
+            span  '(DatetimeRangeFn "1999-01-01T00:00:00" "2001-12-31T00:00:00")
+            fact  (list 'subtimeOf span '(MonthFn 2000 2))
+            state! #(v/assert kb fact U)
+            early (when-not fact-last? (state!))
+            put!  (fn [s t] (:context (v/sentex kb (v/assert kb s (at t)))))
+            wide  (put! (list 'weather Rain) span)
+            _     (v/assert kb (list 'genlCx wide CxTmpPast) U)
+            month (put! (list 'holiday Feast) '(MonthFn 2000 2))
+            both? #(boolean (some->> (v/handle-of kb (apply list 'contextsOrderedBothWays (sort [wide month])) U)
+                                     (v/believed? kb)))
+            state #(vector (v/sees? kb month wide) (v/sees? kb wide month) (v/sees? kb month CxTmpPast)
+                           (true? (v/ask? kb (list gloomyOn Feast Rain) month)) (both?))
+            one   [true false true true false]
+            apart [false false false false true]]
+        (testing (str "the fact arrives last: " fact-last?)
+          (when fact-last? (is (= one (state)) "the bounds alone"))
+          (let [h (or early (state!))]
+            (is (= apart (state)) "ordered both ways")
+            (v/retract! kb h)
+            (is (= one (state)) "the fact retracted")
+            (state!)
+            (is (= apart (state)) "and restated")
+            (let [no (v/assert kb (list 'not fact) U {:strength :monotonic})]
+              (is (= one (state)) "the fact defeated")
+              (v/retract! kb no)
+              (is (= apart (state)) "and the defeat retracted"))
+            (v/retract! kb (v/handle-of kb fact U))))))))
+
+(tu/deftest-kb an-except-of-an-order-frees-no-reader-from-another-except
+  ;; March lies in the open slice by `subintervalOf`, and that slice's own `except` hides the
+  ;; `subtimeOf` order March sees the target by.  Hiding `subintervalOf` from everyone hides
+  ;; the open slice too, and March still reads under its `except`.
+  (doseq [open-first? [true false]]
+    (tu/with-terms [gloomyOn Rain]
+      (let [at     (declare-slices! kb gloomyOn)
+            f      (first (at 0))
+            order  #(v/sentex-handle (v/handle-of kb (list 'contextArgSubrelation f 2 %) U))
+            put!   (fn [t] (:context (v/sentex kb (v/assert kb (list 'weather Rain) (at t)))))
+            span   '(DatetimeRangeFn "1999-01-02T00:00:00" "2000-01-02T00:00:00")
+            open   (list 'IntervalBeforeFn (instant 1999 6 1))
+            _      (v/assert kb (list 'subtimeOf span '(DayFn 2001 1 1)) U)
+            target (put! '(DayFn 2001 1 1))
+            _      (put! span)
+            march  (put! '(MonthFn 1999 3))
+            later  (put! '(MonthFn 1999 9))
+            opened (put! open)
+            hide   {:open #(v/assert kb (list 'except (order 'subtimeOf)) (at open))
+                    :all  #(v/assert kb (list 'except (order 'subintervalOf)) U)}
+            state  #(mapv (fn [[a b]] (v/sees? kb a b)) [[march target] [later target] [march opened]])
+            steps  (if open-first? [:open :all] [:all :open])]
+        (testing (str "the open slice's except first: " open-first?)
+          (is (= [true true true] (state)))
+          (let [h1 ((hide (first steps)))]
+            (is (= (if open-first? [false true true] [true true false]) (state)))
+            (let [h2     ((hide (second steps)))
+                  [o a]  (if open-first? [h1 h2] [h2 h1])]
+              (is (= [false true false] (state)) "both")
+              (v/retract! kb a)
+              (is (= [false true true] (state)) "the order is back for everyone, and the open slice's except stands")
+              (v/retract! kb o)
+              (is (= [true true true] (state)) "neither"))))))))

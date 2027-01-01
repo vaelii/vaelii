@@ -2419,12 +2419,15 @@
   exc/nogood-informant)
 
 (defn- placement-witness?
-  "Is the sentex at `h` a `genlCx` edge or a forced-monotonic declaration
+  "Is the sentex at `h` a `genlCx` edge, a fact a step between slices rests on
+  (`special/places-slice?`) or a forced-monotonic declaration
   (`forced_monotonic_predicate`, `forced_monotonic_between_predicates`): an antecedent a
   placement reads beside its nogood's members and grounds?"
   [kb h]
-  (contains? '#{genlCx forced_monotonic_predicate forced_monotonic_between_predicates}
-             (nm/functor (:sentence (p/get-sentex (:records kb) h)))))
+  (let [s (:sentence (p/get-sentex (:records kb) h))]
+    (or (special/places-slice? s)
+        (contains? '#{genlCx forced_monotonic_predicate forced_monotonic_between_predicates}
+                   (nm/functor s)))))
 
 (defn- placement-justifications
   "The justifications under `nogood-informant` of the placed sentexes `hs` that `keep?`
@@ -3133,8 +3136,8 @@
           pctx ps
           :let [edges (into []
                             (remove (fn [h]
-                                      (= 'genlCx (some-> (p/get-sentex recs h)
-                                                         :sentence first))))
+                                      (let [s (:sentence (p/get-sentex recs h))]
+                                        (or (= 'genlCx (first s)) (special/places-slice? s)))))
                             (get m pctx))]]
       (conj (into (set (map first sups)) edges) n))))
 
@@ -4495,21 +4498,64 @@
                              [ra best] (best-tagged-justifications kb rhs a)]
                          [ra a best]))))))))
 
+(defn note-owed-slice-drops!
+  "Owe the settle the drop of each firing's copies below the slices `cs`, each of which now
+  sees a context it did not (`drop-lower-copies!`)."
+  [kb cs]
+  (when (seq cs)
+    (swap! (reasoning/owed-drops kb) into (map #(vector ::lower %)) cs)))
+
+(defn rest-on-stored-edge!
+  "Rest what crossed the step from the slice `a` up to the slice `b` on the `genlCx` edge now
+  stored between them (`special/rest-on-edge!`).  Owed to the settle while
+  `*drop-covered?*` is false, since a rollback puts back no justification it dropped."
+  [kb a b]
+  (if-not *drop-covered?*
+    (swap! (reasoning/owed-drops kb) conj [::rest [a b]])
+    (when-let [h (kb/find-sentex-handle kb (list 'genlCx a b) sx/root-context)]
+      (some->> (special/rest-on-edge! kb a b h) (integrate/apply-removals! kb)))))
+
+(defn- drop-lower-copies!
+  "Drop each stored firing at a slice inside the slice `c` that `c` holds too
+  (`special/same-firing?`), and apply the removal: a conclusion is held at the most
+  general contexts its firing is placed at.  A conclusion of `c` some reader does not
+  believe (`res/held-everywhere?`) drops nothing."
+  [kb c]
+  (let [tms  (reasoning/tms kb)
+        recs (:records kb)
+        tx   (reasoning/taxonomy kb)
+        justs (fn [h] (keep #(p/get-justification recs %) (sort (jtms/supports tms h))))]
+    (doseq [h     (sort (reads/as-stored-in-context (:index kb) c))
+            :let  [js (filter #(special/firing-informant? kb (:informant %)) (justs h))]
+            :when (and (seq js) (res/held-everywhere? kb h))
+            low   (lower-conclusions kb h)
+            :when (tax/step? tx (:context (p/get-sentex recs low)) c)
+            j     (justs low)
+            :when (some #(special/same-firing? kb % j) js)]
+      (let [r (jtms/drop-justification! tms (:id j))]
+        (p/delete-justification! recs (:id j))
+        (integrate/apply-removals! kb r)))))
+
 (defn run-owed-drops!
   "Make the drops the tagged rules owe their conclusions (`note-owed-drop!`), in the
   content order of the conclusions, then of the rules.  Each conclusion's
   `best-justification` drops what it covers at the conclusion and below its context
   (`drop-outranked-and-retry!`).  A drop the belief check refuses is owed again, for the
   next settle (docs/inference.md).  A throw owes again the drop it interrupted and each
-  drop not yet made.  Makes none while `*drop-covered?*` is false.  The preserving-witness
-  drops (`note-owed-preserving-drop!`) stay owed for the settle pass, which drops them
-  after it applies the pass's blocked set and sweeps (`settle/apply-pass!`)."
+  drop not yet made.  What slices are owed (`rest-on-stored-edge!`, `drop-lower-copies!`)
+  comes first.  Makes none while `*drop-covered?*` is false.  The preserving-witness drops
+  (`note-owed-preserving-drop!`) stay owed for `settle/apply-pass!`."
   [kb]
   (let [a (reasoning/owed-drops kb)]
     (when-let [owed (and *drop-covered?* (not-empty @a))]
       (let [pres (into #{} cat (keep (fn [[k v]] (when (= ::preserving k) v)) owed))
-            owed (remove #(= ::preserving (first %)) owed)]
+            of   (fn [tag] (nm/sort-by-content-key identity (keep (fn [[k v]] (when (= tag k) v)) owed)))
+            rests (of ::rest)
+            lows  (of ::lower)
+            owed (remove #(contains? #{::preserving ::lower ::rest} (first %)) owed)]
         (reset! a (if (seq pres) #{[::preserving pres]} #{}))
+        (run! (fn [[a b]] (rest-on-stored-edge! kb a b)) rests)
+        (run! #(drop-lower-copies! kb %) lows)
         (let [recs (:records kb)
               key  #(when-let [s (p/get-sentex recs %)] [(sx/sentence-of s) (:context s)])
               todo (vec (nm/sort-by-content-key (fn [[rh h]] [(key h) (key rh)])

@@ -47,20 +47,47 @@
       (open a) false
       :else (or (dt/subinterval? a b) (dt/instant-within? a b)))))
 
+(defn- index-differences
+  "Each time the index and the comparators place differently in the world of `seed`, and how
+  many questions both were asked: `[differences asked]`."
+  [seed]
+  (let [r     (java.util.Random. seed)
+        times (into {} (map (fn [k] [k (random-time r)])) (range 60))
+        index (reduce-kv te/add nil times)
+        gone  (set (take 20 (shuffled (keys times) r)))
+        left  (reduce #(te/remove-at %1 %2 (times %2)) index gone)
+        asked (for [[held index] [[times index] [(apply dissoc times gone) left]]
+                    [_ t] times
+                    :let [want (fn [f] (into #{} (comp (filter #(f (val %))) (map key)) held))]
+                    [side want got] [[:around (want #(in? t %)) (te/containing index t)]
+                                     [:within (want #(in? % t)) (te/contained index t)]]]
+                [(= want (set got)) seed side t])]
+    [(remove first asked) (count asked)]))
+
 (deftest the-index-agrees-with-the-comparators-on-every-pair
-  (doseq [seed (range 40)]
-    (let [r     (java.util.Random. seed)
-          times (into {} (map (fn [k] [k (random-time r)])) (range 60))
-          index (reduce-kv te/add nil times)
-          gone  (set (take 20 (shuffled (keys times) r)))
-          left  (reduce #(te/remove-at %1 %2 (times %2)) index gone)]
-      (doseq [[held index] [[times index] [(apply dissoc times gone) left]]
-              [_ t] times]
-        (let [want (fn [f] (into #{} (comp (filter #(f (val %))) (map key)) held))]
-          (when-not (and (= (want #(in? t %)) (set (te/containing index t)))
-                         (= (want #(in? % t)) (set (te/contained index t))))
-            (is false (str "seed " seed " time " (pr-str t)))))))
-    (is true)))
+  (let [worlds (map index-differences (range 40))]
+    (is (= [] (take 3 (mapcat first worlds))))
+    (is (= 9600 (reduce + (map second worlds))) "60 times, asked both ways of two indexes in 40 worlds")))
+
+(deftest the-nearest-times-are-the-ones-no-other-stands-between
+  ;; against the definition: of the times around one, those with no other of them inside
+  (let [strict? (fn [a b] (and (te/in? a b) (not (te/in? b a))))
+        rows    (for [seed (range 40)
+                      :let [r     (java.util.Random. seed)
+                            times (into {} (map (fn [k] [k (random-time r)])) (range 60))
+                            index (reduce-kv te/add nil times)]
+                      [_ t] times
+                      :let [closed? (dt/instant-term? t)
+                            around  (into {} (filter (fn [[_ u]] (and (strict? t u) (not (and closed? (open u)))))) times)
+                            within  (into {} (filter (fn [[_ u]] (strict? u t))) times)
+                            least   (fn [m f] (into #{} (comp (remove (fn [[_ u]] (some #(f % u) (vals m)))) (map key)) m))]
+                      [side want got] [[:around (least around strict?) (te/nearest-around index t closed?)]
+                                       [:within (least within #(strict? %2 %1)) (te/nearest-within index t)]
+                                       [:same (into #{} (comp (filter #(= (te/bounds t) (te/bounds (val %)))) (map key)) times)
+                                        (te/same index t)]]]
+                  [(= want (set got)) seed side t want got])]
+    (is (= [] (take 3 (remove first rows))))
+    (is (= 7200 (count rows)))))
 
 (defn- tree-height
   "The height of tree `t`; fails when two branches of a node differ by more than one."

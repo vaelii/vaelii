@@ -265,6 +265,7 @@ that throws after writing). The two entry points differ in **when** they roll ba
 | a `:remove` | `jtms/suspend-premise`, restored | suspended and settled, restored by a rollback; then a real teardown, never reached by one |
 | `settle`'s sweep | off for the batch | on, as for any write |
 | a tagged rule's drop | owed for the batch | owed for the adds, made in the committed phase |
+| a conclusion over two slices resting on the edge the batch stored between them | owed for the batch | owed for the adds, made in the committed phase |
 | a preserving witness's drop | off for the batch and the rollback | owed for the adds, made in the committed phase; off in a rollback |
 | the placement sync's stale drops | off for the batch | on, as for any write |
 | the change feed | off for the whole preview | off for the rollback; the batch's own event is never delivered |

@@ -16,7 +16,9 @@
             [vaelii.impl.point-order :as po]
             [vaelii.impl.settle :as settle]
             [vaelii.impl.special :as special]
+            [vaelii.impl.taxonomy :as tax]
             [vaelii.impl.timepoint :as tp]
+            [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.impl.wiring :as wiring]))
 
 ;; ---- computed genlCx edges: the merges they license -----------------------
@@ -27,7 +29,8 @@
   8)
 
 (defn- settle-computed-edges
-  "Settle once when a computed `genlCx` edge was built (`built?`), seeding no chaining
+  "Settle once when a computed `genlCx` edge was built (`built?`) or the last settle's close
+  moved a step between slices (`tax/settle-slices!`).  The settle seeds no chaining
   when the write that entails the edge does not chain: `opts`' `:chain?`, or inside a mint
   the enclosing write's (`nat-read/*mint-chains?*`).  The producer runs after that write
   has settled.  The restatements a merge the producer derived stored are re-chained
@@ -36,9 +39,10 @@
   `max-producer-rounds` settles."
   [kb built? opts]
   (loop [built? built? n 0]
-    (when built?
+    (when (or built? (tax/slice-moves? (reasoning/taxonomy kb)))
       (settle/rechain-seeds kb (special/take-producer-seeds!))
-      (settle/settle-write kb (if nat-read/*minting?* nat-read/*mint-chains?* (:chain? opts true)))
+      (binding [special/*steps-due?* true]
+        (settle/settle-write kb (if nat-read/*minting?* nat-read/*mint-chains?* (:chain? opts true))))
       (if (< n max-producer-rounds)
         (recur (context-nat/reconcile-moves kb (special/take-producer-moves!)) (inc n))
         (trove/log! {:level :warn :id ::producer-rounds

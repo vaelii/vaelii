@@ -884,7 +884,9 @@
                                           "taxonomy prop :reifiable — the presence check that turns the nat reify pass on")]
      ['unreifiable_function     (enforced (prop :unreifiable :arg :function)
                                           "taxonomy prop :unreifiable — kept structural for a prover to compute")]
-     ['contextArgSubrelation   (enforced (wff-only [:function :position :predicate])
+     ['contextArgSubrelation   (enforced (assoc (wff-only [:function :position :predicate])
+                                                :storage [:pred-position :slice-orders]
+                                                :facets  #{:cached :derived})
                                          (str "context-nat producer — sibling F-contexts differing at one arg are"
                                               " ordered by the sub-relation on that arg, materializing genlCx"))]
      ['contextArgGenlCx        (enforced (wff-only [:function :position])

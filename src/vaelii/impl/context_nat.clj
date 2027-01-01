@@ -9,7 +9,8 @@
   `genlCx` edge as a **justified** sentex in CxUniverse, never a premise.  `R` is resolved
   by a bounded oracle: a registered pure comparator, else the `genlCx` closure for a
   sub-relation in `closure-orders` and each believed stored `(R a b)` fact."
-  (:require [vaelii.impl.datetime :as datetime]
+  (:require [vaelii.impl.chain :as chain]
+            [vaelii.impl.datetime :as datetime]
             [vaelii.impl.decide.tuple :as tuple]
             [vaelii.impl.except :as exc]
             [vaelii.impl.integrate :as integrate]
@@ -27,6 +28,7 @@
             [vaelii.impl.sentex :as sx]
             [vaelii.impl.special :as special]
             [vaelii.impl.taxonomy :as tax]
+            [vaelii.impl.time-extents :as te]
             [vaelii.impl.timepoint :as tp]
             [vaelii.impl.types.reasoning :as reasoning]
             [vaelii.impl.violations :as violations]))
@@ -308,9 +310,15 @@
             true))))))
 
 (defn- materialize-edge
-  "`materialize` the edge `(genlCx sub super)`."
+  "`materialize` the edge `(genlCx sub super)`.  When the two are slices the index of
+  literal times orders, what rested on that containment rests on the edge from then on
+  (`chain/rest-on-stored-edge!`)."
   [kb sub super antes]
-  (materialize kb (list 'genlCx sub super) antes))
+  (let [edge  (list 'genlCx sub super)
+        made? (materialize kb edge antes)]
+    (when (and made? (tax/contained? (reasoning/taxonomy kb) sub super))
+      (chain/rest-on-stored-edge! kb sub super))
+    made?))
 
 (defn- pure-first
   "The positions `ps` with a comparator-resolved declaration first, so a pair fails on a
@@ -383,6 +391,19 @@
               [[]] (pure-first decls diff))
       ())))
 
+(defn- indexed-pair?
+  "Is the order of the context `sub` below `sup` the index of literal times' to answer
+  (docs/taxonomy.md), so that no edge is owed for it?  It is when the two times' own
+  bounds are the one reason.  A declaration orders the pair this way alone, and `routes`
+  (`pair-routes`) is one declaration with no further evidence.  No edge from `sub` to `sup`
+  is stored, which would decide the pair in the index's place."
+  [kb sub sup routes]
+  (let [tx (reasoning/taxonomy kb)]
+    (and (= 1 (count routes) (count (first routes)))
+         (tax/contained? tx sub sup)
+         (not (tax/contained? tx sup sub))
+         (nil? (kb/find-sentex-handle kb (list 'genlCx sub sup) universal-context)))))
+
 (defn- reconcile-pair
   "Order the context NAT `sub` below `sup`, two `context-nat-entry` triples, over the
   `routes` `pair-routes` gives under `decls`: one edge justification per route.  A pair of
@@ -420,18 +441,62 @@
           rev?       false
           :else      (edges routes))))))
 
+(defn- pair-settler
+  "A test of an ordered pair of context NATs (`context-nat-entry`) under `decls`, for what
+  the bounds of two literal times decide with no route built.  `:indexed` says `indexed-pair?`
+  holds, `:none` that `pair-routes` is empty, and nil that only the routes can tell.  The
+  pair gives nil when it differs at two positions or at one not ordered by `subintervalOf`
+  and `subtimeOf` alone, when an order is declared twice, and when an edge is stored.  The
+  times give nil when one is not literal, both have one extent, or an open one holds a
+  moment.  They give nil for an unbounded side beside a bounded one, and for an upper time
+  some stored fact puts another time below."
+  [kb decls]
+  (let [tx     (reasoning/taxonomy kb)
+        held   (fn [f] (let [m (volatile! {})]
+                         (fn [x] (let [v (get @m x ::none)]
+                                   (if (= ::none v) (let [v (f x)] (vswap! m assoc x v) v) v)))))
+        bounds (held te/bounds)
+        orders (held (fn [pos] (let [rs (map first (decls pos))]
+                                 (when (and (seq rs) (apply distinct? rs) (every? '#{subintervalOf subtimeOf} rs))
+                                   (set rs)))))
+        stated (into [] (filter #(pos? (reads/stored-count-with-functor (:index kb) %))) '[subintervalOf subtimeOf])
+        below? (held (fn [b] (boolean (some #(seq (kb/sentexes-matching kb (list % '?p b) '?ctx)) stated))))]
+    (fn [[ka ea] [kb* eb]]
+      (let [n    (count ea)
+            diff (when (= n (count eb)) (into [] (comp (filter #(not= (nth ea %) (nth eb %))) (take 2)) (range 1 n)))]
+        (when (= 1 (count diff))
+          (let [pos (nth diff 0) a (nth ea pos) b (nth eb pos)]
+            (when-let [rs (orders pos)]
+              (let [[fa sa xa :as ba] (bounds a) [fb sb xb :as bb] (bounds b)]
+                (when (and ba bb (= fa fb) (not (below? b)))
+                  (let [s (compare sb sa) x (compare xa xb)
+                        moment? (datetime/instant-term? a)]
+                    (cond
+                      (and (zero? s) (zero? x)) nil
+                      (and (<= s 0) (<= x 0))
+                      (when-not (or (and moment? (te/open? bb)) (tax/edge-held? tx ka kb*))
+                        (if (and (contains? rs (if moment? 'subtimeOf 'subintervalOf))
+                                 (not (datetime/instant-term? b)))
+                          :indexed
+                          :none))
+                      (or (and (pos? s) (not (te/open-start? ba)))
+                          (and (pos? x) (not (te/open-end? ba)))) :none)))))))))))
+
 (defn- reconcile-pairs
   "Order the context NATs of function `f` over the ordered pairs `pairs` gives,
   `(pairs decls)` → `[[k expr nat-formula-handle] …]` pairs, `decls` being
-  `declarations-by-position`, each by `reconcile-pair` over its routes (`pair-routes`).
+  `declarations-by-position`, each by `reconcile-pair` over its routes (`pair-routes`),
+  but the ones `pair-settler` decides, which owe nothing.
   Returns true when a justification was added or dropped."
   [kb f pairs]
-  (let [decls (declarations-by-position kb f)]
+  (let [decls   (declarations-by-position kb f)
+        settled (pair-settler kb decls)]
     (when (seq decls)
       (any-built?
        (for [[sub sup] (pairs decls)
+             :when (nil? (settled sub sup))
              :let  [routes (pair-routes kb decls (second sub) (second sup))]
-             :when (seq routes)]
+             :when (and (seq routes) (not (indexed-pair? kb (first sub) (first sup) routes)))]
          (reconcile-pair kb decls sub sup routes))))))
 
 (defn- reconcile-arg-edges
@@ -911,19 +976,63 @@
                 t (distinct (unbroken-arrivals kb f ps sentence))]
             (reconcile-pairs kb f (pairs-across kb f 'subtimeOf t t)))))))))
 
-(defn- reconcile-edge-move
-  "What a `genlCx` edge `[a b]` a settle moved owes: an edge between two context NATs that
-  is no longer believed, the pair `a`, `b` again both ways, since a second route can hold
-  it and the edge kept a route the other way from building; any other edge `a` now sees
-  `b` through, a computed one included, its arrival (`reconcile-arrival`).  An edge that
-  left the closure owes nothing more, since each computed edge resting on it moves too."
+(defn store-indexed-edge!
+  "The handle of the `genlCx` edge from the context `a` to the context `b`, stored for a
+  sentence that names it, when only the index of literal times orders the two; else nil.
+  The edge is a computed one, over every route the declared orders give."
+  [kb a b]
+  (when (and (symbol? a) (symbol? b)
+             (let [tx (reasoning/taxonomy kb)]
+               (and (tax/contained? tx a b) (not (tax/contained? tx b a)) (not (tax/steps-off? tx a b)))))
+    (po/with-memo
+      (when-let [[_ ea tha] (context-nat-of kb a)]
+        (when-let [[_ eb thb] (context-nat-of kb b)]
+          (doseq [rt (pair-routes kb (declarations-by-position kb (first ea)) ea eb)]
+            (materialize-edge kb a b (into [tha thb] rt)))
+          (kb/find-sentex-handle kb (list 'genlCx a b) universal-context))))))
+
+(defn- release-suppressed
+  "Order again the pairs a path through the departed edge `[a b]` kept from building, each
+  the reverse of one: a context NAT at or above `b` below one at or below `a`.  Both closures
+  are global because the edges are in CxUniverse and `reconcile-pair`'s test for a path the
+  other way, which kept each pair from building, reads the global closure."
   [kb [a b]]
-  (if (and (nat-read/reified-context-symbol? a) (nat-read/reified-context-symbol? b)
-           (not (some->> (kb/find-sentex-handle kb (list 'genlCx a b) universal-context)
-                         (jtms/in? (reasoning/tms kb)))))
-    (reorder-pair kb a b)
-    (when (tax/sees? (reasoning/taxonomy kb) a b)
-      (reconcile-arrival kb (list 'genlCx a b)))))
+  (let [tx    (reasoning/taxonomy kb)
+        slice (set (tax/slices tx))
+        nats  (fn [cs] (keep #(context-nat-of kb %) (filter slice cs)))
+        sups  (group-by (comp first second) (nats (tax/context-down-global tx a)))]
+    (when (seq sups)
+      (let [subs (group-by (comp first second) (nats (tax/context-up-global tx b)))]
+        (any-built?
+         (for [[f lows] subs :when (contains? sups f)]
+           (reconcile-pairs kb f (fn [decls]
+                                   (let [ks    (keys decls)
+                                         highs (group-by #(product-key (second %) ks) (sups f))]
+                                     (for [x lows, y (get highs (product-key (second x) ks))
+                                           :when (not= (first x) (first y))]
+                                       [x y]))))))))))
+
+(defn- reconcile-edge-move
+  "What a `genlCx` edge `[a b]` a settle moved, or a step between two slices, owes.  One
+  between context NATs, not believed and no step, owes the pair again both ways: a second
+  route can hold it, and the edge kept a route the other way from building.  One stated where
+  the index of literal times orders the pair owes it its computed reason.  One gone from the
+  global parents, which `reconcile-pair`'s global test follows, releases the pairs a path
+  through it kept from building (`release-suppressed`).  Any edge `a` now sees `b` through, a
+  computed one included, owes its arrival (`reconcile-arrival`)."
+  [kb [a b]]
+  (let [tx      (reasoning/taxonomy kb)
+        nats?   (and (nat-read/reified-context-symbol? a) (nat-read/reified-context-symbol? b))
+        stored? (delay (boolean (some->> (kb/find-sentex-handle kb (list 'genlCx a b) universal-context)
+                                         (jtms/in? (reasoning/tms kb)))))]
+    (any-built?
+     [(when (and nats? (not (tax/step? tx a b))
+                 (or (not @stored?) (tax/contained? tx a b)))
+        (reorder-pair kb a b))
+      (when-not (contains? (tax/context-parents-global tx a) b)
+        (release-suppressed kb [a b]))
+      (when (and (or (not nats?) @stored? (tax/step? tx a b)) (tax/sees? tx a b))
+        (reconcile-arrival kb (list 'genlCx a b)))])))
 
 (defn- declared-heads
   "The functors whose sentences `reconcile-arrival` reads: `contextArgSubrelation`,
@@ -985,6 +1094,8 @@
                     :when (and (seq? s) (contains? heads (first s)) (exc/unwithdrawn-own? kb h))]
                 s)
         gone  (departed-pairs kb departed)]
+    (chain/note-owed-slice-drops! kb (let [tx (reasoning/taxonomy kb)]
+                                       (into #{} (keep (fn [[a b]] (when (tax/step? tx a b) a))) edges)))
     (po/with-memo
       (any-built?
        (concat [(drop-departed! kb departed)]
