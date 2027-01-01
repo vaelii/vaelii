@@ -316,7 +316,7 @@ where the review record asserts `(reviewPending ?r ?c)` for each requested revie
 
 ### EB8: a function that decides which contexts count
 
-`kbContext` and `belongs?` are made up. `(kbContext ?spec ?cx)` states that the specification `?spec` of a knowledge base has the root context `?cx`. Which root contexts a specification has does not depend on the context that states it, or on the time.
+`kbContext` is made up. `(kbContext ?spec ?cx)` states that the specification `?spec` of a knowledge base has the root context `?cx`. Which root contexts a specification has does not depend on the context that states it, or on the time.
 
 Flag:
 
@@ -343,12 +343,12 @@ stated in the schema context that declares `kbContext`, with a function that ask
   (set (map #(get % '?cx) (v/query kb (list 'kbContext spec '?cx) 'CxUniverse))))
 ```
 
-Also flag: a function `married?` that answers yes when any context states the marriage. It is the way to ask about a marriage, so it claims `(decontextualized_predicate marriedTo)`. The claim is false: two people can be married in one story and not in another, and both stories are right ([contexts.md](../contexts.md#what-the-shipped-ontology-declares-it-of)).
+Also flag: a function that answers whether two people are married, and answers yes when any context states the marriage. It is the way to ask about a marriage, so it claims `(decontextualized_predicate marriedTo)`. The claim is false: two people can be married in one story and not in another, and both stories are right ([contexts.md](../contexts.md#what-the-shipped-ontology-declares-it-of)).
 
-Pass: `married?` with an argument for the context it asks from.
+Pass: the same function with an argument for the context it asks from.
 
 Pass: a sweep that reads `marriedTo` statements in every context to check an invariant, and a function that returns each marriage with the context that states it. Neither answers whether two people are married.
 
-Also flag: a function `belongs?` that judges a term by the root contexts of a specification, where every test states its facts in those contexts.
+Also flag: a function that judges whether a term belongs to a specification by its root contexts, where every test states its facts in those contexts.
 
 Pass: the same function with a test that states a fact about the term in a context no root context sees, and asserts that the verdict does not change.
