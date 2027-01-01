@@ -781,7 +781,8 @@
       1)))
 
 (defn -main
-  "Run one command (`run`) and leave with its exit status."
+  "Run one command (`run`) and leave with its exit status, stopping the agent pool, whose
+  idle threads keep the process alive for 60 s after a solve."
   [& argv]
   ;; `alter-var-root` rather than a `binding`: the durable store's compaction and fsync
   ;; lines come off the durability scheduler's own thread, which no thread-local binding
@@ -790,5 +791,6 @@
   (when-not (v/log-level) (v/set-log-level :info))
   (alter-var-root #'trove/*log-fn* on-stderr)
   (let [status (run argv)]
-    (when-not (zero? status)
+    (if (zero? status)
+      (shutdown-agents)
       (System/exit status))))
