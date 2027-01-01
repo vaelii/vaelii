@@ -22,10 +22,11 @@
             [vaelii.impl.special :as special]
             [vaelii.test-util :as tu]))
 
-;; The population is the engine's own tables (`registries`), less the inert terms and the
-;; terms the upper ontology proves no `predicate`.  Outside it: the heads of the optional
-;; reasoners, other than the predicates a default table names too, and the predicates of a
-;; custom prover that does not declare its heads.
+;; The population is the engine's own tables and the names of `read-by-name`
+;; (`registries`), less the terms the upper ontology proves no `predicate`.  Outside it:
+;; the heads of the optional reasoners, other than the predicates a default table names
+;; too; the predicates of a custom prover that does not declare its heads.  Engine code
+;; names more predicates than `read-by-name` lists, and those are outside it as well.
 
 (def ^:private C 'CxUniverse)
 
@@ -154,57 +155,90 @@
         :integrity     (mentions? a (v/kb-integrity kb #{a} C
                                                     {:categories #{:type-specified-violations}}))))))
 
-(defn- probe
-  "Forward rules that read `witness` and conclude fresh predicates over its arguments:
-  `:open` leaves every argument a variable, `:bound` binds them from a stored fact first.
-  `read` is `[antecedent variables arguments]` for a witness holding a sentence, whose
-  own arguments are the ones to leave open."
+(defn- reading
+  "`[antecedent variables arguments]` a probe of `witness` reads: `read` for a witness
+  holding a sentence, whose own arguments are the ones to leave open, else the witness with
+  every argument a variable."
   [witness read]
-  (let [[ante vars args] (or read
-                             (let [vars (mapv #(symbol (str "?v" %)) (range (count (rest witness))))]
-                               [(cons (first witness) vars) vars (rest witness)]))
-        [o b src] (map #(tu/fresh-term :predicate %) ["open" "bound" "source"])]
+  (or read (let [vars (mapv #(symbol (str "?v" %)) (range (count (rest witness))))]
+             [(cons (first witness) vars) vars (rest witness)])))
+
+(defn- probe
+  "Forward rules that read a `reading` and conclude fresh predicates over its arguments:
+  `:open` leaves every argument a variable, `:bound` binds them from a stored fact first."
+  [[ante vars args]]
+  (let [[o b src] (map #(tu/fresh-term :predicate %) ["open" "bound" "source"])]
     {:open  {:stores [(tu/fwd [ante] (cons o vars))] :emits (cons o args)}
      :bound {:stores [(cons src args) (tu/fwd [(cons src vars) ante] (cons b vars))]
              :emits  (cons b args)}}))
 
 (defn- store-probe!
-  "Store a fresh probe of the witness: `{kind emits}`, without a kind whose rule or source
-  fact is refused."
-  [kb witness read]
-  (into {} (for [[k {:keys [stores emits]}] (probe witness read)
-                 :when (nil? (tu/refusal-type #(doseq [s stores] (v/assert kb s C))))]
-             [k emits])))
+  "Store a fresh probe of a `reading`, each kind's sentences in the order `arrange` puts
+  them: `{kind {:emits sentence :stored {handle sentence}}}`, or `{kind {:refusal type}}` where the
+  rule or its source fact is refused."
+  [kb reading arrange]
+  (update-vals (probe reading)
+               (fn [{:keys [stores emits]}]
+                 (let [stored  (atom {})
+                       refusal (tu/refusal-type
+                                #(doseq [s (arrange stores)]
+                                   (swap! stored assoc (v/assert kb s C) s)))]
+                   (if refusal {:refusal refusal} {:emits emits :stored @stored})))))
 
 (defn- reach
   "`:open` when the all-open rule emitted the witness, `:bound` when only the rule given
-  its arguments did, else `:none`.  Asked as well as looked up, since a merge rewrites the
-  arguments of what a rule concludes."
+  its arguments did, `:none` when neither did though the bound rule and its source fact are
+  stored and believed.  Otherwise nothing read the witness: the type the bound probe is
+  refused with, or `:disbelieved`.  Asked as well as looked up, since a merge rewrites the
+  arguments of a stored fact."
   [kb stored]
-  (or (first (filter #(when-let [s (some->> (stored %) (resolved kb))]
-                        (or (believed-as-stored? kb s) (v/ask? kb s C))) [:open :bound])) :none))
+  (let [bound    (:bound stored)
+        emitted? #(when-let [s (some->> (:emits (stored %)) (resolved kb))]
+                    (or (believed-as-stored? kb s) (v/ask? kb s C)))
+        holds?   (fn [[h s]]
+                   (or (v/believed? kb h C)
+                       (and (not (contains? sx/rule-direction-wrappers (first s))) (v/ask? kb s C))))]
+    (cond (emitted? :open)  :open
+          (emitted? :bound) :bound
+          (:refusal bound)  (:refusal bound)
+          (every? holds? (:stored bound)) :none
+          :else :disbelieved)))
+
+(defn- control-reading
+  "The `reading` of a fresh stored predicate over the arguments `reading` has."
+  [[_ vars args]]
+  (let [p (tu/fresh-term :predicate "control")] [(cons p vars) vars args]))
+
+(defn- quotes-a-variable? [form]
+  (boolean (some #(and (seq? %) (= 'Quote (first %)) (some sx/variable? (tree-seq coll? seq %)))
+                 (tree-seq coll? seq form))))
 
 (defn- derive!
   "Store what derives `witness`: a one-off forward rule for `:rule`, else the facts `how`
-  the engine derives it from."
+  the engine derives it from.  The rule concludes the witness as written, or, for a witness
+  quoting a variable, over the arguments its trigger fact holds: a conclusion spelling the
+  variable is refused as unbound."
   [kb witness how]
   (if (= :rule how)
     (let [t (tu/fresh-term :predicate "trigger")
-          a (tu/fresh-term :individual "Token")]
+          [ante vars args] (when (quotes-a-variable? witness) (reading witness nil))
+          fact (cons t (or args [(tu/fresh-term :individual "Token")]))]
       ;; a rule concludes a forced-monotonic literal only from antecedents that are
       ;; forced-monotonic too
       (when (v/ask? kb (list 'forced_monotonic_predicate (first witness)) C)
         (v/assert kb (list 'forced_monotonic_predicate t) C))
-      (v/assert kb (tu/fwd [(list t a)] witness) C)
-      (v/assert kb (list t a) C))
+      (v/assert kb (if ante (tu/fwd [(cons t vars)] ante) (tu/fwd [fact] witness)) C)
+      (v/assert kb fact C))
     (doseq [s how] (v/assert kb s C))))
 
 (defn- run-side
   "What `kb` does with `entry`'s witness reached by `how`: `:assert`, `:absent`, or
-  `derive!`'s.  With `probed?`, one probe is stored before the facts and one after."
+  `derive!`'s.  With `probed?`, one probe is stored before the facts and one after.  A
+  query-only witness gets a third, whose source fact arrives after its rule and after the
+  facts, and a control of each: the same probes reading a stored predicate."
   [kb entry how probed?]
   (let [names (fresh-names [entry how])
-        {:keys [setup witness given effect read]} (walk/postwalk-replace names entry)
+        {:keys [setup witness given effect read query-only]} (walk/postwalk-replace names entry)
         how     (walk/postwalk-replace names how)
         put!    #(doseq [s %] (v/assert kb s C))
         _       (put! setup)
@@ -214,15 +248,23 @@
     (if (= :absent how)
       (do (put! given)
           {:proved (boolean (v/ask? kb witness C)) :effect (shown)})
-      (let [before (when probed? (store-probe! kb witness read))
-            _      (if (= :assert how) (v/assert kb witness C) (derive! kb witness how))
+      (let [control (when query-only (control-reading (reading witness read)))
+            probes! (fn [r arrange] (when (and probed? r) (store-probe! kb r arrange)))
+            before  (probes! (reading witness read) identity)
+            before-control (probes! control identity)
+            _       (if (= :assert how) (v/assert kb witness C) (derive! kb witness how))
+            _       (when control (v/assert kb (cons (ffirst control) (peek control)) C))
             witness (resolved kb written)
-            h      (v/handle-of kb witness C)
-            head   {:asserted (boolean (and h (v/premise? kb h)))
-                    :proved   (boolean (v/ask? kb witness C))
-                    :reach    (when probed?
-                                {:rules-first (reach kb before)
-                                 :rules-last  (reach kb (store-probe! kb witness read))})}]
+            h       (v/handle-of kb witness C)
+            orders  (fn [r before]
+                      (when (and probed? r)
+                        (cond-> {:rules-first (reach kb before)
+                                 :rules-last  (reach kb (probes! r identity))}
+                          query-only (assoc :source-last (reach kb (probes! r rseq))))))
+            head    {:asserted (boolean (and h (v/premise? kb h)))
+                     :proved   (boolean (v/ask? kb witness C))
+                     :reach    (orders (reading witness read) before)
+                     :control  (orders control before-control)}]
         (put! given)
         (assoc head :effect (shown))))))
 
@@ -242,6 +284,7 @@
 ;; ---- the tests -----------------------------------------------------------
 
 (def ^:private orders [:rules-first :rules-last])
+(def ^:private query-only-orders (conj orders :source-last))
 
 (defn- check-parts!
   "Assert that `got` reads as `want` at each key of `want` in `parts`."
@@ -296,12 +339,29 @@
 
 (def ^:private all-parts #{:asserted :proved :reach :effect})
 
-(defn- check-query-only! [pred]
-  (let [{:keys [refusal] :as entry} (cases pred)
-        {:keys [proved reach]}      (outcome pred [])]
+(defn- check-orders!
+  "Assert that the prover answers `pred`'s query-only witness and that a rule reads it in
+  each of `orders`.  The control shows that the same rule fires on a stored predicate."
+  [pred orders]
+  (let [{:keys [from] :as entry}       (cases pred)
+        {:keys [proved reach control]} (outcome pred {:from from})]
+    (is (true? proved) "ask proves it")
+    (doseq [order orders]
+      (testing (name order)
+        (is (= :open (control order)) "the control rule fires")
+        (is (= (:reach entry :open) (reach order)))))))
+
+(defn- check-query-only!
+  "`check-orders!` in every order the entry's `:red` leaves out.  In the others the probe
+  rule is stored and believed."
+  [pred]
+  (let [{:keys [refusal from red]} (cases pred)
+        red (:query-only red #{})]
     (is (= (or refusal :not-well-formed) (assert-refusal pred)))
-    (is (true? proved) "the prover answers")
-    (is (= (:reach (want entry false)) reach))))
+    (check-orders! pred (remove red query-only-orders))
+    (doseq [order (filter red query-only-orders)]
+      (testing (name order)
+        (is (contains? #{:open :bound :none} (get-in (outcome pred {:from from}) [:reach order])))))))
 
 (defn- check-not-stored! [pred]
   (let [{:keys [not-stored] :as entry} (cases pred)
@@ -321,10 +381,13 @@
 
 (defn- tests-of
   "`[label metadata body]` for each test of `pred`."
-  [pred {:keys [query-only unassertable underivable not-stored] :as entry}]
+  [pred {:keys [query-only unassertable underivable not-stored red] :as entry}]
   (concat
    (cond
-     query-only   [[:query-only {} #(check-query-only! pred)]]
+     query-only   (cons [:query-only {} #(check-query-only! pred)]
+                        (when-let [red (:query-only red)]
+                          [["query-only--reach" {:red true}
+                            #(check-orders! pred (filter red query-only-orders))]]))
      not-stored   [[:not-stored {} #(check-not-stored! pred)]]
      unassertable [[:unassertable {} #(is (= (first unassertable) (assert-refusal pred))
                                           (second unassertable))]]
@@ -343,19 +406,28 @@
 
 ;; ---- coverage ------------------------------------------------------------
 
+(def ^:private read-by-name
+  "Predicates a function of `existence`, `nat-maintenance` or `checks` names in its body and
+  no table lists."
+  '#{time_slice_context partOf intermittent_time})
+
 (defn- registries
   "`{source terms}`: each table the engine keeps of the functors it reads by name on a KB
-  with no optional reasoner, less the terms `predicates/entries` records as inert."
+  with no optional reasoner, less the terms `predicates/entries` records as inert.  An
+  existence mark stays, since `checks` and `existence` read the ones recorded as inert
+  too."
   []
-  (update-vals {:predicate-table (map first pr/entries)
-                :default-provers (mapcat val provers/default-prover-functors)
-                :special-table   (map first special/entries)
-                :deferred        sx/deferred-predicates
-                :formula-heads   provers/formula-heads
-                :rule-wrappers   (keys sx/rule-direction-wrappers)
-                :unit-table      provers/unit-table-predicates
-                :existence       (concat pr/existence-bound-predicates pr/existence-marks)}
-               #(set (remove (pr/by-facet :inert) %))))
+  (assoc
+   (update-vals {:predicate-table (map first pr/entries)
+                 :default-provers (mapcat val provers/default-prover-functors)
+                 :special-table   (map first special/entries)
+                 :deferred        sx/deferred-predicates
+                 :formula-heads   provers/formula-heads
+                 :rule-wrappers   (keys sx/rule-direction-wrappers)
+                 :unit-table      provers/unit-table-predicates}
+                #(set (remove (pr/by-facet :inert) %)))
+   :existence    (into (set pr/existence-bound-predicates) pr/existence-marks)
+   :read-by-name read-by-name))
 
 (defn- kinds
   "`{term #{kind}}` of `terms`: which of `predicate`, `function`, `syncategorematic` and

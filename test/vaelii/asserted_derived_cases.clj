@@ -6,7 +6,7 @@
 ;; The keys of a case:
 ;;
 ;;   :witness       the sentence asserted on one side and derived on the other
-;;   :setup         facts stored first, on every side
+;;   :setup         facts stored first, on every side and before every probe rule
 ;;   :via           `{label facts}`, each a way the engine itself derives the witness.  A map
 ;;                  for `facts` replaces the case's own keys, its `:from` the facts
 ;;   :given         facts stored after the witness, for `:effect` to read
@@ -15,15 +15,18 @@
 ;;   :read          `[antecedent variables arguments]` of the probe rules, for a witness
 ;;                  holding a sentence
 ;;   :reach         `:open` when absent.  `:bound` for a witness a rule reads only with its
-;;                  arguments bound, `:none` for one no rule reads, on every side alike
+;;                  arguments bound, or the type a rule naming it is refused with, on every side
+;;                  alike
 ;;   :computed      a prover answers the witness with nothing stored, which is one derivation
 ;;   :query-only    `assert` refuses the witness, with `:refusal` or `:not-well-formed`
+;;   :from          the facts a prover answers a query-only witness from
 ;;   :reasoner      the optional reasoner that answers it
 ;;   :unassertable  `[refusal reason]` of the witness asserted
 ;;   :underivable   `[refusal reason]` of a rule concluding the witness
 ;;   :not-stored    the reason `assert` stores no such sentence
 ;;   :unprobed      storing a probe rule throws, so only the `:reach` test stores one
-;;   :red           `{label #{part}}`, the parts the engine fails today
+;;   :red           `{label #{part}}`, the parts the engine fails today.  The parts of
+;;                  `:query-only` are the orders a rule does not read the witness in
 (def cases
   "`{predicate case}`.  A term spelled `A`, `t_a`, `relP`, `AFn`, `CxA` or `CxFn` stands for a
   fresh one per run; every other term is the upper ontology's.  The comment above lists
@@ -423,12 +426,20 @@
     non_eternal_time_slice_context {:witness (non_eternal_time_slice_context CxA)
                                     :effect  [[:refused (cxTimeOf CxA Forever)]]
                                     :red {:rule #{:effect}}}
+    time_slice_context {:witness (time_slice_context CxA)
+                        :via     {:non_eternal [(non_eternal_time_slice_context CxA)]
+                                  ;; an inferred slice membership refuses no Forever
+                                  :time        {:from [(cxTimeOf CxA (YearFn 2000))] :effect []}}
+                        :effect  [[:refused (cxTimeOf CxA Forever)]]
+                        :red {:rule #{:effect}}}
     cxTimeOf {:witness (cxTimeOf CxA (YearFn 2000))
               :effect  [(non_eternal_time_slice_context CxA)]}
     cxMonadOf {:witness (cxMonadOf (CxTimeFn CxA (YearFn 2000)) CxA)
-               :setup   [(ist (CxTimeFn CxA (YearFn 2000)) (relP A B))]
-               :query-only true :reach :none}
-    genlMonad {:witness (genlMonad CxA CxB) :setup [(genlCx CxA CxB)] :query-only true :reach :none}
+               :from   [(ist (CxTimeFn CxA (YearFn 2000)) (relP A B))]
+               :query-only true :reach :bound
+               :red {:query-only #{:rules-first :rules-last :source-last}}}
+    genlMonad {:witness (genlMonad CxA CxB) :from [(genlCx CxA CxB)] :query-only true :reach :bound
+               :red {:query-only #{:rules-first :rules-last :source-last}}}
     subtimeOf {:witness (subtimeOf (YearFn 1990) D)
                :setup   [(binary_predicate relP) (existenceBoundedInArg relP 1)
                          (intermittent_time D) (timeOf A D)]
@@ -446,6 +457,21 @@
     endDate {:witness (endDate A (YearFn 1990))
              :setup   [(binary_predicate relP) (existenceBoundedInArg relP 1)]
              :effect  [[:withheld (ist (CxTimeFn CxUniverse (YearFn 2000)) (relP A B))]]}
+    partOf {:witness (partOf (YearFn 1990) D)
+            :setup   [(binary_predicate relP) (existenceBoundedInArg relP 1)
+                      (intermittent_time D) (timeOf A D)]
+            :via     {:subtime    [(subtimeOf (YearFn 1990) D)]
+                      :proper     [(properPartOf (YearFn 1990) D)]
+                      ;; a part of a piece is not a piece, so it bounds nothing
+                      :transitive {:from [(partOf (YearFn 1990) E) (partOf E D)] :effect []}}
+            :effect  [[:withheld (ist (CxTimeFn CxUniverse (YearFn 2000)) (relP A B))]]
+            :red {:rule #{:effect} :transitive #{:reach}}}
+    intermittent_time {:witness (intermittent_time D)
+                       :setup   [(binary_predicate relP) (existenceBoundedInArg relP 1)
+                                 (timeOf A D) (partOf (YearFn 1990) D)]
+                       :via     {:covering [(time D) (not (uninterrupted_time D))]}
+                       :effect  [[:withheld (ist (CxTimeFn CxUniverse (YearFn 2000)) (relP A B))]]
+                       :red {:covering #{:reach :effect}}}
     timeOf {:witness (timeOf A (YearFn 1990))
             :setup   [(binary_predicate relP) (existenceBoundedInArg relP 1)]
             :effect  [[:withheld (ist (CxTimeFn CxUniverse (YearFn 2000)) (relP A B))]]
@@ -453,6 +479,17 @@
     existenceBoundedInArg {:witness (existenceBoundedInArg relP 1)
                            :setup   [(binary_predicate relP) (endDate A (YearFn 1990))]
                            :effect  [[:withheld (ist (CxTimeFn CxUniverse (YearFn 2000)) (relP A B))]]}
+    time_invariant_relation {:witness (time_invariant_relation t_a)
+                             :setup   [(unary_predicate t_a) (disjoint t_a sempiternal)
+                                       (endDate A (YearFn 1990))]
+                             :via     {:subtype [(genl t_m time_invariant_relation) (t_m t_a)]
+                                       ;; the existence of its argument bounds no eternal predicate
+                                       :eternal {:from [(eternal_predicate t_a)] :effect []}}
+                             :effect  [[:withheld (ist (CxTimeFn CxUniverse (YearFn 2000)) (t_a A))]]}
+    time_varying_relation {:witness (time_varying_relation relP)
+                           :setup   [(binary_predicate relP) (cxTimeOf CxA Forever)]
+                           :via     {:subtype [(genl t_m time_varying_relation) (t_m relP)]}
+                           :effect  [[:withheld (ist CxA (relP A B))]]}
 
     ;; ---- definitions, generators and audits
     defnNecessary {:witness (defnNecessary t_a (relP ?x A)) :given [(t_a B)] :effect [(relP B A)] :underivable [:not-range-restricted "its condition is written over ?x, which a rule conclusion leaves unbound"] :unprobed true
@@ -507,7 +544,7 @@
             :effect  [[:unproved (relP A B)]]
             :unassertable [:derived-only "only a placed nogood or a guard stores a defeat"]
             :underivable  [:derived-only "a rule concluding one is refused as an assert is"]
-            :red {:nogood #{:reach}}}
+            :reach        :derived-only}
     contradicts {:witness (contradicts (sentexHandle (relP A B)) (sentexHandle (relP B A)))
                  :setup   [(relP A B) (relP B A)]
                  :via     {:nogood [(asymmetric relP)]}}
@@ -573,26 +610,28 @@
              :red {:computed #{:reach}}}
     non_atomic_expression {:witness (non_atomic_expression (Quote (relP A B))) :computed true
                            :red {:computed #{:reach}}}
-    open_expression {:witness (open_expression (Quote (relP ?x B))) :computed true :underivable [:not-range-restricted "its witness quotes a variable, which a rule conclusion leaves unbound"]
+    open_expression {:witness (open_expression (Quote (relP ?x B))) :computed true
                      :red {:computed #{:reach}}}
-    open_formula {:witness (open_formula (Quote (and (relP ?x B) (relP B ?x)))) :computed true :setup [(binary_predicate relP)] :underivable [:not-range-restricted "its witness quotes a variable, which a rule conclusion leaves unbound"]
+    open_formula {:witness (open_formula (Quote (and (relP ?x B) (relP B ?x)))) :computed true :setup [(binary_predicate relP)]
                   :red {:computed #{:reach}}}
-    open_literal {:witness (open_literal (Quote (relP ?x B))) :computed true :setup [(binary_predicate relP)] :underivable [:not-range-restricted "its witness quotes a variable, which a rule conclusion leaves unbound"]
+    open_literal {:witness (open_literal (Quote (relP ?x B))) :computed true :setup [(binary_predicate relP)]
                   :red {:computed #{:reach}}}
-    open_predication {:witness (open_predication (Quote (relP ?x B))) :computed true :setup [(binary_predicate relP)] :underivable [:not-range-restricted "its witness quotes a variable, which a rule conclusion leaves unbound"]
+    open_predication {:witness (open_predication (Quote (relP ?x B))) :computed true :setup [(binary_predicate relP)]
                       :red {:computed #{:reach}}}
     predication {:witness (predication (Quote (relP A B))) :computed true :setup [(binary_predicate relP)]
                  :red {:computed #{:reach}}}
     sentex_handle_term {:witness (sentex_handle_term (Quote (sentexHandle 5))) :computed true
                         :red {:computed #{:reach}}}
-    variable {:witness (variable (Quote ?x)) :computed true :underivable [:not-range-restricted "its witness quotes a variable, which a rule conclusion leaves unbound"]
+    variable {:witness (variable (Quote ?x)) :computed true
               :red {:computed #{:reach}}}
     wff_expression {:witness (wff_expression (Quote (AFn A))) :computed true :setup [(unary_function AFn)]
                     :red {:computed #{:reach}}}
 
     ;; ---- query operators
-    minCommonGenl {:witness (minCommonGenl t_c t_a t_b) :setup [(genl t_a t_c) (genl t_b t_c)] :query-only true :reach :none}
-    maxCommonSpec {:witness (maxCommonSpec t_c t_a t_b) :setup [(genl t_c t_a) (genl t_c t_b)] :query-only true :reach :none}
+    minCommonGenl {:witness (minCommonGenl t_c t_a t_b) :from [(genl t_a t_c) (genl t_b t_c)] :query-only true :reach :bound
+                   :red {:query-only #{:rules-first :rules-last :source-last}}}
+    maxCommonSpec {:witness (maxCommonSpec t_c t_a t_b) :from [(genl t_c t_a) (genl t_c t_b)] :query-only true :reach :bound
+                   :red {:query-only #{:rules-first :rules-last :source-last}}}
     elementOf {:witness (elementOf A (SetFn A B)) :query-only true :reach :bound}
     cardinalityOf {:witness (cardinalityOf 2 (SetFn A B)) :query-only true :reach :bound}
     multiplicityOf {:witness (multiplicityOf 2 A (MultisetFn A A)) :query-only true :reach :bound}
@@ -604,30 +643,35 @@
     entryOf {:witness (entryOf (EntryFn A B) A B) :query-only true :reach :bound}
     unknown {:witness (unknown (relP A B)) :query-only true
              :read [(unknown (relP ?v0 ?v1)) [?v0 ?v1] [A B]] :reach :bound}
-    stored {:witness (stored (relP A B)) :setup [(relP A B)] :query-only true
+    stored {:witness (stored (relP A B)) :from [(relP A B)] :query-only true
             :read [(stored (relP ?v0 ?v1)) [?v0 ?v1] [A B]]}
-    monotonic {:witness (monotonic (genl t_a t_b)) :setup [(set/monotonic (genl t_a t_b))] :query-only true
-               :read [(monotonic (genl ?v0 ?v1)) [?v0 ?v1] [t_a t_b]] :reach :bound}
-    thereExists {:witness (thereExists ?x (relP A ?x)) :setup [(relP A B)] :query-only true
+    monotonic {:witness (monotonic (genl t_a t_b)) :from [(set/monotonic (genl t_a t_b))] :query-only true
+               :read [(monotonic (genl ?v0 ?v1)) [?v0 ?v1] [t_a t_b]]
+               :red {:query-only #{:rules-last :source-last}}}
+    thereExists {:witness (thereExists ?x (relP A ?x)) :from [(relP A B)] :query-only true
                  :read [(thereExists ?x (relP ?v0 ?x)) [?v0] [A]]}
-    forall {:witness (forall ?x (implies (relP A ?x) (relQ A ?x))) :setup [(relP A B) (relQ A B)] :query-only true
+    forall {:witness (forall ?x (implies (relP A ?x) (relQ A ?x))) :from [(relP A B) (relQ A B)] :query-only true
             :read [(forall ?x (implies (relP ?v0 ?x) (relQ ?v0 ?x))) [?v0] [A]] :reach :bound}
-    bravely {:witness (bravely (relP A B)) :setup [(relP A B)] :query-only true :reasoner :brave-cautious
-             :read [(bravely (relP ?v0 ?v1)) [?v0 ?v1] [A B]] :reach :none}
-    cautiously {:witness (cautiously (relP A B)) :setup [(relP A B)] :query-only true :reasoner :brave-cautious
-                :read [(cautiously (relP ?v0 ?v1)) [?v0 ?v1] [A B]] :reach :none}
+    bravely {:witness (bravely (relP A B)) :from [(relP A B)] :query-only true :reasoner :brave-cautious
+             :read [(bravely (relP ?v0 ?v1)) [?v0 ?v1] [A B]] :reach :bound
+             :red {:query-only #{:rules-first :rules-last :source-last}}}
+    cautiously {:witness (cautiously (relP A B)) :from [(relP A B)] :query-only true :reasoner :brave-cautious
+                :read [(cautiously (relP ?v0 ?v1)) [?v0 ?v1] [A B]] :reach :bound
+                :red {:query-only #{:rules-first :rules-last :source-last}}}
     totalDuration {:witness (totalDuration (list A) (QuantityFn 1 Hour))
-                   :setup [(length A (QuantityFn 1 Hour))] :query-only true :reasoner :duration :reach :none}
+                   :from [(length A (QuantityFn 1 Hour))] :query-only true :reasoner :duration :reach :bound
+                   :red {:query-only #{:rules-first :rules-last}}}
     overlapDuration {:witness (overlapDuration A B (QuantityFn 1 Hour))
-                     :setup [(length A (QuantityFn 1 Hour)) (length B (QuantityFn 2 Hour)) (during A B)]
-                     :query-only true :reasoner :duration :reach :none}
-    agg/count {:witness (agg/count 1 ?x (relP A ?x)) :setup [(relP A B)] :query-only true :refusal :not-ground
+                     :from [(length A (QuantityFn 1 Hour)) (length B (QuantityFn 2 Hour)) (during A B)]
+                     :query-only true :reasoner :duration :reach :bound
+                     :red {:query-only #{:rules-first :rules-last}}}
+    agg/count {:witness (agg/count 1 ?x (relP A ?x)) :from [(relP A B)] :query-only true :refusal :not-ground
                :read [(agg/count ?v0 ?x (relP A ?x)) [?v0] [1]]}
-    agg/sum {:witness (agg/sum 5 ?x (relP A ?x)) :setup [(relP A 5)] :query-only true :refusal :not-ground
+    agg/sum {:witness (agg/sum 5 ?x (relP A ?x)) :from [(relP A 5)] :query-only true :refusal :not-ground
              :read [(agg/sum ?v0 ?x (relP A ?x)) [?v0] [5]]}
-    agg/min {:witness (agg/min 5 ?x (relP A ?x)) :setup [(relP A 5)] :query-only true :refusal :not-ground
+    agg/min {:witness (agg/min 5 ?x (relP A ?x)) :from [(relP A 5)] :query-only true :refusal :not-ground
              :read [(agg/min ?v0 ?x (relP A ?x)) [?v0] [5]]}
-    agg/max {:witness (agg/max 5 ?x (relP A ?x)) :setup [(relP A 5)] :query-only true :refusal :not-ground
+    agg/max {:witness (agg/max 5 ?x (relP A ?x)) :from [(relP A 5)] :query-only true :refusal :not-ground
              :read [(agg/max ?v0 ?x (relP A ?x)) [?v0] [5]]}
-    agg/avg {:witness (agg/avg 5 ?x (relP A ?x)) :setup [(relP A 5)] :query-only true :refusal :not-ground
+    agg/avg {:witness (agg/avg 5 ?x (relP A ?x)) :from [(relP A 5)] :query-only true :refusal :not-ground
              :read [(agg/avg ?v0 ?x (relP A ?x)) [?v0] [5]] :reach :bound}})
