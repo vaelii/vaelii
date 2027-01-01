@@ -540,6 +540,12 @@
   {'subintervalOf subinterval?
    'subtimeOf     instant-within?})
 
+(def open-functions
+  "The functions whose application `(F W)` names a time with one bound, `{F [bounded
+  unbounded]}`: `(IntervalBeforeFn W)` ends at W and has no start, `(IntervalAfterFn W)`
+  starts at W and has no end (time.txt)."
+  '{IntervalBeforeFn [:end :start], IntervalAfterFn [:start :end]})
+
 (defn time-term?
   "True iff `form` is any term this namespace reads — a calendar constructor, a
   `DatetimeFn` string, a `DatetimeRangeFn` range, or an `InstantFn` moment.  The test

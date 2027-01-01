@@ -279,7 +279,8 @@
 (def known-padding-reads
   "Each site that reads a handle of P during a stream write at HEAD: the frame prefix that
   names it (the innermost frame of the stack at the read that any row names), what it
-  reads, and a world it reads P on, `{:pad kinds :ops stream}` at one copy.  A change that
+  reads, and a world it reads P on, `{:pad kinds :ops stream}` at one copy (`:worlds` for
+  a site two writes reach).  A change that
   removes a site fails `every-known-padding-read-fires-on-its-world` until its row is
   deleted."
   {:decide-synced
@@ -299,10 +300,6 @@
     :reads "every mint term's memberships, on a `genl` edge whose lower end holds more stored members than there are mint terms (the smaller side)"
     :world {:pad [:mint] :ops [[:assert '(st_d StAnn) 'CxStA {}] [:assert '(st_d StBob) 'CxStA {}]
                                [:assert '(genl st_d st_a) 'CxStA {}]]}}
-   :move-except-contexts
-   {:frame "vaelii.impl.special$move_except_contexts"
-    :reads "every supporter's extent, when the `except` read covers more than the stored `genlCx` facts"
-    :world {:pad [:mint] :ops excepts-beside-a-moved-edge}}
    :place-inherited
    {:frame "vaelii.impl.chain$place_inherited_BANG_"
     :reads "every inherited-clash nogood and its placed justifications, republished whole"
@@ -321,8 +318,9 @@
     :world {:pad [:rule] :ops rule-below-full-genlcx}}
    :supporter-summary
    {:frame "vaelii.impl.taxonomy$supporter_summary"
-    :reads "a relation's whole stored extent, when a separation's supporter is read indirectly"
-    :world {:pad [:contradicts] :ops except-beside-sameas}}})
+    :reads "a relation's whole stored extent, when a separation's supporter is read indirectly, or when a moved `genlCx` edge's `except` read covers more than the `genlCx` supporters"
+    :worlds [{:pad [:contradicts] :ops except-beside-sameas}
+             {:pad [:mint] :ops excepts-beside-a-moved-edge}]}})
 
 (defn- sites
   "The sites of `known-padding-reads` and the unnamed stacks the stream's writes read P
@@ -335,7 +333,8 @@
   (tu/with-shipped-config
     (tu/with-entailing
       (binding [checks/*prune-subsumed-mints?* true]
-        (doseq [[row {{:keys [pad ops]} :world}] (sort-by key known-padding-reads)]
+        (doseq [[row {:keys [world worlds]}] (sort-by key known-padding-reads)
+                {:keys [pad ops]}            (or worlds [world])]
           (is (contains? (sites pad 1 ops) row) (str row " reads no handle of P on its world")))))))
 
 (deftest a-genlcx-edge-below-a-rule-reads-no-padding

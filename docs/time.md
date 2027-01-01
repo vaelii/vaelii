@@ -232,7 +232,7 @@ network's node-set reader, a function of the node set alone:
   `(EndFn (YearFn 2008))` falls before `(InstantFn 2009 1 20 12 0 0)` and `(EndFn (YearFn
   1999))` equals `(StartFn (YearFn 2000))`. A calendar term's bounds are sharp: its earliest
   and latest start are its start.
-- times with one bound (`timepoint/open-functions`): a point on the bounded side of
+- times with one bound (`datetime/open-functions`): a point on the bounded side of
   `(IntervalBeforeFn W)` or `(IntervalAfterFn W)` is W. A point on the other side lies at or
   before (a start) or at or after (an end) every other point, and strictly so against a
   calendar moment.

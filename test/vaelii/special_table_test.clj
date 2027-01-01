@@ -147,7 +147,7 @@
     [modal_predicate                   [:integrate :disintegrate :rebuild :wff]       :modal                     true]
     [reifiable_function                [:integrate :disintegrate :rebuild :wff]       :reifiable                 true]
     [unreifiable_function              [:integrate :disintegrate :rebuild :wff]       :unreifiable               true]
-    [contextArgSubrelation            [:wff]                                         nil                        false]
+    [contextArgSubrelation            [:integrate :disintegrate :rebuild :wff]       nil                        true]
     [contextArgGenlCx                 [:wff]                                         nil                        false]
     [non_eternal_time_slice_context   [:wff]                                         nil                        false]
     [functionCorrespondingPredicate   [:wff]                                         nil                        false]
@@ -197,7 +197,8 @@
     [agg/sum                          [:wff]                                         nil                        false]
     [agg/min                          [:wff]                                         nil                        false]
     [agg/max                          [:wff]                                         nil                        false]
-    [agg/avg                          [:wff]                                         nil                        false]])
+    [agg/avg                          [:wff]                                         nil                        false]
+    [natFormula                       [:integrate :disintegrate :rebuild]            nil                        true]])
 
 (deftest the-table-still-holds-what-it-held-before-the-enumeration-moved
   ;; `entries` joins the arms in `special` to the declarations in

@@ -884,7 +884,9 @@
                                           "taxonomy prop :reifiable — the presence check that turns the nat reify pass on")]
      ['unreifiable_function     (enforced (prop :unreifiable :arg :function)
                                           "taxonomy prop :unreifiable — kept structural for a prover to compute")]
-     ['contextArgSubrelation   (enforced (wff-only [:function :position :predicate])
+     ['contextArgSubrelation   (enforced (assoc (wff-only [:function :position :predicate])
+                                                :storage [:pred-position :slice-orders]
+                                                :facets  #{:cached :derived})
                                          (str "context-nat producer — sibling F-contexts differing at one arg are"
                                               " ordered by the sub-relation on that arg, materializing genlCx"))]
      ['contextArgGenlCx        (enforced (wff-only [:function :position])
@@ -1759,10 +1761,16 @@
                                 "the evaluable prover — a step-limited whole-string regex match")]
 
      ;; ---- the reified-term vocabulary -------------------------------------
-     ['natFormula (enforced {:shape {:args [:term :term]} :storage [:none] :checked false
-                             :family nil :facets #{}
-                             :notes "the constant-to-expression half of the reified-term map."}
-                            "nat — the constant-to-expression half of the reified-term map")]
+     ['natFormula (enforced {:shape   {:args [:term :term]}
+                             :storage [:keyed-pair :extents]
+                             :checked false
+                             :facets  #{:cached :derived}
+                             :family  nil
+                             :notes   (str "the constant-to-expression half of the reified-term map."
+                                           " Only a map naming a context is cached, under each"
+                                           " literal time its expression holds.")}
+                            (str "nat — the constant-to-expression half of the reified-term map;"
+                                 " taxonomy/add-extent holds a context by its literal times"))]
      ['result (enforced {:shape {:args [:function :type]} :storage [:none] :checked false
                          :family nil :facets #{}
                          :notes "materialized as a membership on each minted constant."}

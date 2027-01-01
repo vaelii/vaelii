@@ -54,20 +54,14 @@
   '{StartFn :start, EarliestStartFn :start, LatestStartFn :start
     EndFn :end, EarliestEndFn :end, LatestEndFn :end})
 
-(def open-functions
-  "The functions whose application `(F W)` names a time with one bound, `{F [bounded
-  unbounded]}`: `(IntervalBeforeFn W)` ends at W and has no start, `(IntervalAfterFn W)`
-  starts at W and has no end (time.txt)."
-  '{IntervalBeforeFn [:end :start], IntervalAfterFn [:start :end]})
-
 (defn open-side
-  "`[k W]` for a point term `x` of an application `(F W)` of `open-functions`, else nil.
+  "`[k W]` for a point term `x` of an application `(F W)` of `dt/open-functions`, else nil.
   `k` is `:bound` for a point on the bounded side, which is W.  It is `:unbounded` for a
   point on the other side, which lies before (a start) or after (an end) every moment."
   [x]
   (let [t (thing-of x)]
     (when (and (seq? t) (= 2 (count t)))
-      (when-let [[b u] (open-functions (first t))]
+      (when-let [[b u] (dt/open-functions (first t))]
         (condp = (side-of (first x))
           b [:bound (second t)]
           u [:unbounded (second t)]

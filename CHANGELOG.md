@@ -14,6 +14,22 @@ it — `git show v0.16.0:CHANGELOG.md`.
 
 ## Unreleased
 
+### Breaking: inference
+
+- **Two contexts whose literal times nest are ordered with no `genlCx` edge stored.**
+  `(CxTimeFn CxMonad (MonthFn 2000 1))` lies in `(CxTimeFn CxMonad (YearFn 2000))` by the
+  two terms alone, so the taxonomy answers the pair from an index of literal times, and
+  storage grows with the number of slices in place of the pairs of them. `sees?`, `ask?`,
+  `query` and `prove` answer as before. A conclusion drawn across the pair rests on the two
+  `natFormula` maps and the `contextArgSubrelation` declaration. The edge is still stored
+  when a second reason orders the pair, or when a sentence states it or names it in an
+  `except`. An edge an earlier release stored stays and decides its pair.
+  [taxonomy.md](docs/taxonomy.md#the-index-of-literal-times),
+  [context-nat.md](docs/context-nat.md#the-structural-genlcx-producer)
+  *Breaks:* `handle-of`, `sentexes-matching` and `(stored (genlCx A B))` find no sentex for
+  such a pair.
+  *Migration:* ask `sees?` or `(genlCx A B)` for the order.
+
 ### Fix: inference
 
 - **A monotonic denial of a separation conflicts with a separation derived through

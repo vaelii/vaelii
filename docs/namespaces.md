@@ -178,6 +178,7 @@ src/vaelii/impl/
   point.clj         the point algebra over it: 3 base + 3 derived relations between instants, prefixed (`instantBefore`) because before/after are Allen's; its nodes include a thing's six point terms and calendar moments, and `includesInstant` is read off it
   timepoint.clj     the six point terms of a temporal thing (StartFn … LatestEndFn), and the point network's two readings: the order the terms fix among themselves — a thing's points around its start and end, calendar moments by their fields — as its node-set narrowing, and a symbol thing's moment equalities and extent as its KB-reading one
   point_order.clj   the order over time points the slice ordering reads: the ≤ and < links stated facts and the point terms give, and a walk from both ends deciding one comparison, with calendar moments compared by their fields and no link; `TightestStartBoundProver`, the opt-in `tightestStartBoundOf` reader over it
+  time_extents.clj  the persistent index of literal times by their bounds: which held times contain a given one, which lie in it, and the nearest of each, found without visiting the rest; `taxonomy` holds one per argument position and orders time slices by it with no `genlCx` edge stored ([taxonomy.md](taxonomy.md#the-index-of-literal-times))
   interval_signature.clj  the Allen interval relations as endpoint orderings, their predicate denotations and the four endpoint pairs an interval pair is decided by — pure data required by `stp` and `point-order`, read through `stp`'s aliases by `point`, `interval`, `calendar` and `duration` ([stp.md](stp.md))
   scenario.clj      one consistent base relation per pair, by fewest-possibilities-first backtracking — generic over every calculus, lazy (the count is exponential), deterministic (every tie breaks on content)
   duration.clj      the quantitative half: totalDuration / overlapDuration computed over stored (length I M) facts, on [lo hi] bounds, rendered as a point or an interval measure
@@ -262,7 +263,7 @@ resources/
 
 ## Not glossed above
 
-The map covers 174 of the 201 namespaces under `src/`. The other 27 are listed here by
+The map covers 175 of the 202 namespaces under `src/`. The other 27 are listed here by
 name rather than left out, and the two lists together are every one of them — `lein
 lint`'s **E18** fails on a file in neither and on a count that disagrees with them, so
 the number above stays a measurement. Named here: the engine's write path (`integrate`,
