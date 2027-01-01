@@ -1,13 +1,14 @@
 ;; SPDX-License-Identifier: SSPL-1.0
 ;; Copyright © 2026 Vaelii LLC and the Vaelii contributors.
 (ns vaelii.catbus-test
-  "The fiction witness for CxRealWorld (resources/kb/CxRealWorld.txt): CxUniverse
-  states (disjoint animal vehicle) at the default strength, and CxRealWorld restates
-  the same separation monotonic. CxTotoro, a context under CxWell siblinged with
-  CxRealWorld rather than placed below it, holds a catbus — a term that is both a cat
-  and a bus — as a represented dilemma, neither side defeated. The same pair of
-  memberships in CxRealWorld loses a monotonic clash instead, and an ordinary animal
-  in CxWell is not a vehicle with no overlap asserted at all."
+  "The fiction witness for CxRealWorld (resources/kb/middle/CxRealWorld.txt): CxUniverse
+  states (disjoint animal vehicle) at the default strength, and in CxRealWorld the same
+  separation follows monotonic from (disjoint agent vehicle) through (genl animal agent).
+  CxTotoro, a context under CxWell siblinged with CxRealWorld rather than placed below
+  it, holds a catbus — a term that is both a cat and a bus — as a represented dilemma,
+  neither side defeated. The same pair of memberships in CxRealWorld loses a monotonic
+  clash instead, and an ordinary animal in CxWell is not a vehicle with no overlap
+  asserted at all."
   (:require [clojure.test :refer [is testing use-fixtures]]
             [vaelii.core :as v]
             [vaelii.test-util :as tu]))
@@ -111,7 +112,7 @@
       (is (v/ask? kb '(disjoint animal vehicle) 'CxWell)
           "the defeat is CxTotoro's: CxWell, which holds no catbus, still believes it")
       (is (v/ask? kb '(disjoint animal vehicle) 'CxRealWorld)
-          "and CxRealWorld's monotonic copy stands"))))
+          "and CxRealWorld's monotonic separation stands"))))
 
 (tu/deftest-kb either-separation-alone-still-splits-the-catbus
   (tu/with-terms [tu_bus CatbusA CatbusB]
@@ -128,3 +129,15 @@
     (testing "denying only the agent pair"
       (is (not (v/ask? kb '(disjoint agent vehicle) 'CxTotoroB)) "the agent pair is defeated")
       (is (v/ask? kb '(disjoint animal vehicle) 'CxTotoroB) "the stated animal pair stands"))))
+
+(tu/deftest-kb a-context-under-the-real-world-cannot-deny-a-default-separation
+  (doseq [pair '[(disjoint animal vehicle) (disjoint agent plant) (disjoint agent vehicle)
+                 (disjoint agent building) (disjoint agent container)
+                 (disjoint agent furniture) (disjoint agent clothing)]]
+    (let [cx (tu/tmp-ctx "CxBelowRealWorld")]
+      (v/assert kb (list 'genlCx cx 'CxRealWorld) 'CxUniverse {:strength :monotonic})
+      (let [h (v/assert kb (list 'not pair) cx {:strength :monotonic})]
+        (is (some #(contains? (:nogood %) h) (v/conflicts kb))
+            (str "the denial of " pair " below CxRealWorld meets the monotonic separation there, stated or derived,"
+                 " and is reported as a conflict, not a defeat of the CxUniverse default")))
+      (is (v/ask? kb pair 'CxRealWorld) (str pair " holds in CxRealWorld")))))
