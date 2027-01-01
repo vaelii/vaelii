@@ -185,6 +185,7 @@ Source: [`docs/argtypes.md` § The quoted twin](../argtypes.md#the-quoted-twin);
 10. For each rule a fix retracts, ask whether the rule was true until the fix. A true causal rule stays, and the fix makes its antecedent false. Where the fix changed the mechanism, the rule's time is bounded to the period that ends at the fix (P53).
 11. For each rule that concludes a negative from an `(unknown …)` over a registry, name the fact that makes the registry the complete record, such as a `closed_extent_predicate` or `closedExtentForArg` grant (P34).
 12. For each rule with an `unknown` antecedent, run the test of P54: derive a conclusion from an incomplete registry, then add the missing evidence, and check that the conclusion and its consequences lose support. Ask which observer reads the complete record, and whether that observer could assert the positive fact up to its watermark instead. An `unknown` inside another `unknown`, a `forall` antecedent included, is a finding unless the PR names why no positive concept replaces the inner `unknown` (P54).
+13. For each function outside the KB that answers a question about the KB, such as whether a term belongs to a specification, name the contexts whose facts it treats as relevant. Where it treats every context as relevant, the KB states that, and the function asks the KB. Where it does not, check for a test with a fact in an irrelevant context. Trace one lookup at a time, because one function can treat two predicates differently.
 
 ## A finding contains
 
@@ -312,3 +313,30 @@ and retracts the fact when it reads a reviewer assigned after the watermark, so 
 ```
 
 where the review record asserts `(reviewPending ?r ?c)` for each requested review not yet approved.
+
+### EB8: a function that decides which contexts count
+
+Flag:
+
+```clojure
+(defn root-contexts [kb spec]
+  (set (for [sx (v/sentexes-with-functor kb 'kbContext {:believed? true})
+             :let [[_ s cx] (v/sentence-of sx)]
+             :when (= s spec)]
+         cx)))
+```
+
+The function collects `kbContext` facts from every context. The KB does not say that a `kbContext` fact stated in one context holds in the others, so a query from a context that does not see the fact disagrees with the function.
+
+Pass:
+
+```clojure
+(decontextualized_predicate kbContext)
+```
+
+with a function that asks the KB:
+
+```clojure
+(defn root-contexts [kb spec]
+  (set (map #(get % '?cx) (v/query kb (list 'kbContext spec '?cx) 'CxUniverse))))
+```
