@@ -26,6 +26,12 @@ it — `git show v0.16.0:CHANGELOG.md`.
   ([#371](https://github.com/vaelii/vaelii/issues/371))
   *Migration:* none.
 
+### Fix: core
+
+- **`lein cli run` exits when it has printed its answers.** A solve reads its solver's
+  output on agent threads, and those kept the process alive for 60 s after the last line.
+  *Migration:* none.
+
 ### Fix: performance
 
 - **A `genlCx` move finds its displaced placements without comparing every pair.** For each

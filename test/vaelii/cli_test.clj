@@ -9,6 +9,7 @@
             [clojure.pprint :as pp]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
+            [taoensso.trove :as trove]
             [vaelii.browser.catalog :as catalog]
             [vaelii.cli :as pcli]
             [vaelii.core :as v]
@@ -878,3 +879,11 @@
           (is (= '[(dog Rex)] (map :sentence (:added (edn/read-string (:out r)))))
               "the answer is the comparison of the two text KBs")))
       (finally (tu/rm-rf! root)))))
+
+(deftest a-command-that-succeeds-stops-the-agent-pool
+  (let [stopped (atom 0)]
+    (with-redefs [cli/run         (constantly 0)
+                  shutdown-agents #(swap! stopped inc)]
+      (with-redefs [trove/*log-fn* trove/*log-fn*]
+        (cli/-main "help")))
+    (is (= 1 @stopped))))
