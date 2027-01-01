@@ -928,7 +928,7 @@
               (when sink    (swap! sink into moved))
               (when in-sink (swap! in-sink into (remove #(contains? filed %)) was-in)))
             (when fed?    (feed/note-region! kb moved was-in)))))
-      (tax/settle-slices! (reasoning/taxonomy kb) #(exc/unwithdrawn-own? kb %) (special/ordered-both-ways kb))
+      (tax/settle-slices! (reasoning/taxonomy kb) #(exc/unwithdrawn-own? kb %) (delay (special/ordered-both-ways kb)))
       (discovery/note-touched! kb @extra)
       (kb/note-reach-touched! kb)
       (jtms/reset-touched! (reasoning/tms kb))

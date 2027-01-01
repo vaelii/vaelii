@@ -6435,10 +6435,12 @@
   move (`note-slices`); answers whether one did.  `:slice-orders` is the declarations
   (`:slice-decls`) with a supporter `in-force?` holds of.  A placed `defeat` takes one from
   every reader with no label moving, and an `except` is each reader's own (`relation-scope`).
-  `:slice-apart` is `apart`, the pairs ordered both ways, each a set.  `:slice-loops` is
-  read again when an order or a pair moves, and while any loop stands."
+  `:slice-apart` is what the delay `apart` holds, the pairs ordered both ways, each a set;
+  it is forced only while a slice or a pair stands.  `:slice-loops` is read again when an
+  order or a pair moves, and while any loop stands."
   [tax in-force? apart]
-  (let [t @tax]
+  (let [t     @tax
+        apart (when (or (seq (:slices t)) (seq (:slice-apart t))) (force apart))]
     (when (or (seq (:slice-decls t)) (seq (:slice-loops t)) (seq apart) (seq (:slice-apart t)))
       (let [stands? (fn [f d] (some in-force? (keys (supporters-of t [:slice-order f d]))))
             orders  (into {}
