@@ -24,6 +24,7 @@
   (:require [clojure.set :as set]
             [vaelii.impl.chain :as chain]
             [vaelii.impl.checks :as checks]
+            [vaelii.impl.context-nat :as context-nat]
             [vaelii.impl.imperative :as imperative]
             [vaelii.impl.integrate :as integrate]
             [vaelii.impl.jtms :as jtms]
@@ -533,6 +534,19 @@
           (sx/sentex-handle h))
       (throw (unresolved-reference sentence a ctx (str "no sentex stored in " ctx))))))
 
+(defn- store-referenced-edges!
+  "Store the computed `genlCx` edge each reference in `sentence` names between two slices
+  that only the index of literal times orders (`context-nat/store-indexed-edge!`), so the
+  reference has a handle to resolve to."
+  [kb sentence context]
+  (resolve-walk kb sentence context (volatile! [])
+                (fn [kb _ a _ _]
+                  (let [s (if-let [[_ s] (ist-parts a)] s a)]
+                    (when (and (seq? s) (= 'genlCx (first s)) (= 3 (count s)))
+                      (context-nat/store-indexed-edge! kb (nth s 1) (nth s 2)))
+                    a)))
+  nil)
+
 (defn references
   "The references `sentence` holds in `context`, as `{:reference a :context ctx :handle h}`
   in the order `resolve-references` resolves them, a reference inside `S` before `S`; it
@@ -601,7 +615,8 @@
     ;;
     ;; A *forced* universal predicate (e.g. genlCx) has its extent placed in
     ;; CxUniverse by force — no justification, the fact simply lives there.
-    (let [sentence (resolve-references kb (rules/inner-rule sentence) context)
+    (let [_        (store-referenced-edges! kb (rules/inner-rule sentence) context)
+          sentence (resolve-references kb (rules/inner-rule sentence) context)
           pred     (nm/functor sentence)
           context  (storage-context kb pred context)
           strength (get opts :strength :default)]

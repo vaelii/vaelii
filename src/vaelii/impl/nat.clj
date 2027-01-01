@@ -544,12 +544,19 @@
 
 (defn- own-reading
   "`k`'s stored sentexes and its own-sentex test (`own-sentex-test`).  Nil when no
-  believed `natFormula` maps `k`, or when `k` is a `cx/` constant with a non-empty extent,
-  read by one `count-in-context` before the term-index read."
+  believed `natFormula` maps `k`, and nil when a premise or a disbelieved sentex is stored
+  in the `cx/` constant `k`.  A conclusion drawn there is among the sentexes, and is no use
+  of `k` when it rests on `k`'s own map (`orphans-in-cycle`).  An empty extent costs one
+  `count-in-context` before the term-index read, and a stated fact ends the read of one
+  that is not."
   [kb k]
-  (let [ctx? (nat-read/reified-context-symbol? k)]
-    (when-not (and ctx? (pos? (long (reads/stored-count-in-context (:index kb) k))))
-      (let [all  (kb/find-sentexes kb k)
+  (let [ctx?   (nat-read/reified-context-symbol? k)
+        tms    (reasoning/tms kb)
+        extent (when (and ctx? (pos? (long (reads/stored-count-in-context (:index kb) k))))
+                 (reads/as-stored-in-context (:index kb) k))]
+    (when (every? #(and (jtms/in? tms %) (not (jtms/premise? tms %))) extent)
+      (let [all  (into (vec (kb/find-sentexes kb k))
+                       (keep #(p/get-sentex (:records kb) %)) extent)
             live (filterv #(jtms/in? (reasoning/tms kb) (:id %)) all)]
         (when (denoted-expression kb (own-maps k live))
           {:all all :own? (own-sentex-test kb k all)})))))
@@ -563,7 +570,7 @@
 (defn orphan?
   "Is the reified constant `k` an orphan: is every stored sentex naming it one of its own
   (`own-sentex-test`)?  False when no believed `natFormula` maps `k`, and for a `cx/`
-  constant with a non-empty extent.  Uses count by storage; only the map read follows
+  constant holding a premise or a conclusion `own-handle?` does not accept.  Uses count by storage; only the map read follows
   belief.  Decided against the authoritative expression, the one `bookkeeping-handles`
   retracts for (docs/nat.md, Rename and remove).  A handle `own-handle?` accepts counts
   as `k`'s own."

@@ -5143,9 +5143,7 @@
   [kb tax edges functors]
   (let [idx    (:index kb)
         recs   (:records kb)
-        sups   {:supports? #(= 'genlCx (nm/functor (some-> (p/get-sentex recs %) sx/body)))
-                :count     (reads/stored-count-with-functor idx 'genlCx)
-                :handles   #(reads/as-stored-with-functor idx 'genlCx)}
+        sups   (tax/context-supporters tax)
         edges  (vec (sort-by #(mapv nm/print-key %) edges))
         shared (tax/pass-reach tax edges)
         batch  (tax/move-batch kb edges :argument-check)]

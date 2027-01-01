@@ -273,6 +273,14 @@
             [:direct :upper] [#{[false false]} #{[false false]}]}
            (into {} (map (juxt identity readings)) [[:direct] [:upper] [:lower] [:direct :upper]])))))
 
+(tu/deftest-kb a-collision-merge-is-drawn-again-at-the-first-route-lost-and-gone-at-the-last
+  ;; one run read after each removal, so a merge lost too early shows
+  (doseq [ops [[:renames :direct :upper :lower] [:direct :upper :lower :renames]]]
+    (let [read-after (fn [n]
+                       (collision-merge-reading kb (into ops (take n) [[:retract :direct] [:retract :upper]])))]
+      (is (= [[true true] [true true] [false false]] (mapv read-after (range 3)))
+          (str (first ops) " first")))))
+
 (tu/deftest-kb a-collision-resolves-to-the-constant-the-repair-would-keep
   ;; an import can store two constants for one expression, which no equality repairs;
   ;; the read answers with the survivor a merge would keep, in both arrival orders

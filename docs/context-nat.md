@@ -261,9 +261,25 @@ the edge's justification over it (`drop-departed!`). The defeat retracted, the p
 reads the map or the declaration as an arrival and builds the edge again
 (`context_nat_test/a-denied-map-or-declaration-orders-no-context-until-the-denial-goes`).
 
+**Two times whose own bounds order them store no edge.** `(CxTimeFn CxMonad (MonthFn 2000
+1))` lies in `(CxTimeFn CxMonad (YearFn 2000))` by the two terms alone, and the taxonomy
+answers that from its index of literal times
+([taxonomy.md](taxonomy.md#the-index-of-literal-times)), so storage grows with the number of
+slices and not with the pairs of them. The producer stores no edge for a pair the index
+orders when one declaration is the pair's one reason (`indexed-pair?`), and decides nearly
+every pair of literal times from their bounds with no route built (`pair-settler`). A second reason, such
+as a stated `(subtimeOf (MonthFn 2000 1) (YearFn 2000))` beside a `subtimeOf` declaration,
+stores the edge with each reason's justification, so a conclusion over the pair outlives
+either one. So does a sentence that names the edge: `(except (genlCx K1 K2))` needs a handle,
+so `assert` stores the computed edge first (`store-indexed-edge!`), and stating `(genlCx K1
+K2)` adds the computed justification beside the premise. An edge stored that way carries its
+computed reason, so it stays when the `except` or the premise goes and leaves with the
+declaration or either `natFormula` map. What rested on the containment is rewritten to
+rest on the edge (`chain/rest-on-stored-edge!`), so an `except` of the edge hides it.
+
 `vaelii.impl.context-nat` reads the declarations and the context NATs of `F` from the
 store, groups the contexts that agree on every undeclared argument, and for each ordered
-pair whose differing arguments each stand in a declared `R` **materializes** the `genlCx`
+other pair whose differing arguments each stand in a declared `R` **materializes** the `genlCx`
 edge. Its justification names the two `natFormula` maps, the declaration at each differing
 position and the evidence there, one justification per choice of declaration.
 The edge is a **justified** derived sentex, made the way `special/deduce-lift` makes a
@@ -377,7 +393,8 @@ neither the hook nor the `any-context-declarations?` index read.
 `genlCx` is a partial order, so the producer builds no edge from `Ka` to `Kb` when the
 stored edges already reach `Ka` from `Kb` (`tax/genlCx-stored?-global`), when the two are
 one class (`kb/context-home`), or when CxUniverse stores `(contextsOrderedBothWays Ka Kb)`.
-There it reads the routes from `Kb` to `Ka` (`reconcile-pair`):
+A `genlCx` edge that leaves releases each pair a path through it kept from building
+(`release-suppressed`). There it reads the routes from `Kb` to `Ka` (`reconcile-pair`):
 
 - Each route whose handles other than a declaration's are `:monotonic`, paired with each
   such route back, justifies `(equals Ka Kb)` in CxUniverse under the
@@ -389,8 +406,8 @@ There it reads the routes from `Kb` to `Ka` (`reconcile-pair`):
 - With no such pair, a merge would rest on `:default` evidence, which
   [reference.md](reference.md#invariants-the-reference-states) invariant 8 refuses. Each
   route paired with each route back justifies `(contextsOrderedBothWays Ka Kb)` in
-  CxUniverse, and the producer drops its edges between the two. Neither slice sees the
-  other, in either arrival order.
+  CxUniverse, and the producer drops its edges between the two. The index of literal times
+  gives no step between them either. Neither slice sees the other, in either arrival order.
 - With no route back, the edge is built, unless the closure orders the pair the other way
   through a third context, which derives nothing.
 
@@ -533,7 +550,8 @@ teardown removed. The liveness question is what differs, because a `cx/` constan
 somewhere sentexes *are* as well as something sentences name. It is orphaned when all
 three of these are empty:
 
-- **its extent** — nothing is stored in its context slot;
+- **its extent** — nothing is stored in its context slot but conclusions that rest on its
+  own `natFormula` map, such as one a slice holds because it sees two wider ones;
 - **its mentions** — no stored sentence names it as a term;
 - **its edges** — no stored `genlCx` edge mentions it.
 
@@ -571,9 +589,9 @@ sources goes last is the retraction that collects, and the end state is the same
 order.
 
 Each candidate costs one **`count-in-context`**, an O(1) secondary-root read on every
-backend ([indexing.md](indexing.md)), and — only when that is zero — one inverted-term-index
-read over the constant's own footprint. So a live context holding a million facts costs a
-count rather than a million record fetches. The sweep sits behind
+backend ([indexing.md](indexing.md)), and — only when that is zero or every sentex there is a
+derived one — one inverted-term-index read over the constant's own footprint. The read of the
+extent ends at the first stated fact. The sweep sits behind
 `nat/any-reified-constants?`, so a KB that has minted no constant pays one `natFormula`
 functor count per teardown and nothing else.
 

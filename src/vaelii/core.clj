@@ -5791,16 +5791,18 @@
       :else                             r)))
 
 (defn- computed-spec-of
-  "The contexts a reified context is a **computed** spec of: the `(genlCx C ?super)`
-  sentexes nobody asserted, which a `contextArgSubrelation` declaration materialized from
-  the two contexts' arguments (docs/context-nat.md).  Absent for a context somebody wrote
-  down, which is every context in the shipped topology."
+  "The contexts a reified context is a **computed** spec of.  One kind comes from the
+  `(genlCx C ?super)` sentexes nobody asserted, which a `contextArgSubrelation` declaration
+  materialized from the two contexts' arguments.  The other is the slices whose literal time
+  contains `term`'s, ordered with no edge stored (docs/context-nat.md).  Absent for a context
+  somebody wrote down, which is every context in the shipped topology."
   [kb term context limit]
-  (bounded-terms (->> (visible-matches kb (list 'genlCx term '?super) context)
-                      (remove #(premise? kb (:id %)))
-                      (keep #(nth (:sentence %) 2 nil))
-                      (into #{}))
-                 limit))
+  (let [tx (reasoning/taxonomy kb)]
+    (bounded-terms (->> (visible-matches kb (list 'genlCx term '?super) context)
+                        (remove #(premise? kb (:id %)))
+                        (keep #(nth (:sentence %) 2 nil))
+                        (into (into #{} (filter #(tax/sees? tx term %)) (tax/slices-around tx term))))
+                   limit)))
 
 (defn- sibling-separation
   "The row for type `t`'s sibling `s` at `context`, read off

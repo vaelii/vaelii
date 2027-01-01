@@ -2045,6 +2045,10 @@ E17_ALLOW = {
     # The producer's edge meets `wff/genlCx-problems`'s unscoped cycle test, so the pair
     # reads the closure that test reads.
     ("src/vaelii/impl/context_nat.clj", "reconcile-pair"),
+    # A departed edge releases the pairs `reconcile-pair`'s unscoped test kept from
+    # building, so both the departure and the pairs are read over that closure.
+    ("src/vaelii/impl/context_nat.clj", "release-suppressed"),
+    ("src/vaelii/impl/context_nat.clj", "reconcile-edge-move"),
     ("src/vaelii/impl/inherit.clj", "moved-in"),
     # The candidate spec set is a superset over readers; `claims` and `positions` are
     # scoped to the asking context.
@@ -2208,9 +2212,6 @@ E17_ALLOW = {
     ("src/vaelii/impl/checks.clj", "declared-firings"),
     ("src/vaelii/impl/decide.clj", "declarations"),
     ("src/vaelii/impl/decide.clj", "declared"),
-    # The settle's `genlCx` moves: the placement reach is a superset over every reader,
-    # read where no reader exists, as the candidate rows are (`decide/unscoped-closures`).
-    ("src/vaelii/impl/special.clj", "drain-moves!"),
     # A write report's exemption seeds: the memberships of every type under a symbol a
     # moved sentence names, a superset over every reader the report then reads scoped.
     ("src/vaelii/impl/settle.clj", "sentence-seeds"),
@@ -2562,18 +2563,18 @@ E24_ALLOW = {
         "impl/integrate": "witness-among",
         "impl/nat": """
             collision-merges formula-rows formula-rows-joined hold-on! minted-applications
-            orphans-in-cycle own-reading region-from support-maps""",
+            orphans-in-cycle own-reading:2 region-from support-maps""",
         "impl/network_regions": "defeat-readers placement",
         "impl/recovery": "recover-from-records",
         "impl/resolution": "rule-believed?",
         "impl/settle": """
             defeat-moves:2 departed-handles idle-conditions lost-derivation-seeds
-            reask-seeds:2 rechain-exception-rules rechain-seeds settle-finish
+            reask-seeds:2 rechain-exception-rules rechain-seeds settle-finish:2
             stratified-seeds""",
         "impl/special": """
             believed-again-sweeps believed-facts-with-functors believed-restatements
             class-moved-merges:4 copy-witnesses:2
-            departed-context-edge-mints departed-edge-seeds
+            departed-context-edge-mints departed-edge-seeds:2
             drain-except-moves!:2 drop-replaced-routes! drop-unread-lifts!
             edges-subsumption-seeds entail-arg-type eternal-witnesses
             hold-type-mints! migrate-handle-metas moved-edges
@@ -2588,7 +2589,7 @@ E24_ALLOW = {
             reconcile-pair:2 subrelation-declarations unbroken-routes""",
         "impl/except": "unwithdrawn-own?",
         "impl/settle": "pass-reading:3 withdrawal-moves:2",
-        "impl/special": "lost-descended-derivations",
+        "impl/special": "lost-descended-derivations ordered-both-ways",
     },
     "reads a level below level 4, which applies the placed defeats and leaves the excepts to level 4 (docs/levels.md)": {
         "impl/levels": "level-2 level-3",

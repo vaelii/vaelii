@@ -378,7 +378,7 @@
   application (`timepoint/open-side`)?"
   [side x]
   (and (= :unbounded (first (tp/open-side x)))
-       (= side (second (tp/open-functions (first (tp/thing-of x)))))))
+       (= side (second (dt/open-functions (first (tp/thing-of x)))))))
 
 (defn- by-terms
   "`[]` when the terms alone place `p` before `q` (`strict?`) or at or before it.  They
