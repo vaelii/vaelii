@@ -180,6 +180,7 @@ Source: [`docs/naming.md` § Reserved words](../naming.md#reserved-words).
 15. For each example the diff adds to a comment ("such as", "for example", "e.g."), state it as a general fact or rule where the KB can (a `genl` edge, a rule). Otherwise move it to `positiveExample`, `negativeExample` or `borderlineExample` where the KB can state it as a sentence, and otherwise to their `…ExampleComment` string siblings (P44). An example left in a comment is a finding.
 16. For each modelling option the PR text puts to the owner, and each owner's decision the PR cites, check that the text names the principle that applies and what the principle leaves open. Where no principle applies, the text names the closest principle and why it does not fit, as the principle's Audit asks. An ask that names no principle is a finding, fixed by naming the principle and deciding where the principle leaves nothing open.
 17. For each sentence the diff adds to or changes in a `comment`, ask whether the sentence would stay true if the implementation were rewritten and kept the term's promises. A sentence that would go false is an implementation detail and a finding. The fix deletes the sentence, or moves it to an `implementationNote` on the term where a reader needs it.
+18. When analyzing test coverage, consider the case where one or some of the test assertions are placed in different contexts. Suggest adding additional tests for those cases if and only if they would be interestingly different. Write the suggested assertion out, and leave its expected answer for the author to decide. A case is interestingly different where neither the KB nor the predicate's meaning says whether the fact holds outside the context that states it. A case is also interestingly different where the fact would meet a constraint or a denial that its stating context does not see. A case is not where the predicate's facts plainly belong to the context that states them, as for `marriedTo`. Report the suggestion as a `question` (P44).
 
 ## A finding contains
 
@@ -327,3 +328,30 @@ Pass:
 ```
 
 with the second sentence deleted, or moved to `(implementationNote firstMatch "…")` where a reader of the term needs it.
+
+### RA10: test assertions that all sit in one context
+
+`kbContext`, `kb_specification` and `StarterKB` are made up. `CxExampleDeployment` sees `CxWell`, and `CxWell` does not see it.
+
+Flag:
+
+```clojure
+(comment kbContext "(kbContext ?KB-DEF ?CX) states that the kb_specification ?KB-DEF has the context ?CX in its root set.")
+(kbContext StarterKB CxWell)
+```
+
+with every test of `kbContext` stating and asking its facts in `CxWell`. The finding suggests one more test, with the fact stated in a context that `CxWell` does not see, and asks the author what `CxWell` should answer:
+
+```clojure
+(ist CxExampleDeployment (kbContext StarterKB CxWell))
+```
+
+The case is interestingly different because the comment is about a whole knowledge base, and nothing in the block says whether the fact holds outside the context that states it. The tests in `CxWell` pass either way.
+
+Pass: the same block with the author's answer stated and tested. Where the author answers yes, the KB gains
+
+```clojure
+(set/monotonic (decontextualized_predicate kbContext))
+```
+
+and a test states the fact in `CxExampleDeployment` alone and expects `CxWell` to answer it. Where the author answers no, the comment says that the fact holds where it is stated, and the test expects `CxWell` not to answer it.
