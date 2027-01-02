@@ -32,26 +32,56 @@
         (v/assert kb (list 'genlCx cx 'CxShop) U)))
     kb))
 
+(defn- believed
+  "The conclusions of `affected` and `unaffected` that `cx` believes of `item`."
+  [kb item cx]
+  (set (filter #(v/ask? kb (list % item) cx) (into affected unaffected))))
+
+(defn- believed-everywhere
+  "`believed` of `item` in CxShop and in each of its `readers` shelves, by context."
+  [kb item readers]
+  (into {} (map (juxt identity #(believed kb item %)))
+        (cons 'CxShop (map #(symbol (str "CxShelf" %)) (range readers)))))
+
 (defn- hide-and-count
-  "State both facts of `item`, hide the first, and answer `[supporter-reads believed]`: the
-  `supporter-visible?` calls the `except` set off, and the conclusions CxShop believes
-  after it."
+  "State both facts of `item`, hide the first, and answer `[supporter-reads except-handle]`:
+  the `supporter-visible?` calls the `except` set off, and the handle of the `except`."
   [kb item]
   (v/assert kb (list 'ordered_item item) 'CxShop)
   (let [fact  (v/assert kb (list 'stocked_item item) 'CxShop)
-        every (into affected unaffected)
-        held  #(set (filter (fn [t] (v/ask? kb (list t item) 'CxShop)) every))
         reads (atom 0)
         real  res/supporter-visible?]
-    (is (= (set every) (held)) "every conclusion is believed before the except")
+    (is (= (set (into affected unaffected)) (believed kb item 'CxShop))
+        "every conclusion is believed before the except")
     (with-redefs [res/supporter-visible? (fn [& args] (swap! reads inc) (apply real args))]
-      (v/assert kb (list 'except (sx/sentex-handle fact)) 'CxShop {:strength :default}))
-    [@reads (held)]))
+      (let [hidden (v/assert kb (list 'except (sx/sentex-handle fact)) 'CxShop
+                             {:strength :default})]
+        [@reads hidden]))))
 
 (deftest an-except-withdraws-only-the-conclusions-of-its-target
   (doseq [readers [1 20]]
     (testing (str readers " contexts below")
-      (is (= (set unaffected) (second (hide-and-count (shop-kb readers) 'ItemA)))))))
+      (let [kb (shop-kb readers)]
+        (hide-and-count kb 'ItemA)
+        (doseq [[cx held] (believed-everywhere kb 'ItemA readers)]
+          (is (= (set unaffected) held) (str cx)))))))
+
+(deftest a-context-with-its-own-support-keeps-a-conclusion-the-except-withdraws-elsewhere
+  ;; CxShelf19 alone has a second rule for dusty_item, so its answer differs from CxShop's.
+  (let [kb    (shop-kb 20)
+        every (set (into affected unaffected))
+        check (fn [shelf-19 elsewhere note]
+                (doseq [[cx held] (believed-everywhere kb 'ItemA 20)]
+                  (is (= (if (= cx 'CxShelf19) shelf-19 elsewhere) held) (str note ", " cx))))]
+    (v/assert kb '(unary_predicate returned_item) U)
+    (v/assert-rule kb '[(returned_item ?x)] '(dusty_item ?x) 'CxShelf19 {:direction :forward})
+    (let [returned   (v/assert kb '(returned_item ItemA) 'CxShelf19)
+          [_ hidden] (hide-and-count kb 'ItemA)]
+      (check (conj (set unaffected) 'dusty_item) (set unaffected) "hidden")
+      (v/retract! kb returned)
+      (check (set unaffected) (set unaffected) "local support withdrawn")
+      (v/retract! kb hidden)
+      (check every every "except withdrawn"))))
 
 (deftest ^:red an-except-reads-its-supporter-no-more-often-with-more-contexts-below
   (let [[few] (hide-and-count (shop-kb 1) 'ItemA)
